@@ -1,8 +1,9 @@
 # moxi design draft
 
-Status: **proposal**. Sections marked *Requirement* come from the project
-owner. Sections marked *Proposed* are recommendations that have not been
-accepted yet. Section 12 lists what is still undecided.
+Status: **draft**. Items marked *Requirement* come from the project owner.
+Items marked *Accepted* were proposed and then accepted by the owner on
+2026-12-22. Section 12 lists additions that are *Proposed* and not yet
+accepted. Section 13 lists what is still undecided.
 
 ## 1. Goals
 
@@ -35,7 +36,7 @@ has:
 - optional trees (section 5);
 - optional hierarchies (section 6).
 
-*Proposed.* Axes are first-class objects, defined once and referenced by
+*Accepted.* Axes are first-class objects, defined once and referenced by
 matrices. Several matrices can then share one feature axis, as
 TreeSummarizedExperiment does for counts, relative abundance and transformed
 values.
@@ -45,7 +46,7 @@ values.
 *Requirement.* A file stores any number of numeric matrices, integer or
 floating point. The writer chooses sparse or dense storage.
 
-*Proposed.*
+*Accepted.*
 
 - Each matrix references the sample axis and one feature axis.
 - Each matrix may carry an index map into the sample axis, so a matrix can
@@ -63,7 +64,7 @@ floating point. The writer chooses sparse or dense storage.
 
 ### 2.3 Missing values
 
-*Proposed.* Any array may carry a validity bitmap. In a sparse matrix the
+*Accepted.* Any array may carry a validity bitmap. In a sparse matrix the
 implicit value is zero and missing values are stored explicitly. Metabolite
 and protein tables need this; missing is not zero.
 
@@ -73,12 +74,12 @@ and protein tables need this; missing is not zero.
 metadata. The specification lists preferred key names and their purpose
 (section 9).
 
-*Proposed.* Values are typed: string, integer, float, boolean, or an array of
+*Accepted.* Values are typed: string, integer, float, boolean, or an array of
 one of those.
 
 ## 3. Types
 
-*Proposed.* Two layers.
+*Accepted.* Two layers.
 
 | Layer | Members |
 |---|---|
@@ -100,7 +101,7 @@ one of those.
 *Requirement.* Built in, not an external dependency. Strings and identifiers
 make up much of a file and must compress well.
 
-*Proposed.*
+*Accepted.*
 
 - One mandatory codec, so every reader can open every file. No plug-in
   filters.
@@ -120,7 +121,7 @@ C at all.
 arrays, not as a Newick string, and relies on the axis already naming its
 entries in order.
 
-*Proposed.* A parent-pointer encoding.
+*Accepted.* A parent-pointer encoding.
 
 - Nodes `0 .. n-1` are the axis entries, in axis order. No tip labels are
   stored.
@@ -139,7 +140,7 @@ entries in order.
 *Requirement.* Metadata fields that form a multi-level assignment scheme
 (taxonomy, enzyme families) can be marked as such.
 
-*Proposed.* A hierarchy is a named, ordered list of field names on an axis,
+*Accepted.* A hierarchy is a named, ordered list of field names on an axis,
 for example `taxonomy = [Kingdom, Phylum, Class, Order, Family, Genus,
 Species, Strain]`. The members are called levels.
 
@@ -152,7 +153,7 @@ Species, Strain]`. The members are called levels.
 
 ## 7. File layout
 
-*Proposed.*
+*Accepted.*
 
 - Magic number in the style of PNG, which also detects text-mode transfer
   damage: `\x89MOXI\r\n\x1a\n`.
@@ -166,7 +167,7 @@ Species, Strain]`. The members are called levels.
 
 ## 8. Reference implementation
 
-*Proposed.*
+*Accepted.*
 
 - C99, one `.c` file and one `.h` file, plus the vendored codec.
 - No global state. Errors are returned as codes; the library never aborts.
@@ -184,7 +185,7 @@ case.
 
 ## 9. Preferred key names
 
-*Proposed.* Borrow existing vocabularies where they exist.
+*Accepted.* Borrow existing vocabularies where they exist.
 
 | Scope | Source | Examples |
 |---|---|---|
@@ -197,7 +198,7 @@ The full list is still to be written.
 
 ## 10. Conformance
 
-*Proposed.* The specification ships with a corpus of valid and invalid files,
+*Accepted.* The specification ships with a corpus of valid and invalid files,
 converters to and from BIOM, phyloseq, TreeSummarizedExperiment and h5ad, and
 a second, independent reader to show that the specification is complete.
 
@@ -209,16 +210,78 @@ a second, independent reader to show that the specification is complete.
   conda-forge and bioconda, and taken on PyPI, crates.io and npm. `moxifile`,
   `pymoxi`, `libmoxi` and `moxio` are free on PyPI, crates.io, npm and CRAN.
 
-## 12. Open questions
+## 12. Candidate additions
 
-1. Accept or change each *Proposed* item above.
-2. zstd or deflate as the mandatory codec.
-3. Whether large arrays are split into chunks, and by what rule.
-4. How a missing value is represented in key-value metadata.
-5. Whether one sample may map to several rows of a matrix (technical
-   replicates), as MultiAssayExperiment allows.
-6. Whether matrices between two feature axes, or between two copies of the
-   sample axis (distance matrices), belong in version 1.
-7. Whether the expansion "Multi-Omics eXperiment Interchange" is the one to
-   keep.
-8. Library names for Python and Rust.
+*Proposed.* These come from comparing the accepted design against BIOM,
+phyloseq, rbiom, TreeSummarizedExperiment, MultiAssayExperiment, AnnData and
+MuData, QIIME 2 artifacts, and the metabolomics and proteomics structures
+(mzTab-M, QFeatures). None is accepted yet.
+
+### 12.1 Structure
+
+1. **Matrices over any two axes.** Lift the rule that a matrix is always
+   sample by feature. One mechanism then covers ordination coordinates
+   (sample by component), distance matrices (sample by sample, with a
+   symmetric flag), GO and KEGG memberships (feature by term), and links
+   between omics layers (gene by taxon). These are `reducedDims`, `obsp` and
+   `varp` in the Bioconductor and AnnData models.
+2. **Reference columns.** A logical type whose values point at entries of
+   another axis. It expresses gene to taxon, peptide to protein, and
+   stratified tables where a feature is a (gene family, species) pair.
+3. **List columns.** A variable-length list per entry, in Arrow's list
+   layout. Needed for ambiguous metabolite annotations, protein groups, and
+   features assigned to several pathways.
+4. **Per-matrix sample fields.** Each matrix may carry its own sample table,
+   aligned to the samples it covers, for fields that belong to one assay:
+   sequencing run, batch, read depth, injection order. MuData has this;
+   phyloseq and BIOM do not.
+5. **Chunking by sample blocks.** Large matrices are stored in blocks of
+   samples, so a reader can load a subset of samples and a writer can stream
+   with bounded memory.
+
+### 12.2 Meaning
+
+6. **Matrix description keys with a fixed vocabulary.** `value_type` (count,
+   relative abundance, intensity, concentration), `unit`, `transform`,
+   `normalization`. Existing formats do not say whether a table holds raw
+   counts.
+7. **Companion matrices.** A key that marks one matrix as describing
+   another's values: imputed flags, standard errors, below-detection-limit
+   flags, per-value confidence.
+8. **Hierarchy metadata and rules.** Each hierarchy records its reference
+   database and version and may name per-level confidence fields. An
+   unassigned level is a missing value, never a placeholder string, and
+   values carry no rank prefixes such as `g__`.
+9. **Field dictionary keys.** `description`, `unit` and `ontology` on every
+   metadata field, plus an optional reason code for missing values (not
+   collected, not applicable, restricted).
+10. **Study-design keys.** Preferred names for sample role (sample, negative
+    control, blank, mock community, pooled QC), subject and time point.
+
+### 12.3 Provenance and practicality
+
+11. **Provenance.** A file UUID, the UUIDs of the files it was derived from,
+    and a history table with one row per processing step: tool, version,
+    parameters, time. QIIME 2 artifacts have this; the R structures do not.
+12. **Deterministic output.** The same content always produces the same
+    bytes. No timestamp is written unless the caller supplies one.
+13. **A lossless text form.** A folder of tab-separated files plus a
+    manifest that packs to, and unpacks from, a `.moxi` file with nothing
+    lost. It allows inspection, diffs and hand editing without the library.
+14. **Decoding limits.** Every block declares its decoded size, and the
+    reader refuses sizes beyond a caller-set limit.
+
+### 12.4 Left for later versions
+
+- Linking an axis entry to an internal tree node, as
+  TreeSummarizedExperiment's `rowLinks` allows.
+- Appending to or editing a file in place.
+- Nested key-value metadata and embedded attachments.
+- Several rows of one matrix for one sample (technical replicates). Until
+  then, replicates are separate samples that share a subject key.
+
+## 13. Open questions
+
+1. Accept or change each item in section 12.
+2. How a missing value is represented in key-value metadata.
+3. Library names for Python and Rust.
