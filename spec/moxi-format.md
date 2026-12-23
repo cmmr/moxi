@@ -299,7 +299,9 @@ than the number of levels. Levels that no element uses are allowed and are
 kept. Flag bit 0 marks the levels as ordered. `logical_param` is zero. This
 is the only case in which a non-list array has a child.
 
-**date, datetime.** `logical_param` is zero. A date known only to the month or
+**date, datetime.** `logical_param` is zero. Both are signed: a negative value
+is a moment before 1970. A date covers about 5.8 million years either side of
+1970, and a datetime about 292,000 years. A date known only to the month or
 year is stored as a string field, not as a date.
 
 **ref.** `logical_param` is the AXIS number the values point into. Every
