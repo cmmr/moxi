@@ -4,9 +4,9 @@
 multi-omics datasets (amplicon and shotgun sequencing, protein expression,
 metabolites, and similar), with a reference reader and writer in plain C.
 
-> **Status: design draft.** Nothing here is final. There is no specification
-> and no code yet. See [docs/design.md](docs/design.md) for the current
-> proposal and its open questions.
+> **Status: draft.** Nothing here is final and there is no code yet. The
+> format is described in [spec/moxi-format.md](spec/moxi-format.md); the
+> reasoning and open questions are in [docs/design.md](docs/design.md).
 
 ## Why another format
 
@@ -29,7 +29,8 @@ leave something out, and the binary ones need HDF5 to read. moxi aims for:
 
 | Path | Contents |
 |---|---|
-| `docs/design.md` | Draft design and open questions |
+| `spec/moxi-format.md` | Draft specification of the file format, version 0.1 |
+| `docs/design.md` | Design decisions, their reasons, and open questions |
 
 ## License
 

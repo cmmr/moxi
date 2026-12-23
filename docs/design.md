@@ -284,9 +284,45 @@ MuData, QIIME 2 artifacts, and the metabolomics and proteomics structures
 
 ## 13. Open questions
 
-1. How a missing value is represented in key-value metadata.
-2. Library names for Python and Rust.
-3. The fixed vocabularies for `value_type`, `transform`, sample role and
-   missing-value reasons.
-4. The block size rule for chunking by sample.
-5. The layout of the lossless text form.
+1. Library names for Python and Rust.
+2. The layout of the lossless text form.
+3. The owner's review of the choices in section 14.
+
+## 14. Choices made while drafting the specification
+
+The byte-level specification is [spec/moxi-format.md](../spec/moxi-format.md).
+Where it and this document differ, the specification is the current text.
+Drafting it settled some open questions and changed a few accepted details.
+None of these has been reviewed by the owner yet.
+
+Settled:
+
+- A missing value in key-value metadata is a missing element of the value's
+  array. Every attribute value is an array.
+- Chunks hold whole rows and close before 2^22 stored entries.
+- First-draft vocabularies for `value_type`, `transform`, `normalization`,
+  sample role and missing-value reasons are in section 15 of the
+  specification.
+
+Changed from the accepted design:
+
+- **Integrity.** Every block has a CRC-32 of its stored bytes in the
+  directory, so uncompressed blocks are covered too and a file can be checked
+  without decompressing it. The zstd frame checksum is recommended in
+  addition.
+- **Enum.** It is a logical type over an unsigned integer array, not a
+  physical type.
+- **Filters.** A delta-then-shuffle filter was added for offsets and sparse
+  column numbers.
+- **Offsets.** String and list offsets are always 64-bit, which removes size
+  limits and "large" variants.
+- **Narrowing.** A matrix has one element type for all its chunks; the writer
+  narrows per matrix, not per chunk.
+- **Symmetric matrices.** A triangular layout stores the lower triangle with
+  the diagonal, halving distance matrices.
+- **Membership matrices.** A sparse bool matrix may omit its values.
+- **Extensibility.** The critical flag is on directory tables, not on blocks.
+  Records may also grow at the end in a minor version.
+- **Determinism.** The decoded content is canonical. Compressed bytes match
+  only between writers built from the same zstd version and settings.
+- **Unit.** It is a field attribute, not a logical type.
