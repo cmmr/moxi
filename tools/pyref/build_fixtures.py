@@ -4,7 +4,7 @@
 
 The mapping is described in README.md. The output depends only on the dump,
 on this code and on the version of zstd: running it again gives the same bytes.
-For this, `uuid` and `created` are derived from the dump.
+For this, `uuid`, `created` and `modified` are derived from the dump.
 """
 
 import hashlib
@@ -27,8 +27,9 @@ EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 # BIOM root attribute: registered file key. An `id` is a short name and not a
 # persistent identifier, so it becomes `title` and not `identifier`.
+# The creation date is treated apart from the others, in build_study().
 FILE_KEYS = {"id": "title", "comment": "comment",
-             "generated-by": "generator", "creation-date": "created"}
+             "generated-by": "generator"}
 # The same for a matrix, when the tables of a study differ.
 MATRIX_KEYS = {"id": "description"}
 
@@ -134,9 +135,9 @@ def attribute(owner_type, owner, key, value):
     data = [value] if scalar else value
     if not isinstance(data[0], str):
         value = array(integer_type(data), data)
-    elif key in ("created", "biom:creation_date") and \
-            microseconds(data[0]) is not None:
+    elif key in ("created", "modified", "generated"):
         value = array("int64", [microseconds(v) for v in data], "datetime")
+        assert None not in value["data"], "a creation date is not a time"
     else:
         value = array("string", data)
     return {"key": key, "owner_type": owner_type, "owner": owner,
@@ -252,25 +253,26 @@ def build_study(study):
             trees.append(build_tree(study, table, number, columns[0]))
         attributes.append(attribute("matrix", number - 1, "value_type",
                                     "count"))
+        attributes.append(attribute("matrix", number - 1, "generated",
+                                    table["attributes"]["creation-date"]))
 
     # An annotation on which all tables agree belongs to the file. Otherwise
     # each matrix gets its own.
-    for name in sorted({k for t in tables for k in t["attributes"]}):
+    for name in sorted({k for t in tables for k in t["attributes"]}
+                       - {"creation-date"}):
         values = [t["attributes"].get(name) for t in tables]
         if all(v == values[0] for v in values):
-            key = FILE_KEYS.get(name, biom_key(name))
-            if key == "created" and microseconds(values[0]) is None:
-                raise ValueError("%s: creation-date is not a time" % study)
-            attributes.append(attribute("file", 0, key, values[0]))
+            attributes.append(attribute("file", 0, FILE_KEYS.get(
+                name, biom_key(name)), values[0]))
         else:
             for i, v in enumerate(values):
                 if v is not None:
                     attributes.append(attribute("matrix", i, MATRIX_KEYS.get(
                         name, biom_key(name)), v))
-    if not any(a["key"] == "created" for a in attributes):
-        first = min((t["attributes"]["creation-date"] for t in tables),
-                    key=microseconds)
-        attributes.append(attribute("file", 0, "created", first))
+    dates = sorted((t["attributes"]["creation-date"] for t in tables),
+                   key=microseconds)
+    attributes.append(attribute("file", 0, "created", dates[0]))
+    attributes.append(attribute("file", 0, "modified", dates[-1]))
     attributes.append(attribute("file", 0, "uuid", study_uuid(study)))
     if len(tables) > 1:
         attributes.append(attribute("file", 0, "default", tables[0]["name"]))

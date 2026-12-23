@@ -763,10 +763,10 @@ treats the attribute as one it does not know, except for `uuid`, `created`,
 | `license` | string | SPDX license identifier |
 | `citation` | string, sequence | how to cite the dataset |
 | `created` | datetime | when the dataset first existed as a file; required |
-| `modified` | datetime | when this file was written; required |
+| `modified` | datetime | when the content of this file was written; required |
 | `generator` | string | software and version that wrote the file |
 | `uuid` | string | identifier of this file; required |
-| `derived_from` | string, sequence | `uuid` of each file this one was made from |
+| `derived_from` | string, sequence | `uuid` of each file this one was made from directly |
 | `default` | string | name of the matrix to use when none is named |
 
 **Identity and dates.** Every file has the attributes `uuid`, `created` and
@@ -776,9 +776,9 @@ treats the attribute as one it does not know, except for `uuid`, `created`,
   characters, hexadecimal digits in lower case, grouped 8-4-4-4-12 with
   hyphens. It MUST NOT be missing. Readers check the form only, not the
   version.
-- `modified` is a scalar datetime that MUST NOT be missing. It says when this
-  file was written. Files are never edited in place, so every change makes a
-  new file with a new `uuid` and a new `modified`.
+- `modified` is a scalar datetime that MUST NOT be missing. It says when the
+  content of this file was written. Files are never edited in place, so
+  every change makes a new file with a new `uuid` and a new `modified`.
 - `created` is a scalar datetime that MUST NOT be missing. It says when the
   dataset first existed as a file, and it does not change afterwards: a file
   made from another one carries its parent's `created`.
@@ -789,11 +789,15 @@ treats the attribute as one it does not know, except for `uuid`, `created`,
   no `created`, the writer MUST use the value of `modified`.
 - A program that writes a new file from an existing one gives the new file
   its own `uuid` and `modified`, keeps the old file's `created`, and SHOULD
-  list the old `uuid` in `derived_from`. A program that converts a dataset
+  list the old `uuid` in `derived_from`. `derived_from` lists direct parents
+  only; earlier ancestors are found by following it from file to file. A
+  file made from several files takes the earliest `created` among them. A program that converts a dataset
   from another format SHOULD supply that dataset's creation time as
   `created`.
 - A program that only re-encodes a file, leaving its logical content as it
-  was (for example with other compression), keeps all three attributes.
+  was (for example with other compression), keeps all three attributes. Two
+  files with the same `uuid` therefore hold the same content but may differ
+  in bytes.
 - `created` SHOULD NOT be later than `modified`. Readers do not check this.
 - A reader reports these dates and never the time stamps of the file system,
   which change whenever a file is copied.

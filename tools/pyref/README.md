@@ -60,20 +60,34 @@ model = mx.loads(data)
 - `read(path, *, max_decoded_size, canonical, warnings)`: `warnings` may be a
   list, to which the messages are appended.
 - `write(model, path, *, codec, level)` returns the model as it was written, and
-  leaves its argument alone. When the model has no file attribute `uuid`, the
-  writer adds a random version 4 UUID, and when it has no `created`, the current
-  time (section 15.1); the returned model shows them. Values that the model does
+  leaves its argument alone. The writer adds the file attributes of section 15.1
+  that the model does not have: a random version 4 UUID as `uuid`, the current
+  time as `modified`, and the value of `modified` as `created`. The returned
+  model shows them. Values that the model does
   have are kept, or refused when they are malformed. `write()` builds the file in
   memory, reads it back with the validating reader and compares the result with
   the model. A model that would give an invalid file raises `MoxiError`, and
   nothing is written. So does an attribute that only a writer must refuse: a key
   without a namespace that section 15 does not register for that kind of owner,
   or a registered key with another type.
-- `complete(model)` returns the model with those two attributes and the version
+- `complete(model)` returns the model with those attributes and the version
   filled in, without writing it. `dumps(model)` adds them too, but returns only
   bytes, so pass it `complete(model)` when the values matter.
-- To write changed content as a new file, remove `uuid` and `created` from the
-  model first. `write(read(path), other)` keeps both, as for a copy.
+- `write(read(path), other)` keeps all three attributes, which is right for the
+  same content in another encoding. For **changed content**, use
+  `derive(parent, model)`: `parent` is the model read from the old file, `model`
+  the new content. It returns the new content without `uuid` and `modified`, so
+  that the writer generates them, with the parent's `created`, and with the
+  parent's `uuid` added at the end of `derived_from`. Entries that `model`
+  already has there stay, so a changed copy of the parent lists its whole line
+  of ancestors. For example:
+
+  ```python
+  old = mx.read("x.moxi")
+  new = copy.deepcopy(old)
+  ...                                      # change `new`
+  mx.write(mx.derive(old, new), "y.moxi")
+  ```
 - `MoxiError.section` is the section of the broken rule, or `"model"` when the
   model does not have the shape described below. `MoxiUnsupported`, a subclass,
   is raised for versions and codes that this reader does not know.
@@ -100,13 +114,13 @@ other by record number, as in the file.
 
 After `written = write(model, path)`, `read(path) == written` holds for every
 valid model, and `read(path) == model` for every valid model that has a version
-and the file attributes `uuid` and `created`. Two notes on floats: NaN must be the object `math.nan` for `==` to work, because Python lists compare
+and the file attributes `uuid`, `created` and `modified`. Two notes on floats: NaN must be the object `math.nan` for `==` to work, because Python lists compare
 identical objects as equal (`read` always returns that object), and the sign and
 payload of NaNs are not kept.
 
 All keys are required, and no others are allowed. The exception is `version`,
-which may be left out when writing. The attributes `uuid` and `created` may be
-left out of `attributes` when writing, too. Keys marked "or None" take `None` when the
+which may be left out when writing. The attributes `uuid`, `created` and
+`modified` may be left out of `attributes` when writing, too. Keys marked "or None" take `None` when the
 file has `NONE`.
 
 **File**
@@ -273,22 +287,26 @@ level 19. Running it again gives the same bytes, given the same version of zstd.
 | sequences | string field `sequence` |
 | `counts.tsv` | narrowest unsigned type; layout and chunks by `make_matrix()`; attribute `value_type` = `count` |
 | `tree.tsv`, `tree.json` | tree `phylogeny`; node labels in `label` |
-| BIOM attributes on which all tables of the study agree | file attributes: `id` as `title`, `comment`, `generated-by` as `generator`, `creation-date` as `created`, all others as `biom:<name>` |
+| BIOM attributes on which all tables of the study agree | file attributes: `id` as `title`, `comment`, `generated-by` as `generator`, all others as `biom:<name>` |
 | BIOM attributes that differ between tables | attributes of each matrix: `id` as `description`, all others as `biom:<name>` |
 | first table, when there are several | file attribute `default` |
-| all files of the study | file attribute `uuid`, see below |
+| BIOM `creation-date` of each table | attribute `generated` of its matrix |
+| earliest and latest `creation-date` of the study | file attributes `created` and `modified` |
+| all files of the study | file attribute `uuid` |
 
-Every file needs a `uuid` and a `created`, and the writer would make up new ones
-each time. To keep the output reproducible, the builder supplies both:
+The writer would generate `uuid`, `created` and `modified` anew each time. To
+keep the output reproducible, the builder supplies all three:
 
 - `uuid` is a version 5 UUID, in a namespace fixed in the code, of a SHA-256 in
   hexadecimal: that of the text that `sha256sum` would print for all files of the
   study's dump, with paths relative to the study and sorted. It changes when the
   data changes, and not when only the builder does.
-- `created` is the `creation-date` of the BIOM files, and the earliest one when
-  the tables of a study differ. Each matrix then also keeps its own as
-  `biom:creation_date`. Section 15.1 defines `created` as the time when the file
-  was written, so this is a stand-in for the sake of the tests.
+- `created` is the time of the study's first BIOM file, as section 15.1 asks of
+  converters.
+- `modified` is the time of its last one. It should be the time when the `.moxi`
+  file was written, so this is a stand-in for the sake of the tests. So is
+  `generated`: BIOM records when its file was made, not when the sequencing was
+  done.
 
 `check_fixtures.py` shares no code with the builder. It reads each file with
 `read()` and compares every identifier, metadata value, factor level, taxon,
@@ -301,10 +319,8 @@ numbers, as sets of (parent clade, child clade, length) and (clade, label).
 and what this module does there. These choices affect which files `check`
 accepts:
 
-- an axis and a matrix may have the same name;
-- `uuid` needs only the right form; any version and variant will do;
-- the element of a scalar attribute may be missing, except for `uuid`, `created`
-  and `default`;
+- the element of a scalar attribute may be missing, except for `uuid`,
+  `created`, `modified` and `default`;
 - other registered keys with the wrong type or shape, and unregistered keys
   without a namespace, give a warning;
 - padding that is not zero is an error, though readers need not check it.
