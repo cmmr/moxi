@@ -191,7 +191,7 @@ case.
 
 | Scope | Source | Examples |
 |---|---|---|
-| File | DataCite, Dublin Core, SPDX | `title`, `identifier`, `comment`, `data_owner`, `data_license`, `data_citation`, `file_written`, `file_writer`, `file_author` |
+| File | DataCite, Dublin Core, SPDX | `title`, `dataset_id`, `comment`, `data_owner`, `data_license`, `data_citation`, `file_written`, `file_writer`, `file_author` |
 | Sample fields | MIxS | `collection_date`, `lat_lon`, `env_broad_scale` |
 | Sequencing | MIxS | `target_gene`, `pcr_primers`, `seq_meth` |
 | Anything else | Namespace prefix | `mieco:rarefied_depth` |
@@ -339,22 +339,27 @@ have not been reviewed by the owner, except where noted.
 
 - **Default matrix.** The file attribute `default` names the matrix a reader
   uses when a request needs one and names none. Requested by the owner.
-- **Identity and dates.** A file's UUID is computed from its own bytes: the
-  SHA-256 of the whole file with the UUID field zero, shaped as a version 8
-  UUID and stored in the trailer. It is not an attribute and a caller cannot
-  set it, so a reader can verify it, and the check covers every byte of the
-  file. The owner chose this over a random UUID. Every file also has
-  `file_written` and `file_writer` attributes, which the writer fills in when
-  its caller does not. `file_written` is when the file was written, which is
-  also when it was last modified, because a file is never edited in place.
-  `run_date`, on a matrix, is when the instrument run that produced the data
-  took place. The names are the owner's; earlier drafts used `created`,
-  `modified`, `generator` and `generated`. Output, and with it the UUID, is
-  repeatable when the caller supplies `file_written`.
+- **Identity and dates.** A file is identified by the SHA-256 of its own
+  bytes, computed with the hash field zero and stored in full in the
+  trailer's `sha256` field. It is not an attribute and a caller cannot set
+  it, so a reader can verify it, and the check covers every byte of the
+  file. The owner chose this over a random UUID, and then over a UUID shaped
+  from the digest. Every file also has `file_written` and `file_writer`
+  attributes, which the writer fills in when its caller does not.
+  `file_written` is when the file was written, which is also when it was
+  last modified, because a file is never edited in place. `run_date`, on a
+  matrix, is when the instrument run that produced the data took place. The
+  names are the owner's; earlier drafts used `created`, `modified`,
+  `generator` and `generated`. Output, and with it the hash, is repeatable
+  when the caller supplies `file_written`.
 - **Key prefixes.** File keys that describe the file begin with `file_`
   (`file_written`, `file_writer`, `file_author`); those that describe the
   data begin with `data_` (`data_owner`, `data_license`, `data_citation`,
   formerly `creator`, `license` and `citation`). The names are the owner's.
+- **Dataset identifier.** `dataset_id` is an optional name the owner of the
+  data chooses; it stays the same across the files of one dataset while each
+  file has its own hash. `identifier` was removed: persistent identifiers
+  such as a DOI go in `data_citation`. Requested by the owner.
 - **Versions.** A reader rejects every 0.x version it was not written for.
 - **Flags and codes.** Every flag bit is critical: a reader that meets an
   unknown one reports the file as unsupported and does not guess.

@@ -28,14 +28,14 @@ The file has three layers.
    refer to arrays by number.
 
 All records live in one **directory** at the end of the file. A reader reads
-the 16-byte header, the 64-byte trailer and the directory, and then knows
+the 16-byte header, the 80-byte trailer and the directory, and then knows
 where everything is.
 
 ```
 +--------+---------+---------+-----+-----------+---------+
 | header | block 0 | block 1 | ... | directory | trailer |
 +--------+---------+---------+-----+-----------+---------+
-  16 B                                            64 B
+  16 B                                            80 B
 ```
 
 ## 2. Conventions
@@ -78,14 +78,14 @@ endings.
 
 ## 4. Trailer
 
-The file ends with 64 bytes.
+The file ends with 80 bytes.
 
 | Offset | Size | Field | Value |
 |---|---|---|---|
 | 0 | 32 | directory | block descriptor (section 5.1) of the directory |
 | 32 | 8 | file_size | total length of the file in bytes, `u64` |
-| 40 | 16 | uuid | identifier of the file (section 4.1) |
-| 56 | 8 | end magic | `89 4D 4F 58 49 45 4E 44` (`\x89MOXIEND`) |
+| 40 | 32 | sha256 | SHA-256 digest of the file (section 4.1) |
+| 72 | 8 | end magic | `89 4D 4F 58 49 45 4E 44` (`\x89MOXIEND`) |
 
 The trailer starts at the first multiple of 8 at or after the end of the
 directory, so the length of a file is a multiple of 8. Padding bytes are
@@ -94,31 +94,34 @@ zero everywhere in a file; readers need not check them.
 A reader MUST check both magic values and MUST check `file_size` against the
 actual length. A mismatch means the file is truncated or has trailing data.
 
-### 4.1 The UUID
+### 4.1 The file hash
 
-Every file is identified by a UUID that is computed from its own bytes.
+Every file carries the SHA-256 digest of its own bytes in the `sha256` field
+of the trailer. The digest identifies the file and lets a reader verify it.
 
-1. Take the complete file with the 16 `uuid` bytes of the trailer set to
+1. Take the complete file with the 32 `sha256` bytes of the trailer set to
    zero.
 2. Compute the SHA-256 digest (FIPS 180-4) of those bytes.
-3. Take the first 16 bytes of the digest. In byte 6, set the high four bits
-   to `1000`. In byte 8, set the high two bits to `10`. This marks the result
-   as a version 8 UUID of the RFC 9562 variant.
+3. Store the 32 bytes of the digest in the trailer, unchanged and in the
+   order the standard gives them.
 
-The 16 bytes are stored in the trailer in that order. In text, a UUID is
-written in the form of RFC 9562: the bytes in order as 32 hexadecimal digits
-in lower case, grouped 8-4-4-4-12 with hyphens.
+In text, the hash is written as 64 hexadecimal digits in lower case, the
+bytes in order, with no separators. That is the form tools such as
+`sha256sum` print.
 
-- A writer computes the UUID as the last step of writing a file. A caller
+- A writer computes the hash as the last step of writing a file. A caller
   cannot choose it.
-- A reader that verifies a file recomputes the UUID and MUST treat a
+- A reader that verifies a file recomputes the hash and MUST treat a
   mismatch as an invalid file. The check covers every byte, so it also
   detects damage that the block checksums cannot see, such as a changed
-  header or padding byte. A reader MAY open and use a file without
-  verifying it.
-- Two files have the same UUID exactly when they are the same bytes. A
-  program that re-encodes a file, for example with other compression,
-  produces a file with another UUID.
+  header or padding byte. A reader MAY open and use a file without verifying
+  it, and then reports the hash as stored.
+- Two verified files with the same hash are the same bytes. A program that
+  re-encodes a file, for example with other compression, produces a file
+  with another hash.
+- The hash is not the SHA-256 of the file as stored, because the field
+  itself counts as zero. To check a file with a general tool, zero those 32
+  bytes in a copy first.
 
 ## 5. Blocks
 
@@ -767,9 +770,9 @@ with owner code 8. Each row is one processing step, oldest first.
 | `parameters` | string | the settings used, preferably as a JSON object |
 
 All are optional and others may be added. A field with one of these names
-SHOULD have the type given. The UUID of a file (section 4.1) and the file
-attribute `derived_from` (section 15.1) link a file to the files it came
-from.
+SHOULD have the type given. The hash of a file (section 4.1) and the file
+attributes `derived_from` and `dataset_id` (section 15.1) link a file to the
+files it came from.
 
 ## 15. Registered keys and preferred names
 
@@ -787,23 +790,23 @@ another type treats the attribute as one it does not know, except for
 | `description` | string | longer description |
 | `comment` | string | free text |
 | `data_owner` | string, sequence | people or organisations the data belong to |
-| `identifier` | string | persistent identifier of the dataset, such as a DOI |
+| `dataset_id` | string | identifier of the dataset, chosen by its owner |
 | `data_license` | string | license the data are released under, as an SPDX identifier |
-| `data_citation` | string, sequence | how to cite the data |
+| `data_citation` | string, sequence | how to cite the data, including persistent identifiers such as a DOI |
 | `file_written` | datetime | when this file was written; required |
 | `file_writer` | string | program that wrote this file, with its version; required |
 | `file_author` | string, sequence | people who made this file |
-| `derived_from` | string, sequence | UUID, in text form, of each file this one was made from directly |
+| `derived_from` | string, sequence | hash (section 4.1), in text form, of each file this one was made from directly |
 | `default` | string | name of the matrix to use when none is named |
 
 **Identity.** Every file has the attributes `file_written` and
-`file_writer`. A file without either is invalid. Together with the UUID in
+`file_writer`. A file without either is invalid. Together with the hash in
 the trailer (section 4.1) they say what a file is, when it was written and by
 what.
 
 - `file_written` is a scalar datetime. It says when the file was written.
   Files are never edited in place, so it is also when the file was last
-  modified: every change makes a new file with a new UUID and a new
+  modified: every change makes a new file with a new hash and a new
   `file_written`.
 - `file_writer` is a scalar string that names the program that wrote the
   file, with its version, for example `mieco 1.2.0 (moxi-c 0.1.0)`. It MUST
@@ -812,17 +815,25 @@ what.
 - A writer uses the values its caller supplies. When the caller supplies no
   `file_written`, the writer MUST use the current time. When the caller
   supplies no `file_writer`, the writer MUST use its own name and version.
-- `uuid` is not an attribute. A writer MUST NOT write a file attribute with
-  that key.
-- A program that writes a new file from an existing one SHOULD list the old
-  file's UUID in `derived_from`. `derived_from` lists direct parents only;
-  earlier ancestors are found by following it from file to file.
+- The hash is not an attribute. A writer MUST NOT write a file attribute
+  with the key `sha256`; a reader that meets one treats it as a key it does
+  not know.
+- `dataset_id` is optional and is never generated: it is whatever its owner
+  chooses to call the dataset, for example a project code or an accession.
+  It MUST NOT be empty. It names the dataset and not the file, so files made
+  from one another, and re-encoded copies, normally carry the same
+  `dataset_id` while each has its own hash.
+- A program that writes a new file from existing ones SHOULD list their
+  hashes in `derived_from`. `derived_from` lists direct parents only;
+  earlier ancestors are found by following it from file to file. Each entry
+  is a hash in text form, and none is missing.
 - `file_author` is optional and is never generated: a writer records it only
   when its caller supplies it. Keys that begin with `file_` describe this
-  file; keys that begin with `data_` describe the data in it, and a file
-  made from another normally carries them over.
+  file and are not carried over to a file made from it; keys that begin with
+  `data_`, and `dataset_id`, describe the data and normally are.
 - A program that only re-encodes a file, leaving its logical content as it
-  was, MAY keep `file_written` and `file_writer` as they were.
+  was, MAY keep `file_written` and `file_writer` as they were, and MAY list
+  the original in `derived_from`.
 - A reader reports `file_written` and never the time stamps of the file
   system, which change whenever a file is copied.
 
@@ -898,15 +909,15 @@ matrix it describes. Readers do not check this.
 When the samples of one matrix were run on different days, `run_date` is
 left off the matrix and given as a field of the same name on the side of the
 matrix that holds the samples (owner code 6 for rows, 7 for columns), next to
-fields such as the run or batch. That field is a date or a datetime. A matrix
-has the attribute or the field, not both.
+fields such as the run or batch. That field MUST be a date or a datetime. A
+matrix MUST NOT have both the attribute and the field.
 
 In these tables "string", "number", "date" and "datetime" mean a scalar unless
 "sequence" is added; a sequence of one element is not a scalar. "String"
 means the physical type string with logical type none, and "number" a
 physical type from int8 to float64 with logical type none. The value of an
 optional scalar key MAY be missing, which means the same as leaving the key
-out.
+out; `default` is the exception and is never missing.
 
 ### 15.5 Tree and hierarchy attributes, and missing-value reasons
 
@@ -937,7 +948,7 @@ and the same settings: the same tables, records and array contents, in the
 same order. The input includes `file_written`; a caller that wants
 repeatable output supplies it (section 15.1). Built from the same zstd
 version, the implementation MUST also produce the same bytes, and therefore
-the same UUID. To that end:
+the same hash. To that end:
 
 - Blocks are written in the order of the BLOCK table, each at the first
   multiple of 8 at or after the end of the block before it. The first block

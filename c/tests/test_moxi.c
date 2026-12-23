@@ -373,11 +373,11 @@ static void verify(const membuf *m)
     CHECK_OK(moxi_get_attr(f, 3, &at));
     CHECK(str_is(at.key, "title"));
     {
-        /* the UUID is a version 8 UUID and matches the bytes of the file */
-        char text[37];
-        moxi_uuid_text(info.uuid, text);
-        CHECK(strlen(text) == 36 && text[14] == '8' && strchr("89ab", text[19]) != NULL);
-        CHECK_OK(moxi_verify_uuid(f));
+        /* the stored hash matches the bytes of the file */
+        char text[65];
+        moxi_sha256_text(info.sha256, text);
+        CHECK(strlen(text) == 64 && strspn(text, "0123456789abcdef") == 64);
+        CHECK_OK(moxi_verify_sha256(f));
     }
     moxi_close(f);
 }
@@ -645,7 +645,7 @@ static void test_symmetric_sparse(void)
     free(m.p);
 }
 
-/* Identity: the UUID follows from the bytes, and the writer fills in the
+/* Identity: the hash follows from the bytes, and the writer fills in the
  * time and its own name. */
 static int64_t read_time(moxi_file *f, const char *key)
 {
@@ -664,8 +664,8 @@ static int64_t read_time(moxi_file *f, const char *key)
 }
 
 /* Writes a one-sample file; when stamp is not zero it is the file_written
- * time. Returns the UUID the writer reports. */
-static void tiny_file(membuf *m, int64_t stamp, uint8_t uuid[16])
+ * time. Returns the hash the writer reports. */
+static void tiny_file(membuf *m, int64_t stamp, uint8_t sha[32])
 {
     const char *const one[1] = {"only"};
     moxi_writer *w = open_writer(m, -1, 0);
@@ -673,39 +673,39 @@ static void tiny_file(membuf *m, int64_t stamp, uint8_t uuid[16])
     CHECK_OK(moxi_add_strings(w, one, NULL, 1, &ids));
     CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
     if (stamp != 0) CHECK_OK(moxi_set_file_written(w, stamp));
-    CHECK(moxi_writer_uuid(w, uuid) == MOXI_E_ARG); /* not finished yet */
+    CHECK(moxi_writer_sha256(w, sha) == MOXI_E_ARG); /* not finished yet */
     CHECK_OK(moxi_writer_finish(w));
-    CHECK_OK(moxi_writer_uuid(w, uuid));
+    CHECK_OK(moxi_writer_sha256(w, sha));
     moxi_writer_close(w);
 }
 
 static void test_identity(void)
 {
     membuf m1, m2, m3;
-    uint8_t u1[16], u2[16], u3[16];
+    uint8_t u1[32], u2[32], u3[32];
     moxi_file *f = NULL;
     moxi_info info;
     moxi_attr wa;
     moxi_array arr;
     moxi_str prog;
-    char text[37];
-    const char *bad = "0123abcd-0000-4000-8000-000000000000";
+    char text[65];
+    const char *bad = "00";
     uint32_t a;
 
     tiny_file(&m1, 1700000000000000LL, u1);
     tiny_file(&m2, 1700000000000000LL, u2);
     tiny_file(&m3, 1700000000000001LL, u3);
     CHECK(m1.n == m2.n && memcmp(m1.p, m2.p, m1.n) == 0); /* same input, same bytes */
-    CHECK(memcmp(u1, u2, 16) == 0);
-    CHECK(memcmp(u1, u3, 16) != 0); /* one microsecond later, another UUID */
-    moxi_uuid_text(u1, text);
-    printf("  uuid %s\n", text);
+    CHECK(memcmp(u1, u2, 32) == 0);
+    CHECK(memcmp(u1, u3, 32) != 0); /* one microsecond later, another hash */
+    moxi_sha256_text(u1, text);
+    printf("  sha256 %s\n", text);
 
     CHECK_OK(moxi_open_memory(m1.p, m1.n, NULL, &f));
     if (f != NULL) {
         CHECK_OK(moxi_get_info(f, &info));
-        CHECK(memcmp(info.uuid, u1, 16) == 0);
-        CHECK_OK(moxi_verify_uuid(f));
+        CHECK(memcmp(info.sha256, u1, 32) == 0);
+        CHECK_OK(moxi_verify_sha256(f));
         CHECK_OK(moxi_validate(f));
         CHECK(read_time(f, "file_written") == 1700000000000000LL);
         CHECK_OK(moxi_get_attr(f, moxi_find_attr(f, MOXI_OWNER_FILE, 0, "file_writer", 11), &wa));
@@ -715,19 +715,19 @@ static void test_identity(void)
         moxi_free_array(f, &arr);
         moxi_close(f);
     }
-    /* a changed byte that no block checksum covers is caught by the UUID */
+    /* a changed byte that no block checksum covers is caught by the hash */
     m1.p[12] ^= 1u; /* reserved byte of the header */
     CHECK_OK(moxi_open_memory(m1.p, m1.n, NULL, &f));
     if (f != NULL) {
-        CHECK(moxi_verify_uuid(f) == MOXI_E_CHECKSUM);
+        CHECK(moxi_verify_sha256(f) == MOXI_E_CHECKSUM);
         CHECK(moxi_validate(f) == MOXI_E_CHECKSUM);
         moxi_close(f);
     }
     m1.p[12] ^= 1u;
-    m1.p[m1.n - 24] ^= 1u; /* the UUID itself */
+    m1.p[m1.n - 40] ^= 1u; /* the stored hash itself */
     CHECK_OK(moxi_open_memory(m1.p, m1.n, NULL, &f));
     if (f != NULL) {
-        CHECK(moxi_verify_uuid(f) == MOXI_E_CHECKSUM);
+        CHECK(moxi_verify_sha256(f) == MOXI_E_CHECKSUM);
         moxi_close(f);
     }
     /* no time given: the writer uses the clock */
@@ -738,7 +738,7 @@ static void test_identity(void)
         CHECK(read_time(f, "file_written") > 1700000000000000LL);
         moxi_close(f);
     }
-    /* `uuid` cannot be written as an attribute */
+    /* `sha256` cannot be written as an attribute */
     {
         membuf m4;
         const char *const one[1] = {"only"};
@@ -746,7 +746,7 @@ static void test_identity(void)
         CHECK_OK(moxi_add_strings(w, one, NULL, 1, &a));
         CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, a, NULL));
         CHECK_OK(moxi_add_strings(w, &bad, NULL, 1, &a));
-        CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "uuid", 4, a, 1));
+        CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "sha256", 6, a, 1));
         CHECK(moxi_writer_finish(w) == MOXI_E_ARG);
         moxi_writer_close(w);
         free(m4.p);
@@ -766,13 +766,13 @@ static void test_derive(const membuf *parent_bytes)
     moxi_attr at;
     moxi_array a;
     moxi_str s;
-    char text[37];
+    char text[65];
     const char *const one[1] = {"only"};
     uint32_t ids, no;
     CHECK_OK(moxi_open_memory(parent_bytes->p, parent_bytes->n, NULL, &parent));
     if (parent == NULL) return;
     CHECK_OK(moxi_get_info(parent, &pinfo));
-    moxi_uuid_text(pinfo.uuid, text);
+    moxi_sha256_text(pinfo.sha256, text);
     w = open_writer(&m, -1, 0);
     CHECK_OK(moxi_add_strings(w, one, NULL, 1, &ids));
     CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
@@ -785,7 +785,7 @@ static void test_derive(const membuf *parent_bytes)
     if (f != NULL) {
         CHECK_OK(moxi_validate(f));
         CHECK_OK(moxi_get_info(f, &info));
-        CHECK(memcmp(info.uuid, pinfo.uuid, 16) != 0);
+        CHECK(memcmp(info.sha256, pinfo.sha256, 32) != 0);
         no = moxi_find_attr(f, MOXI_OWNER_FILE, 0, "derived_from", 12);
         CHECK(no != MOXI_NONE);
         CHECK_OK(moxi_get_attr(f, no, &at));
@@ -807,6 +807,31 @@ static void test_writer_refusals(void)
     uint32_t ids, a;
     const char *const two[2] = {"x", "y"};
     const char *const three[3] = {"x", "y", "z"};
+
+    /* `identifier` is no longer a registered key; `dataset_id` is */
+    w = open_writer(&m, -1, 0);
+    CHECK_OK(moxi_add_strings(w, two, NULL, 2, &ids));
+    CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
+    add_str_attr(w, MOXI_OWNER_FILE, 0, "identifier", "doi:10.0/x");
+    CHECK(moxi_writer_finish(w) == MOXI_E_ARG);
+    moxi_writer_close(w);
+    free(m.p);
+    w = open_writer(&m, -1, 0);
+    CHECK_OK(moxi_add_strings(w, two, NULL, 2, &ids));
+    CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
+    add_str_attr(w, MOXI_OWNER_FILE, 0, "dataset_id", "PRJ-42");
+    CHECK_OK(moxi_writer_finish(w));
+    moxi_writer_close(w);
+    {
+        moxi_file *f = NULL;
+        CHECK_OK(moxi_open_memory(m.p, m.n, NULL, &f));
+        if (f != NULL) {
+            CHECK_OK(moxi_validate(f));
+            CHECK(moxi_find_attr(f, MOXI_OWNER_FILE, 0, "dataset_id", 10) != MOXI_NONE);
+            moxi_close(f);
+        }
+    }
+    free(m.p);
 
     w = open_writer(&m, -1, 0);
     CHECK_OK(moxi_add_strings(w, two, NULL, 2, &ids));
@@ -942,7 +967,7 @@ static void test_directory_damage(void)
     build(&good, MOXI_CODEC_NONE, 0);
     p = (uint8_t *)malloc(good.n);
     if (p == NULL || good.n < 64) return;
-    tail = good.p + good.n - 64;
+    tail = good.p + good.n - 80;
     dir_off = rd64(tail);
     dir_size = rd64(tail + 8);
     CHECK(tail[28] == MOXI_CODEC_NONE && crc32_ref(good.p + dir_off, (size_t)dir_size) == (uint32_t)rd64(tail + 24));
@@ -952,10 +977,10 @@ static void test_directory_damage(void)
             memcpy(p, good.p, good.n);
             p[dir_off + i] = t == 0 ? (uint8_t)(p[dir_off + i] ^ 1u) : t == 1 ? 0xFF : (uint8_t)rng();
             crc = crc32_ref(p + dir_off, (size_t)dir_size);
-            p[good.n - 64 + 24] = (uint8_t)crc;
-            p[good.n - 64 + 25] = (uint8_t)(crc >> 8);
-            p[good.n - 64 + 26] = (uint8_t)(crc >> 16);
-            p[good.n - 64 + 27] = (uint8_t)(crc >> 24);
+            p[good.n - 80 + 24] = (uint8_t)crc;
+            p[good.n - 80 + 25] = (uint8_t)(crc >> 8);
+            p[good.n - 80 + 26] = (uint8_t)(crc >> 16);
+            p[good.n - 80 + 27] = (uint8_t)(crc >> 24);
             trials++;
             if (exercise(p, good.n) != MOXI_OK) rejected++;
         }

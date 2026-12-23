@@ -235,9 +235,9 @@ int main(int argc, char **argv)
     fputs("{\n", stdout);
     printf("  \"version\": [%u,%u],\n", info.major, info.minor);
     {
-        char text[37];
-        moxi_uuid_text(info.uuid, text);
-        printf("  \"uuid\": \"%s\",\n", text);
+        char text[65];
+        moxi_sha256_text(info.sha256, text);
+        printf("  \"sha256\": \"%s\",\n", text);
     }
 
     if (open_list("axes", info.n_axes, 2, 0)) {

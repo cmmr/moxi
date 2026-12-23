@@ -25,8 +25,9 @@
 
 #define MX_ERRLEN 256
 #define MX_HEADER_SIZE 16u
-#define MX_TRAILER_SIZE 64u
-#define MX_TRAILER_UUID 40u /* offset of the uuid field in the trailer */
+#define MX_TRAILER_SIZE 80u
+#define MX_TRAILER_HASH 40u /* offset of the sha256 field in the trailer */
+#define MX_TRAILER_MAGIC 72u
 #define MX_BLOCK_REC 32u
 #define MX_WINDOW_LOG_MAX 27
 #define MX_DEFAULT_MAX_BLOCK ((uint64_t)1 << 30)
@@ -217,7 +218,7 @@ static uint32_t mx_crc32(uint32_t crc, const uint8_t *p, uint64_t n)
     return ~crc;
 }
 
-/* ---- SHA-256 (FIPS 180-4), for the UUID of a file, spec 4.1 ---------------- */
+/* ---- SHA-256 (FIPS 180-4), the hash of a file, spec 4.1 ------------------- */
 
 typedef struct mx_sha256 {
     uint32_t h[8];
@@ -300,24 +301,15 @@ static void mx_sha256_final(mx_sha256 *s, uint8_t out[32])
     }
 }
 
-/* Turns a finished digest into the UUID of spec 4.1. */
-static void mx_uuid_from_digest(const uint8_t digest[32], uint8_t uuid[16])
-{
-    memcpy(uuid, digest, 16);
-    uuid[6] = (uint8_t)((uuid[6] & 0x0Fu) | 0x80u); /* version 8 */
-    uuid[8] = (uint8_t)((uuid[8] & 0x3Fu) | 0x80u); /* RFC 9562 variant */
-}
-
-void moxi_uuid_text(const uint8_t uuid[16], char out[37])
+void moxi_sha256_text(const uint8_t sha256[32], char out[65])
 {
     static const char hex[] = "0123456789abcdef";
-    int i, at = 0;
-    for (i = 0; i < 16; i++) {
-        if (i == 4 || i == 6 || i == 8 || i == 10) out[at++] = '-';
-        out[at++] = hex[uuid[i] >> 4];
-        out[at++] = hex[uuid[i] & 15u];
+    int i;
+    for (i = 0; i < 32; i++) {
+        out[2 * i] = hex[sha256[i] >> 4];
+        out[2 * i + 1] = hex[sha256[i] & 15u];
     }
-    out[at] = '\0';
+    out[64] = '\0';
 }
 
 /* ---- UTF-8, spec 2 ------------------------------------------------------- */
@@ -1059,10 +1051,32 @@ static int mx_check_identity(const mx_model *m, mx_err *e)
     return MOXI_OK;
 }
 
+/* `run_date` as a field on one side of a matrix is a date or datetime, and
+ * the matrix does not also have it as an attribute (spec 15.4). */
+static int mx_check_run_date(const mx_model *m, mx_err *e)
+{
+    uint32_t i, k;
+    for (i = 0; i < m->n_fields; i++) {
+        const moxi_field *f = &m->fields[i];
+        uint8_t logical;
+        if ((f->owner_type != MOXI_OWNER_MATRIX_ROWS && f->owner_type != MOXI_OWNER_MATRIX_COLS) ||
+            !mx_str_eq(f->name, "run_date", 8))
+            continue;
+        logical = m->arrays[f->array].logical;
+        if (logical != MOXI_L_DATE && logical != MOXI_L_DATETIME)
+            return mx_fail(e, MOXI_E_FORMAT, "field %u: a `run_date` field must be a date or datetime (15.4)", i);
+        for (k = 0; k < m->n_attrs; k++)
+            if (m->attrs[k].owner_type == MOXI_OWNER_MATRIX && m->attrs[k].owner == f->owner &&
+                mx_str_eq(m->attrs[k].key, "run_date", 8))
+                return mx_fail(e, MOXI_E_FORMAT, "matrix %u has `run_date` both as an attribute and as a field (15.4)", f->owner);
+    }
+    return MOXI_OK;
+}
+
 /* Registered keys, by the kind of owner they apply to (spec 15). */
 static int mx_key_registered(uint8_t owner_type, const char *key, uint32_t len)
 {
-    static const char *const file_keys[] = {"title", "description", "comment", "identifier", "data_owner", "data_license",
+    static const char *const file_keys[] = {"title", "description", "comment", "dataset_id", "data_owner", "data_license",
                                             "data_citation", "file_written", "file_writer", "file_author",
                                             "derived_from", "default", NULL};
     static const char *const axis_keys[] = {"description", "feature_type", "seq_meth", "target_gene",
@@ -1104,6 +1118,7 @@ static int mx_check_model(const mx_model *m, const moxi_allocator *al, mx_err *e
         if (rc == MOXI_OK) rc = mx_check_hierarchies(m, keys, level_keys, e);
         if (rc == MOXI_OK) rc = mx_check_attrs(m, e);
         if (rc == MOXI_OK) rc = mx_check_identity(m, e);
+        if (rc == MOXI_OK) rc = mx_check_run_date(m, e);
     }
     mx_free(al, keys);
     mx_free(al, level_keys);
@@ -1581,12 +1596,12 @@ static int mx_open_impl(moxi_file *f)
     body_end = f->src.size - MX_TRAILER_SIZE;
     if (f->src.read_at(f->src.ctx, body_end, tail, sizeof tail) != 0)
         return mx_fail(e, MOXI_E_IO, "cannot read the trailer");
-    if (memcmp(tail + 56, MX_END_MAGIC, sizeof MX_END_MAGIC) != 0)
+    if (memcmp(tail + MX_TRAILER_MAGIC, MX_END_MAGIC, sizeof MX_END_MAGIC) != 0)
         return mx_fail(e, MOXI_E_FORMAT, "the end magic is wrong: the file is truncated or has trailing data (4)");
     if (mx_rd64(tail + 32) != f->src.size)
         return mx_fail(e, MOXI_E_FORMAT, "file_size in the trailer does not match the file (4)");
     f->info.file_size = f->src.size;
-    memcpy(f->info.uuid, tail + MX_TRAILER_UUID, 16);
+    memcpy(f->info.sha256, tail + MX_TRAILER_HASH, 32);
 
     mx_parse_block(tail, &dirb);
     if ((rc = mx_check_block_desc(&dirb, MX_HEADER_SIZE, body_end, e, "directory", 0)) != MOXI_OK) return rc;
@@ -2322,15 +2337,15 @@ static int mx_validate_tree(moxi_file *f, uint32_t no)
     return rc;
 }
 
-int moxi_verify_uuid(moxi_file *f)
+int moxi_verify_sha256(moxi_file *f)
 {
     mx_sha256 sha;
-    uint8_t digest[32], uuid[16], *buf;
-    uint64_t pos = 0, size, uuid_at;
+    uint8_t digest[32], *buf;
+    uint64_t pos = 0, size, hash_at;
     const uint64_t step = 1u << 16;
     if (f == NULL) return MOXI_E_ARG;
     size = f->src.size;
-    uuid_at = size - MX_TRAILER_SIZE + MX_TRAILER_UUID;
+    hash_at = size - MX_TRAILER_SIZE + MX_TRAILER_HASH;
     buf = (uint8_t *)mx_alloc(&f->al, step);
     if (buf == NULL) return mx_fail(&f->err, MOXI_E_NOMEM, "out of memory");
     mx_sha256_init(&sha);
@@ -2340,16 +2355,15 @@ int moxi_verify_uuid(moxi_file *f)
             mx_free(&f->al, buf);
             return mx_fail(&f->err, MOXI_E_IO, "cannot read %llu bytes at offset %llu", MX_U(n), MX_U(pos));
         }
-        for (k = 0; k < 16; k++) /* the uuid field counts as zero (4.1) */
-            if (uuid_at + k >= pos && uuid_at + k < pos + n) buf[uuid_at + k - pos] = 0;
+        for (k = 0; k < 32; k++) /* the sha256 field counts as zero (4.1) */
+            if (hash_at + k >= pos && hash_at + k < pos + n) buf[hash_at + k - pos] = 0;
         mx_sha256_update(&sha, buf, n);
         pos += n;
     }
     mx_free(&f->al, buf);
     mx_sha256_final(&sha, digest);
-    mx_uuid_from_digest(digest, uuid);
-    if (memcmp(uuid, f->info.uuid, 16) != 0)
-        return mx_fail(&f->err, MOXI_E_CHECKSUM, "the UUID in the trailer does not match the bytes of the file (4.1)");
+    if (memcmp(digest, f->info.sha256, 32) != 0)
+        return mx_fail(&f->err, MOXI_E_CHECKSUM, "the SHA-256 in the trailer does not match the bytes of the file (4.1)");
     return MOXI_OK;
 }
 
@@ -2449,6 +2463,17 @@ int moxi_validate(moxi_file *f)
         if (rc == MOXI_OK && (moxi_array_string(&a, 0, &id) != MOXI_OK || id.len == 0))
             rc = mx_fail(&f->err, MOXI_E_FORMAT, "`file_writer` is empty (15.1)");
         moxi_free_array(f, &a);
+        if (rc == MOXI_OK) {
+            /* dataset_id, when it is a present string, is not empty (15.1) */
+            uint32_t no = moxi_find_attr(f, MOXI_OWNER_FILE, 0, "dataset_id", 10);
+            if (no != MOXI_NONE) {
+                rc = moxi_read_array(f, m->attrs[no].array, &a);
+                if (rc == MOXI_OK && a.type == MOXI_STRING && a.length == 1 && MOXI_IS_VALID(&a, 0) &&
+                    ((const uint64_t *)a.data)[1] == 0)
+                    rc = mx_fail(&f->err, MOXI_E_FORMAT, "`dataset_id` is empty (15.1)");
+                moxi_free_array(f, &a);
+            }
+        }
     }
     if (rc == MOXI_OK && moxi_find_attr(f, MOXI_OWNER_FILE, 0, "default", 7) != MOXI_NONE) {
         uint32_t ignored;
@@ -2467,7 +2492,7 @@ int moxi_validate(moxi_file *f)
         moxi_free_array(f, &v);
         moxi_free_array(f, &r);
     }
-    if (rc == MOXI_OK) rc = moxi_verify_uuid(f);
+    if (rc == MOXI_OK) rc = moxi_verify_sha256(f);
     return rc;
 }
 
@@ -2488,8 +2513,8 @@ struct moxi_writer {
     uint64_t chunk_entries;
     uint64_t pos;
     void *cctx;
-    mx_sha256 sha; /* over every byte written, for the UUID */
-    uint8_t uuid[16];
+    mx_sha256 sha; /* over every byte written */
+    uint8_t sha256[32];
 
     moxi_block_info *blocks;
     moxi_array_info *arrays;
@@ -2808,10 +2833,10 @@ void moxi_writer_close(moxi_writer *w)
 
 const char *moxi_writer_errmsg(const moxi_writer *w) { return w != NULL ? w->err.msg : "no writer"; }
 
-int moxi_writer_uuid(const moxi_writer *w, uint8_t uuid[16])
+int moxi_writer_sha256(const moxi_writer *w, uint8_t sha256[32])
 {
-    if (w == NULL || uuid == NULL || !w->finished) return MOXI_E_ARG;
-    memcpy(uuid, w->uuid, 16);
+    if (w == NULL || sha256 == NULL || !w->finished) return MOXI_E_ARG;
+    memcpy(sha256, w->sha256, 32);
     return MOXI_OK;
 }
 
@@ -3605,14 +3630,14 @@ int moxi_set_file_writer(moxi_writer *w, const char *program)
 
 int moxi_derive_from(moxi_writer *w, moxi_file *const *parents, uint32_t n_parents)
 {
-    char (*text)[37];
+    char (*text)[65];
     const char **ids;
     uint32_t i, out;
     int rc;
     if ((rc = mx_w_ready(w)) != MOXI_OK) return rc;
     if (parents == NULL || n_parents == 0) return mx_w_fail(w, MOXI_E_ARG, "no parent file given");
     if (mx_w_has_file_attr(w, "derived_from")) return mx_w_fail(w, MOXI_E_ARG, "`derived_from` is already set");
-    text = (char (*)[37])mx_calloc(&w->al, n_parents, sizeof *text);
+    text = (char (*)[65])mx_calloc(&w->al, n_parents, sizeof *text);
     ids = (const char **)mx_calloc(&w->al, n_parents, sizeof *ids);
     if (text == NULL || ids == NULL) rc = mx_w_nomem(w);
     for (i = 0; i < n_parents && rc == MOXI_OK; i++) {
@@ -3620,7 +3645,7 @@ int moxi_derive_from(moxi_writer *w, moxi_file *const *parents, uint32_t n_paren
             rc = mx_w_fail(w, MOXI_E_ARG, "parent %u is NULL", i);
             break;
         }
-        moxi_uuid_text(parents[i]->info.uuid, text[i]);
+        moxi_sha256_text(parents[i]->info.sha256, text[i]);
         ids[i] = text[i];
     }
     if (rc == MOXI_OK) rc = moxi_add_strings(w, ids, NULL, n_parents, &out);
@@ -3635,8 +3660,8 @@ int moxi_derive_from(moxi_writer *w, moxi_file *const *parents, uint32_t n_paren
 static int mx_w_identity(moxi_writer *w)
 {
     int rc = MOXI_OK;
-    if (mx_w_has_file_attr(w, "uuid"))
-        return mx_w_fail(w, MOXI_E_ARG, "`uuid` is not an attribute; the UUID is computed from the file (4.1)");
+    if (mx_w_has_file_attr(w, "sha256"))
+        return mx_w_fail(w, MOXI_E_ARG, "`sha256` is not an attribute; the hash is computed from the file (4.1)");
     if (!mx_w_has_file_attr(w, "file_written")) {
         time_t now = time(NULL);
         rc = moxi_set_file_written(w, now == (time_t)-1 ? 0 : (int64_t)now * 1000000);
@@ -3982,14 +4007,12 @@ int moxi_writer_finish(moxi_writer *w)
     memset(tail, 0, sizeof tail);
     mx_put_block(tail, &dirb);
     mx_wr64(tail + 32, w->pos + MX_TRAILER_SIZE);
-    memcpy(tail + 56, MX_END_MAGIC, sizeof MX_END_MAGIC);
+    memcpy(tail + MX_TRAILER_MAGIC, MX_END_MAGIC, sizeof MX_END_MAGIC);
     {
-        /* The UUID is the hash of the whole file with its own field zero (4.1). */
-        uint8_t digest[32];
+        /* The hash covers the whole file, with its own field zero (4.1). */
         mx_sha256_update(&w->sha, tail, sizeof tail);
-        mx_sha256_final(&w->sha, digest);
-        mx_uuid_from_digest(digest, w->uuid);
-        memcpy(tail + MX_TRAILER_UUID, w->uuid, 16);
+        mx_sha256_final(&w->sha, w->sha256);
+        memcpy(tail + MX_TRAILER_HASH, w->sha256, 32);
     }
     if (w->sink.write(w->sink.ctx, tail, sizeof tail) != 0) return mx_w_fail(w, MOXI_E_IO, "cannot write the trailer");
     w->pos += sizeof tail;

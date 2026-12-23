@@ -152,20 +152,21 @@ const char *moxi_errmsg(const moxi_file *file);
 
 /* Decodes every array and checks the rules that depend on array contents
  * (unique identifiers, index ranges, sparse ordering, tree shape, ...),
- * then verifies the UUID. */
+ * then verifies the hash of the file. */
 int moxi_validate(moxi_file *file);
 
-/* Recomputes the UUID from every byte of the file (spec 4.1) and compares
- * it with the one stored in the trailer. MOXI_E_CHECKSUM on a mismatch. */
-int moxi_verify_uuid(moxi_file *file);
+/* Recomputes the SHA-256 of the file (spec 4.1) and compares it with the
+ * one stored in the trailer. MOXI_E_CHECKSUM on a mismatch. */
+int moxi_verify_sha256(moxi_file *file);
 
-/* Writes a UUID in text form: 36 characters and a terminating zero. */
-void moxi_uuid_text(const uint8_t uuid[16], char out[37]);
+/* Writes a hash in text form: 64 lower-case hexadecimal digits and a
+ * terminating zero. */
+void moxi_sha256_text(const uint8_t sha256[32], char out[65]);
 
 typedef struct moxi_info {
     uint8_t major, minor;
     uint64_t file_size;
-    uint8_t uuid[16]; /* as stored in the trailer; see moxi_uuid_text */
+    uint8_t sha256[32]; /* the hash of the file, as stored; see moxi_sha256_text */
     uint32_t n_blocks, n_arrays, n_axes, n_fields, n_matrices, n_chunks;
     uint32_t n_trees, n_hierarchies, n_levels, n_attrs;
 } moxi_info;
@@ -447,7 +448,7 @@ int moxi_add_attr(moxi_writer *writer, uint8_t owner_type, uint32_t owner,
 /* Every file has `file_written` and `file_writer` attributes (spec 15.1).
  * moxi_writer_finish fills in whatever the caller did not set: the current
  * time and "moxi-c <version>". Set file_written to get the same bytes, and
- * so the same UUID, on every run.
+ * so the same hash, on every run.
  *
  *   file_written  microseconds since 1970-01-01T00:00:00Z
  *   file_writer   the program writing the file, with its version, for
@@ -455,11 +456,11 @@ int moxi_add_attr(moxi_writer *writer, uint8_t owner_type, uint32_t owner,
 int moxi_set_file_written(moxi_writer *writer, int64_t microseconds);
 int moxi_set_file_writer(moxi_writer *writer, const char *program);
 
-/* The UUID of the file, available once moxi_writer_finish has succeeded. It
- * is a SHA-256 hash of the whole file (spec 4.1); a caller cannot set it. */
-int moxi_writer_uuid(const moxi_writer *writer, uint8_t uuid[16]);
+/* The SHA-256 of the file (spec 4.1), available once moxi_writer_finish has
+ * succeeded. The writer computes it; a caller cannot set it. */
+int moxi_writer_sha256(const moxi_writer *writer, uint8_t sha256[32]);
 
-/* Records the open files this one is made from: lists their UUIDs in
+/* Records the open files this one is made from: lists their hashes in
  * `derived_from`. */
 int moxi_derive_from(moxi_writer *writer, moxi_file *const *parents, uint32_t n_parents);
 
