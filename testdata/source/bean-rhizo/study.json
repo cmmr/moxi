@@ -1,0 +1,426 @@
+{
+  "study": "bean-rhizo",
+  "tables": [
+    {
+      "name": "16s",
+      "source_file": "bean-rhizo-16s.biom",
+      "source_md5": "c15fa9d92b9164187bd3e999a8063380",
+      "n_samples": 38,
+      "n_features": 16656,
+      "nnz": 222575,
+      "explicit_zeros": 0,
+      "counts_whole": true,
+      "counts_max": 10196,
+      "taxonomy_ranks": ["Kingdom", "Phylum", "Class", "Order", "Family", "Genus"],
+      "has_tree": true,
+      "has_sequences": false,
+      "attributes": {
+        "creation-date": "2026-12-18T19:13:21Z",
+        "format-url": "http://biom-format.org",
+        "format-version": [2, 1, 0],
+        "generated-by": "rbiom 4.0.0",
+        "id": "Bacteria of the common bean rhizosphere across four US growing regions",
+        "nnz": 222575,
+        "shape": [16656, 38],
+        "type": "OTU table",
+        "comment": "Bacterial and archaeal 16S rRNA gene (V4) OTUs of the rhizosphere of two common bean (*Phaseolus vulgaris*) genotypes (`Genotype`: CELRK, a kidney bean of the Andean gene pool, and Eclipse, a black bean of the Mesoamerican pool), grown in 2017 at five research farms in four major US growing regions (`Site`, `State`: Michigan, Nebraska, Colorado and Washington), with bulk soil of each field (`Compartment`). 38 samples, with each field's management (fertilization, rotation, irrigation) and soil chemistry. The study asked which microbes are found in the bean rhizosphere wherever the plant grows. The other kingdom of the same samples is the public project `bean-rhizo-its`. Three of the Saginaw rhizosphere samples were sequenced twice (`Seq_run`); as in the paper, both runs are here, except the first run of SVERC_1, which had few reads. To keep the file small, the OTUs with fewer than 10 reads in all the samples together (12,875 of 28,928, with 1% of the reads) are left out.\n\n- **Publication:** Stopnisek N, Shade A (2021). Persistent microbiome members in the common bean rhizosphere: an integrated analysis of space, time, and plant genotype. *The ISME Journal* 15(9), 2708-2722. [doi:10.1038/s41396-021-00955-5](https://doi.org/10.1038/s41396-021-00955-5)\n- **Data:** the authors' OTU table (97% OTUs, SILVA 132 taxonomy), tree and sample map from their GitHub repository [ShadeLab/PAPER_Stopnisek_2019_BeanBiogeography](https://github.com/ShadeLab/PAPER_Stopnisek_2019_BeanBiogeography) at commit `0d22737`, under the MIT licence.\n- **Raw reads:** NCBI SRA BioProject [PRJNA524532](https://www.ncbi.nlm.nih.gov/bioproject/PRJNA524532)."
+      },
+      "metadata": [
+        {
+          "name": "Site",
+          "column": "Site",
+          "hdf5_type": "utf8[16]",
+          "ordered": false,
+          "levels": ["Fort Collins, CO", "Montcalm, MI", "Othello, WA", "Saginaw, MI", "Scottsbluff, NE"]
+        },
+        {
+          "name": "State",
+          "column": "State",
+          "hdf5_type": "utf8[2]",
+          "ordered": false,
+          "levels": ["CO", "MI", "NE", "WA"]
+        },
+        {
+          "name": "Compartment",
+          "column": "Compartment",
+          "hdf5_type": "utf8[11]",
+          "ordered": false,
+          "levels": ["bulk", "rhizosphere"]
+        },
+        {
+          "name": "Genotype",
+          "column": "Genotype",
+          "hdf5_type": "utf8[7]",
+          "ordered": false,
+          "levels": ["CELRK", "Eclipse"]
+        },
+        {
+          "name": "Plot",
+          "column": "Plot",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Fertilization",
+          "column": "Fertilization",
+          "hdf5_type": "utf8[16]",
+          "ordered": false,
+          "levels": ["manure", "no fertilization", "synthetic"]
+        },
+        {
+          "name": "Rotation",
+          "column": "Rotation",
+          "hdf5_type": "utf8",
+          "ordered": false,
+          "levels": ["corn"]
+        },
+        {
+          "name": "Irrigation",
+          "column": "Irrigation",
+          "hdf5_type": "utf8[3]",
+          "ordered": false,
+          "levels": ["no", "yes"]
+        },
+        {
+          "name": "Seq_run",
+          "column": "Seq_run",
+          "hdf5_type": "uint8"
+        },
+        {
+          "name": "Latitude",
+          "column": "Latitude",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Longitude",
+          "column": "Longitude",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "pH",
+          "column": "pH",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "OM_percent",
+          "column": "OM_percent",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "P_ppm",
+          "column": "P_ppm",
+          "hdf5_type": "uint8"
+        },
+        {
+          "name": "K_ppm",
+          "column": "K_ppm",
+          "hdf5_type": "uint16"
+        },
+        {
+          "name": "Ca_ppm",
+          "column": "Ca_ppm",
+          "hdf5_type": "uint16"
+        },
+        {
+          "name": "Mg_ppm",
+          "column": "Mg_ppm",
+          "hdf5_type": "uint16"
+        },
+        {
+          "name": "NO3_ppm",
+          "column": "NO3_ppm",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "NH4_ppm",
+          "column": "NH4_ppm",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "N_percent",
+          "column": "N_percent",
+          "hdf5_type": "float64"
+        }
+      ]
+    },
+    {
+      "name": "its",
+      "source_file": "bean-rhizo-its.biom",
+      "source_md5": "bf3da8a810503dc0406953969354526e",
+      "n_samples": 39,
+      "n_features": 1712,
+      "nnz": 9639,
+      "explicit_zeros": 0,
+      "counts_whole": true,
+      "counts_max": 76168,
+      "taxonomy_ranks": ["Kingdom", "Phylum", "Class", "Order", "Family", "Genus", "Species"],
+      "has_tree": false,
+      "has_sequences": false,
+      "attributes": {
+        "creation-date": "2026-12-18T19:13:23Z",
+        "format-url": "http://biom-format.org",
+        "format-version": [2, 1, 0],
+        "generated-by": "rbiom 4.0.0",
+        "id": "Fungi of the common bean rhizosphere across four US growing regions",
+        "nnz": 9639,
+        "shape": [1712, 39],
+        "type": "OTU table",
+        "comment": "Fungal ITS OTUs of the rhizosphere of two common bean (*Phaseolus vulgaris*) genotypes (`Genotype`: CELRK, a kidney bean of the Andean gene pool, and Eclipse, a black bean of the Mesoamerican pool), grown in 2017 at five research farms in four major US growing regions (`Site`, `State`: Michigan, Nebraska, Colorado and Washington), with bulk soil of each field (`Compartment`). 39 samples, with each field's management (fertilization, rotation, irrigation) and soil chemistry. The study asked which microbes are found in the bean rhizosphere wherever the plant grows. The other kingdom of the same samples is the public project `bean-rhizo-16s`. Three of the Saginaw rhizosphere samples were sequenced twice (`Seq_run`).\n\n- **Publication:** Stopnisek N, Shade A (2021). Persistent microbiome members in the common bean rhizosphere: an integrated analysis of space, time, and plant genotype. *The ISME Journal* 15(9), 2708-2722. [doi:10.1038/s41396-021-00955-5](https://doi.org/10.1038/s41396-021-00955-5)\n- **Data:** the authors' ITS OTU table, consensus taxonomy and sample map from their GitHub repository [ShadeLab/PAPER_Stopnisek_2019_BeanBiogeography](https://github.com/ShadeLab/PAPER_Stopnisek_2019_BeanBiogeography) at commit `0d22737`, under the MIT licence.\n- **Raw reads:** NCBI SRA BioProject [PRJNA524532](https://www.ncbi.nlm.nih.gov/bioproject/PRJNA524532)."
+      },
+      "metadata": [
+        {
+          "name": "Site",
+          "column": "Site",
+          "hdf5_type": "utf8[16]",
+          "ordered": false,
+          "levels": ["Fort Collins, CO", "Montcalm, MI", "Othello, WA", "Saginaw, MI", "Scottsbluff, NE"]
+        },
+        {
+          "name": "State",
+          "column": "State",
+          "hdf5_type": "utf8[2]",
+          "ordered": false,
+          "levels": ["CO", "MI", "NE", "WA"]
+        },
+        {
+          "name": "Compartment",
+          "column": "Compartment",
+          "hdf5_type": "utf8[11]",
+          "ordered": false,
+          "levels": ["bulk", "rhizosphere"]
+        },
+        {
+          "name": "Genotype",
+          "column": "Genotype",
+          "hdf5_type": "utf8[7]",
+          "ordered": false,
+          "levels": ["CELRK", "Eclipse"]
+        },
+        {
+          "name": "Plot",
+          "column": "Plot",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Fertilization",
+          "column": "Fertilization",
+          "hdf5_type": "utf8[16]",
+          "ordered": false,
+          "levels": ["manure", "no fertilization", "synthetic"]
+        },
+        {
+          "name": "Rotation",
+          "column": "Rotation",
+          "hdf5_type": "utf8",
+          "ordered": false,
+          "levels": ["corn"]
+        },
+        {
+          "name": "Irrigation",
+          "column": "Irrigation",
+          "hdf5_type": "utf8[3]",
+          "ordered": false,
+          "levels": ["no", "yes"]
+        },
+        {
+          "name": "Seq_run",
+          "column": "Seq_run",
+          "hdf5_type": "uint8"
+        },
+        {
+          "name": "Latitude",
+          "column": "Latitude",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Longitude",
+          "column": "Longitude",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "pH",
+          "column": "pH",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "OM_percent",
+          "column": "OM_percent",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "P_ppm",
+          "column": "P_ppm",
+          "hdf5_type": "uint8"
+        },
+        {
+          "name": "K_ppm",
+          "column": "K_ppm",
+          "hdf5_type": "uint16"
+        },
+        {
+          "name": "Ca_ppm",
+          "column": "Ca_ppm",
+          "hdf5_type": "uint16"
+        },
+        {
+          "name": "Mg_ppm",
+          "column": "Mg_ppm",
+          "hdf5_type": "uint16"
+        },
+        {
+          "name": "NO3_ppm",
+          "column": "NO3_ppm",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "NH4_ppm",
+          "column": "NH4_ppm",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "N_percent",
+          "column": "N_percent",
+          "hdf5_type": "float64"
+        }
+      ]
+    }
+  ],
+  "n_samples": 44,
+  "samples": ["SVERCc2", "SVERCc3", "MRFc1", "MRFc2", "MRFc3", "COc77203", "COc77230", "COc77243", "COc77265", "COc77206", "COc77229", "COc77256", "COc77268", "WAcC1", "WAcC2", "WAcC3", "WAcE1", "WAcE2", "WAcE3", "NEc109", "NEc118", "NEc212", "NEc215", "NEc311", "NEc317", "NEc414", "NEc416", "COcCcbulk", "COcEcbulk", "MRFcbulkc16S", "NEcCcbulk", "NEcEcbulk", "SVERCc1c16S", "SVERCc2c16S", "SVERCc3c16S", "SVERCcbulkc16S", "WAcCcbulk", "WAcEcbulk", "MRFcbulkcITS", "SVERCc1", "SVERCc1cITS", "SVERCc2cITS", "SVERCc3cITS", "SVERCcbulkcITS"],
+  "metadata": [
+    {
+      "name": "Site",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its"],
+      "ordered": false,
+      "levels": ["Fort Collins, CO", "Montcalm, MI", "Othello, WA", "Saginaw, MI", "Scottsbluff, NE"]
+    },
+    {
+      "name": "State",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its"],
+      "ordered": false,
+      "levels": ["CO", "MI", "NE", "WA"]
+    },
+    {
+      "name": "Compartment",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its"],
+      "ordered": false,
+      "levels": ["bulk", "rhizosphere"]
+    },
+    {
+      "name": "Genotype",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its"],
+      "ordered": false,
+      "levels": ["CELRK", "Eclipse"]
+    },
+    {
+      "name": "Plot",
+      "type": "integer",
+      "n_missing": 10,
+      "tables": ["16s", "its"]
+    },
+    {
+      "name": "Fertilization",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its"],
+      "ordered": false,
+      "levels": ["manure", "no fertilization", "synthetic"]
+    },
+    {
+      "name": "Rotation",
+      "type": "factor",
+      "n_missing": 16,
+      "tables": ["16s", "its"],
+      "ordered": false,
+      "levels": ["corn"]
+    },
+    {
+      "name": "Irrigation",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its"],
+      "ordered": false,
+      "levels": ["no", "yes"]
+    },
+    {
+      "name": "Seq_run",
+      "type": "integer",
+      "n_missing": 0,
+      "tables": ["16s", "its"]
+    },
+    {
+      "name": "Latitude",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "its"]
+    },
+    {
+      "name": "Longitude",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "its"]
+    },
+    {
+      "name": "pH",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "its"]
+    },
+    {
+      "name": "OM_percent",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "its"]
+    },
+    {
+      "name": "P_ppm",
+      "type": "integer",
+      "n_missing": 0,
+      "tables": ["16s", "its"]
+    },
+    {
+      "name": "K_ppm",
+      "type": "integer",
+      "n_missing": 0,
+      "tables": ["16s", "its"]
+    },
+    {
+      "name": "Ca_ppm",
+      "type": "integer",
+      "n_missing": 0,
+      "tables": ["16s", "its"]
+    },
+    {
+      "name": "Mg_ppm",
+      "type": "integer",
+      "n_missing": 0,
+      "tables": ["16s", "its"]
+    },
+    {
+      "name": "NO3_ppm",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "its"]
+    },
+    {
+      "name": "NH4_ppm",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "its"]
+    },
+    {
+      "name": "N_percent",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "its"]
+    }
+  ],
+  "metadata_conflicts": []
+}

@@ -1,0 +1,344 @@
+{
+  "study": "glacier-forefield",
+  "tables": [
+    {
+      "name": "16s",
+      "source_file": "glacier-forefield-16s.biom",
+      "source_md5": "b54bf0a5d8c34c3607a31824ac52e112",
+      "n_samples": 252,
+      "n_features": 4697,
+      "nnz": 210650,
+      "explicit_zeros": 0,
+      "counts_whole": true,
+      "counts_max": 3078,
+      "taxonomy_ranks": ["Kingdom", "Phylum", "Class", "Order", "Family", "Genus"],
+      "has_tree": true,
+      "has_sequences": false,
+      "attributes": {
+        "creation-date": "2026-12-18T20:58:41Z",
+        "format-url": "http://biom-format.org",
+        "format-version": [2, 1, 0],
+        "generated-by": "rbiom 4.0.0",
+        "id": "Bacteria of soils along five glacier forefields in the Arctic and Antarctica",
+        "nnz": 210650,
+        "shape": [4697, 252],
+        "type": "OTU table",
+        "comment": "Bacterial 16S rRNA gene (V4-V5, 515F/926R) OTUs (DADA2 ASVs clustered at 97%) of 252 soil samples along chronosequences of five retreating glaciers (`Glacier`): White and Crown in the Canadian High Arctic, and Argentinas, Las Palmas and Sally Rocks on the Antarctic Peninsula (`Pole`). Each sample is dated by when its ground was uncovered by the ice (`Age_years`, 0 to 200 years) and comes from the surface or deeper soil (`Depth`) of a transect (`Transect`), with soil chemistry and qPCR gene copies per gram of soil. The authors' table, rarefied to an even depth per sample. The other community of the same soils is the public project `glacier-forefield-18s`.\n\n- **Publication:** Sugden S, Kallenbach CM, Whyte LG (2026). Shared trajectories in soil microbial succession across five glacier forefields in the Arctic and Antarctica. *Global Change Biology* 32(11), e71217. [doi:10.1111/gcb.71217](https://doi.org/10.1111/gcb.71217)\n- **Data:** the authors' rarefied phyloseq object (OTU table, taxonomy, tree) and soil data, from Zenodo [doi:10.5281/zenodo.20160005](https://doi.org/10.5281/zenodo.20160005), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).\n- **Raw reads:** NCBI SRA BioProject [PRJNA1465939](https://www.ncbi.nlm.nih.gov/bioproject/PRJNA1465939)."
+      },
+      "metadata": [
+        {
+          "name": "Pole",
+          "column": "Pole",
+          "hdf5_type": "utf8[10]",
+          "ordered": false,
+          "levels": ["Antarctica", "Arctic"]
+        },
+        {
+          "name": "Glacier",
+          "column": "Glacier",
+          "hdf5_type": "utf8[11]",
+          "ordered": false,
+          "levels": ["Argentinas", "Crown", "Las Palmas", "Sally Rocks", "White"]
+        },
+        {
+          "name": "Transect",
+          "column": "Transect",
+          "hdf5_type": "utf8[2]",
+          "ordered": false,
+          "levels": ["A", "B", "C", "D", "E", "F", "G", "SG"]
+        },
+        {
+          "name": "Depth",
+          "column": "Depth",
+          "hdf5_type": "utf8[7]",
+          "ordered": false,
+          "levels": ["deep", "surface"]
+        },
+        {
+          "name": "Age_years",
+          "column": "Age_years",
+          "hdf5_type": "uint8"
+        },
+        {
+          "name": "pH",
+          "column": "pH",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Moisture_pct",
+          "column": "Moisture_pct",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "WHC_pct",
+          "column": "WHC_pct",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "DOC_mg_kg",
+          "column": "DOC_mg_kg",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "TDN_mg_kg",
+          "column": "TDN_mg_kg",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "C_pct",
+          "column": "C_pct",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "N_pct",
+          "column": "N_pct",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "NH4_mg_kg",
+          "column": "NH4_mg_kg",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "NO3_mg_kg",
+          "column": "NO3_mg_kg",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Copies_16S_g",
+          "column": "Copies_16S_g",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Copies_18S_g",
+          "column": "Copies_18S_g",
+          "hdf5_type": "float64"
+        }
+      ]
+    },
+    {
+      "name": "18s",
+      "source_file": "glacier-forefield-18s.biom",
+      "source_md5": "41b0ff6dd52b9f4432d843d7de44f461",
+      "n_samples": 243,
+      "n_features": 1636,
+      "nnz": 43174,
+      "explicit_zeros": 0,
+      "counts_whole": true,
+      "counts_max": 4206,
+      "taxonomy_ranks": ["Kingdom", "Phylum", "Class", "Order", "Family", "Genus"],
+      "has_tree": true,
+      "has_sequences": false,
+      "attributes": {
+        "creation-date": "2026-12-18T20:58:41Z",
+        "format-url": "http://biom-format.org",
+        "format-version": [2, 1, 0],
+        "generated-by": "rbiom 4.0.0",
+        "id": "Microbial eukaryotes of soils along five glacier forefields in the Arctic and Antarctica",
+        "nnz": 43174,
+        "shape": [1636, 243],
+        "type": "OTU table",
+        "comment": "Eukaryotic 18S rRNA gene (V4, E527F/E1009R) OTUs (DADA2 ASVs clustered at 97%): protists, fungi, algae, animals and plants, the authors' broad groups, which stand here in the taxonomy's first rank, `Kingdom`, of 243 soil samples along chronosequences of five retreating glaciers (`Glacier`): White and Crown in the Canadian High Arctic, and Argentinas, Las Palmas and Sally Rocks on the Antarctic Peninsula (`Pole`). Each sample is dated by when its ground was uncovered by the ice (`Age_years`, 0 to 200 years) and comes from the surface or deeper soil (`Depth`) of a transect (`Transect`), with soil chemistry and qPCR gene copies per gram of soil. The authors' table, rarefied to an even depth per sample. The other community of the same soils is the public project `glacier-forefield-16s`.\n\n- **Publication:** Sugden S, Kallenbach CM, Whyte LG (2026). Shared trajectories in soil microbial succession across five glacier forefields in the Arctic and Antarctica. *Global Change Biology* 32(11), e71217. [doi:10.1111/gcb.71217](https://doi.org/10.1111/gcb.71217)\n- **Data:** the authors' rarefied phyloseq object (OTU table, taxonomy, tree) and soil data, from Zenodo [doi:10.5281/zenodo.20160005](https://doi.org/10.5281/zenodo.20160005), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).\n- **Raw reads:** NCBI SRA BioProject [PRJNA1465939](https://www.ncbi.nlm.nih.gov/bioproject/PRJNA1465939)."
+      },
+      "metadata": [
+        {
+          "name": "Pole",
+          "column": "Pole",
+          "hdf5_type": "utf8[10]",
+          "ordered": false,
+          "levels": ["Antarctica", "Arctic"]
+        },
+        {
+          "name": "Glacier",
+          "column": "Glacier",
+          "hdf5_type": "utf8[11]",
+          "ordered": false,
+          "levels": ["Argentinas", "Crown", "Las Palmas", "Sally Rocks", "White"]
+        },
+        {
+          "name": "Transect",
+          "column": "Transect",
+          "hdf5_type": "utf8[2]",
+          "ordered": false,
+          "levels": ["A", "B", "C", "D", "E", "F", "G", "SG"]
+        },
+        {
+          "name": "Depth",
+          "column": "Depth",
+          "hdf5_type": "utf8[7]",
+          "ordered": false,
+          "levels": ["deep", "surface"]
+        },
+        {
+          "name": "Age_years",
+          "column": "Age_years",
+          "hdf5_type": "uint8"
+        },
+        {
+          "name": "pH",
+          "column": "pH",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Moisture_pct",
+          "column": "Moisture_pct",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "WHC_pct",
+          "column": "WHC_pct",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "DOC_mg_kg",
+          "column": "DOC_mg_kg",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "TDN_mg_kg",
+          "column": "TDN_mg_kg",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "C_pct",
+          "column": "C_pct",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "N_pct",
+          "column": "N_pct",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "NH4_mg_kg",
+          "column": "NH4_mg_kg",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "NO3_mg_kg",
+          "column": "NO3_mg_kg",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Copies_16S_g",
+          "column": "Copies_16S_g",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Copies_18S_g",
+          "column": "Copies_18S_g",
+          "hdf5_type": "float64"
+        }
+      ]
+    }
+  ],
+  "n_samples": 254,
+  "samples": ["AR-A1-D", "AR-A1-S", "AR-A2-S", "AR-A21-D", "AR-A21-S", "AR-A22-D", "AR-A22-S", "AR-A23-D", "AR-A23-S", "AR-A24-D", "AR-A24-S", "AR-A3-D", "AR-A3-S", "AR-A4-D", "AR-A4-S", "AR-B1-D", "AR-B1-S", "AR-B2-D", "AR-B2-S", "AR-B3-D", "AR-B3-S", "AR-B4-D", "AR-B4-S", "AR-C1-D", "AR-C1-S", "AR-C2-D", "AR-C2-S", "AR-C21-S", "AR-C22-S", "AR-C23-S", "AR-C24-S", "AR-C3-D", "AR-C3-S", "AR-C4-D", "AR-C4-S", "AR-C5-D", "AR-C5-S", "AR-C6-D", "AR-C6-S", "AR-C7-D", "AR-C7-S", "AR-C8-D", "AR-C8-S", "AR-CD-D", "AR-CD-S", "AR-D1-D", "AR-D1-S", "AR-D2-D", "AR-D2-S", "AR-D3-D", "AR-D3-S", "AR-D4-D", "AR-D4-S", "AR-D5-D", "AR-D5-S", "AR-D6-D", "AR-D6-S", "AR-D7-D", "AR-D7-S", "AR-E1-D", "AR-E1-S", "AR-E2-D", "AR-E2-S", "AR-E3-D", "AR-E3-S", "AR-E4-D", "AR-E4-S", "AR-E5-D", "AR-E5-S", "AR-SG-1", "AR-SG-2", "AR-SG-3", "CG-A1-D", "CG-A1-S", "CG-A2-D", "CG-A2-S", "CG-A3-D", "CG-A3-S", "CG-A4-D", "CG-A4-S", "CG-A5-D", "CG-A5-S", "CG-B1-D", "CG-B1-S", "CG-B2-D", "CG-B2-S", "CG-B3-S", "CG-B4-D", "CG-B4-S", "CG-B5-D", "CG-B5-S", "CG-C1-D", "CG-C1-S", "CG-C2-D", "CG-C2-S", "CG-C3-D", "CG-C3-S", "CG-C4-D", "CG-C4-S", "CG-C5-D", "CG-C5-S", "CG-B3-D", "LP-E1-D", "LP-E2-S", "LP-E2-D", "LP-E1-S", "LP-E3-D", "LP-E3-S", "LP-E4-D", "LP-E4-S", "LP-F1-D", "LP-F1-S", "LP-F2-D", "LP-F2-S", "LP-F3-D", "LP-F3-S", "LP-F4-D", "LP-F4-S", "LP-F5-D", "LP-F5-S", "LP-G2-D", "LP-G1-S", "LP-G1-D", "LP-G2-S", "LP-G3-D", "LP-G3-S", "LP-G4-D", "LP-G5-S", "LP-G5-D", "LP-G4-S", "SR-A1-D", "SR-A1-S", "SR-A2-D", "SR-A2-S", "SR-A3-D", "SR-A3-S", "SR-A4-D", "SR-A4-S", "SR-A5-D", "SR-A5-S", "SR-B1-D", "SR-B1-S", "SR-B2-D", "SR-B2-S", "SR-B22-D", "SR-B21-S", "SR-B21-D", "SR-B22-S", "SR-B24-D", "SR-B24-S", "SR-B3-D", "SR-B3-S", "SR-B4-D", "SR-B4-S", "SR-B5-D", "SR-B5-S", "SR-C1-D", "SR-C1-S", "SR-C2-D", "SR-C2-S", "SR-C22-D", "SR-C23-D", "SR-C23-S", "SR-C24-D", "SR-C24-S", "SR-C25-D", "SR-C25-S", "SR-C3-D", "SR-C3-S", "SR-C4-D", "SR-C4-S", "SR-C5-D", "SR-C5-S", "SR-D2-D", "SR-D1-S", "SR-D1-D", "SR-D2-S", "SR-D3-S", "WG-A0-D", "WG-A0-S", "WG-A1-D", "WG-A1-S", "WG-A2-D", "WG-A2-S", "WG-A3-D", "WG-A3-S", "WG-A4-D", "WG-A4-S", "WG-B1-D", "WG-B1-S", "WG-B2-D", "WG-B2-S", "WG-B3-D", "WG-B3-S", "WG-B4-D", "WG-B4-S", "WG-B5-D", "WG-B5-S", "WG-C1-D", "WG-C1-S", "WG-C2-D", "WG-C2-S", "WG-C3-D", "WG-C3-S", "WG-C4-D", "WG-C4-S", "WG-C5-D", "WG-C5-S", "WG-D1-D", "WG-D1-S", "WG-D2-D", "WG-D2-S", "WG-D3-D", "WG-D3-S", "WG-D4-D", "WG-D4-S", "WG-D5-D", "WG-D5-S", "WG-E1-D", "WG-E1-S", "WG-E2-D", "WG-E2-S", "WG-E3-D", "WG-E3-S", "WG-E4-D", "WG-E4-S", "WG-E5-D", "WG-E5-S", "WG-E6-D", "WG-E6-S", "WG-F1-D", "WG-F1-S", "WG-F2-D", "WG-F2-S", "WG-F3-D", "WG-F3-S", "WG-F4-D", "WG-F4-S", "WG-F5-D", "WG-F5-S", "WG-G1-D", "WG-G1-S", "WG-G2-D", "WG-G2-S", "WG-G3-D", "WG-G3-S", "WG-G4-D", "WG-G4-S", "WG-G5-D", "WG-G5-S", "WG-G6-D", "WG-G6-S", "AR-A2-D", "SR-C22-S"],
+  "metadata": [
+    {
+      "name": "Pole",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "18s"],
+      "ordered": false,
+      "levels": ["Antarctica", "Arctic"]
+    },
+    {
+      "name": "Glacier",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "18s"],
+      "ordered": false,
+      "levels": ["Argentinas", "Crown", "Las Palmas", "Sally Rocks", "White"]
+    },
+    {
+      "name": "Transect",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "18s"],
+      "ordered": false,
+      "levels": ["A", "B", "C", "D", "E", "F", "G", "SG"]
+    },
+    {
+      "name": "Depth",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "18s"],
+      "ordered": false,
+      "levels": ["deep", "surface"]
+    },
+    {
+      "name": "Age_years",
+      "type": "integer",
+      "n_missing": 0,
+      "tables": ["16s", "18s"]
+    },
+    {
+      "name": "pH",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "18s"]
+    },
+    {
+      "name": "Moisture_pct",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "18s"]
+    },
+    {
+      "name": "WHC_pct",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "18s"]
+    },
+    {
+      "name": "DOC_mg_kg",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "18s"]
+    },
+    {
+      "name": "TDN_mg_kg",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "18s"]
+    },
+    {
+      "name": "C_pct",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "18s"]
+    },
+    {
+      "name": "N_pct",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "18s"]
+    },
+    {
+      "name": "NH4_mg_kg",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "18s"]
+    },
+    {
+      "name": "NO3_mg_kg",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "18s"]
+    },
+    {
+      "name": "Copies_16S_g",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "18s"]
+    },
+    {
+      "name": "Copies_18S_g",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "18s"]
+    }
+  ],
+  "metadata_conflicts": []
+}

@@ -1,0 +1,51 @@
+.sample	Age	BMI	Body Site	Sex
+HMP01	22	20	Buccal mucosa	Female
+HMP02	24	23	Buccal mucosa	Male
+HMP03	28	26	Saliva	Male
+HMP04	25	23	Saliva	Male
+HMP05	27	24	Buccal mucosa	Female
+HMP06	32	25	Saliva	Male
+HMP07	26	22	Buccal mucosa	Male
+HMP08	27	26	Saliva	Female
+HMP09	33	32	Saliva	Male
+HMP10	22	20	Anterior nares	Female
+HMP11	24	23	Buccal mucosa	Female
+HMP12	35	26	Stool	Male
+HMP13	24	21	Buccal mucosa	Female
+HMP14	32	26	Buccal mucosa	Male
+HMP15	25	21	Anterior nares	Female
+HMP16	24	19	Anterior nares	Female
+HMP17	25	22	Buccal mucosa	Male
+HMP18	28	24	Saliva	Male
+HMP19	28	27	Stool	Female
+HMP20	27	22	Stool	Female
+HMP21	32	26	Stool	Male
+HMP22	29	24	Stool	Male
+HMP23	24	21	Stool	Female
+HMP24	24	23	Stool	Male
+HMP25	33	32	Anterior nares	Male
+HMP26	28	24	Buccal mucosa	Male
+HMP27	24	30	Saliva	Female
+HMP28	23	19	Saliva	Female
+HMP29	36	25	Saliva	Female
+HMP30	24	21	Saliva	Female
+HMP31	31	20	Anterior nares	Male
+HMP32	28	27	Anterior nares	Female
+HMP33	27	23	Buccal mucosa	Female
+HMP34	40	27	Anterior nares	Female
+HMP35	24	25	Stool	Female
+HMP36	24	29	Stool	Male
+HMP37	38	31	Mid vagina	Female
+HMP38	26	25	Mid vagina	Female
+HMP39	27	26	Stool	Female
+HMP40	35	26	Anterior nares	Male
+HMP41	25	21	Anterior nares	Male
+HMP42	34	19	Mid vagina	Female
+HMP43	24	30	Mid vagina	Female
+HMP44	38	19	Mid vagina	Female
+HMP45	26	26	Mid vagina	Female
+HMP46	27	19	Mid vagina	Female
+HMP47	26	24	Mid vagina	Female
+HMP48	24	29	Anterior nares	Male
+HMP49	21	22	Mid vagina	Female
+HMP50	31	20	Mid vagina	Female

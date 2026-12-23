@@ -1,0 +1,198 @@
+.sample	group	season	batch	lrti_history	age_months	sex	breastfeeding	immunization	home_type	tenure	household_size	rooms	occupant_density	years_in_home	roof_leak	mold	damp	smoking	cooking_fuel	pets
+A079	Case	Wet	1	No	5	Female	Exclusive	Incomplete	Mini Flat	Rented	4	2	75	5	In one or two spots	No	No	No	Clean	Yes
+A080	Case	Wet	1	No	2	Male	Exclusive	Incomplete	Mini Flat	Rented	4	3	32.142857139999997	4	Not at all	No	Yes	No	Clean	Yes
+A038	Case	Wet	1	No	9	Female	Exclusive	Incomplete	Mini Flat	Owned	4	3	32.142857139999997	4	In one or two spots	No	No	No	Clean	No
+A124	Case	Dry	1	Yes	36	Male	Not exclusive	Complete	Mini Flat	Rented	7	3	21.428571430000002	2	Not at all	No	No	Yes	Clean	No
+A045	Case	Wet	1	No	3	Male	Exclusive	Incomplete	A room apartment	Rented	7	4	30	5	Not at all	Yes	Yes	No	Clean	Yes
+A002	Case	Wet	1	No	12	Male	Not exclusive	Complete	Mini Flat	Rented	2	2	16.666666670000001	4	Extensively	No	No	No	Dirty	No
+A046	Case	Wet	1	No	9	Female	Not exclusive	Incomplete	Mini Flat	Rented	3	3	21.428571430000002	4	Not at all	No	No	No	Clean	Yes
+A117	Case	Wet	1	Yes	24	Female	Not exclusive	Complete	A room apartment	Rented	3	1	32.142857139999997	2	Not at all	No	No	No	Clean	No
+A050	Case	Wet	1	No	2	Male	Not exclusive	Incomplete	A room apartment	Rented	6	2	37.5	4	Not at all	No	No	No	Clean	Yes
+A067	Case	Wet	1	No	3	Female	Exclusive	Incomplete	An apartment building/flat	Rented	4	1	75	1	Not at all	No	No	No	Clean	Yes
+A094	Case	Dry	1	No	4	Male	Not exclusive	Complete	Mini Flat	Rented	2	3	45	2	Not at all	No	No	No	Clean	Yes
+A086	Case	Wet	1	No	5	Female	Exclusive	Incomplete	Bungalow	Rented	3	2	42.857142860000003	1	In one or two spots	Yes	No	No	Clean	Yes
+B092	Control	Dry	1	No	5	Male	Exclusive	Incomplete	Bungalow	Owned	2	3	37.5	18	Not at all	No	No	No	Clean	No
+B087	Control	Wet	1	No	9	Female	Exclusive	Complete	Mini Flat	Owned	3	4	66.666666669999998	12	Not at all	No	No	No	Clean	No
+B116	Control	Dry	1	No	4	Male	Exclusive	Incomplete	Mini Flat	Rented	7	4	21.428571430000002	4	In one or two spots	No	No	No	Dirty	No
+B119	Control	Dry	1	No	3	Male	Exclusive	Incomplete	A room apartment	Rented	5	4	45	8	Not at all	No	No	No	Dirty	No
+A073	Case	Wet	1	No	10	Male	Not exclusive	Complete	Mini Flat	Rented	5	2	37.5	8	Not at all	No	No	No	Clean	No
+A057	Case	Wet	1	No	7	Female	Not exclusive	Incomplete	Mini Flat	Rented	8	3	42.857142860000003	1	Not at all	No	No	No	Clean	Yes
+A075	Case	Dry	1	No	3	Male	Exclusive	Incomplete	A room apartment	Rented	4	1	25	2	Not at all	No	No	No	Clean	No
+A033	Case	Wet	1	No	12	Male	Not exclusive	Incomplete	A room apartment	Rented	4	2	18.75	2	In one or two spots	No	No	No	Clean	Yes
+A047	Case	Wet	1	No	4	Male	Exclusive	Incomplete	Mini Flat	Owned	6	3	40.909090910000003	14	In one or two spots	No	No	No	Clean	No
+A026	Case	Wet	1	No	4	Male	Exclusive	Incomplete	A room apartment	Owned	4	2	16.666666670000001	1	In one or two spots	No	No	No	Clean	No
+A118	Case	Wet	1	No	4	Male	None	Incomplete	A room apartment	Rented	3	2	50	8	Not at all	No	Yes	No	Clean	No
+A053	Case	Wet	1	No	2	Female	Exclusive	Incomplete	Mini Flat	Rented	4	3	60	4	Not at all	No	No	No	Clean	Yes
+A068	Case	Wet	1	No	1	Male	Exclusive	Incomplete	Mini Flat	Owned	10	4	25	8	In one or two spots	No	No	No	Clean	No
+A119	Case	Dry	1	No	7	Male	Not exclusive	Incomplete	A room apartment	Rented	3	2	25	2	In one or two spots	Yes	No	No	Clean	No
+A090	Case	Wet	1	No	3	Female	Exclusive	Incomplete	An apartment building/flat	Rented	3	2	37.5	2	In one or two spots	No	Yes	No	Clean	No
+A084	Case	Wet	1	No	2	Female	Exclusive	Incomplete	Mini Flat	Rented	5	2	42.857142860000003	8	Not at all	No	No	No	Dirty	Yes
+A012	Case	Wet	1	No	4	Female	Exclusive	Incomplete	A room apartment	Rented	2	2	15	5	Not at all	No	No	No	Dirty	Yes
+A034	Case	Wet	1	No	9	Male	Not exclusive	Complete	Mini Flat	Rented	6	3	25	2	Not at all	No	No	Yes	Clean	No
+A072	Case	Wet	1	No	2	Female	Exclusive	Incomplete	A room apartment	Rented	3	1	37.5	2	Not at all	Yes	Yes	No	Clean	Yes
+A087	Case	Wet	1	No	2	Female	Exclusive	Incomplete	Mini Flat	Owned	6	3	25	2	Not at all	No	No	No	Clean	No
+A069	Case	Wet	1	No	1	Male	Exclusive	Incomplete	Bungalow	Owned	10	4	25	8	In one or two spots	No	No	No	Clean	No
+A029	Case	Wet	1	Yes	24	Male	Not exclusive	Complete	Bungalow	Owned	8	5	18.75	9	Not at all	No	No	No	Dirty	Yes
+A091	Case	Wet	1	No	5	Male	Exclusive	Incomplete	An apartment building/flat	Rented	4	1	37.5	2	In one or two spots	No	No	No	Clean	Yes
+A120	Case	Dry	1	No	3	Male	Exclusive	Incomplete	A room apartment	Rented	4	1	28.125	4	Not at all	No	Yes	No	Clean	No
+A081	Case	Wet	1	No	3	Male	Exclusive	Incomplete	A room apartment	Rented	4	1	45	5	Not at all	No	No	No	Clean	Yes
+A020	Case	Wet	1	No	10	Male	Not exclusive	Incomplete	A room apartment	Owned	4	2	25	7	Not at all	No	Yes	No	Dirty	No
+A025	Case	Wet	1	No	4	Male	Exclusive	Incomplete	Mini Flat	Owned	5	3	25	3	Not at all	No	No	No	Clean	No
+A030	Case	Wet	1	No	3	Male	Exclusive	Incomplete	Mini Flat	Owned	10	4	15	1	Not at all	No	No	No	Dirty	No
+B037	Control	Wet	1	No	5	Male	Exclusive	Incomplete	Mini Flat	Owned	3	3	45	23	Not at all	No	No	Yes	Clean	No
+B035	Control	Wet	1	Yes	14	Male	Exclusive	Complete	A room apartment	Rented	4	2	21.428571430000002	6	Not at all	No	No	No	Dirty	No
+B038	Control	Dry	1	Yes	14	Male	Exclusive	Incomplete	Mini Flat	Owned	5	6	30	23	Not at all	No	No	No	Clean	Yes
+B039	Control	Dry	1	No	10	Male	Exclusive	Incomplete	Mini Flat	Owned	4	3	42.857142860000003	2	Not at all	No	No	No	Clean	No
+B040	Control	Dry	1	No	10	Male	Exclusive	Incomplete	A room apartment	Rented	4	2	28.125	6	Not at all	No	No	No	Clean	No
+B044	Control	Wet	1	No	12	Male	Not exclusive	Incomplete	Mini Flat	Rented	3	3	40	3	Not at all	No	No	No	Dirty	Yes
+B047	Control	Wet	1	No	6	Female	Exclusive	Incomplete	A room apartment	Rented	2	6	37.5	3	Not at all	No	No	No	Dirty	No
+B034	Control	Wet	1	No	5	Male	Not exclusive	Incomplete	Mini Flat	Rented	4	3	32.142857139999997	2	Not at all	No	No	No	Clean	No
+B048	Control	Wet	1	No	2	Male	Exclusive	Incomplete	Mini Flat	Rented	5	5	60	2	Not at all	No	No	Yes	Clean	No
+B053	Control	Wet	1	No	10	Male	Exclusive	Incomplete	Mini Flat	Rented	3	4	32.142857139999997	5	Not at all	No	No	No	Clean	No
+B113	Control	Dry	1	No	2	Female	Exclusive	Incomplete	A room apartment	Rented	4	2	56.25	4	Not at all	No	No	No	Clean	No
+B068	Control	Dry	1	No	4	Male	Exclusive	Incomplete	A room apartment	Owned	2	8	37.5	8	Not at all	No	No	No	Clean	No
+B054	Control	Wet	1	No	6	Female	Exclusive	Incomplete	Bungalow	Rented	5	8	80	5	Not at all	No	No	No	Clean	No
+B055	Control	Wet	1	No	4	Female	Not exclusive	Incomplete	An apartment building/flat	Rented	6	6	37.5	10	Not at all	No	No	No	Dirty	No
+B134	Control	Wet	1	No	2	Male	Not exclusive	Incomplete	An apartment building/flat	Rented	6	3	66.666666669999998	18	Not at all	No	No	No	Clean	Yes
+B081B	Control	Wet	1	No	1	Male	Exclusive	Incomplete	Bungalow	Rented	4	3	37.5	6	Not at all	No	No	No	Clean	Yes
+B046	Control	Wet	1	No	6	Male	Exclusive	Incomplete	A room apartment	Rented	2	6	25	3	Not at all	No	No	No	Clean	No
+B043	Control	Wet	1	No	2	Male	Exclusive	Incomplete	Mini Flat	Owned	6	5	37.5	5	Not at all	No	No	No	Clean	No
+B098	Control	Dry	1	No	1	Female	Not exclusive	Complete	A room apartment	Owned	3	5	42.857142860000003	20	In one or two spots	No	No	No	Clean	No
+B090	Control	Wet	1	No	6	Male	Not exclusive	Incomplete	Mini Flat	Owned	7	4	42.857142860000003	15	Not at all	No	No	Yes	Clean	No
+B041	Control	Dry	1	Yes	15	Female	Exclusive	Incomplete	Bungalow	Owned	4	2	37.5	6	Not at all	No	No	No	Clean	No
+B122	Control	Dry	1	No	1	Male	Exclusive	Incomplete	A room apartment	Rented	5	2	30	8	Not at all	No	No	No	Clean	No
+B070	Control	Dry	1	No	9	Male	Exclusive	Incomplete	Mini Flat	Owned	7	5	21.428571430000002	35	Not at all	No	No	No	Clean	No
+B086	Control	Wet	1	No	3	Male	Exclusive	Incomplete	Mini Flat	Owned	5	5	80	24	Not at all	No	No	No	Clean	No
+B062	Control	Dry	1	No	10	Male	Exclusive	Complete	A room apartment	Rented	5	6	30	4	Not at all	No	No	No	Clean	No
+B084	Control	Dry	2	No	1	Female	Exclusive	Incomplete	Mini Flat	Owned	3	3	50	23	Not at all	No	No	No	Clean	No
+A129	Case	Dry	1	No	2	Female	Exclusive	Incomplete	A room apartment	Owned	4	2	18.75	1	Not at all	No	No	No	Clean	No
+A128	Case	Dry	1	Yes	36	Male	Not exclusive	Complete	A room apartment	Owned	7	3	21.428571430000002	7	Not at all	No	No	No	Clean	No
+A134	Case	Dry	1	No	1	Male	None	Incomplete	A room apartment	Rented	5	3	25	3	Not at all	No	No	No	Clean	No
+A054	Case	Wet	1	No	2	Female	Exclusive	Incomplete	Bungalow	Rented	4	3	50	4	Not at all	No	No	No	Clean	Yes
+A130	Case	Dry	1	No	2	Male	Exclusive	Complete	Mini Flat	Owned	8	6	25	1	Not at all	No	No	No	Clean	No
+A125	Case	Dry	1	Yes	29	Male	Not exclusive	Complete	Bungalow	Rented	6	2	21.428571430000002	3	Not at all	No	No	No	Clean	No
+A123	Case	Dry	1	Yes	36	Female	Not exclusive	Complete	Mini Flat	Rented	3	3	37.5	2	In one or two spots	No	No	Yes	Clean	No
+A131	Case	Wet	1	No	4	Male	Exclusive	Incomplete	A room apartment	Rented	5	2	50	4	Not at all	No	No	No	Clean	Yes
+A070	Case	Wet	1	No	1	Male	Exclusive	Incomplete	Mini Flat	Rented	5	3	32.142857139999997	6	In one or two spots	No	Yes	No	Dirty	Yes
+A049	Case	Wet	1	No	6	Male	Not exclusive	Incomplete	Mini Flat	Owned	7	3	21.428571430000002	7	Not at all	No	No	No	Clean	No
+B130	Control	Dry	1	No	2	Male	Exclusive	Incomplete	Bungalow	Rented	3	6	50	4	Not at all	No	No	No	Dirty	No
+B126	Control	Dry	1	No	2	Male	Exclusive	Incomplete	Bungalow	Rented	4	2	37.5	6	Not at all	No	No	No	Clean	No
+B127	Control	Dry	1	No	2	Male	Exclusive	Incomplete	A room apartment	Owned	4	2	56.25	6	Not at all	No	No	No	Clean	No
+B129	Control	Dry	1	No	3	Male	Exclusive	Incomplete	Mini Flat	Rented	4	3	56.25	6	Not at all	No	No	No	Clean	No
+B133	Control	Dry	1	No	6	Male	Exclusive	Incomplete	An apartment building/flat	Rented	6	3	50	18	Not at all	No	No	No	Clean	No
+B128	Control	Dry	1	No	5	Female	Exclusive	Incomplete	A room apartment	Rented	2	1	21.428571430000002	4	Not at all	No	No	No	Clean	No
+B131	Control	Dry	1	No	6	Female	Exclusive	Incomplete	Mini Flat	Owned	5	4	37.5	4	Not at all	No	No	No	Clean	Yes
+B001	Control	Dry	1	No	4	Female	Exclusive	Incomplete	Mini Flat	Owned	4	2	25	5	Not at all	No	No	No	Clean	Yes
+B031	Control	Wet	1	No	1	Male	Exclusive	Incomplete	An apartment building/flat	Owned	9	4	45	12	In one or two spots	No	No	No	Clean	No
+B033	Control	Wet	1	No	6	Female	Exclusive	Incomplete	Mini Flat	Rented	3	7	42.857142860000003	24	Not at all	No	No	No	Clean	No
+B032	Control	Wet	1	No	6	Female	Exclusive	Incomplete	Mini Flat	Owned	4	4	56.25	3	Not at all	No	No	No	Clean	No
+A041	Case	Wet	1	No	4	Male	Exclusive	Incomplete	A room apartment	Rented	3	2	25	3	In one or two spots	No	Yes	No	Clean	No
+A092	Case	Dry	1	No	2	Male	Not exclusive	Complete	Mini Flat	Rented	5	3	21.428571430000002	1	Not at all	No	Yes	No	Clean	No
+A103	Case	Wet	1	No	9	Female	Exclusive	Incomplete	Mini Flat	Rented	3	4	37.5	1	Not at all	No	No	No	Clean	No
+A093	Case	Dry	1	Yes	24	Male	Exclusive	Incomplete	A room apartment	Rented	3	3	25	2	In one or two spots	No	No	No	Clean	No
+A115	Case	Dry	1	No	4	Male	Not exclusive	Incomplete	Mini Flat	Owned	4	2	18.75	2	In one or two spots	No	No	Yes	Clean	Yes
+A088	Case	Wet	1	No	2	Female	Exclusive	Incomplete	Mini Flat	Rented	9	5	25	23	Not at all	No	Yes	No	Clean	No
+A071	Case	Wet	1	Yes	23	Male	Exclusive	Incomplete	A room apartment	Rented	2	1	25	3	Not at all	No	No	No	Clean	No
+A008	Case	Wet	1	No	4	Male	Exclusive	Incomplete	A room apartment	Rented	2	1	13.636363640000001	1	Not at all	No	No	No	Dirty	No
+A116	Case	Dry	1	Yes	36	Male	Not exclusive	Complete	A room apartment	Rented	4	2	18.75	4	Not at all	No	No	No	Clean	No
+A001	Case	Wet	1	No	2	Male	Exclusive	Incomplete	Mini Flat	Rented	3	4	30	2	Not at all	Yes	Yes	No	Clean	No
+B072	Control	Wet	1	No	3	Male	Not exclusive	Incomplete	A room apartment	Rented	5	4	57.142857139999997	4	Not at all	No	No	No	Clean	No
+B081	Control	Wet	1	No	1	Male	Exclusive	Incomplete	Bungalow	Rented	4	3	37.5	6	Not at all	No	No	No	Clean	Yes
+B025	Control	Wet	1	No	1	Male	Exclusive	Incomplete	Mini Flat	Rented	3	7	42.857142860000003	24	Not at all	No	No	No	Clean	Yes
+B028	Control	Wet	1	No	2	Female	Exclusive	Incomplete	Mini Flat	Rented	4	3	37.5	2	Not at all	No	No	No	Clean	No
+B008	Control	Dry	1	Yes	24	Female	Exclusive	Incomplete	Mini Flat	Rented	4	3	18.75	6	Not at all	No	No	No	Clean	No
+A052	Case	Wet	1	No	6	Female	Not exclusive	Incomplete	Mini Flat	Rented	4	3	50	4	Not at all	No	No	No	Clean	Yes
+A051	Case	Wet	1	No	5	Male	Not exclusive	Incomplete	Bungalow	Rented	2	1	20.454545450000001	1	Not at all	No	No	No	Dirty	Yes
+A062	Case	Wet	1	No	2	Male	Exclusive	Incomplete	Mini Flat	Rented	10	3	42.857142860000003	3	In one or two spots	Yes	Yes	No	Dirty	Yes
+A042	Case	Wet	1	No	1	Male	Exclusive	Incomplete	Mini Flat	Owned	6	3	18.75	1	Not at all	No	No	Yes	Dirty	Yes
+A040	Case	Wet	1	No	1	Male	Exclusive	Incomplete	Mini Flat	Owned	10	4	15	1	Not at all	No	No	No	Clean	No
+A037	Case	Wet	1	No	9	Male	Not exclusive	Incomplete	A room apartment	Rented	4	2	21.428571430000002	2	In one or two spots	Yes	Yes	No	Clean	No
+A039	Case	Wet	1	Yes	24	Male	Not exclusive	Incomplete	Mini Flat	Owned	6	5	21.428571430000002	9	Not at all	No	No	No	Clean	No
+A048	Case	Wet	1	No	2	Male	Exclusive	Incomplete	Mini Flat	Rented	4	3	25	5	In one or two spots	Yes	Yes	No	Clean	Yes
+A061	Case	Wet	1	No	4	Female	Exclusive	Incomplete	A room apartment	Rented	6	2	37.5	8	Not at all	No	No	Yes	Clean	No
+A027	Case	Wet	1	Yes	13	Male	Not exclusive	Complete	Mini Flat	Rented	5	2	22.5	9	Not at all	No	No	No	Clean	No
+A126	Case	Dry	1	No	2	Male	Exclusive	Incomplete	A room apartment	Rented	5	2	18.75	4	Not at all	No	No	No	Clean	No
+B056	Control	Wet	2	No	6	Female	Exclusive	Incomplete	An apartment building/flat	Rented	4	6	42.857142860000003	4	Not at all	No	No	No	Clean	No
+B057	Control	Wet	2	Yes	24	Male	Not exclusive	Incomplete	Bungalow	Rented	3	3	25	3	Not at all	No	No	No	Clean	Yes
+B061	Control	Wet	2	No	14	Male	Exclusive	Complete	Bungalow	Rented	2	2	37.5	2	Not at all	No	No	No	Clean	No
+B069	Control	Wet	2	No	13	Male	Exclusive	Incomplete	A room apartment	Owned	5	1	42.857142860000003	2	Not at all	No	No	Yes	Clean	No
+B088	Control	Dry	2	No	4	Male	Exclusive	Incomplete	Mini Flat	Owned	2	3	60	11	Not at all	No	No	No	Clean	No
+B102	Control	Wet	2	No	4	Female	Exclusive	Incomplete	A room apartment	Rented	4	2	56.25	4	Not at all	No	No	No	Clean	No
+B104	Control	Wet	2	No	10	Male	Not exclusive	Incomplete	Mini Flat	Rented	3	3	75	9	Not at all	No	No	No	Clean	Yes
+B114	Control	Dry	2	No	1	Male	Exclusive	Incomplete	Mini Flat	Rented	3	3	37.5	9	Not at all	No	No	No	Clean	No
+B107	Control	Wet	2	No	6	Female	Exclusive	Incomplete	Mini Flat	Rented	3	3	64.285714290000001	9	Not at all	No	No	No	Clean	Yes
+B125	Control	Dry	2	No	1	Male	Exclusive	Incomplete	Mini Flat	Owned	6	3	37.5	10	Not at all	No	No	No	Clean	No
+B042	Control	Dry	2	No	10	Male	Not exclusive	Incomplete	An apartment building/flat	Rented	2	1	37.5	4	Not at all	No	No	No	Clean	No
+B049	Control	Wet	2	Yes	24	Male	Exclusive	Incomplete	Mini Flat	Rented	5	3	66.666666669999998	3	Not at all	No	No	No	Clean	No
+B045	Control	Wet	2	No	6	Female	Exclusive	Incomplete	A room apartment	Rented	2	6	32.142857139999997	3	Not at all	No	No	No	Clean	No
+B071	Control	Dry	2	Yes	24	Male	Exclusive	Incomplete	An apartment building/flat	Rented	3	2	50	6	Not at all	No	No	No	Clean	No
+B082	Control	Wet	2	No	4	Male	Exclusive	Incomplete	Bungalow	Rented	5	1	60	1	Not at all	No	No	No	Clean	No
+B075	Control	Wet	2	No	12	Male	Exclusive	Complete	A room apartment	Rented	3	2	37.5	2	Not at all	No	No	No	Clean	No
+B002	Control	Wet	1	No	2	Male	Exclusive	Incomplete	Mini Flat	Owned	6	3	25	18	Not at all	No	No	No	Clean	No
+A105	Case	Wet	2	Yes	14	Male	Exclusive	Incomplete	Mini Flat	Rented	6	3	57.142857139999997	2	In one or two spots	No	No	No	Clean	Yes
+A110	Case	Dry	2	No	2	Female	Exclusive	Incomplete	Mini Flat	Owned	6	2	25	2	Not at all	No	No	Yes	Clean	No
+A111	Case	Wet	2	No	5	Female	Exclusive	Incomplete	A room apartment	Rented	5	2	28.125	3	In one or two spots	Yes	Yes	No	Clean	Yes
+A122	Case	Dry	2	No	4	Female	Exclusive	Incomplete	A room apartment	Rented	3	2	18.75	1	In one or two spots	No	No	No	Clean	Yes
+A113	Case	Dry	2	No	2	Male	Exclusive	Incomplete	An apartment building/flat	Owned	3	2	37.5	2	In one or two spots	No	No	No	Dirty	No
+A055	Case	Wet	2	No	3	Female	Exclusive	Incomplete	Mini Flat	Rented	6	3	50	1	Not at all	No	No	No	Clean	Yes
+A109	Case	Wet	2	No	10	Male	Exclusive	Incomplete	Mini Flat	Rented	4	3	57.142857139999997	3	In one or two spots	No	Yes	No	Clean	Yes
+A112	Case	Dry	2	No	4	Female	Exclusive	Incomplete	A room apartment	Owned	6	1	21.428571430000002	1	In one or two spots	No	No	No	Dirty	No
+A059	Case	Wet	2	No	2	Male	Exclusive	Incomplete	Mini Flat	Owned	4	3	50	1	Not at all	No	No	Yes	Clean	No
+A099	Case	Dry	2	No	6	Female	Exclusive	Complete	An apartment building/flat	Rented	3	2	30	2	In one or two spots	No	No	No	Clean	No
+A096	Case	Dry	2	No	2	Male	Exclusive	Incomplete	A room apartment	Rented	4	2	25	3	Not at all	No	No	No	Clean	No
+A102	Case	Dry	2	Yes	4	Female	Exclusive	Incomplete	Mini Flat	Owned	3	2	18.75	4	Extensively	No	No	No	Dirty	Yes
+A098	Case	Dry	2	No	4	Female	Exclusive	Incomplete	Mini Flat	Rented	4	3	21.428571430000002	5	Not at all	No	No	No	Clean	No
+A101	Case	Dry	2	Yes	14	Male	Not exclusive	Incomplete	A room apartment	Owned	3	2	28.125	3	Not at all	No	No	No	Clean	No
+A114	Case	Wet	2	No	5	Female	Exclusive	Incomplete	A room apartment	Rented	11	6	27.272727270000001	1	Not at all	No	No	No	Clean	No
+A107	Case	Wet	2	No	10	Male	Exclusive	Incomplete	A room apartment	Rented	4	1	50	4	Not at all	No	No	No	Clean	Yes
+A108	Case	Wet	2	Yes	15	Female	Exclusive	Incomplete	A room apartment	Rented	3	5	37.5	5	In one or two spots	No	No	No	Clean	No
+A100	Case	Dry	2	Yes	24	Male	Exclusive	Incomplete	An apartment building/flat	Rented	2	1	37.5	2	In one or two spots	No	No	No	Clean	Yes
+A104	Case	Wet	2	No	5	Female	Exclusive	Incomplete	A room apartment	Rented	6	1	37.5	1	In one or two spots	Yes	No	Yes	Clean	No
+A043	Case	Wet	2	No	1	Female	Not exclusive	Incomplete	Mini Flat	Rented	3	3	50	1	In one or two spots	No	Yes	No	Clean	No
+A085	Case	Wet	2	No	1	Male	Exclusive	Incomplete	A room apartment	Rented	4	2	28.125	3	Extensively	Yes	Yes	Yes	Dirty	Yes
+A063	Case	Wet	2	No	3	Male	Exclusive	Incomplete	Bungalow	Owned	6	3	30	2	Not at all	No	No	No	Clean	No
+A127	Case	Wet	2	No	1	Female	Exclusive	Incomplete	Mini Flat	Rented	4	3	32.142857139999997	2	In one or two spots	No	Yes	No	Dirty	Yes
+A031	Case	Wet	2	No	5	Male	Exclusive	Incomplete	Mini Flat	Rented	8	3	50	10	Not at all	No	No	No	Dirty	No
+A035	Case	Wet	2	Yes	24	Male	Exclusive	Complete	A room apartment	Rented	2	1	21.428571430000002	1	Not at all	No	No	No	Dirty	No
+A032	Case	Wet	2	No	4	Male	Exclusive	Incomplete	Bungalow	Rented	3	3	36.363636360000001	1	Not at all	No	No	No	Clean	No
+A121	Case	Dry	2	No	1	Male	Exclusive	Incomplete	Mini Flat	Rented	7	3	21.428571430000002	1	In one or two spots	No	No	No	Clean	Yes
+A056	Case	Wet	2	No	3	Female	Exclusive	Incomplete	Mini Flat	Rented	6	3	57.142857139999997	1	Not at all	No	No	No	Clean	Yes
+A044	Case	Wet	2	No	12	Female	Exclusive	Incomplete	Mini Flat	Rented	6	3	66.666666669999998	1	In one or two spots	No	Yes	No	Clean	No
+A028	Case	Wet	2	No	9	Male	Not exclusive	Incomplete	Mini Flat	Owned	6	3	21.428571430000002	2	In one or two spots	No	No	No	Clean	No
+A060	Case	Dry	2	No	4	Female	Exclusive	Complete	Mini Flat	Owned	6	3	25	3	Not at all	No	No	No	Clean	No
+B117	Control	Dry	2	No	7	Male	Exclusive	Incomplete	Mini Flat	Owned	6	4	37.5	7	In one or two spots	No	Yes	No	Clean	No
+B112	Control	Dry	2	No	12	Male	Exclusive	Complete	Mini Flat	Owned	4	3	56.25	10	Not at all	No	No	No	Dirty	No
+B079	Control	Wet	2	No	9	Male	Exclusive	Complete	Mini Flat	Owned	2	5	56.25	5	Not at all	No	No	No	Clean	No
+B020	Control	Wet	2	No	3	Male	Exclusive	Incomplete	A room apartment	Owned	4	6	32.142857139999997	4	Not at all	No	No	No	Clean	No
+B026	Control	Wet	2	No	5	Female	Exclusive	Incomplete	Mini Flat	Rented	6	3	37.5	18	Not at all	No	No	No	Clean	No
+B124	Control	Dry	2	No	2	Male	Exclusive	Incomplete	An apartment building/flat	Rented	5	2	60	8	Not at all	Yes	No	No	Clean	No
+B027	Control	Wet	2	No	1	Male	Exclusive	Incomplete	Bungalow	Rented	10	6	30	23	Not at all	No	No	No	Clean	Yes
+B012	Control	Dry	1	No	30	Male	Not exclusive	Complete	Mini Flat	Rented	2	2	30	20	Not at all	No	No	No	Clean	No
+B132	Control	Dry	2	No	12	Male	Exclusive	Complete	Mini Flat	Owned	4	3	56.25	10	Not at all	No	No	No	Dirty	No
+B030	Control	Wet	2	No	2	Female	Not exclusive	Incomplete	An apartment building/flat	Owned	2	3	50	8	Not at all	No	No	No	Clean	No
+B029	Control	Dry	2	No	2	Female	Exclusive	Incomplete	Mini Flat	Owned	3	3	45	23	Not at all	No	No	No	Clean	No
+B080	Control	Wet	2	No	9	Female	Exclusive	Complete	A room apartment	Owned	3	2	50	5	Not at all	No	No	No	Clean	Yes
+B073	Control	Wet	2	No	5	Male	Not exclusive	Incomplete	Mini Flat	Owned	4	3	37.5	18	Not at all	No	No	No	Clean	Yes
+B109	Control	Wet	1	No	1	Male	Exclusive	Incomplete	Mini Flat	Rented	3	3	66.666666669999998	9	Not at all	No	No	No	Clean	No
+B083	Control	Dry	2	No	1	Male	Exclusive	Incomplete	Mini Flat	Rented	2	4	37.5	3	Not at all	No	No	No	Clean	No
+B101	Control	Wet	2	No	4	Female	Exclusive	Incomplete	A room apartment	Rented	5	2	60	23	Not at all	No	No	No	Clean	Yes
+B091	Control	Wet	2	No	2	Male	Exclusive	Incomplete	Mini Flat	Owned	8	5	28.125	24	Not at all	No	No	Yes	Clean	No
+B100	Control	Dry	2	No	2	Male	Exclusive	Incomplete	Mini Flat	Owned	2	5	75	10	Not at all	No	No	No	Clean	No
+B123	Control	Dry	2	No	4	Male	Exclusive	Incomplete	A room apartment	Owned	4	3	37.5	10	Not at all	No	No	No	Clean	No
+B118	Control	Dry	2	No	12	Female	Exclusive	Complete	An apartment building/flat	Rented	4	2	37.5	2	Not at all	No	No	No	Clean	No
+B120	Control	Dry	2	No	1	Male	Exclusive	Incomplete	An apartment building/flat	Rented	2	2	30	8	Not at all	No	No	No	Clean	No
+B067	Control	Wet	2	No	4	Male	Exclusive	Incomplete	An apartment building/flat	Rented	5	8	30	2	Not at all	No	No	No	Dirty	Yes
+B099	Control	Dry	2	No	1	Female	Exclusive	Incomplete	Mini Flat	Owned	3	5	50	20	In one or two spots	No	No	No	Clean	Yes
+B060	Control	Wet	2	No	5	Female	Exclusive	Incomplete	A room apartment	Rented	4	1	50	2	Not at all	No	No	No	Clean	Yes
+B052	Control	Wet	2	No	2	Male	Exclusive	Incomplete	Mini Flat	Rented	4	3	56.25	6	Not at all	No	No	No	Clean	No
+B110	Control	Wet	2	No	2	Female	Exclusive	Incomplete	Mini Flat	Owned	6	4	50	12	In one or two spots	No	No	No	Clean	No
+B093	Control	Wet	2	Yes	27	Female	Not exclusive	Complete	Mini Flat	Owned	5	5	45	20	In one or two spots	No	No	No	Clean	No
+B096	Control	Wet	2	No	3	Female	Exclusive	Incomplete	Bungalow	Owned	3	5	50	20	In one or two spots	No	No	No	Clean	No
+B063	Control	Dry	2	No	10	Male	Exclusive	Complete	A room apartment	Rented	3	2	37.5	5	Not at all	No	No	No	Clean	Yes
+B103	Control	Wet	2	No	3	Male	Exclusive	Incomplete	Mini Flat	Rented	3	3	60	9	Not at all	Yes	No	No	Clean	No
+B094	Control	Wet	2	No	2	Female	Exclusive	Incomplete	Mini Flat	Owned	3	5	75	20	In one or two spots	No	No	No	Clean	No
+B105	Control	Wet	2	No	7	Female	Exclusive	Incomplete	Bungalow	Rented	3	3	50	9	Not at all	No	No	No	Clean	No
+B085	Control	Dry	2	No	12	Female	Not exclusive	Complete	A room apartment	Owned	2	3	21.428571430000002	23	Not at all	No	Yes	No	Clean	Yes
+B108	Control	Wet	2	No	3	Female	Exclusive	Incomplete	A room apartment	Owned	6	3	50	20	Not at all	No	No	No	Clean	No
+B059	Control	Wet	2	No	4	Female	Exclusive	Incomplete	An apartment building/flat	Rented	2	6	75	4	Not at all	No	No	No	Clean	No
+B050	Control	Wet	2	No	4	Male	Exclusive	Incomplete	An apartment building/flat	Rented	5	8	60	4	Not at all	No	No	No	Clean	No

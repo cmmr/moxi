@@ -1,0 +1,89 @@
+{
+  "study": "hmp50",
+  "tables": [
+    {
+      "name": "16s",
+      "source_file": "hmp50.biom",
+      "source_md5": "99ad8516b83fc94daaf61660dca82bbc",
+      "n_samples": 50,
+      "n_features": 490,
+      "nnz": 2487,
+      "explicit_zeros": 0,
+      "counts_whole": true,
+      "counts_max": 16032,
+      "taxonomy_ranks": ["Kingdom", "Phylum", "Class", "Order", "Family", "Genus"],
+      "has_tree": true,
+      "has_sequences": true,
+      "attributes": {
+        "creation-date": "2023-09-22T00:39:26Z",
+        "format-url": "http://biom-format.org",
+        "format-version": [2, 1, 0],
+        "generated-by": "rbiom 4.0.0",
+        "id": "Human Microbiome Project - 50 Sample Demo",
+        "nnz": 2487,
+        "shape": [490, 50],
+        "type": "OTU table",
+        "comment": "16S rRNA gene amplicons of 50 oral, nasal, vaginal and fecal samples from healthy volunteers of the Human Microbiome Project, with a phylogenetic tree: a small example to explore.\n\n- **Publication:** The Human Microbiome Project Consortium (2012). Structure, function and diversity of the healthy human microbiome. *Nature* 486, 207-214. [doi:10.1038/nature11234](https://doi.org/10.1038/nature11234)\n- **Data:** the [Human Microbiome Project](https://hmpdacc.org), as rbiom's example dataset `hmp50`."
+      },
+      "metadata": [
+        {
+          "name": "Age",
+          "column": "Age",
+          "hdf5_type": "uint8"
+        },
+        {
+          "name": "BMI",
+          "column": "BMI",
+          "hdf5_type": "uint8"
+        },
+        {
+          "name": "Body Site",
+          "column": "Body Site",
+          "hdf5_type": "utf8[14]",
+          "ordered": false,
+          "levels": ["Anterior nares", "Buccal mucosa", "Mid vagina", "Saliva", "Stool"]
+        },
+        {
+          "name": "Sex",
+          "column": "Sex",
+          "hdf5_type": "utf8[6]",
+          "ordered": false,
+          "levels": ["Female", "Male"]
+        }
+      ]
+    }
+  ],
+  "n_samples": 50,
+  "samples": ["HMP01", "HMP02", "HMP03", "HMP04", "HMP05", "HMP06", "HMP07", "HMP08", "HMP09", "HMP10", "HMP11", "HMP12", "HMP13", "HMP14", "HMP15", "HMP16", "HMP17", "HMP18", "HMP19", "HMP20", "HMP21", "HMP22", "HMP23", "HMP24", "HMP25", "HMP26", "HMP27", "HMP28", "HMP29", "HMP30", "HMP31", "HMP32", "HMP33", "HMP34", "HMP35", "HMP36", "HMP37", "HMP38", "HMP39", "HMP40", "HMP41", "HMP42", "HMP43", "HMP44", "HMP45", "HMP46", "HMP47", "HMP48", "HMP49", "HMP50"],
+  "metadata": [
+    {
+      "name": "Age",
+      "type": "integer",
+      "n_missing": 0,
+      "tables": ["16s"]
+    },
+    {
+      "name": "BMI",
+      "type": "integer",
+      "n_missing": 0,
+      "tables": ["16s"]
+    },
+    {
+      "name": "Body Site",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s"],
+      "ordered": false,
+      "levels": ["Anterior nares", "Buccal mucosa", "Mid vagina", "Saliva", "Stool"]
+    },
+    {
+      "name": "Sex",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s"],
+      "ordered": false,
+      "levels": ["Female", "Male"]
+    }
+  ],
+  "metadata_conflicts": []
+}

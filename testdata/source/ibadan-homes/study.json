@@ -1,0 +1,474 @@
+{
+  "study": "ibadan-homes",
+  "tables": [
+    {
+      "name": "16s",
+      "source_file": "ibadan-homes-16s.biom",
+      "source_md5": "5edb98fcf857da7be525bda522d41ddf",
+      "n_samples": 197,
+      "n_features": 16659,
+      "nnz": 376387,
+      "explicit_zeros": 0,
+      "counts_whole": true,
+      "counts_max": 35915,
+      "taxonomy_ranks": ["Kingdom", "Phylum", "Class", "Order", "Family", "Genus", "Species"],
+      "has_tree": false,
+      "has_sequences": false,
+      "attributes": {
+        "creation-date": "2026-12-18T19:20:58Z",
+        "format-url": "http://biom-format.org",
+        "format-version": [2, 1, 0],
+        "generated-by": "rbiom 4.0.0",
+        "id": "Bacteria in settled airborne dust of homes and childhood respiratory infections",
+        "nnz": 376387,
+        "shape": [16659, 197],
+        "type": "OTU table",
+        "comment": "Bacterial 16S rRNA gene (V5-V6) amplicon sequence variants of settled airborne dust, collected for 14 days with electrostatic dustfall collectors in the homes of children under five in Ibadan, Nigeria, in 2019 and 2020. `group` is the case-control design: the child had been treated for a lower respiratory tract infection (Case) or not (Control). With the season of sampling (`season`: Dry, Wet), the sequencing `batch`, the child's age, sex, breastfeeding and immunization, and the home's type, crowding, dampness, mold, smoking, cooking fuel and pets. To keep the file small, the bacterial table keeps the ASVs found in five homes or more: 16,659 of 107,487 ASVs, with 92% of the reads. The other community of the same homes is the public project `ibadan-homes-its`.\n\n- **Publication:** Fakunle AG, Jafta N, Bossers A, Wouters IM, van Kersen W, Naidoo RN, Smit LAM (2023). Childhood lower respiratory tract infections linked to residential airborne bacterial and fungal microbiota. *Environmental Research* 231, 116063. [doi:10.1016/j.envres.2023.116063](https://doi.org/10.1016/j.envres.2023.116063)\n- **Data:** the authors' phyloseq objects (ASV table, taxonomy and metadata), from Zenodo [doi:10.5281/zenodo.7599214](https://doi.org/10.5281/zenodo.7599214), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).\n- **Raw reads:** NCBI SRA BioProject [PRJNA930885](https://www.ncbi.nlm.nih.gov/bioproject/PRJNA930885)."
+      },
+      "metadata": [
+        {
+          "name": "group",
+          "column": "group",
+          "hdf5_type": "utf8[7]",
+          "ordered": false,
+          "levels": ["Case", "Control"]
+        },
+        {
+          "name": "season",
+          "column": "season",
+          "hdf5_type": "utf8[3]",
+          "ordered": false,
+          "levels": ["Dry", "Wet"]
+        },
+        {
+          "name": "batch",
+          "column": "batch",
+          "hdf5_type": "utf8[1]",
+          "ordered": false,
+          "levels": ["1", "2"]
+        },
+        {
+          "name": "lrti_history",
+          "column": "lrti_history",
+          "hdf5_type": "utf8[3]",
+          "ordered": false,
+          "levels": ["No", "Yes"]
+        },
+        {
+          "name": "age_months",
+          "column": "age_months",
+          "hdf5_type": "uint8"
+        },
+        {
+          "name": "sex",
+          "column": "sex",
+          "hdf5_type": "utf8[6]",
+          "ordered": false,
+          "levels": ["Female", "Male"]
+        },
+        {
+          "name": "breastfeeding",
+          "column": "breastfeeding",
+          "hdf5_type": "utf8[13]",
+          "ordered": false,
+          "levels": ["Exclusive", "None", "Not exclusive"]
+        },
+        {
+          "name": "immunization",
+          "column": "immunization",
+          "hdf5_type": "utf8[10]",
+          "ordered": false,
+          "levels": ["Complete", "Incomplete"]
+        },
+        {
+          "name": "home_type",
+          "column": "home_type",
+          "hdf5_type": "utf8[26]",
+          "ordered": false,
+          "levels": ["A room apartment", "An apartment building/flat", "Bungalow", "Mini Flat"]
+        },
+        {
+          "name": "tenure",
+          "column": "tenure",
+          "hdf5_type": "utf8[6]",
+          "ordered": false,
+          "levels": ["Owned", "Rented"]
+        },
+        {
+          "name": "household_size",
+          "column": "household_size",
+          "hdf5_type": "uint8"
+        },
+        {
+          "name": "rooms",
+          "column": "rooms",
+          "hdf5_type": "uint8"
+        },
+        {
+          "name": "occupant_density",
+          "column": "occupant_density",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "years_in_home",
+          "column": "years_in_home",
+          "hdf5_type": "uint8"
+        },
+        {
+          "name": "roof_leak",
+          "column": "roof_leak",
+          "hdf5_type": "utf8[19]",
+          "ordered": false,
+          "levels": ["Extensively", "In one or two spots", "Not at all"]
+        },
+        {
+          "name": "mold",
+          "column": "mold",
+          "hdf5_type": "utf8[3]",
+          "ordered": false,
+          "levels": ["No", "Yes"]
+        },
+        {
+          "name": "damp",
+          "column": "damp",
+          "hdf5_type": "utf8[3]",
+          "ordered": false,
+          "levels": ["No", "Yes"]
+        },
+        {
+          "name": "smoking",
+          "column": "smoking",
+          "hdf5_type": "utf8[3]",
+          "ordered": false,
+          "levels": ["No", "Yes"]
+        },
+        {
+          "name": "cooking_fuel",
+          "column": "cooking_fuel",
+          "hdf5_type": "utf8[5]",
+          "ordered": false,
+          "levels": ["Clean", "Dirty"]
+        },
+        {
+          "name": "pets",
+          "column": "pets",
+          "hdf5_type": "utf8[3]",
+          "ordered": false,
+          "levels": ["No", "Yes"]
+        }
+      ]
+    },
+    {
+      "name": "its",
+      "source_file": "ibadan-homes-its.biom",
+      "source_md5": "9fd324deb3b89c5348d5997de21b7460",
+      "n_samples": 196,
+      "n_features": 8565,
+      "nnz": 40466,
+      "explicit_zeros": 0,
+      "counts_whole": true,
+      "counts_max": 14025,
+      "taxonomy_ranks": ["Kingdom", "Phylum", "Class", "Order", "Family", "Genus", "Species"],
+      "has_tree": false,
+      "has_sequences": false,
+      "attributes": {
+        "creation-date": "2026-12-18T19:21:00Z",
+        "format-url": "http://biom-format.org",
+        "format-version": [2, 1, 0],
+        "generated-by": "rbiom 4.0.0",
+        "id": "Fungi in settled airborne dust of homes and childhood respiratory infections",
+        "nnz": 40466,
+        "shape": [8565, 196],
+        "type": "OTU table",
+        "comment": "Fungal ITS1 amplicon sequence variants of settled airborne dust, collected for 14 days with electrostatic dustfall collectors in the homes of children under five in Ibadan, Nigeria, in 2019 and 2020. `group` is the case-control design: the child had been treated for a lower respiratory tract infection (Case) or not (Control). With the season of sampling (`season`: Dry, Wet), the sequencing `batch`, the child's age, sex, breastfeeding and immunization, and the home's type, crowding, dampness, mold, smoking, cooking fuel and pets. The other community of the same homes is the public project `ibadan-homes-16s`.\n\n- **Publication:** Fakunle AG, Jafta N, Bossers A, Wouters IM, van Kersen W, Naidoo RN, Smit LAM (2023). Childhood lower respiratory tract infections linked to residential airborne bacterial and fungal microbiota. *Environmental Research* 231, 116063. [doi:10.1016/j.envres.2023.116063](https://doi.org/10.1016/j.envres.2023.116063)\n- **Data:** the authors' phyloseq objects (ASV table, taxonomy and metadata), from Zenodo [doi:10.5281/zenodo.7599214](https://doi.org/10.5281/zenodo.7599214), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).\n- **Raw reads:** NCBI SRA BioProject [PRJNA930885](https://www.ncbi.nlm.nih.gov/bioproject/PRJNA930885)."
+      },
+      "metadata": [
+        {
+          "name": "group",
+          "column": "group",
+          "hdf5_type": "utf8[7]",
+          "ordered": false,
+          "levels": ["Case", "Control"]
+        },
+        {
+          "name": "season",
+          "column": "season",
+          "hdf5_type": "utf8[3]",
+          "ordered": false,
+          "levels": ["Dry", "Wet"]
+        },
+        {
+          "name": "batch",
+          "column": "batch",
+          "hdf5_type": "utf8[1]",
+          "ordered": false,
+          "levels": ["1", "2"]
+        },
+        {
+          "name": "lrti_history",
+          "column": "lrti_history",
+          "hdf5_type": "utf8[3]",
+          "ordered": false,
+          "levels": ["No", "Yes"]
+        },
+        {
+          "name": "age_months",
+          "column": "age_months",
+          "hdf5_type": "uint8"
+        },
+        {
+          "name": "sex",
+          "column": "sex",
+          "hdf5_type": "utf8[6]",
+          "ordered": false,
+          "levels": ["Female", "Male"]
+        },
+        {
+          "name": "breastfeeding",
+          "column": "breastfeeding",
+          "hdf5_type": "utf8[13]",
+          "ordered": false,
+          "levels": ["Exclusive", "None", "Not exclusive"]
+        },
+        {
+          "name": "immunization",
+          "column": "immunization",
+          "hdf5_type": "utf8[10]",
+          "ordered": false,
+          "levels": ["Complete", "Incomplete"]
+        },
+        {
+          "name": "home_type",
+          "column": "home_type",
+          "hdf5_type": "utf8[26]",
+          "ordered": false,
+          "levels": ["A room apartment", "An apartment building/flat", "Bungalow", "Mini Flat"]
+        },
+        {
+          "name": "tenure",
+          "column": "tenure",
+          "hdf5_type": "utf8[6]",
+          "ordered": false,
+          "levels": ["Owned", "Rented"]
+        },
+        {
+          "name": "household_size",
+          "column": "household_size",
+          "hdf5_type": "uint8"
+        },
+        {
+          "name": "rooms",
+          "column": "rooms",
+          "hdf5_type": "uint8"
+        },
+        {
+          "name": "occupant_density",
+          "column": "occupant_density",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "years_in_home",
+          "column": "years_in_home",
+          "hdf5_type": "uint8"
+        },
+        {
+          "name": "roof_leak",
+          "column": "roof_leak",
+          "hdf5_type": "utf8[19]",
+          "ordered": false,
+          "levels": ["Extensively", "In one or two spots", "Not at all"]
+        },
+        {
+          "name": "mold",
+          "column": "mold",
+          "hdf5_type": "utf8[3]",
+          "ordered": false,
+          "levels": ["No", "Yes"]
+        },
+        {
+          "name": "damp",
+          "column": "damp",
+          "hdf5_type": "utf8[3]",
+          "ordered": false,
+          "levels": ["No", "Yes"]
+        },
+        {
+          "name": "smoking",
+          "column": "smoking",
+          "hdf5_type": "utf8[3]",
+          "ordered": false,
+          "levels": ["No", "Yes"]
+        },
+        {
+          "name": "cooking_fuel",
+          "column": "cooking_fuel",
+          "hdf5_type": "utf8[5]",
+          "ordered": false,
+          "levels": ["Clean", "Dirty"]
+        },
+        {
+          "name": "pets",
+          "column": "pets",
+          "hdf5_type": "utf8[3]",
+          "ordered": false,
+          "levels": ["No", "Yes"]
+        }
+      ]
+    }
+  ],
+  "n_samples": 197,
+  "samples": ["A079", "A080", "A038", "A124", "A045", "A002", "A046", "A117", "A050", "A067", "A094", "A086", "B092", "B087", "B116", "B119", "A073", "A057", "A075", "A033", "A047", "A026", "A118", "A053", "A068", "A119", "A090", "A084", "A012", "A034", "A072", "A087", "A069", "A029", "A091", "A120", "A081", "A020", "A025", "A030", "B037", "B035", "B038", "B039", "B040", "B044", "B047", "B034", "B048", "B053", "B113", "B068", "B054", "B055", "B134", "B081B", "B046", "B043", "B098", "B090", "B041", "B122", "B070", "B086", "B062", "B084", "A129", "A128", "A134", "A054", "A130", "A125", "A123", "A131", "A070", "A049", "B130", "B126", "B127", "B129", "B133", "B128", "B131", "B001", "B031", "B033", "B032", "A041", "A092", "A103", "A093", "A115", "A088", "A071", "A008", "A116", "A001", "B072", "B081", "B025", "B028", "B008", "A052", "A051", "A062", "A042", "A040", "A037", "A039", "A048", "A061", "A027", "A126", "B056", "B057", "B061", "B069", "B088", "B102", "B104", "B114", "B107", "B125", "B042", "B049", "B045", "B071", "B082", "B075", "B002", "A105", "A110", "A111", "A122", "A113", "A055", "A109", "A112", "A059", "A099", "A096", "A102", "A098", "A101", "A114", "A107", "A108", "A100", "A104", "A043", "A085", "A063", "A127", "A031", "A035", "A032", "A121", "A056", "A044", "A028", "A060", "B117", "B112", "B079", "B020", "B026", "B124", "B027", "B012", "B132", "B030", "B029", "B080", "B073", "B109", "B083", "B101", "B091", "B100", "B123", "B118", "B120", "B067", "B099", "B060", "B052", "B110", "B093", "B096", "B063", "B103", "B094", "B105", "B085", "B108", "B059", "B050"],
+  "metadata": [
+    {
+      "name": "group",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its"],
+      "ordered": false,
+      "levels": ["Case", "Control"]
+    },
+    {
+      "name": "season",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its"],
+      "ordered": false,
+      "levels": ["Dry", "Wet"]
+    },
+    {
+      "name": "batch",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its"],
+      "ordered": false,
+      "levels": ["1", "2"]
+    },
+    {
+      "name": "lrti_history",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its"],
+      "ordered": false,
+      "levels": ["No", "Yes"]
+    },
+    {
+      "name": "age_months",
+      "type": "integer",
+      "n_missing": 0,
+      "tables": ["16s", "its"]
+    },
+    {
+      "name": "sex",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its"],
+      "ordered": false,
+      "levels": ["Female", "Male"]
+    },
+    {
+      "name": "breastfeeding",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its"],
+      "ordered": false,
+      "levels": ["Exclusive", "None", "Not exclusive"]
+    },
+    {
+      "name": "immunization",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its"],
+      "ordered": false,
+      "levels": ["Complete", "Incomplete"]
+    },
+    {
+      "name": "home_type",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its"],
+      "ordered": false,
+      "levels": ["A room apartment", "An apartment building/flat", "Bungalow", "Mini Flat"]
+    },
+    {
+      "name": "tenure",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its"],
+      "ordered": false,
+      "levels": ["Owned", "Rented"]
+    },
+    {
+      "name": "household_size",
+      "type": "integer",
+      "n_missing": 0,
+      "tables": ["16s", "its"]
+    },
+    {
+      "name": "rooms",
+      "type": "integer",
+      "n_missing": 0,
+      "tables": ["16s", "its"]
+    },
+    {
+      "name": "occupant_density",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "its"]
+    },
+    {
+      "name": "years_in_home",
+      "type": "integer",
+      "n_missing": 0,
+      "tables": ["16s", "its"]
+    },
+    {
+      "name": "roof_leak",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its"],
+      "ordered": false,
+      "levels": ["Extensively", "In one or two spots", "Not at all"]
+    },
+    {
+      "name": "mold",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its"],
+      "ordered": false,
+      "levels": ["No", "Yes"]
+    },
+    {
+      "name": "damp",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its"],
+      "ordered": false,
+      "levels": ["No", "Yes"]
+    },
+    {
+      "name": "smoking",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its"],
+      "ordered": false,
+      "levels": ["No", "Yes"]
+    },
+    {
+      "name": "cooking_fuel",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its"],
+      "ordered": false,
+      "levels": ["Clean", "Dirty"]
+    },
+    {
+      "name": "pets",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its"],
+      "ordered": false,
+      "levels": ["No", "Yes"]
+    }
+  ],
+  "metadata_conflicts": []
+}

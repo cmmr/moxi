@@ -1,0 +1,505 @@
+{
+  "study": "panama-soil",
+  "tables": [
+    {
+      "name": "16s",
+      "source_file": "panama-soil-16s.biom",
+      "source_md5": "b829f286b363ed6b2caa5d57693e6b6f",
+      "n_samples": 71,
+      "n_features": 26266,
+      "nnz": 59052,
+      "explicit_zeros": 0,
+      "counts_whole": true,
+      "counts_max": 5662,
+      "taxonomy_ranks": [],
+      "has_tree": false,
+      "has_sequences": false,
+      "attributes": {
+        "creation-date": "2026-12-17T23:40:53Z",
+        "format-url": "http://biom-format.org",
+        "format-version": [2, 1, 0],
+        "generated-by": "rbiom 4.0.0",
+        "id": "Soil bacteria across tropical forest succession in Panama",
+        "nnz": 59052,
+        "shape": [26266, 71],
+        "type": "OTU table",
+        "comment": "Bacterial 16S rRNA gene (V4) amplicon sequence variants of surface soil in two Panamanian landscapes, a moist forest (Agua Salud, `Site` AS) and a dry forest (Los Santos, LS). Each has three successional stages (`Treatment`): active cattle pasture, young secondary forest (YSF, 15-20 years) and old secondary forest (OSF, more than 80 years), with four plots per stage and three cores per plot, and ten soil properties measured in every core. The other communities of the same cores are the public projects `panama-soil-its` and `panama-soil-amf`.\n\n- **Publication:** Saltonstall K, van Breugel M, Navia W, Castillo H, Hall JS (2025). Soil microbial communities in dry and moist tropical forests exhibit distinct shifts in community composition but not diversity with succession. *Microbiology Spectrum* 13(3), e01931-24. [doi:10.1128/spectrum.01931-24](https://doi.org/10.1128/spectrum.01931-24)\n- **Data:** the authors' ASV table and metadata, from Smithsonian figshare [doi:10.25573/data.27934533.v1](https://doi.org/10.25573/data.27934533.v1), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).\n- **Raw reads:** NCBI SRA BioProject [PRJNA1159263](https://www.ncbi.nlm.nih.gov/bioproject/PRJNA1159263).\n- **Reproduced:** the mieco case study [Soil microbes across tropical forest succession](https://cmmr.github.io/mieco/articles/case_soil_succession.html) repeats the paper's analyses step by step."
+      },
+      "metadata": [
+        {
+          "name": "Sample",
+          "column": "Sample",
+          "hdf5_type": "utf8[13]",
+          "ordered": false,
+          "levels": ["54-107-25-16S", "54-107-45-16S", "54-107-5-16S", "54-108-25-16S", "54-108-45-16S", "54-108-5-16S", "55-109-25-16S", "55-109-45-16S", "55-109-5-16S", "55-110-25-16S", "55-110-45-16S", "55-110-5-16S", "64-127-25-16S", "64-127-45-16S", "64-127-5-16S", "64-128-25-16S", "64-128-45-16S", "64-128-5-16S", "65-129-25-16S", "65-129-45-16S", "65-129-5-16S", "65-130-25-16S", "65-130-45-16S", "65-130-5-16S", "P1-1b", "P1-2b", "P1-3b", "P12-5-1b", "P12-5-2b", "P12-5-3b", "P12-8-1b", "P12-8-2b", "P12-8-3b", "P7-2b", "P7-3b", "PD1-16S", "PD2-16S", "PD3-16S", "PEV1-16S", "PEV2-16S", "PEV3-16S", "PP8-1b", "PP8-2b", "PP8-3b", "PRP-1b", "PRP-2b", "PRP-3b", "PSF-12-4-2b", "PSF-12-4-3b", "PSF100-2-1b", "PSF100-2-2b", "PSF100-2-3b", "PSF100-4-1b", "PSF100-4-2b", "PSF100-4-3b", "PSF100-7-1b", "PSF100-7-2b", "PSF100-7-3b", "PSF100-8-1b", "PSF100-8-2b", "PSF100-8-3b", "PSF12-2-1b", "PSF12-2-2b", "PSF12-2-3b", "PSF12-4-1b", "PV1-16S", "PV2-16S", "PV3-16S", "PVC1-16S", "PVC2-16S", "PVC3-16S"]
+        },
+        {
+          "name": "Site",
+          "column": "Site",
+          "hdf5_type": "utf8[2]",
+          "ordered": false,
+          "levels": ["AS", "LS"]
+        },
+        {
+          "name": "Treatment",
+          "column": "Treatment",
+          "hdf5_type": "utf8[7]",
+          "ordered": false,
+          "levels": ["OSF", "Pasture", "YSF"]
+        },
+        {
+          "name": "Type",
+          "column": "Type",
+          "hdf5_type": "utf8[5]",
+          "ordered": false,
+          "levels": ["Dry", "Moist"]
+        },
+        {
+          "name": "Transect",
+          "column": "Transect",
+          "hdf5_type": "utf8[7]",
+          "ordered": false,
+          "levels": ["100.2", "100.4", "100.7", "100.8", "12.2", "12.4", "12.5", "12.8", "54.107", "54.108", "55.109", "55.110.", "64.127", "64.128", "64.129", "64.130.", "P1", "P7", "P8", "PD", "PEV", "PRP", "PV", "PVC"]
+        },
+        {
+          "name": "Site-Treat",
+          "column": "Site-Treat",
+          "hdf5_type": "utf8[6]",
+          "ordered": false,
+          "levels": ["AS-OSF", "AS-P", "AS-YSF", "LS-OSF", "LS-P", "LS-YSF"]
+        },
+        {
+          "name": "SS",
+          "column": "SS",
+          "hdf5_type": "utf8[9]",
+          "ordered": false,
+          "levels": ["Dry-OSF", "Dry-P", "Dry-YSF", "Moist-OSF", "Moist-P", "Moist-YSF"]
+        },
+        {
+          "name": "pH",
+          "column": "pH",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Al",
+          "column": "Al",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Ca",
+          "column": "Ca",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Cu",
+          "column": "Cu",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Fe",
+          "column": "Fe",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "K",
+          "column": "K",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Mg",
+          "column": "Mg",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Mn",
+          "column": "Mn",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "P",
+          "column": "P",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Zn",
+          "column": "Zn",
+          "hdf5_type": "float64"
+        }
+      ]
+    },
+    {
+      "name": "its",
+      "source_file": "panama-soil-its.biom",
+      "source_md5": "484f393883af1c7de62209e0204cd201",
+      "n_samples": 69,
+      "n_features": 10644,
+      "nnz": 17284,
+      "explicit_zeros": 0,
+      "counts_whole": true,
+      "counts_max": 97815,
+      "taxonomy_ranks": [],
+      "has_tree": false,
+      "has_sequences": false,
+      "attributes": {
+        "creation-date": "2026-12-17T23:40:56Z",
+        "format-url": "http://biom-format.org",
+        "format-version": [2, 1, 0],
+        "generated-by": "rbiom 4.0.0",
+        "id": "Soil fungi across tropical forest succession in Panama",
+        "nnz": 17284,
+        "shape": [10644, 69],
+        "type": "OTU table",
+        "comment": "Fungal ITS1 amplicon sequence variants of surface soil in two Panamanian landscapes, a moist forest (Agua Salud, `Site` AS) and a dry forest (Los Santos, LS). Each has three successional stages (`Treatment`): active cattle pasture, young secondary forest (YSF, 15-20 years) and old secondary forest (OSF, more than 80 years), with four plots per stage and three cores per plot, and ten soil properties measured in every core. The other communities of the same cores are the public projects `panama-soil-16s` and `panama-soil-amf`.\n\n- **Publication:** Saltonstall K, van Breugel M, Navia W, Castillo H, Hall JS (2025). Soil microbial communities in dry and moist tropical forests exhibit distinct shifts in community composition but not diversity with succession. *Microbiology Spectrum* 13(3), e01931-24. [doi:10.1128/spectrum.01931-24](https://doi.org/10.1128/spectrum.01931-24)\n- **Data:** the authors' ASV table and metadata, from Smithsonian figshare [doi:10.25573/data.27934533.v1](https://doi.org/10.25573/data.27934533.v1), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).\n- **Raw reads:** NCBI SRA BioProject [PRJNA1159263](https://www.ncbi.nlm.nih.gov/bioproject/PRJNA1159263).\n- **Reproduced:** the mieco case study [Soil microbes across tropical forest succession](https://cmmr.github.io/mieco/articles/case_soil_succession.html) repeats the paper's analyses step by step."
+      },
+      "metadata": [
+        {
+          "name": "Sample",
+          "column": "Sample",
+          "hdf5_type": "utf8[11]",
+          "ordered": false,
+          "levels": ["54-107-25", "54-107-45", "54-107-5", "54-108-25", "54-108-45", "54-108-5", "55-109-25", "55-109-45", "55-110-25", "55-110-45", "55-110-5", "64-127-25", "64-127-45", "64-127-5", "64-128-25", "64-128-45", "65-129-25", "65-129-45", "65-129-5", "65-130-25", "65-130-45", "65-130-5", "P1-1b", "P1-2b", "P1-3b", "P12-5-1b", "P12-5-2b", "P12-5-3b", "P12-8-1b", "P12-8-2b", "P12-8-3b", "P7-2b", "P7-3b", "PD1", "PD2", "PD3", "PEV1", "PEV2", "PEV3", "PP8-1b", "PP8-2b", "PP8-3b", "PRP-1b", "PRP-2b", "PRP-3b", "PSF100-2-1b", "PSF100-2-2b", "PSF100-2-3b", "PSF100-4-1b", "PSF100-4-2b", "PSF100-4-3b", "PSF100-7-1b", "PSF100-7-2b", "PSF100-7-3b", "PSF100-8-1b", "PSF100-8-2b", "PSF100-8-3b", "PSF12-2-1b", "PSF12-2-2b", "PSF12-2-3b", "PSF12-4-1b", "PSF12-4-2b", "PSF12-4-3b", "PV1", "PV2", "PV3", "PVC1", "PVC2", "PVC3"]
+        },
+        {
+          "name": "Site",
+          "column": "Site",
+          "hdf5_type": "utf8[2]",
+          "ordered": false,
+          "levels": ["AS", "LS"]
+        },
+        {
+          "name": "Transect",
+          "column": "Transect",
+          "hdf5_type": "utf8[5]",
+          "ordered": false,
+          "levels": ["100.2", "100.4", "100.7", "100.8", "107", "108", "109", "110", "12.2", "12.4", "12.5", "12.8", "127", "128", "129", "130", "P1", "P7", "P8", "PD", "PEV", "PRP", "PV", "PVC"]
+        },
+        {
+          "name": "Type",
+          "column": "Type",
+          "hdf5_type": "utf8[5]",
+          "ordered": false,
+          "levels": ["Dry", "Moist"]
+        },
+        {
+          "name": "Treatment",
+          "column": "Treatment",
+          "hdf5_type": "utf8[7]",
+          "ordered": false,
+          "levels": ["OSF", "Pasture", "YSF"]
+        },
+        {
+          "name": "Site.Treat",
+          "column": "Site.Treat",
+          "hdf5_type": "utf8[6]",
+          "ordered": false,
+          "levels": ["AS-OSF", "AS-P", "AS-YSF", "LS-OSF", "LS-P", "LS-YSF"]
+        },
+        {
+          "name": "SS",
+          "column": "SS",
+          "hdf5_type": "utf8[9]",
+          "ordered": false,
+          "levels": ["Dry-OSF", "Dry-P", "Dry-YSF", "Moist-OSF", "Moist-P", "Moist-YSF"]
+        },
+        {
+          "name": "Al",
+          "column": "Al",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Ca",
+          "column": "Ca",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Cu",
+          "column": "Cu",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Fe",
+          "column": "Fe",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "K",
+          "column": "K",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Mg",
+          "column": "Mg",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Mn",
+          "column": "Mn",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "P",
+          "column": "P",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Zn",
+          "column": "Zn",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "pH",
+          "column": "pH",
+          "hdf5_type": "float64"
+        }
+      ]
+    },
+    {
+      "name": "amf",
+      "source_file": "panama-soil-amf.biom",
+      "source_md5": "aa17eb5c30791c35b24dd406ec086755",
+      "n_samples": 71,
+      "n_features": 1488,
+      "nnz": 4955,
+      "explicit_zeros": 0,
+      "counts_whole": true,
+      "counts_max": 7469,
+      "taxonomy_ranks": [],
+      "has_tree": false,
+      "has_sequences": false,
+      "attributes": {
+        "creation-date": "2026-12-17T23:40:59Z",
+        "format-url": "http://biom-format.org",
+        "format-version": [2, 1, 0],
+        "generated-by": "rbiom 4.0.0",
+        "id": "Soil AM fungi across tropical forest succession in Panama",
+        "nnz": 4955,
+        "shape": [1488, 71],
+        "type": "OTU table",
+        "comment": "Arbuscular mycorrhizal fungal (AMF) 18S rRNA gene amplicon sequence variants of surface soil in two Panamanian landscapes, a moist forest (Agua Salud, `Site` AS) and a dry forest (Los Santos, LS). Each has three successional stages (`Treatment`): active cattle pasture, young secondary forest (YSF, 15-20 years) and old secondary forest (OSF, more than 80 years), with four plots per stage and three cores per plot, and ten soil properties measured in every core. The other communities of the same cores are the public projects `panama-soil-16s` and `panama-soil-its`.\n\n- **Publication:** Saltonstall K, van Breugel M, Navia W, Castillo H, Hall JS (2025). Soil microbial communities in dry and moist tropical forests exhibit distinct shifts in community composition but not diversity with succession. *Microbiology Spectrum* 13(3), e01931-24. [doi:10.1128/spectrum.01931-24](https://doi.org/10.1128/spectrum.01931-24)\n- **Data:** the authors' ASV table and metadata, from Smithsonian figshare [doi:10.25573/data.27934533.v1](https://doi.org/10.25573/data.27934533.v1), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).\n- **Raw reads:** NCBI SRA BioProject [PRJNA1159263](https://www.ncbi.nlm.nih.gov/bioproject/PRJNA1159263).\n- **Reproduced:** the mieco case study [Soil microbes across tropical forest succession](https://cmmr.github.io/mieco/articles/case_soil_succession.html) repeats the paper's analyses step by step."
+      },
+      "metadata": [
+        {
+          "name": "Sample",
+          "column": "Sample",
+          "hdf5_type": "utf8[11]",
+          "ordered": false,
+          "levels": ["54.107.25", "54.107.45", "54.107.5", "54.108.25", "54.108.45", "54.108.5", "55.109.25", "55.109.45", "55.109.5", "55.110.25", "55.110.45", "55.110.5", "64.127.25", "64.127.45", "64.127.5", "64.128.25", "64.128.45", "64.128.5", "65.129.25", "65.129.45", "65.129.5", "65.130.25", "65.130.45", "65.130.5", "P1.1b", "P1.2b", "P1.3b", "P12.5.1b", "P12.5.2b", "P12.5.3b", "P12.8.1b", "P12.8.2b", "P12.8.3b", "P7.2B", "P7.3b", "P8.1b", "P8.2b", "P8.3b", "PD1", "PD2", "PD3", "PEV1", "PEV2", "PEV3", "PRP1b", "PRP2b", "PRP3b", "PSF100.4.1b", "PSF100.4.2b", "PSF100.4.3b", "PSF100.7.1b", "PSF100.7.2b", "PSF100.7.3b", "PV1", "PV2", "PV3", "PVC1", "PVC2", "PVC3", "SF100.2.1b", "SF100.2.2b", "SF100.2.3b", "SF100.8.1b", "SF100.8.2b", "SF100.8.3b", "SF12.2.1b", "SF12.2.2b", "SF12.2.3b", "SF12.4.1b", "SF12.4.2b", "SF12.4.3b"]
+        },
+        {
+          "name": "Site",
+          "column": "Site",
+          "hdf5_type": "utf8[2]",
+          "ordered": false,
+          "levels": ["AS", "LS"]
+        },
+        {
+          "name": "Treatment",
+          "column": "Treatment",
+          "hdf5_type": "utf8[7]",
+          "ordered": false,
+          "levels": ["OSF", "Pasture", "YSF"]
+        },
+        {
+          "name": "Site.Treat",
+          "column": "Site.Treat",
+          "hdf5_type": "utf8[10]",
+          "ordered": false,
+          "levels": ["AS-OSF", "AS-Pasture", "AS-YSF", "LS-OSF", "LS-Pasture", "LS-YSF"]
+        },
+        {
+          "name": "SS",
+          "column": "SS",
+          "hdf5_type": "utf8[10]",
+          "ordered": false,
+          "levels": ["AS-OSF", "AS-Pasture", "AS-YSF", "LS-OSF", "LS-Pasture", "LS-YSF"]
+        },
+        {
+          "name": "Transect",
+          "column": "Transect",
+          "hdf5_type": "utf8[7]",
+          "ordered": false,
+          "levels": ["100.2", "100.4", "100.7", "100.8", "12.2", "12.4", "12.5", "12.8", "54.107", "54.108", "55.109", "55.110.", "64.127", "64.128", "64.129", "64.130.", "P1", "P7", "P8", "PD", "PEV", "PRP", "PV", "PVC"]
+        },
+        {
+          "name": "pH",
+          "column": "pH",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Al",
+          "column": "Al",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Ca",
+          "column": "Ca",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Cu",
+          "column": "Cu",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Fe",
+          "column": "Fe",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "K",
+          "column": "K",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Mg",
+          "column": "Mg",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Mn",
+          "column": "Mn",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "P",
+          "column": "P",
+          "hdf5_type": "float64"
+        },
+        {
+          "name": "Zn",
+          "column": "Zn",
+          "hdf5_type": "float64"
+        }
+      ]
+    }
+  ],
+  "n_samples": 211,
+  "samples": ["P1-1b-16s", "P1-2b-16s", "P1-3b-16s", "P12-5-1b-16s", "P12-5-2b-16s", "P12-5-3b-16s", "P12-8-1b-16s", "P12-8-2b-16s", "P12-8-3b-16s", "P7-2b-16s", "P7-3b-16s", "PP8-1b-16s", "PP8-2b-16s", "PP8-3b-16s", "PRP-1b-16s", "PRP-2b-16s", "PRP-3b-16s", "PSF-12-4-2b-16s", "PSF-12-4-3b-16s", "PSF100-2-1b-16s", "PSF100-2-2b-16s", "PSF100-2-3b-16s", "PSF100-4-1b-16s", "PSF100-4-2b-16s", "PSF100-4-3b-16s", "PSF100-7-1b-16s", "PSF100-7-2b-16s", "PSF100-7-3b-16s", "PSF100-8-1b-16s", "PSF100-8-2b-16s", "PSF100-8-3b-16s", "PSF12-2-1b-16s", "PSF12-2-2b-16s", "PSF12-2-3b-16s", "PSF12-4-1b-16s", "54-107-25-16S", "54-107-45-16S", "54-107-5-16S", "54-108-25-16S", "54-108-45-16S", "54-108-5-16S", "55-109-25-16S", "55-109-45-16S", "55-109-5-16S", "55-110-25-16S", "55-110-45-16S", "55-110-5-16S", "64-127-25-16S", "64-127-45-16S", "64-127-5-16S", "64-128-25-16S", "64-128-45-16S", "64-128-5-16S", "65-129-25-16S", "65-129-45-16S", "65-129-5-16S", "65-130-25-16S", "65-130-45-16S", "65-130-5-16S", "PD1-16S", "PD2-16S", "PD3-16S", "PEV1-16S", "PEV2-16S", "PEV3-16S", "PV1-16S", "PV2-16S", "PV3-16S", "PVC1-16S", "PVC2-16S", "PVC3-16S", "P1-1b-ITS", "P1-2b-ITS", "P1-3b-ITS", "P12-5-1b-ITS", "P12-5-2b-ITS", "P12-5-3b-ITS", "P12-8-1b-ITS", "P12-8-2b-ITS", "P12-8-3b-ITS", "P7-2b-ITS", "P7-3b-ITS", "PP8-1b-ITS", "PP8-2b-ITS", "PP8-3b-ITS", "PRP-1b-ITS", "PRP-2b-ITS", "PRP-3b-ITS", "PSF100-2-1b-ITS", "PSF100-2-2b-ITS", "PSF100-2-3b-ITS", "PSF100-4-1b-ITS", "PSF100-4-2b-ITS", "PSF100-4-3b-ITS", "PSF100-7-1b-ITS", "PSF100-7-2b-ITS", "PSF100-7-3b-ITS", "PSF100-8-1b-ITS", "PSF100-8-2b-ITS", "PSF100-8-3b-ITS", "PSF12-2-1b-ITS", "PSF12-2-2b-ITS", "PSF12-2-3b-ITS", "PSF12-4-1b-ITS", "PSF12-4-2b-ITS", "PSF12-4-3b-ITS", "54-107-25-ITS", "54-107-45-ITS", "54-107-5-ITS", "54-108-25-ITS", "54-108-45-ITS", "54-108-5-ITS", "55-109-25-ITS", "55-109-45-ITS", "55-110-25-ITS", "55-110-45-ITS", "55-110-5-ITS", "64-127-25-ITS", "64-127-45-ITS", "64-127-5-ITS", "64-128-25-ITS", "64-128-45-ITS", "65-129-25-ITS", "65-129-45-ITS", "65-129-5-ITS", "65-130-25-ITS", "65-130-45-ITS", "65-130-5-ITS", "PD1-ITS", "PD2-ITS", "PD3-ITS", "PEV1-ITS", "PEV2-ITS", "PEV3-ITS", "PV1-ITS", "PV2-ITS", "PV3-ITS", "PVC1-ITS", "PVC2-ITS", "PVC3-ITS", "KS-AMF-P1-1b", "KS-AMF-P1-2b", "KS-AMF-P1-3b", "KS-AMF-P12-5-1b", "KS-AMF-P12-5-2b", "KS-AMF-P12-5-3b", "KS-AMF-P12-8-1b", "KS-AMF-P12-8-2b", "KS-AMF-P12-8-3b", "KS-AMF-P7-2B", "KS-AMF-P7-3b", "KS-AMF-P8-1b", "KS-AMF-P8-2b", "KS-AMF-P8-3b", "KS-AMF-PRP1b", "KS-AMF-PRP2b", "KS-AMF-PRP3b", "KS-AMF-PSF100-4-1b", "KS-AMF-PSF100-4-2b", "KS-AMF-PSF100-4-3b", "KS-AMF-PSF100-7-1b", "KS-AMF-PSF100-7-2b", "KS-AMF-PSF100-7-3b", "KS-AMF-SF100-2-1b", "KS-AMF-SF100-2-2b", "KS-AMF-SF100-2-3b", "KS-AMF-SF100-8-1b", "KS-AMF-SF100-8-2b", "KS-AMF-SF100-8-3b", "KS-AMF-SF12-2-1b", "KS-AMF-SF12-2-2b", "KS-AMF-SF12-2-3b", "KS-AMF-SF12-4-1b", "KS-AMF-SF12-4-2b", "KS-AMF-SF12-4-3b", "KS-AMF-54-107-25", "KS-AMF-54-107-45", "KS-AMF-54-107-5", "KS-AMF-54-108-25", "KS-AMF-54-108-45", "KS-AMF-54-108-5", "KS-AMF-55-109-25", "KS-AMF-55-109-45", "KS-AMF-55-109-5", "KS-AMF-55-110-25", "KS-AMF-55-110-45", "KS-AMF-55-110-5", "KS-AMF-64-127-25", "KS-AMF-64-127-45", "KS-AMF-64-127-5", "KS-AMF-64-128-25", "KS-AMF-64-128-45", "KS-AMF-64-128-5", "KS-AMF-65-129-25", "KS-AMF-65-129-45", "KS-AMF-65-129-5", "KS-AMF-65-130-25", "KS-AMF-65-130-45", "KS-AMF-65-130-5", "KS-AMF-PD1", "KS-AMF-PD2", "KS-AMF-PD3", "KS-AMF-PEV1", "KS-AMF-PEV2", "KS-AMF-PEV3", "KS-AMF-PV1", "KS-AMF-PV2", "KS-AMF-PV3", "KS-AMF-PVC1", "KS-AMF-PVC2", "KS-AMF-PVC3"],
+  "metadata": [
+    {
+      "name": "Sample",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its", "amf"],
+      "ordered": false,
+      "levels": ["54-107-25-16S", "54-107-45-16S", "54-107-5-16S", "54-108-25-16S", "54-108-45-16S", "54-108-5-16S", "55-109-25-16S", "55-109-45-16S", "55-109-5-16S", "55-110-25-16S", "55-110-45-16S", "55-110-5-16S", "64-127-25-16S", "64-127-45-16S", "64-127-5-16S", "64-128-25-16S", "64-128-45-16S", "64-128-5-16S", "65-129-25-16S", "65-129-45-16S", "65-129-5-16S", "65-130-25-16S", "65-130-45-16S", "65-130-5-16S", "P1-1b", "P1-2b", "P1-3b", "P12-5-1b", "P12-5-2b", "P12-5-3b", "P12-8-1b", "P12-8-2b", "P12-8-3b", "P7-2b", "P7-3b", "PD1-16S", "PD2-16S", "PD3-16S", "PEV1-16S", "PEV2-16S", "PEV3-16S", "PP8-1b", "PP8-2b", "PP8-3b", "PRP-1b", "PRP-2b", "PRP-3b", "PSF-12-4-2b", "PSF-12-4-3b", "PSF100-2-1b", "PSF100-2-2b", "PSF100-2-3b", "PSF100-4-1b", "PSF100-4-2b", "PSF100-4-3b", "PSF100-7-1b", "PSF100-7-2b", "PSF100-7-3b", "PSF100-8-1b", "PSF100-8-2b", "PSF100-8-3b", "PSF12-2-1b", "PSF12-2-2b", "PSF12-2-3b", "PSF12-4-1b", "PV1-16S", "PV2-16S", "PV3-16S", "PVC1-16S", "PVC2-16S", "PVC3-16S", "54-107-25", "54-107-45", "54-107-5", "54-108-25", "54-108-45", "54-108-5", "55-109-25", "55-109-45", "55-110-25", "55-110-45", "55-110-5", "64-127-25", "64-127-45", "64-127-5", "64-128-25", "64-128-45", "65-129-25", "65-129-45", "65-129-5", "65-130-25", "65-130-45", "65-130-5", "PD1", "PD2", "PD3", "PEV1", "PEV2", "PEV3", "PSF12-4-2b", "PSF12-4-3b", "PV1", "PV2", "PV3", "PVC1", "PVC2", "PVC3", "54.107.25", "54.107.45", "54.107.5", "54.108.25", "54.108.45", "54.108.5", "55.109.25", "55.109.45", "55.109.5", "55.110.25", "55.110.45", "55.110.5", "64.127.25", "64.127.45", "64.127.5", "64.128.25", "64.128.45", "64.128.5", "65.129.25", "65.129.45", "65.129.5", "65.130.25", "65.130.45", "65.130.5", "P1.1b", "P1.2b", "P1.3b", "P12.5.1b", "P12.5.2b", "P12.5.3b", "P12.8.1b", "P12.8.2b", "P12.8.3b", "P7.2B", "P7.3b", "P8.1b", "P8.2b", "P8.3b", "PRP1b", "PRP2b", "PRP3b", "PSF100.4.1b", "PSF100.4.2b", "PSF100.4.3b", "PSF100.7.1b", "PSF100.7.2b", "PSF100.7.3b", "SF100.2.1b", "SF100.2.2b", "SF100.2.3b", "SF100.8.1b", "SF100.8.2b", "SF100.8.3b", "SF12.2.1b", "SF12.2.2b", "SF12.2.3b", "SF12.4.1b", "SF12.4.2b", "SF12.4.3b"]
+    },
+    {
+      "name": "Site",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its", "amf"],
+      "ordered": false,
+      "levels": ["AS", "LS"]
+    },
+    {
+      "name": "Treatment",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its", "amf"],
+      "ordered": false,
+      "levels": ["OSF", "Pasture", "YSF"]
+    },
+    {
+      "name": "Type",
+      "type": "factor",
+      "n_missing": 71,
+      "tables": ["16s", "its"],
+      "ordered": false,
+      "levels": ["Dry", "Moist"]
+    },
+    {
+      "name": "Transect",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its", "amf"],
+      "ordered": false,
+      "levels": ["100.2", "100.4", "100.7", "100.8", "12.2", "12.4", "12.5", "12.8", "54.107", "54.108", "55.109", "55.110.", "64.127", "64.128", "64.129", "64.130.", "P1", "P7", "P8", "PD", "PEV", "PRP", "PV", "PVC", "107", "108", "109", "110", "127", "128", "129", "130"]
+    },
+    {
+      "name": "Site-Treat",
+      "type": "factor",
+      "n_missing": 140,
+      "tables": ["16s"],
+      "ordered": false,
+      "levels": ["AS-OSF", "AS-P", "AS-YSF", "LS-OSF", "LS-P", "LS-YSF"]
+    },
+    {
+      "name": "SS",
+      "type": "factor",
+      "n_missing": 0,
+      "tables": ["16s", "its", "amf"],
+      "ordered": false,
+      "levels": ["Dry-OSF", "Dry-P", "Dry-YSF", "Moist-OSF", "Moist-P", "Moist-YSF", "AS-OSF", "AS-Pasture", "AS-YSF", "LS-OSF", "LS-Pasture", "LS-YSF"]
+    },
+    {
+      "name": "pH",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "its", "amf"]
+    },
+    {
+      "name": "Al",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "its", "amf"]
+    },
+    {
+      "name": "Ca",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "its", "amf"]
+    },
+    {
+      "name": "Cu",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "its", "amf"]
+    },
+    {
+      "name": "Fe",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "its", "amf"]
+    },
+    {
+      "name": "K",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "its", "amf"]
+    },
+    {
+      "name": "Mg",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "its", "amf"]
+    },
+    {
+      "name": "Mn",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "its", "amf"]
+    },
+    {
+      "name": "P",
+      "type": "double",
+      "n_missing": 0,
+      "tables": ["16s", "its", "amf"]
+    },
+    {
+      "name": "Zn",
+      "type": "double",
+      "n_missing": 2,
+      "tables": ["16s", "its", "amf"]
+    },
+    {
+      "name": "Site.Treat",
+      "type": "factor",
+      "n_missing": 71,
+      "tables": ["its", "amf"],
+      "ordered": false,
+      "levels": ["AS-OSF", "AS-P", "AS-YSF", "LS-OSF", "LS-P", "LS-YSF", "AS-Pasture", "LS-Pasture"]
+    }
+  ],
+  "metadata_conflicts": []
+}
