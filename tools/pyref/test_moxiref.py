@@ -40,11 +40,11 @@ UUID = "0f8fad5b-d9cb-469f-a165-70867728950e"
 
 
 def identity():
-    return [{"key": "created", "owner_type": "file", "owner": 0,
+    """The three required attributes, in the order of the ATTR table."""
+    return [{"key": "file_writer", "owner_type": "file", "owner": 0,
+             "scalar": True, "value": array("string", ["test 1.0"])},
+            {"key": "file_written", "owner_type": "file", "owner": 0,
              "scalar": True, "value": array("int64", [10**15], "datetime")},
-            {"key": "modified", "owner_type": "file", "owner": 0,
-             "scalar": True, "value": array("int64", [2 * 10**15],
-                                            "datetime")},
             {"key": "uuid", "owner_type": "file", "owner": 0, "scalar": True,
              "value": array("string", [UUID])}]
 
@@ -252,38 +252,38 @@ class TestBytes(Base):
                                zlib.crc32(data), 0, 0, 1, 0)
         offsets = struct.pack("<3Q", 0, 1, 3)
         text = b"abc"
-        when, then = struct.pack("<q", 10**15), struct.pack("<q", 2 * 10**15)
-        ident = UUID.encode()
-        one = struct.pack("<2Q", 0, 36)
+        when, ident = struct.pack("<q", 10**15), UUID.encode()
+        eight, one = struct.pack("<2Q", 0, 8), struct.pack("<2Q", 0, 36)
         out = bytes.fromhex("894d4f58490d0a1a0a") + b"\0\1" + bytes(5)
-        out += offsets + text + bytes(5) + when + then + one + ident
-        out += bytes(4)
+        out += offsets + text + bytes(5) + eight + b"test 1.0" + when + one
+        out += ident + bytes(4)
         tables = {
-            1: (1, 20, b"screatedmodifieduuid"),
-            2: (32, 6, desc(16, offsets) + desc(40, text) + desc(48, when) +
-                desc(56, then) + desc(64, one) + desc(80, ident)),
+            1: (1, 28, b"sfile_writerfile_writtenuuid"),
+            2: (32, 7, desc(16, offsets) + desc(40, text) + desc(48, eight) +
+                desc(64, b"test 1.0") + desc(72, when) + desc(80, one) +
+                desc(96, ident)),
             3: (40, 4,
                 struct.pack("<BBHIIIIIQQ", 12, 0, 0, NONE, 0, 1, NONE, 0, 2,
                             0) +
-                struct.pack("<BBHIIIIIQQ", 5, 3, 0, NONE, 2, NONE, NONE, 0, 1,
+                struct.pack("<BBHIIIIIQQ", 12, 0, 0, NONE, 2, 3, NONE, 0, 1,
                             0) +
-                struct.pack("<BBHIIIIIQQ", 5, 3, 0, NONE, 3, NONE, NONE, 0, 1,
+                struct.pack("<BBHIIIIIQQ", 5, 3, 0, NONE, 4, NONE, NONE, 0, 1,
                             0) +
-                struct.pack("<BBHIIIIIQQ", 12, 0, 0, NONE, 4, 5, NONE, 0, 1,
+                struct.pack("<BBHIIIIIQQ", 12, 0, 0, NONE, 5, 6, NONE, 0, 1,
                             0)),
             4: (24, 1, struct.pack("<IIB3xIQ", 0, 1, 1, 0, 2)),
             5: (24, 0, b""), 6: (64, 0, b""), 7: (32, 0, b""),
             8: (40, 0, b""), 9: (24, 0, b""), 10: (8, 0, b""),
             11: (24, 3,
-                 struct.pack("<IIBB2xIIxxxx", 1, 7, 0, 1, 0, 1) +
-                 struct.pack("<IIBB2xIIxxxx", 8, 8, 0, 1, 0, 2) +
-                 struct.pack("<IIBB2xIIxxxx", 16, 4, 0, 1, 0, 3))}
+                 struct.pack("<IIBB2xIIxxxx", 1, 11, 0, 1, 0, 1) +
+                 struct.pack("<IIBB2xIIxxxx", 12, 12, 0, 1, 0, 2) +
+                 struct.pack("<IIBB2xIIxxxx", 24, 4, 0, 1, 0, 3))}
         head, body, at = struct.pack("<II", 11, 0), b"", 8 + 24 * 11
         for tid, (size, count, data) in tables.items():
             head += struct.pack("<HHIQQ", tid, 1, size, count, at + len(body))
             body += data + bytes(-len(data) % 8)
-        self.assertEqual(len(out), 120)
-        out += head + body + desc(120, head + body)
+        self.assertEqual(len(out), 136)
+        out += head + body + desc(136, head + body)
         out += struct.pack("<Q", len(out) + 16) + b"\x89MOXIEND"
         model = base()
         model["axes"][0].update(name="s", ids=["a", "bc"])
@@ -1335,25 +1335,29 @@ class TestInvalidModels(Base):
                 (attr("unit", text), "13"),
                 (attr("title", text, "axis"), "13"),
                 (attr("no_such_key", num), "13"),
+                (attr("created", when), "13"),
+                (attr("modified", when), "13"),
+                (attr("generator", text), "13"),
+                (attr("generated", when, "matrix"), "13"),
                 (attr("title", num), "15"),
                 (attr("title", two, scalar=False), "15"),
                 (attr("title", array("uint8", [0], "enum", levels=["a"])),
                  "15"),
                 (attr("creator", text), "15")):
             m = identified(base(1, attributes=[t]))
+            m["matrices"] = [mx.make_matrix("a", 0, 0, [[1]], "int8")]
             with self.subTest(key=t["key"]):
                 self.refuse_build(m, section)
                 warnings = []
                 self.assertEqual(mx.loads(mx._build(m), warnings=warnings), m)
                 self.assertEqual(len(warnings), 1, warnings)
-        m = base(1, attributes=[attr("created", when),
-                                attr("creator", text, scalar=False)])
+        m = base(1, attributes=[attr("creator", text, scalar=False)])
         m = identified(m)
         m["trees"] = [tree([1, 2])]
         m["matrices"] = [mx.make_matrix(n, 0, 0, [[1]], "int8") for n in "ab"]
         m["attributes"] += [
-            attr("generated", when, "matrix"),
-            attr("generated", array("int32", [0], "date"), "matrix", 1),
+            attr("run_date", when, "matrix"),
+            attr("run_date", array("int32", [0], "date"), "matrix", 1),
             attr("description", text, "tree"), attr("method", text, "tree")]
         self.rt(m)
         warnings = []
@@ -1361,9 +1365,8 @@ class TestInvalidModels(Base):
         self.assertEqual(warnings, [])
         for v, scalar in ((text, True), (when, False),
                           (array("int64", [0]), True)):
-            m["attributes"][-4] = attr("generated", v, "matrix",
-                                       scalar=scalar)
-            self.refuse_build(m, "15", "datetime or date")
+            m["attributes"][-4] = attr("run_date", v, "matrix", scalar=scalar)
+            self.refuse_build(m, "15", "date or datetime")
             warnings = []
             mx.loads(mx._build(m), warnings=warnings)
             self.assertEqual(len(warnings), 1, warnings)
@@ -1410,13 +1413,13 @@ class TestInvalidModels(Base):
                 self.assertEqual(m, before)
                 self.assertEqual(mx.read(path, canonical=True), full)
                 self.assertEqual([a["key"] for a in full["attributes"]], [
-                    "comment", "created", "modified", "title", "uuid", "x:y",
-                    "description"])
-                created, modified, ident = (
+                    "comment", "file_writer", "file_written", "title", "uuid",
+                    "x:y", "description"])
+                writer, written, ident = (
                     full["attributes"][i]["value"]["data"][0]
                     for i in (1, 2, 4))
-                self.assertTrue(start <= modified <= end)
-                self.assertEqual(created, modified)
+                self.assertTrue(start <= written <= end)
+                self.assertRegex(writer, r"^moxiref \d+\.\d+$")
                 self.assertEqual(str(uuid.UUID(ident)), ident)
                 self.assertEqual(uuid.UUID(ident).version, 4)
                 self.assertEqual(uuid.UUID(ident).variant, uuid.RFC_4122)
@@ -1427,71 +1430,60 @@ class TestInvalidModels(Base):
         self.assertEqual(len(seen), 3)
 
     def test_supplied_identity_is_kept(self):
-        def value(model, key):
-            return next(a["value"]["data"][0] for a in model["attributes"]
-                        if a["key"] == key and a["owner_type"] == "file")
         fixed = identity()
         for bits in range(8):
             kept = [a for i, a in enumerate(fixed) if bits >> i & 1]
-            start = time.time_ns() // 1000
             back = mx.loads(mx.dumps(base(1, attributes=kept)))
             self.assertEqual([a["key"] for a in back["attributes"]],
-                             ["created", "modified", "uuid"])
+                             ["file_writer", "file_written", "uuid"])
             for i, a in enumerate(fixed):
                 self.assertEqual(back["attributes"][i] == a,
                                  bool(bits >> i & 1), (bits, a["key"]))
-            if not bits & 2:
-                self.assertGreaterEqual(value(back, "modified"), start)
-            if not bits & 1:
-                # Also when `modified` was supplied
-                self.assertEqual(value(back, "created"),
-                                 value(back, "modified"))
         # The same key on another object does not count.
         m = base(1, attributes=[*identity()[:2], attr("uuid", array(
             "string", ["x"]), "axis")])
         self.bad(mx._build(m), "15.1", "no attribute 'uuid'")
 
-    def test_created_after_modified(self):
-        """Only a SHOULD, which readers do not check."""
-        m = base(1)
-        m["attributes"][0]["value"]["data"] = [3 * 10**15]
-        self.rt(m)
-
     def test_derive(self):
+        def found(model):
+            return {a["key"]: a["value"]["data"] for a in model["attributes"]}
         parent = base(1)
         child = base(2)
         child["attributes"].insert(2, attr("title", array("string", ["t"])))
+        # An attribute of another object with one of the keys stays.
+        extra = attr("uuid", array("string", ["x"]), "axis")
+        child["attributes"].append(extra)
         before = copy.deepcopy((parent, child))
         made = mx.derive(parent, child)
         self.assertEqual((parent, child), before)
         self.assertEqual([a["key"] for a in made["attributes"]],
-                         ["created", "derived_from", "title"])
+                         ["derived_from", "title", "uuid"])
+        self.assertEqual(made["attributes"][-1], extra)
         self.assertEqual(made["axes"], child["axes"])
+        child["attributes"].pop()
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "x.moxi")
-            first = mx.write(made, path)
+            first = mx.write(mx.derive(parent, child), path)
             self.assertEqual(mx.read(path), first)
-        found = {a["key"]: a for a in first["attributes"]}
-        self.assertEqual(found["created"], identity()[0])
-        self.assertFalse(found["derived_from"]["scalar"])
-        self.assertEqual(found["derived_from"]["value"],
-                         array("string", [UUID]))
-        self.assertNotEqual(found["modified"], identity()[1])
-        own = found["uuid"]["value"]["data"][0]
+        got = found(first)
+        self.assertFalse(first["attributes"][0]["scalar"])
+        self.assertEqual(got["derived_from"], [UUID])
+        self.assertEqual(got["file_writer"], [mx.WRITER])
+        self.assertNotEqual(got["file_written"], [10**15])
+        own = got["uuid"][0]
         self.assertNotEqual(own, UUID)
-        # The next generation keeps the line and the date.
+        # The next generation lists its direct parent only.
         second = mx.complete(mx.derive(first, first))
-        found = {a["key"]: a for a in second["attributes"]}
-        self.assertEqual(found["created"], identity()[0])
-        self.assertEqual(found["derived_from"]["value"]["data"], [UUID, own])
-        self.assertNotIn(found["uuid"]["value"]["data"][0], (UUID, own))
+        self.assertEqual(found(second)["derived_from"], [own])
+        self.assertNotIn(found(second)["uuid"][0], (UUID, own))
         mx.dumps(second)
-        # A parent's own `created` wins over the model's.
-        child["attributes"][0]["value"]["data"] = [5]
-        self.assertEqual(mx.derive(parent, child)["attributes"][0],
-                         identity()[0])
-        for bad in (base(1, attributes=[]), base(1, attributes=identity()[:2]),
-                    base(1, attributes=identity()[1:])):
+        # Several parents, each once
+        merged = mx.derive([second, parent, second], first)
+        self.assertEqual(found(merged)["derived_from"],
+                         [found(second)["uuid"][0], UUID])
+        mx.dumps(merged)
+        for bad in ([], base(1, attributes=[]),
+                    [parent, base(1, attributes=identity()[:2])]):
             with self.assertRaises(MoxiError) as e:
                 mx.derive(bad, child)
             self.assertEqual(e.exception.section, "15.1")
@@ -1503,11 +1495,6 @@ class TestInvalidModels(Base):
             self.bad(mx._build(base(1, attributes=left)), "15.1",
                      "no attribute %r" % a["key"])
         self.bad(mx._build(base(1, attributes=[])), "15.1")
-
-        # A bad `modified` is named even when `created` is to be taken from it.
-        for v in (array("int64", [None], "datetime"), array("int64", [1])):
-            m = base(1, attributes=[attr("modified", v)])
-            self.refuse_build(m, "15.1", "'modified'")
 
         def go(key, value, scalar=True):
             m = base(1)
@@ -1525,12 +1512,15 @@ class TestInvalidModels(Base):
         go("uuid", array("string", []), scalar=False)
         go("uuid", array("int8", [1]))
         go("uuid", array("uint8", [0], "enum", levels=[UUID]))
-        for key in ("created", "modified"):
-            go(key, array("int64", [None], "datetime"))
-            go(key, array("int64", [0], "datetime"), scalar=False)
-            go(key, array("int64", [0]))
-            go(key, array("int32", [0], "date"))
-            go(key, array("string", ["2026-12-23T00:00:00Z"]))
+        for text in ("", None):
+            go("file_writer", array("string", [text]))
+        go("file_writer", array("string", ["a"]), scalar=False)
+        go("file_writer", array("int8", [1]))
+        go("file_written", array("int64", [None], "datetime"))
+        go("file_written", array("int64", [0], "datetime"), scalar=False)
+        go("file_written", array("int64", [0]))
+        go("file_written", array("int32", [0], "date"))
+        go("file_written", array("string", ["2026-12-23T00:00:00Z"]))
 
     def test_unknown_flags(self):
         for table, at, fmt, section in ((MATRIX, 58, "H", "10.1"),

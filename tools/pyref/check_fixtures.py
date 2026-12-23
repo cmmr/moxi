@@ -26,10 +26,10 @@ WIDTHS = {"uint8": (0, 2**8), "uint16": (0, 2**16), "uint32": (0, 2**32),
           "uint64": (0, 2**64), "int8": (-2**7, 2**7),
           "int16": (-2**15, 2**15), "int32": (-2**31, 2**31),
           "int64": (-2**63, 2**63)}
-FILE_KEY = {"id": "title", "comment": "comment", "generated-by": "generator"}
+FILE_KEY = {"id": "title", "comment": "comment"}
 
 
-NAMESPACE = uuid.UUID("5b0f3c1e-6d0a-4c52-9a43-1f7f6b1d2e90")
+NAMESPACE = uuid.UUID("5b0f3c1e-6d0a-4c52-9a43-1f7f6b1d2e91")
 
 
 def expected_uuid(top):
@@ -299,8 +299,6 @@ def check_attributes(c, model, info):
     c.same(moxiref.default_matrix(model)["name"], tables[0]["name"],
            "default matrix")
     for name in {k for t in tables for k in t["attributes"]}:
-        if name == "creation-date":
-            continue
         values = [t["attributes"].get(name) for t in tables]
         other = "biom:" + name.replace("-", "_")
         if len({json.dumps(v) for v in values}) == 1:
@@ -312,11 +310,10 @@ def check_attributes(c, model, info):
                 c.same(take("matrix", i, key), v,
                        "attribute %r of table %d" % (name, i))
     dates = [t["attributes"]["creation-date"] for t in tables]
-    for i, v in enumerate(dates):
-        c.same(take("matrix", i, "generated"), v, "generated of table %d" % i)
     # All have the form 2026-12-18T19:13:21Z: text order is time order.
-    c.same(take("file", 0, "created"), min(dates), "created")
-    c.same(take("file", 0, "modified"), max(dates), "modified")
+    c.same(take("file", 0, "file_written"), max(dates), "file_written")
+    c.same(take("file", 0, "file_writer"), "moxiref build_fixtures 0.1",
+           "file_writer")
     c.same(take("file", 0, "uuid"), expected_uuid(c.path()), "uuid")
     c.same(sorted(found), [], "unexpected attributes")
 

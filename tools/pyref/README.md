@@ -62,8 +62,8 @@ model = mx.loads(data)
 - `write(model, path, *, codec, level)` returns the model as it was written, and
   leaves its argument alone. The writer adds the file attributes of section 15.1
   that the model does not have: a random version 4 UUID as `uuid`, the current
-  time as `modified`, and the value of `modified` as `created`. The returned
-  model shows them. Values that the model does
+  time as `file_written`, and `moxiref 0.1` as `file_writer`. The returned model
+  shows them. Values that the model does
   have are kept, or refused when they are malformed. `write()` builds the file in
   memory, reads it back with the validating reader and compares the result with
   the model. A model that would give an invalid file raises `MoxiError`, and
@@ -75,12 +75,12 @@ model = mx.loads(data)
   bytes, so pass it `complete(model)` when the values matter.
 - `write(read(path), other)` keeps all three attributes, which is right for the
   same content in another encoding. For **changed content**, use
-  `derive(parent, model)`: `parent` is the model read from the old file, `model`
-  the new content. It returns the new content without `uuid` and `modified`, so
-  that the writer generates them, with the parent's `created`, and with the
-  parent's `uuid` added at the end of `derived_from`. Entries that `model`
-  already has there stay, so a changed copy of the parent lists its whole line
-  of ancestors. For example:
+  `derive(parents, model)`: `parents` is the model read from the old file, or a
+  list of models when several files were merged, and `model` is the new content.
+  It returns the new content without the three attributes, so that the writer
+  supplies new ones, and with a `derived_from` that lists the `uuid` of each
+  parent. A `derived_from` that was copied from a parent is replaced, since the
+  key lists direct parents only. For example:
 
   ```python
   old = mx.read("x.moxi")
@@ -114,14 +114,14 @@ other by record number, as in the file.
 
 After `written = write(model, path)`, `read(path) == written` holds for every
 valid model, and `read(path) == model` for every valid model that has a version
-and the file attributes `uuid`, `created` and `modified`. Two notes on floats: NaN must be the object `math.nan` for `==` to work, because Python lists compare
-identical objects as equal (`read` always returns that object), and the sign and
-payload of NaNs are not kept.
+and the file attributes `uuid`, `file_written` and `file_writer`. Two notes on
+floats: NaN must be the object `math.nan` for `==` to work, because Python lists
+compare identical objects as equal (`read` always returns that object), and the
+sign and payload of NaNs are not kept.
 
 All keys are required, and no others are allowed. The exception is `version`,
-which may be left out when writing. The attributes `uuid`, `created` and
-`modified` may be left out of `attributes` when writing, too. Keys marked "or None" take `None` when the
-file has `NONE`.
+which may be left out when writing. So may those three attributes. Keys marked
+"or None" take `None` when the file has `NONE`.
 
 **File**
 
@@ -287,26 +287,26 @@ level 19. Running it again gives the same bytes, given the same version of zstd.
 | sequences | string field `sequence` |
 | `counts.tsv` | narrowest unsigned type; layout and chunks by `make_matrix()`; attribute `value_type` = `count` |
 | `tree.tsv`, `tree.json` | tree `phylogeny`; node labels in `label` |
-| BIOM attributes on which all tables of the study agree | file attributes: `id` as `title`, `comment`, `generated-by` as `generator`, all others as `biom:<name>` |
+| BIOM attributes on which all tables of the study agree | file attributes: `id` as `title`, `comment`, all others as `biom:<name>` |
 | BIOM attributes that differ between tables | attributes of each matrix: `id` as `description`, all others as `biom:<name>` |
 | first table, when there are several | file attribute `default` |
-| BIOM `creation-date` of each table | attribute `generated` of its matrix |
-| earliest and latest `creation-date` of the study | file attributes `created` and `modified` |
+| latest BIOM `creation-date` of the study | file attribute `file_written` |
+| nothing | file attribute `file_writer` = `moxiref build_fixtures 0.1` |
 | all files of the study | file attribute `uuid` |
 
-The writer would generate `uuid`, `created` and `modified` anew each time. To
-keep the output reproducible, the builder supplies all three:
+The writer would supply a new `uuid` and `file_written` each time. To keep the
+output reproducible, the builder sets both:
 
 - `uuid` is a version 5 UUID, in a namespace fixed in the code, of a SHA-256 in
   hexadecimal: that of the text that `sha256sum` would print for all files of the
   study's dump, with paths relative to the study and sorted. It changes when the
   data changes, and not when only the builder does.
-- `created` is the time of the study's first BIOM file, as section 15.1 asks of
-  converters.
-- `modified` is the time of its last one. It should be the time when the `.moxi`
-  file was written, so this is a stand-in for the sake of the tests. So is
-  `generated`: BIOM records when its file was made, not when the sequencing was
-  done.
+- `file_written` is the time of the study's last BIOM file. It should be the time
+  when the `.moxi` file was written, so this is a stand-in for the sake of the
+  tests.
+
+The matrices have no `run_date`, because BIOM records when its file was made
+(kept as `biom:creation_date`) and not when the sequencing was done.
 
 `check_fixtures.py` shares no code with the builder. It reads each file with
 `read()` and compares every identifier, metadata value, factor level, taxon,
@@ -320,7 +320,7 @@ and what this module does there. These choices affect which files `check`
 accepts:
 
 - the element of a scalar attribute may be missing, except for `uuid`,
-  `created`, `modified` and `default`;
+  `file_written`, `file_writer` and `default`;
 - other registered keys with the wrong type or shape, and unregistered keys
   without a namespace, give a warning;
 - padding that is not zero is an error, though readers need not check it.

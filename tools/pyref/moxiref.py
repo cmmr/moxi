@@ -24,6 +24,7 @@ __all__ = ["MoxiError", "MoxiUnsupported", "read", "write", "loads", "dumps",
            "default_matrix", "complete", "derive"]
 
 VERSION = (0, 1)
+WRITER = "moxiref 0.1"          # the default `file_writer`
 MAGIC = b"\x89MOXI\r\n\x1a\n"
 END_MAGIC = b"\x89MOXIEND"
 NONE = 0xFFFFFFFF
@@ -92,14 +93,14 @@ S_RECORD = {
 S_TABLE = struct.Struct("<HHIQQ")
 
 # Section 15. "string*" means "string, sequence".
-IDENTITY = ("uuid", "created", "modified")      # required file attributes
+IDENTITY = ("uuid", "file_written", "file_writer")      # required
 REGISTERED = {
     "file": {
         "title": "string", "description": "string", "comment": "string",
         "creator": "string*", "identifier": "string", "license": "string",
-        "citation": "string*", "created": "datetime", "generator": "string",
-        "uuid": "string", "derived_from": "string*", "default": "string",
-        "modified": "datetime"},
+        "citation": "string*", "file_written": "datetime",
+        "file_writer": "string",
+        "uuid": "string", "derived_from": "string*", "default": "string"},
     "axis": {
         "description": "string", "feature_type": "string",
         "seq_meth": "string", "target_gene": "string",
@@ -112,7 +113,7 @@ REGISTERED = {
         "description": "string", "value_type": "string", "unit": "string",
         "transform": "string", "normalization": "string", "depth": "number",
         "method": "string", "companion_of": "string",
-        "companion_role": "string", "generated": "datetime or date"},
+        "companion_role": "string", "run_date": "date or datetime"},
     "tree": {
         "description": "string", "method": "string", "source": "string"},
     "hierarchy": {
@@ -1095,6 +1096,8 @@ class _Reader:
                 _need(key != "uuid" or _UUID.fullmatch(a.data[0]), "15.1",
                       "the attribute 'uuid' is not a UUID in lower case: %r",
                       a.data[0])
+                _need(a.data[0] != "", "15.1", "the attribute %r is empty",
+                      key)
             elif want and _wrong_type(want, value, scalar):
                 self.warn("15", "%s: %r is not a %s" % (
                     what, key, want.replace("*", ", sequence")))
@@ -1576,65 +1579,49 @@ def _open_model(model):
     return attributes
 
 
-def _is_time(t):
-    """Is this attribute a scalar datetime that is not missing?"""
-    v = t["value"]
-    return isinstance(v, dict) and v.get("logical") == "datetime" and \
-        t["scalar"] is True and isinstance(v.get("data"), (list, tuple)) and \
-        len(v["data"]) == 1 and v["data"][0] is not None
-
-
 def complete(model):
     """Return the model with what a writer has to supply (section 15.1): the
-    version, a random version 4 `uuid`, the current time as `modified`, and
-    the value of `modified` as `created`.
+    version, a random version 4 `uuid`, the current time as `file_written`,
+    and the name of this program as `file_writer`.
 
     Values that are present are kept, right or wrong; a wrong one is refused
     later. The argument is not modified, but the result shares its parts."""
     attributes = _open_model(model)
-    if not _file_attribute(attributes, "uuid"):
-        _set_file_attribute(attributes, "uuid",
-                            array("string", [str(uuid.uuid4())]))
-    if not _file_attribute(attributes, "modified"):
-        _set_file_attribute(attributes, "modified", array(
-            "int64", [time.time_ns() // 1000], "datetime"))
-    if not _file_attribute(attributes, "created"):
-        modified = _file_attribute(attributes, "modified")
-        # A malformed `modified` is refused later, under its own name.
-        if _is_time(modified):
-            _set_file_attribute(attributes, "created", array(
-                "int64", modified["value"]["data"], "datetime"))
+    for key, make in (
+            ("uuid", lambda: array("string", [str(uuid.uuid4())])),
+            ("file_written", lambda: array(
+                "int64", [time.time_ns() // 1000], "datetime")),
+            ("file_writer", lambda: array("string", [WRITER]))):
+        if not _file_attribute(attributes, key):
+            _set_file_attribute(attributes, key, make())
     return {"version": list(VERSION), **model, "attributes": attributes}
 
 
-def derive(parent, model):
-    """Prepare a model that was made from an existing file for writing as a
-    new file (section 15.1). `parent` is the model that read() returned for
-    the old file, and `model` the new content, often a changed copy of it.
+def derive(parents, model):
+    """Prepare a model that was made from existing files for writing as a new
+    file (section 15.1). `parents` is the model that read() returned for the
+    old file, or a list of them when several were merged. `model` is the new
+    content, often a changed copy of a parent.
 
-    The result has the content of `model`, without `uuid` and `modified`, so
-    that the writer generates them; the parent's `created`; and the parent's
-    `uuid` at the end of `derived_from`, after the entries that `model` has.
-    Neither argument is modified. To set `uuid` or `modified` yourself, add
-    them to the result."""
-    old = _open_model(parent)
-    values = {}
-    for key in ("uuid", "created"):
-        t = _file_attribute(old, key)
-        _need(t, "15.1", "the parent has no attribute %r", key)
-        values[key] = t["value"]
-    attributes = [t for t in _open_model(model) if t["owner_type"] != "file"
-                  or t["key"] not in ("uuid", "modified")]
-    _set_file_attribute(attributes, "created", array(
-        "int64", values["created"]["data"], "datetime"))
-    line = _file_attribute(attributes, "derived_from")
-    _need(not line or not _wrong_type("string*", line["value"],
-                                      line["scalar"]), "15",
-          "'derived_from' is not a string, sequence")
-    before = line["value"]["data"] if line else []
-    _set_file_attribute(attributes, "derived_from", array("string", [
-        v for v in before if v != values["uuid"]["data"][0]] +
-        list(values["uuid"]["data"])), scalar=False)
+    The result has the content of `model` without `uuid`, `file_written` and
+    `file_writer`, so that the writer supplies new ones. Its `derived_from`
+    lists the `uuid` of each parent, in the order given, and replaces the one
+    that `model` may have copied from a parent. No argument is modified. To
+    set one of the three yourself, add it to the result."""
+    if isinstance(parents, dict):
+        parents = [parents]
+    _need(parents, "15.1", "no parent is given")
+    line = []
+    for parent in parents:
+        t = _file_attribute(_open_model(parent), "uuid")
+        _need(t, "15.1", "a parent has no attribute 'uuid'")
+        v = t["value"]["data"][0]
+        if v not in line:
+            line.append(v)
+    attributes = [t for t in _open_model(model)
+                  if t["owner_type"] != "file" or t["key"] not in IDENTITY]
+    _set_file_attribute(attributes, "derived_from", array("string", line),
+                        scalar=False)
     return {**model, "attributes": attributes}
 
 
@@ -1649,15 +1636,15 @@ def _dump_complete(model, codec, level):
 
 def dumps(model, *, codec="zstd", level=9):
     """Return the bytes of a file holding the model. See write(). To know the
-    generated `uuid` and dates, pass the result of complete()."""
+    values that are filled in, pass the result of complete()."""
     return _dump_complete(complete(model), codec, level)
 
 
 def write(model, path, *, codec="zstd", level=9):
     """Write a model to a file and return the model as it was written.
 
-    That is complete(model): `uuid`, `modified` and `created` are added when
-    the model has none. The argument is not modified.
+    That is complete(model): `uuid`, `file_written` and `file_writer` are
+    added when the model has none. The argument is not modified.
     read(path) == write(model, path) holds for every valid model, and
     read(path) == model when the model has all three and a version.
 

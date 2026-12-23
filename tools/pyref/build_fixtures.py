@@ -4,7 +4,7 @@
 
 The mapping is described in README.md. The output depends only on the dump,
 on this code and on the version of zstd: running it again gives the same bytes.
-For this, `uuid`, `created` and `modified` are derived from the dump.
+For this, `uuid` and `file_written` are derived from the dump.
 """
 
 import hashlib
@@ -22,14 +22,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
 SOURCE = os.path.join(ROOT, "testdata", "source")
 TARGET = os.path.join(ROOT, "testdata", "moxi")
 LEVEL = 19
-NAMESPACE = uuid.UUID("5b0f3c1e-6d0a-4c52-9a43-1f7f6b1d2e90")   # arbitrary
+FILE_WRITER = "moxiref build_fixtures 0.1"
+NAMESPACE = uuid.UUID("5b0f3c1e-6d0a-4c52-9a43-1f7f6b1d2e91")   # arbitrary
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 # BIOM root attribute: registered file key. An `id` is a short name and not a
 # persistent identifier, so it becomes `title` and not `identifier`.
-# The creation date is treated apart from the others, in build_study().
-FILE_KEYS = {"id": "title", "comment": "comment",
-             "generated-by": "generator"}
+FILE_KEYS = {"id": "title", "comment": "comment"}
 # The same for a matrix, when the tables of a study differ.
 MATRIX_KEYS = {"id": "description"}
 
@@ -135,7 +134,7 @@ def attribute(owner_type, owner, key, value):
     data = [value] if scalar else value
     if not isinstance(data[0], str):
         value = array(integer_type(data), data)
-    elif key in ("created", "modified", "generated"):
+    elif key in ("file_written", "biom:creation_date"):
         value = array("int64", [microseconds(v) for v in data], "datetime")
         assert None not in value["data"], "a creation date is not a time"
     else:
@@ -253,13 +252,10 @@ def build_study(study):
             trees.append(build_tree(study, table, number, columns[0]))
         attributes.append(attribute("matrix", number - 1, "value_type",
                                     "count"))
-        attributes.append(attribute("matrix", number - 1, "generated",
-                                    table["attributes"]["creation-date"]))
 
     # An annotation on which all tables agree belongs to the file. Otherwise
     # each matrix gets its own.
-    for name in sorted({k for t in tables for k in t["attributes"]}
-                       - {"creation-date"}):
+    for name in sorted({k for t in tables for k in t["attributes"]}):
         values = [t["attributes"].get(name) for t in tables]
         if all(v == values[0] for v in values):
             attributes.append(attribute("file", 0, FILE_KEYS.get(
@@ -269,10 +265,10 @@ def build_study(study):
                 if v is not None:
                     attributes.append(attribute("matrix", i, MATRIX_KEYS.get(
                         name, biom_key(name)), v))
-    dates = sorted((t["attributes"]["creation-date"] for t in tables),
-                   key=microseconds)
-    attributes.append(attribute("file", 0, "created", dates[0]))
-    attributes.append(attribute("file", 0, "modified", dates[-1]))
+    attributes.append(attribute("file", 0, "file_writer", FILE_WRITER))
+    attributes.append(attribute("file", 0, "file_written", max(
+        (t["attributes"]["creation-date"] for t in tables),
+        key=microseconds)))
     attributes.append(attribute("file", 0, "uuid", study_uuid(study)))
     if len(tables) > 1:
         attributes.append(attribute("file", 0, "default", tables[0]["name"]))
@@ -292,7 +288,7 @@ def main():
         path = os.path.join(TARGET, study + ".moxi")
         model = build_study(study)
         written = mx.write(model, path, level=LEVEL)
-        assert written == model         # nothing was generated
+        assert written == model         # nothing was filled in
         print("%s.moxi: %d bytes" % (study, os.path.getsize(path)))
 
 

@@ -794,7 +794,8 @@ treats the attribute as one it does not know, except for `uuid`,
 - A program that only re-encodes a file, leaving its logical content as it
   was (for example with other compression), keeps all three attributes. Two
   files with the same `uuid` therefore hold the same content but may differ
-  in bytes.
+  in bytes, and `file_written` and `file_writer` say when, and by which
+  program, that content was first written.
 - A reader reports `file_written` and never the time stamps of the file
   system, which change whenever a file is copied.
 
@@ -868,13 +869,17 @@ By convention a companion matrix has the same axes, maps and shape as the
 matrix it describes. Readers do not check this.
 
 When the samples of one matrix were run on different days, `run_date` is
-left off the matrix and given as a field of the same name on the rows of the
-matrix (owner code 6), next to fields such as the run or batch.
+left off the matrix and given as a field of the same name on the side of the
+matrix that holds the samples (owner code 6 for rows, 7 for columns), next to
+fields such as the run or batch. That field is a date or a datetime. A matrix
+has the attribute or the field, not both.
 
 In these tables "string", "number", "date" and "datetime" mean a scalar unless
 "sequence" is added; a sequence of one element is not a scalar. "String"
 means the physical type string with logical type none, and "number" a
-physical type from int8 to float64 with logical type none.
+physical type from int8 to float64 with logical type none. The value of an
+optional scalar key MAY be missing, which means the same as leaving the key
+out.
 
 ### 15.5 Tree and hierarchy attributes, and missing-value reasons
 
