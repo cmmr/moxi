@@ -339,9 +339,13 @@ have not been reviewed by the owner, except where noted.
 
 - **Default matrix.** The file attribute `default` names the matrix a reader
   uses when a request needs one and names none. Requested by the owner.
-- **Identity.** Every file has a `uuid` and a `created` attribute, and a
-  writer generates them when its caller supplies none. Requested by the
-  owner. Output is therefore repeatable only when the caller supplies both.
+- **Identity and dates.** Every file has `uuid`, `created` and `modified`
+  attributes, and a writer generates what its caller does not supply.
+  `modified` is when this file was written; `created` is when the dataset
+  first existed as a file and is inherited by derived files; `generated`, on
+  a matrix, is when the data were produced. There is no separate "modified"
+  event, because a file is never edited in place. Accepted by the owner.
+  Output is repeatable only when the caller supplies all three.
 - **Versions.** A reader rejects every 0.x version it was not written for.
 - **Flags and codes.** Every flag bit is critical: a reader that meets an
   unknown one reports the file as unsupported and does not guess.

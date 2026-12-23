@@ -213,6 +213,8 @@ static void build(membuf *m, int codec, uint64_t chunk_entries)
     CHECK_OK(moxi_set_uuid(w, "0123abcd-0000-4000-8000-000000000000"));
     CHECK(moxi_set_uuid(w, "0123abcd-0000-4000-8000-000000000001") == MOXI_E_ARG); /* set twice */
     CHECK_OK(moxi_set_created(w, -86400000000LL)); /* a day before 1970 */
+    CHECK_OK(moxi_set_modified(w, 1000000));
+    CHECK(moxi_set_modified(w, 2000000) == MOXI_E_ARG); /* set twice */
     {
         const char *const tools[2] = {"moxi-test", "moxi-test"};
         CHECK_OK(moxi_add_strings(w, tools, NULL, 2, &a));
@@ -256,7 +258,7 @@ static void verify(const membuf *m)
     if (moxi_errmsg(f)[0] != '\0') printf("validate: %s\n", moxi_errmsg(f));
     CHECK_OK(moxi_get_info(f, &info));
     CHECK(info.n_axes == 2 && info.n_matrices == 2 && info.n_trees == 1 && info.n_hierarchies == 1);
-    CHECK(info.n_fields == 8 && info.n_levels == 2 && info.file_size == m->n && m->n % 8 == 0);
+    CHECK(info.n_attrs == 9 && info.n_fields == 8 && info.n_levels == 2 && info.file_size == m->n && m->n % 8 == 0);
 
     CHECK_OK(moxi_get_axis(f, 0, &ax));
     CHECK(str_is(ax.name, "sample") && ax.role == MOXI_ROLE_SAMPLE && ax.length == NS);
@@ -357,7 +359,7 @@ static void verify(const membuf *m)
 
     /* Attributes are sorted by owner, then key. */
     moxi_attrs_of(f, MOXI_OWNER_FILE, 0, &first, &count);
-    CHECK(first == 0 && count == 4);
+    CHECK(first == 0 && count == 5);
     CHECK_OK(moxi_get_attr(f, 0, &at));
     CHECK(str_is(at.key, "created") && (at.flags & MOXI_ATTR_SCALAR) != 0);
     CHECK_OK(moxi_read_array(f, at.array, &a));
@@ -366,8 +368,13 @@ static void verify(const membuf *m)
     CHECK_OK(moxi_get_attr(f, 1, &at));
     CHECK(str_is(at.key, "default"));
     CHECK_OK(moxi_get_attr(f, 2, &at));
-    CHECK(str_is(at.key, "title"));
+    CHECK(str_is(at.key, "modified"));
+    CHECK_OK(moxi_read_array(f, at.array, &a));
+    CHECK(a.logical == MOXI_L_DATETIME && ((const int64_t *)a.data)[0] == 1000000);
+    moxi_free_array(f, &a);
     CHECK_OK(moxi_get_attr(f, 3, &at));
+    CHECK(str_is(at.key, "title"));
+    CHECK_OK(moxi_get_attr(f, 4, &at));
     CHECK(str_is(at.key, "uuid"));
     CHECK_OK(moxi_read_array(f, at.array, &a));
     CHECK_OK(moxi_array_string(&a, 0, &s));
@@ -640,6 +647,22 @@ static void test_symmetric_sparse(void)
 }
 
 /* A file whose caller sets no identity gets a generated one. */
+static int64_t read_time(moxi_file *f, const char *key)
+{
+    moxi_attr at;
+    moxi_array a;
+    int64_t v = 0;
+    uint32_t no = moxi_find_attr(f, MOXI_OWNER_FILE, 0, key, strlen(key));
+    CHECK(no != MOXI_NONE);
+    if (no == MOXI_NONE) return 0;
+    CHECK_OK(moxi_get_attr(f, no, &at));
+    CHECK_OK(moxi_read_array(f, at.array, &a));
+    CHECK(a.logical == MOXI_L_DATETIME && a.length == 1);
+    if (a.length == 1) v = ((const int64_t *)a.data)[0];
+    moxi_free_array(f, &a);
+    return v;
+}
+
 static void read_identity(const membuf *m, char uuid[37], int64_t *created)
 {
     moxi_file *f = NULL;
@@ -660,12 +683,53 @@ static void read_identity(const membuf *m, char uuid[37], int64_t *created)
         uuid[36] = '\0';
     }
     moxi_free_array(f, &a);
-    CHECK_OK(moxi_get_attr(f, moxi_find_attr(f, MOXI_OWNER_FILE, 0, "created", 7), &at));
-    CHECK_OK(moxi_read_array(f, at.array, &a));
-    CHECK(a.logical == MOXI_L_DATETIME && a.length == 1);
-    *created = ((const int64_t *)a.data)[0];
-    moxi_free_array(f, &a);
+    *created = read_time(f, "created");
+    CHECK(read_time(f, "modified") == *created); /* a new dataset */
     moxi_close(f);
+}
+
+/* A file made from another keeps its `created` and names its parent. */
+static void test_derive(const membuf *parent_bytes)
+{
+    membuf m;
+    moxi_file *parent = NULL, *f = NULL;
+    moxi_writer *w;
+    moxi_attr at;
+    moxi_array a;
+    moxi_str s;
+    const char *const one[1] = {"only"};
+    uint32_t ids, no;
+    CHECK_OK(moxi_open_memory(parent_bytes->p, parent_bytes->n, NULL, &parent));
+    if (parent == NULL) return;
+    w = open_writer(&m, -1, 0);
+    CHECK_OK(moxi_add_strings(w, one, NULL, 1, &ids));
+    CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
+    CHECK_OK(moxi_derive_from(w, parent));
+    CHECK(moxi_derive_from(w, parent) == MOXI_E_ARG); /* twice */
+    CHECK_OK(moxi_writer_finish(w));
+    moxi_writer_close(w);
+    moxi_close(parent);
+    CHECK_OK(moxi_open_memory(m.p, m.n, NULL, &f));
+    if (f != NULL) {
+        CHECK_OK(moxi_validate(f));
+        CHECK(read_time(f, "created") == -86400000000LL);
+        CHECK(read_time(f, "modified") > 1700000000000000LL);
+        no = moxi_find_attr(f, MOXI_OWNER_FILE, 0, "derived_from", 12);
+        CHECK(no != MOXI_NONE);
+        CHECK_OK(moxi_get_attr(f, no, &at));
+        CHECK((at.flags & MOXI_ATTR_SCALAR) == 0);
+        CHECK_OK(moxi_read_array(f, at.array, &a));
+        CHECK_OK(moxi_array_string(&a, 0, &s));
+        CHECK(a.length == 1 && str_is(s, "0123abcd-0000-4000-8000-000000000000"));
+        moxi_free_array(f, &a);
+        CHECK_OK(moxi_get_attr(f, moxi_find_attr(f, MOXI_OWNER_FILE, 0, "uuid", 4), &at));
+        CHECK_OK(moxi_read_array(f, at.array, &a));
+        CHECK_OK(moxi_array_string(&a, 0, &s));
+        CHECK(!str_is(s, "0123abcd-0000-4000-8000-000000000000"));
+        moxi_free_array(f, &a);
+        moxi_close(f);
+    }
+    free(m.p);
 }
 
 static void test_identity(void)
@@ -867,6 +931,8 @@ int main(void)
     build(&m, -1, 0);
     printf("  %u bytes\n", (unsigned)m.n);
     verify(&m);
+    printf("derive\n");
+    test_derive(&m);
     printf("damage\n");
     test_damage(&m);
     free(m.p);

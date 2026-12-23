@@ -435,13 +435,24 @@ int moxi_add_field(moxi_writer *writer, uint8_t owner_type, uint32_t owner,
 int moxi_add_attr(moxi_writer *writer, uint8_t owner_type, uint32_t owner,
                   const char *key, size_t key_len, uint32_t array, int scalar);
 
-/* Every file has a `uuid` and a `created` attribute (spec 15.1). When the
- * caller sets neither, moxi_writer_finish generates a random UUID and uses
- * the current time. Set both to get the same bytes on every run.
- *   uuid          36 characters, lower-case hexadecimal, 8-4-4-4-12
- *   microseconds  since 1970-01-01T00:00:00Z */
+/* Every file has `uuid`, `created` and `modified` attributes (spec 15.1).
+ * moxi_writer_finish fills in whatever the caller did not set: a random
+ * UUID, the current time as `modified`, and `created` equal to `modified`.
+ * Set all three to get the same bytes on every run.
+ *
+ *   uuid      36 characters, lower-case hexadecimal, 8-4-4-4-12
+ *   created   when the dataset first existed as a file
+ *   modified  when this file was written
+ *
+ * Times are microseconds since 1970-01-01T00:00:00Z. */
 int moxi_set_uuid(moxi_writer *writer, const char *uuid);
 int moxi_set_created(moxi_writer *writer, int64_t microseconds);
+int moxi_set_modified(moxi_writer *writer, int64_t microseconds);
+
+/* Marks the file being written as made from `parent`: copies the parent's
+ * `created` and lists the parent's uuid in `derived_from`. The new file
+ * still gets its own uuid and `modified`. */
+int moxi_derive_from(moxi_writer *writer, moxi_file *parent);
 
 typedef struct moxi_tree_spec {
     const char *name;
