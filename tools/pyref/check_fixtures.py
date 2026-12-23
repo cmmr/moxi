@@ -14,6 +14,7 @@ import json
 import os
 import re
 import sys
+import uuid
 from collections import Counter
 from datetime import datetime, timezone
 
@@ -27,6 +28,21 @@ WIDTHS = {"uint8": (0, 2**8), "uint16": (0, 2**16), "uint32": (0, 2**32),
           "int64": (-2**63, 2**63)}
 FILE_KEY = {"id": "title", "comment": "comment", "generated-by": "generator",
             "creation-date": "created"}
+
+
+NAMESPACE = uuid.UUID("5b0f3c1e-6d0a-4c52-9a43-1f7f6b1d2e90")
+
+
+def expected_uuid(top):
+    """See "Fixtures" in README.md."""
+    files = [os.path.relpath(os.path.join(d, x), top).replace("\\", "/")
+             for d, _, names in os.walk(top) for x in names]
+    listing = hashlib.sha256()
+    for name in sorted(files):
+        with open(os.path.join(top, name), "rb") as f:
+            digest = hashlib.sha256(f.read()).hexdigest()
+        listing.update((digest + "  " + name + "\n").encode("utf-8"))
+    return str(uuid.uuid5(NAMESPACE, listing.hexdigest()))
 
 
 class Checker:
@@ -294,6 +310,11 @@ def check_attributes(c, model, info):
                 key = "description" if name == "id" else other
                 c.same(take("matrix", i, key), v,
                        "attribute %r of table %d" % (name, i))
+    dates = [t["attributes"]["creation-date"] for t in tables]
+    if len(set(dates)) > 1:
+        # All have the form 2026-12-18T19:13:21Z: text order is time order.
+        c.same(take("file", 0, "created"), min(dates), "created")
+    c.same(take("file", 0, "uuid"), expected_uuid(c.path()), "uuid")
     c.same(sorted(found), [], "unexpected attributes")
 
 

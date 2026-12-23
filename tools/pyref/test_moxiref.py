@@ -10,7 +10,9 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+import uuid
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -34,13 +36,35 @@ INT_RANGE = {
     "uint32": (0, 2**32 - 1), "uint64": (0, 2**64 - 1)}
 
 
+UUID = "0f8fad5b-d9cb-469f-a165-70867728950e"
+
+
+def identity():
+    return [{"key": "created", "owner_type": "file", "owner": 0,
+             "scalar": True, "value": array("int64", [10**15], "datetime")},
+            {"key": "uuid", "owner_type": "file", "owner": 0, "scalar": True,
+             "value": array("string", [UUID])}]
+
+
+def identified(model):
+    """The model with a fixed uuid and created, unless it has its own."""
+    attributes = list(model["attributes"])
+    have = {a["key"] for a in attributes if a["owner_type"] == "file"}
+    for a in identity():
+        if a["key"] not in have:
+            at = sum(b["owner_type"] == "file" and b["key"] < a["key"]
+                     for b in attributes)
+            attributes.insert(at, a)
+    return {**model, "attributes": attributes}
+
+
 def base(n=4, **parts):
     """A model with a sample axis of n entries and nothing else."""
     m = {"version": [0, 1],
          "axes": [{"name": "samples", "role": "sample",
                    "ids": ["S%d" % i for i in range(n)]}],
          "fields": [], "matrices": [], "trees": [], "hierarchies": [],
-         "attributes": []}
+         "attributes": identity()}
     m.update(parts)
     return m
 
@@ -111,7 +135,7 @@ def full_model():
         attr("x:y", array("bool", [True]), "tree", 0),
         attr("source", array("string", ["SILVA"]), "hierarchy", 0),
     ]
-    return m
+    return identified(m)
 
 
 class Patch:
@@ -119,7 +143,7 @@ class Patch:
     that a test reaches the rule it is about. Independent of moxiref."""
 
     def __init__(self, model):
-        self.buf = bytearray(mx.dumps(model, codec="none"))
+        self.buf = bytearray(mx.dumps(identified(model), codec="none"))
         self.trailer = len(self.buf) - 48
         self.dir, _, self.dir_size = struct.unpack_from("<QQQ", self.buf,
                                                         self.trailer)
@@ -179,11 +203,12 @@ class Patch:
 class Base(unittest.TestCase):
     def rt(self, model):
         """Round trip with and without compression."""
+        model = identified(model)
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "x.moxi")
             for codec in ("zstd", "none"):
                 warnings = []
-                mx.write(model, path, codec=codec)
+                self.assertEqual(mx.write(model, path, codec=codec), model)
                 back = mx.read(path, canonical=True, warnings=warnings)
                 self.assertEqual(back, model)
                 self.assertTrue(mx._same(back, model))
@@ -224,22 +249,33 @@ class TestBytes(Base):
                                zlib.crc32(data), 0, 0, 1, 0)
         offsets = struct.pack("<3Q", 0, 1, 3)
         text = b"abc"
+        when, ident = struct.pack("<q", 10**15), UUID.encode()
+        one = struct.pack("<2Q", 0, 36)
         out = bytes.fromhex("894d4f58490d0a1a0a") + b"\0\1" + bytes(5)
-        out += offsets + text + bytes(5)
+        out += offsets + text + bytes(5) + when + one + ident + bytes(4)
         tables = {
-            1: (1, 1, b"s"),
-            2: (32, 2, desc(16, offsets) + desc(40, text)),
-            3: (40, 1, struct.pack("<BBHIIIIIQQ", 12, 0, 0, NONE, 0, 1, NONE,
-                                   0, 2, 0)),
+            1: (1, 12, b"screateduuid"),
+            2: (32, 5, desc(16, offsets) + desc(40, text) + desc(48, when) +
+                desc(56, one) + desc(72, ident)),
+            3: (40, 3,
+                struct.pack("<BBHIIIIIQQ", 12, 0, 0, NONE, 0, 1, NONE, 0, 2,
+                            0) +
+                struct.pack("<BBHIIIIIQQ", 5, 3, 0, NONE, 2, NONE, NONE, 0, 1,
+                            0) +
+                struct.pack("<BBHIIIIIQQ", 12, 0, 0, NONE, 3, 4, NONE, 0, 1,
+                            0)),
             4: (24, 1, struct.pack("<IIB3xIQ", 0, 1, 1, 0, 2)),
             5: (24, 0, b""), 6: (64, 0, b""), 7: (32, 0, b""),
             8: (40, 0, b""), 9: (24, 0, b""), 10: (8, 0, b""),
-            11: (24, 0, b"")}
+            11: (24, 2,
+                 struct.pack("<IIBB2xIIxxxx", 1, 7, 0, 1, 0, 1) +
+                 struct.pack("<IIBB2xIIxxxx", 8, 4, 0, 1, 0, 2))}
         head, body, at = struct.pack("<II", 11, 0), b"", 8 + 24 * 11
         for tid, (size, count, data) in tables.items():
             head += struct.pack("<HHIQQ", tid, 1, size, count, at + len(body))
             body += data + bytes(-len(data) % 8)
-        out += head + body + desc(48, head + body)
+        self.assertEqual(len(out), 112)
+        out += head + body + desc(112, head + body)
         out += struct.pack("<Q", len(out) + 16) + b"\x89MOXIEND"
         model = base()
         model["axes"][0].update(name="s", ids=["a", "bc"])
@@ -532,7 +568,7 @@ class TestRoundTrip(Base):
                   array("uint8", [None, 0], "enum", levels=["a"]),
                   array("int32", [None, 5], "date"),
                   array("uint32", [None, 0], "ref", axis=0)]
-        m = base(1)
+        m = base(1, attributes=[])
         for i, a in enumerate(every):
             m["attributes"].append(attr("t:seq%02d" % i, a, scalar=False))
         for i, a in enumerate(every):
@@ -677,21 +713,14 @@ class TestCorruptFrame(Base):
         """Any single corrupted byte is found, reserved bytes aside."""
         m = base(2, fields=[field("x", array("int32", [1, None]))])
         data = mx.dumps(m)
-        end = sum(struct.unpack_from("<QQ", data, len(data) - 48))
         for i in range(len(data)):
             if 11 <= i < 16 or i == len(data) - 17:
                 continue
             b = bytearray(data)
             b[i] ^= 0x55
             with self.subTest(i=i):
-                if end <= i < len(data) - 48:
-                    # Padding before the trailer: a warning
-                    warnings = []
-                    mx.loads(bytes(b), warnings=warnings)
-                    self.assertIn("padding", "".join(warnings))
-                else:
-                    with self.assertRaises(MoxiError):
-                        mx.loads(bytes(b))
+                with self.assertRaises(MoxiError):
+                    mx.loads(bytes(b))
 
     def test_descriptor(self):
         cases = [
@@ -777,7 +806,7 @@ class TestCorruptFrame(Base):
         m = base(1)
         m["attributes"] = [attr("x:y", array("uint8", [0] * n), scalar=False)]
         p = Patch(m)
-        i = p.get(ARRAY, 1, 8, "I")
+        i = p.get(ARRAY, -1, 8, "I")
         self.assertEqual(i, p.tables[BLOCK][2] - 1)
         off, _ = p.block(i)
         cut = bytes(-len(stored) % 8)
@@ -796,7 +825,7 @@ class TestCorruptFrame(Base):
 
     def test_zstd(self):
         good = mx._zstd_compress(bytes(4000), 3)
-        self.assertEqual(mx.loads(self.frame(good, 4000))["attributes"][0]
+        self.assertEqual(mx.loads(self.frame(good, 4000))["attributes"][-1]
                          ["value"]["data"], [0] * 4000)
         self.bad(self.frame(good + good, 4000), "5.2", "bytes follow")
         self.bad(self.frame(good + b"\0", 4000), "5.2", "bytes follow")
@@ -951,7 +980,7 @@ class TestCorruptDirectory(Base):
             m = base(3, fields=[field("a", a), field("b", array(
                 "int8", [1, None, 3]))])
             p = Patch(m)
-            j = p.tables[ARRAY][2] - 1
+            j = p.get(FIELD, 1, 16, "I")
             p.set(ARRAY, 1, 4, "I", p.get(ARRAY, j, 4, "I"))
             p.set(ARRAY, 1, 32, "Q", 1)
             self.bad(p.done(), "7.3", "is not zero")
@@ -1302,9 +1331,8 @@ class TestInvalidModels(Base):
                 (attr("title", two, scalar=False), "15"),
                 (attr("title", array("uint8", [0], "enum", levels=["a"])),
                  "15"),
-                (attr("creator", text), "15"),
-                (attr("created", num), "15")):
-            m = base(1, attributes=[t])
+                (attr("creator", text), "15")):
+            m = identified(base(1, attributes=[t]))
             with self.subTest(key=t["key"]):
                 self.refuse_build(m, section)
                 warnings = []
@@ -1312,6 +1340,7 @@ class TestInvalidModels(Base):
                 self.assertEqual(len(warnings), 1, warnings)
         m = base(1, attributes=[attr("created", when),
                                 attr("creator", text, scalar=False)])
+        m = identified(m)
         m["trees"] = [tree([1, 2])]
         m["attributes"] += [attr("description", text, "tree"),
                             attr("method", text, "tree")]
@@ -1322,7 +1351,7 @@ class TestInvalidModels(Base):
             m = base(2, attributes=list(attributes))
             m["matrices"] = [mx.make_matrix(n, 0, 0, [[1, 2], [3, 4]], "int8")
                              for n in names]
-            return m
+            return identified(m)
         text = array("string", ["b"])
         m = self.rt(model("ab", attr("default", text)))
         self.assertEqual(mx.default_matrix(m)["name"], "b")
@@ -1341,6 +1370,79 @@ class TestInvalidModels(Base):
         # The key means nothing special on another object.
         mx.loads(mx._build(model("ab", attr("default", array("int8", [1]),
                                             "axis"))))
+
+    def test_generated_identity(self):
+        m = base(1, attributes=[
+            attr("comment", array("string", ["c"])),
+            attr("title", array("string", ["t"])),
+            attr("x:y", array("int8", [1])),
+            attr("description", array("string", ["d"]), "axis")])
+        before = copy.deepcopy(m)
+        seen = set()
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "x.moxi")
+            for _ in range(3):
+                start = time.time_ns() // 1000
+                full = mx.write(m, path)
+                end = time.time_ns() // 1000
+                self.assertEqual(m, before)
+                self.assertEqual(mx.read(path, canonical=True), full)
+                self.assertEqual([a["key"] for a in full["attributes"]], [
+                    "comment", "created", "title", "uuid", "x:y",
+                    "description"])
+                created, ident = (full["attributes"][i]["value"]["data"][0]
+                                  for i in (1, 3))
+                self.assertTrue(start <= created <= end)
+                self.assertEqual(str(uuid.UUID(ident)), ident)
+                self.assertEqual(uuid.UUID(ident).version, 4)
+                self.assertEqual(uuid.UUID(ident).variant, uuid.RFC_4122)
+                seen.add(ident)
+                # A completed model is written as it is, byte for byte.
+                self.assertEqual(mx.dumps(full), mx.dumps(full))
+                self.assertEqual(mx.complete(full), full)
+        self.assertEqual(len(seen), 3)
+
+    def test_supplied_identity_is_kept(self):
+        for keep in (0, 1):
+            kept = identity()[keep]
+            back = mx.loads(mx.dumps(base(1, attributes=[kept])))
+            self.assertEqual([a["key"] for a in back["attributes"]],
+                             ["created", "uuid"])
+            self.assertEqual(back["attributes"][keep], kept)
+            self.assertNotEqual(back["attributes"][1 - keep],
+                                identity()[1 - keep])
+        # The same key on another object does not count.
+        m = base(1, attributes=[attr("uuid", array("string", ["x"]), "axis")])
+        self.bad(mx._build(m), "15.1", "no attribute 'uuid'")
+
+    def test_bad_identity(self):
+        created, ident = identity()
+        for left, name in ((ident, "created"), (created, "uuid")):
+            self.bad(mx._build(base(1, attributes=[left])), "15.1",
+                     "no attribute %r" % name)
+        self.bad(mx._build(base(1, attributes=[])), "15.1")
+
+        def go(key, value, scalar=True):
+            m = base(1)
+            for a in m["attributes"]:
+                if a["key"] == key:
+                    a.update(value=value, scalar=scalar)
+            with self.subTest(key=key, value=value, scalar=scalar):
+                self.refuse(m, "15.1", repr(key))
+        for text in ("", None, UUID.upper(), UUID.replace("-", ""),
+                     UUID[:-1], UUID + "0", UUID + "\n", "{%s}" % UUID,
+                     "g" + UUID[1:], "urn:uuid:" + UUID,
+                     UUID[:7] + "-" + UUID[7] + UUID[9:]):
+            go("uuid", array("string", [text]))
+        go("uuid", array("string", [UUID]), scalar=False)
+        go("uuid", array("string", []), scalar=False)
+        go("uuid", array("int8", [1]))
+        go("uuid", array("uint8", [0], "enum", levels=[UUID]))
+        go("created", array("int64", [None], "datetime"))
+        go("created", array("int64", [0], "datetime"), scalar=False)
+        go("created", array("int64", [0]))
+        go("created", array("int32", [0], "date"))
+        go("created", array("string", ["2026-12-23T00:00:00Z"]))
 
     def test_unknown_flags(self):
         for table, at, fmt, section in ((MATRIX, 58, "H", "10.1"),
@@ -1476,7 +1578,7 @@ class TestCommandLine(Base):
             self.assertEqual(self.run_cli("check", path + "?").returncode, 1)
 
     def test_json_layout(self):
-        m = base(2, fields=[
+        m = base(2, attributes=[], fields=[
             field("x", array("float64", [math.nan, -math.inf])),
             field("y", array("list", [None, 1], child=array(
                 "uint8", [0], "enum", levels=['a"\n'])))])

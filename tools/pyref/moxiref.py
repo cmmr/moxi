@@ -3,7 +3,7 @@
 Written from spec/moxi-format.md alone, as a cross-check of the C library.
 See README.md for the model schema and the JSON layout printed by "dump", and
 SPEC-ISSUES.md for the places where the specification still leaves room for
-interpretation (comments below cite them as "issue N").
+interpretation.
 
     python moxiref.py check [--canonical] FILE
     python moxiref.py dump FILE
@@ -13,13 +13,15 @@ import math
 import re
 import struct
 import sys
+import time
 import unicodedata
+import uuid
 import zlib
 from itertools import accumulate
 
 __all__ = ["MoxiError", "MoxiUnsupported", "read", "write", "loads", "dumps",
            "to_json", "array", "make_matrix", "matrix_cells",
-           "default_matrix"]
+           "default_matrix", "complete"]
 
 VERSION = (0, 1)
 MAGIC = b"\x89MOXI\r\n\x1a\n"
@@ -116,6 +118,7 @@ REGISTERED = {
 }
 HISTORY_TYPES = {"time": "datetime", "tool": "string", "version": "string",
                  "action": "string", "parameters": "string"}
+_UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _KEY_PLAIN = re.compile(r"[a-z][a-z0-9_]*")
 _KEY_SPACED = re.compile(r"[a-z][a-z0-9_]*:[a-z][a-z0-9_]*")
 
@@ -480,9 +483,8 @@ class _Reader:
             end, before = offset + stored, name
         _need(self.trailer - end < 8, "4", "there are %d bytes between the "
               "directory and the trailer", self.trailer - end)
-        # The rule that gaps are zero does not mention this one (issue 1).
-        if any(self.buf[end:self.trailer]):
-            self.warn("4", "the padding before the trailer is not zero")
+        _need(not any(self.buf[end:self.trailer]), "4", "the padding before "
+              "the trailer is not zero")
 
     # -- layer 2: directory --------------------------------------------------
 
@@ -686,7 +688,6 @@ class _Reader:
             for k in reversed(path):
                 below += 1
                 depth[k] = below
-            # Issue 2: the array at the top does not count as a child here.
             _need(depth[i] - 1 <= MAX_CHILDREN, "7.1", "array %d: the chain "
                   "of children is longer than %d", i, MAX_CHILDREN)
         for i, a in enumerate(self.arrays):
@@ -1039,7 +1040,7 @@ class _Reader:
         return out
 
     def read_attributes(self, matrices):
-        out, last = [], None
+        out, last, identity = [], None, set()
         table = {"axis": T_AXIS, "field": T_FIELD, "matrix": T_MATRIX,
                  "tree": T_TREE, "hierarchy": T_HIERARCHY}
         for i, r in enumerate(self.tables[T_ATTR]):
@@ -1082,11 +1083,22 @@ class _Reader:
                       "the attribute 'default' is not a scalar string")
                 _need(any(m["name"] == a.data[0] for m in matrices), "15.1",
                       "the attribute 'default' names no matrix of the file")
+            elif kind == "file" and key in ("uuid", "created"):
+                identity.add(key)
+                _need(not _wrong_type(want, value, scalar), "15.1",
+                      "the attribute %r is not a scalar %s", key, want)
+                _need(a.data[0] is not None, "15.1", "the attribute %r is "
+                      "missing its value", key)
+                _need(key != "uuid" or _UUID.fullmatch(a.data[0]), "15.1",
+                      "the attribute 'uuid' is not a UUID in lower case: %r",
+                      a.data[0])
             elif want and _wrong_type(want, value, scalar):
                 self.warn("15", "%s: %r is not a %s" % (
                     what, key, want.replace("*", ", sequence")))
             out.append({"key": key, "owner_type": kind, "owner": owner,
                         "scalar": scalar, "value": value})
+        for key in ("uuid", "created"):
+            _need(key in identity, "15.1", "the file has no attribute %r", key)
         return out
 
     def read_model(self):
@@ -1531,10 +1543,34 @@ def _check_keys(model):
                   want.replace("*", ", sequence"))
 
 
-def dumps(model, *, codec="zstd", level=9):
-    """Return the bytes of a file holding the model. See write()."""
-    if isinstance(model, dict) and "version" not in model:
-        model = {"version": list(VERSION), **model}
+def complete(model):
+    """Return the model with what a writer has to supply: the version, a
+    random version 4 `uuid` and the current time as `created` (section 15.1).
+
+    Values that are present are kept, right or wrong; a wrong one is refused
+    later. The argument is not modified, but the result shares its parts."""
+    _shape(model, ("version", "axes", "fields", "matrices", "trees",
+                   "hierarchies", "attributes"), "the model", ("version",))
+    attributes = list(_list(model["attributes"], "attributes"))
+    for i, t in enumerate(attributes):
+        _shape(t, ("key", "owner_type", "owner", "scalar", "value"),
+               "attribute %d" % i)
+    present = {t["key"] for t in attributes if t["owner_type"] == "file"}
+    for key, make in (
+            ("created", lambda: array("int64", [time.time_ns() // 1000],
+                                      "datetime")),
+            ("uuid", lambda: array("string", [str(uuid.uuid4())]))):
+        if key in present:
+            continue
+        at = 0          # after the file's smaller keys; the file comes first
+        while at < len(attributes) and                 attributes[at]["owner_type"] == "file" and                 str(attributes[at]["key"]) < key:
+            at += 1
+        attributes.insert(at, {"key": key, "owner_type": "file", "owner": 0,
+                               "scalar": True, "value": make()})
+    return {"version": list(VERSION), **model, "attributes": attributes}
+
+
+def _dump_complete(model, codec, level):
     data = _build(model, codec=codec, level=level)
     if not _same(loads(data, max_decoded_size=1 << 64, canonical=True),
                  model):
@@ -1543,17 +1579,29 @@ def dumps(model, *, codec="zstd", level=9):
     return data
 
 
+def dumps(model, *, codec="zstd", level=9):
+    """Return the bytes of a file holding the model. See write(). To know the
+    generated `uuid` and `created`, pass the result of complete()."""
+    return _dump_complete(complete(model), codec, level)
+
+
 def write(model, path, *, codec="zstd", level=9):
-    """Write a model to a file and return the path.
+    """Write a model to a file and return the model as it was written.
+
+    That is complete(model): a random `uuid` and the current time as `created`
+    are added when the model has none. The argument is not modified.
+    read(path) == write(model, path) holds for every valid model, and
+    read(path) == model holds when the model has both attributes and a version.
 
     The bytes are built in memory and read back with the validating reader
     before anything is written, so a model that would make an invalid file
     raises MoxiError and leaves the path untouched.
     """
-    data = dumps(model, codec=codec, level=level)
+    model = complete(model)
+    data = _dump_complete(model, codec, level)
     with open(path, "wb") as f:
         f.write(data)
-    return path
+    return model
 
 
 # ---------------------------------------------------------------------------

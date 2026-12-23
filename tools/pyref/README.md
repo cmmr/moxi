@@ -52,19 +52,28 @@ python -m venv .venv
 import moxiref as mx
 
 model = mx.read("x.moxi")                  # raises mx.MoxiError
-mx.write(model, "y.moxi", codec="zstd", level=9)
+written = mx.write(model, "y.moxi", codec="zstd", level=9)
 data = mx.dumps(model, codec="none")       # bytes instead of files
 model = mx.loads(data)
 ```
 
 - `read(path, *, max_decoded_size, canonical, warnings)`: `warnings` may be a
   list, to which the messages are appended.
-- `write(model, path, *, codec, level)` returns `path`. It builds the file in
+- `write(model, path, *, codec, level)` returns the model as it was written, and
+  leaves its argument alone. When the model has no file attribute `uuid`, the
+  writer adds a random version 4 UUID, and when it has no `created`, the current
+  time (section 15.1); the returned model shows them. Values that the model does
+  have are kept, or refused when they are malformed. `write()` builds the file in
   memory, reads it back with the validating reader and compares the result with
   the model. A model that would give an invalid file raises `MoxiError`, and
   nothing is written. So does an attribute that only a writer must refuse: a key
   without a namespace that section 15 does not register for that kind of owner,
   or a registered key with another type.
+- `complete(model)` returns the model with those two attributes and the version
+  filled in, without writing it. `dumps(model)` adds them too, but returns only
+  bytes, so pass it `complete(model)` when the values matter.
+- To write changed content as a new file, remove `uuid` and `created` from the
+  model first. `write(read(path), other)` keeps both, as for a copy.
 - `MoxiError.section` is the section of the broken rule, or `"model"` when the
   model does not have the shape described below. `MoxiUnsupported`, a subclass,
   is raised for versions and codes that this reader does not know.
@@ -89,13 +98,15 @@ logical detail, including physical types and chunks, but nothing about blocks,
 offsets, compression, array numbers or shared arrays. Objects refer to each
 other by record number, as in the file.
 
-`read(write(model)) == model` holds for every valid model, with two notes: NaN
-must be the object `math.nan` for `==` to work, because Python lists compare
+After `written = write(model, path)`, `read(path) == written` holds for every
+valid model, and `read(path) == model` for every valid model that has a version
+and the file attributes `uuid` and `created`. Two notes on floats: NaN must be the object `math.nan` for `==` to work, because Python lists compare
 identical objects as equal (`read` always returns that object), and the sign and
 payload of NaNs are not kept.
 
 All keys are required, and no others are allowed. The exception is `version`,
-which may be left out when writing. Keys marked "or None" take `None` when the
+which may be left out when writing. The attributes `uuid` and `created` may be
+left out of `attributes` when writing, too. Keys marked "or None" take `None` when the
 file has `NONE`.
 
 **File**
@@ -265,6 +276,19 @@ level 19. Running it again gives the same bytes, given the same version of zstd.
 | BIOM attributes on which all tables of the study agree | file attributes: `id` as `title`, `comment`, `generated-by` as `generator`, `creation-date` as `created`, all others as `biom:<name>` |
 | BIOM attributes that differ between tables | attributes of each matrix: `id` as `description`, all others as `biom:<name>` |
 | first table, when there are several | file attribute `default` |
+| all files of the study | file attribute `uuid`, see below |
+
+Every file needs a `uuid` and a `created`, and the writer would make up new ones
+each time. To keep the output reproducible, the builder supplies both:
+
+- `uuid` is a version 5 UUID, in a namespace fixed in the code, of a SHA-256 in
+  hexadecimal: that of the text that `sha256sum` would print for all files of the
+  study's dump, with paths relative to the study and sorted. It changes when the
+  data changes, and not when only the builder does.
+- `created` is the `creation-date` of the BIOM files, and the earliest one when
+  the tables of a study differ. Each matrix then also keeps its own as
+  `biom:creation_date`. Section 15.1 defines `created` as the time when the file
+  was written, so this is a stand-in for the sake of the tests.
 
 `check_fixtures.py` shares no code with the builder. It reads each file with
 `read()` and compares every identifier, metadata value, factor level, taxon,
@@ -278,8 +302,9 @@ and what this module does there. These choices affect which files `check`
 accepts:
 
 - an axis and a matrix may have the same name;
-- a chain of children may have 64 arrays below the one at the top;
-- non-zero padding before the trailer, tables in an unusual order, and unused
-  records are accepted;
-- registered keys with another type, and unregistered keys without a namespace,
-  give a warning, except that a wrong `default` is an error.
+- `uuid` needs only the right form; any version and variant will do;
+- the element of a scalar attribute may be missing, except for `uuid`, `created`
+  and `default`;
+- other registered keys with the wrong type or shape, and unregistered keys
+  without a namespace, give a warning;
+- padding that is not zero is an error, though readers need not check it.

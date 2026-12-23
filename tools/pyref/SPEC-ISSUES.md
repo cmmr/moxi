@@ -1,68 +1,56 @@
 # Open issues in spec/moxi-format.md (0.1 draft)
 
-The first list was resolved in commit 2bd05bf. These points are still
-ambiguous, or are new in the revised text. Each entry ends with what
-`moxiref.py` does.
+Points that are still ambiguous, or are new since `uuid` and `created` became
+required. Everything reported earlier and not listed here has been settled in
+the specification. Each entry says what `moxiref.py` does.
 
-1. **8.1, 10.1: scope of unique names.** Axis names and matrix names are each
-   "unique within the file". It is still open whether an axis and a matrix may
-   have the same name, and the files in `testdata/moxi` do that (`16s`).
-   *Here:* unique among axes, and among matrices. *Suggested:* "An axis and a
-   matrix may have the same name."
+1. **15, 15.1: required keys in an optional registry.** Section 15 still opens
+   with "Every key and name in it is optional in a file" and "a reader that finds
+   another type treats the attribute as one it does not know, except for
+   `default`". Both contradict "Every file has the attributes `uuid` and
+   `created`. A file without either is invalid." *Here:* section 15.1 wins: a
+   missing or malformed `uuid` or `created` is an error. *Suggested:* "Every key
+   in it is optional except `uuid` and `created`", and "except for `uuid`,
+   `created` and `default`".
 
-2. **7.1: length of a chain of children.** "A chain of children MUST NOT be
-   longer than 64" does not say whether the array at the top counts, or the
-   levels of an enum at the bottom. *Here:* an array may have 64 generations
-   below it, enum levels included, so a chain has at most 65 arrays.
+2. **15.1: which UUIDs are valid.** The text fixes the form but not the version
+   or the variant, so the nil UUID and any 32 digits in the right groups pass.
+   *Here:* only the form is checked. *Suggested:* "Any version is allowed;
+   readers check only the form."
 
-3. **4, 5.1: padding before the trailer.** The list of gaps that MUST be zero
-   (5.1) leaves out the one between the directory and the trailer, and section 4
-   does not say that its padding is zero. *Here:* non-zero bytes give a warning.
+3. **15.1: what is an unchanged copy.** "A program that copies a file unchanged
+   keeps both attributes", while one that "writes a new file from an existing
+   one" gives it a new `uuid`. A program that writes the same content with other
+   compression, chunks or array order lies between the two. *Here:*
+   `write(read(file))` keeps both, because the model holds them; a caller that
+   changes the content has to remove them. *Suggested:* say whether "unchanged"
+   means the bytes or the content.
 
-4. **5.1: an empty block inside another block.** Its offset may be any multiple
-   of 8 from the header to the directory, so it may point into the middle of a
-   block with data. "Another block may start at the same offset" suggests that
-   only this case was meant. *Here:* accepted anywhere in that range.
+4. **15.1: the meaning of `created`.** It is now the time "when this file was
+   written". There is no longer a key for the date of the dataset itself, which
+   DataCite and BIOM record and which `created` used to hold. A converter that
+   passes on the source's date, as `build_fixtures.py` does, strictly goes
+   against the definition. *Suggested:* a separate key, such as `issued`.
 
-5. **6.1: order of the tables.** "A writer stores them in the order of their
-   entries ... with zero padding" stands outside section 16, whose rules a reader
-   must not enforce. By section 18 a file with another order is then invalid, but
-   the sentence speaks only of writers. *Here:* the reader does not check it.
-   *Suggested:* move the sentence to section 16.
+5. **8.1, 10.1: scope of unique names.** Axis names and matrix names are each
+   "unique within the file". Whether an axis and a matrix may have the same name
+   is open, and the files in `testdata/moxi` do that (`16s`). *Here:* unique among
+   axes, and among matrices. *Suggested:* "An axis and a matrix may have the same
+   name."
 
-6. **10.1, 12, 16: unused CHUNK and LEVEL records.** The runs have "nothing
-   between them", but records after the last run are not mentioned. Section 16
-   forbids unused arrays, blocks and strings, not chunks or levels. *Here:*
-   accepted. *Suggested:* the sum of all `n_chunks` MUST equal the number of
-   CHUNK records, and likewise for LEVEL.
+6. **15: missing scalars.** May the one element of a scalar such as `title` be
+   missing? The text says no for `uuid` and `created` only. *Here:* accepted for
+   the other keys, except `default`, since a missing name is not the name of a
+   matrix.
 
-7. **15: types of registered keys.**
-   - "`string` and `number` mean a scalar unless `sequence` is added" leaves out
-     `datetime`, the type of `created`.
-   - Must a "string, sequence" have the scalar flag clear, even for one creator?
-   - May a "string" be an enum array?
-   - May the one element of a scalar be missing?
-
-   *Here:* the writer wants a scalar for `created`, a sequence for "string,
-   sequence" and a plain string array, and accepts a missing element. For
-   `default` a missing element is an error, since it names no matrix.
-
-8. **13: passing on unknown keys.** A reader hands an unregistered plain key to
-   its caller, but a writer MUST NOT write it, so a tool that reads and rewrites
-   a file has to drop or rename the key. *Here:* `write()` raises an error.
-
-9. **6.1, 17: "reject" and "unsupported".** An unknown critical table makes a
+7. **6.1, 17: "reject" and "unsupported".** An unknown critical table makes a
    reader "reject the file", while unknown flag bits and codes make it "report
-   the file as unsupported", which is "different from invalid". An unknown
-   critical table, and an unknown 0.x version, are surely unsupported too. An
-   unknown flag bit on the entry of an unknown, non-critical table is not
-   covered. *Here:* all of these are reported as unsupported.
+   the file as unsupported", which is "different from invalid". The first case and
+   an unknown version are surely unsupported too. An unknown flag bit on the entry
+   of an unknown, non-critical table is not covered. *Here:* all are reported as
+   unsupported.
 
-10. **18, item 5.** "`first_chunk` and `first_level` of an object with none ...
-    refer to nothing": a hierarchy always has at least one level (12), so only
-    `first_chunk` can be meant.
-
-Two observations from converting real data, which need no change to be valid:
+Two observations from converting real data:
 
 - **12:** "Once a level is missing, all narrower levels SHOULD be missing" fails
   in real taxonomies. In `bean-rhizo` and `ibadan-homes` some features have a

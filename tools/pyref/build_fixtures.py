@@ -4,11 +4,14 @@
 
 The mapping is described in README.md. The output depends only on the dump,
 on this code and on the version of zstd: running it again gives the same bytes.
+For this, `uuid` and `created` are derived from the dump.
 """
 
+import hashlib
 import json
 import os
 import sys
+import uuid
 from datetime import date, datetime, timedelta, timezone
 
 import moxiref as mx
@@ -19,6 +22,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
 SOURCE = os.path.join(ROOT, "testdata", "source")
 TARGET = os.path.join(ROOT, "testdata", "moxi")
 LEVEL = 19
+NAMESPACE = uuid.UUID("5b0f3c1e-6d0a-4c52-9a43-1f7f6b1d2e90")   # arbitrary
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 # BIOM root attribute: registered file key. An `id` is a short name and not a
@@ -139,6 +143,22 @@ def attribute(owner_type, owner, key, value):
             "scalar": scalar, "value": value}
 
 
+def study_uuid(study):
+    """A version 5 UUID of the SHA-256 of what `sha256sum` would print for
+    the study's dump files, sorted by path."""
+    top, listing = os.path.join(SOURCE, study), []
+    for folder, _, names in os.walk(top):
+        for name in names:
+            path = os.path.join(folder, name)
+            with open(path, "rb") as f:
+                digest = hashlib.sha256(f.read()).hexdigest()
+            relative = os.path.relpath(path, top).replace(os.sep, "/")
+            listing.append((relative, digest))
+    text = "".join("%s  %s\n" % (d, r) for r, d in sorted(listing))
+    return str(uuid.uuid5(NAMESPACE,
+                          hashlib.sha256(text.encode()).hexdigest()))
+
+
 def biom_key(name):
     return "biom:" + name.lower().replace("-", "_")
 
@@ -240,20 +260,25 @@ def build_study(study):
         if all(v == values[0] for v in values):
             key = FILE_KEYS.get(name, biom_key(name))
             if key == "created" and microseconds(values[0]) is None:
-                key = biom_key(name)
+                raise ValueError("%s: creation-date is not a time" % study)
             attributes.append(attribute("file", 0, key, values[0]))
         else:
             for i, v in enumerate(values):
                 if v is not None:
                     attributes.append(attribute("matrix", i, MATRIX_KEYS.get(
                         name, biom_key(name)), v))
+    if not any(a["key"] == "created" for a in attributes):
+        first = min((t["attributes"]["creation-date"] for t in tables),
+                    key=microseconds)
+        attributes.append(attribute("file", 0, "created", first))
+    attributes.append(attribute("file", 0, "uuid", study_uuid(study)))
     if len(tables) > 1:
         attributes.append(attribute("file", 0, "default", tables[0]["name"]))
     attributes.sort(key=lambda a: (mx.OWNER_CODES[a["owner_type"]],
                                    a["owner"], a["key"]))
-    return {"axes": axes, "fields": fields, "matrices": matrices,
-            "trees": trees, "hierarchies": hierarchies,
-            "attributes": attributes}
+    return {"version": list(mx.VERSION), "axes": axes, "fields": fields,
+            "matrices": matrices, "trees": trees,
+            "hierarchies": hierarchies, "attributes": attributes}
 
 
 def main():
@@ -263,7 +288,9 @@ def main():
     os.makedirs(TARGET, exist_ok=True)
     for study in studies:
         path = os.path.join(TARGET, study + ".moxi")
-        mx.write(build_study(study), path, level=LEVEL)
+        model = build_study(study)
+        written = mx.write(model, path, level=LEVEL)
+        assert written == model         # nothing was generated
         print("%s.moxi: %d bytes" % (study, os.path.getsize(path)))
 
 

@@ -746,9 +746,10 @@ SHOULD have the type given. The file attributes `uuid` and
 ## 15. Registered keys and preferred names
 
 This section is a first draft of the registry. Every key and name in it is
-optional in a file. A writer that writes a registered key MUST give it the
-type listed. A reader that finds another type treats the attribute as one it
-does not know, except for `default`, whose rules are below.
+optional in a file, except `uuid` and `created`. A writer that writes a
+registered key MUST give it the type listed. A reader that finds another type
+treats the attribute as one it does not know, except for `uuid`, `created`
+and `default`, whose rules are below.
 
 ### 15.1 File attributes
 
@@ -772,7 +773,8 @@ without either is invalid.
 
 - `uuid` is a scalar string holding a UUID in the text form of RFC 9562: 36
   characters, hexadecimal digits in lower case, grouped 8-4-4-4-12 with
-  hyphens. It MUST NOT be missing.
+  hyphens. It MUST NOT be missing. Readers check the form only, not the
+  version.
 - `created` is a scalar datetime. It MUST NOT be missing.
 - A writer uses the values its caller supplies. When the caller supplies no
   `uuid`, the writer MUST generate a random one (version 4) from the best
@@ -780,7 +782,8 @@ without either is invalid.
   `created`, the writer MUST use the current time.
 - A program that writes a new file from an existing one gives the new file
   its own `uuid`, and SHOULD list the old one in `derived_from`. A program
-  that copies a file unchanged keeps both attributes.
+  that only re-encodes a file, leaving its logical content as it was (for
+  example with other compression), keeps both attributes.
 
 **The default matrix.** Some requests need one matrix and do not say which,
 for example "the counts of this file". A reader answers them as follows.
