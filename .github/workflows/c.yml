@@ -1,5 +1,5 @@
-# The C reference library: unit tests on every platform and compiler, the
-# sanitizers, and the cross-check against the independent Python reference.
+# The C reference library and the command-line program: their tests on every
+# platform and compiler, the sanitizers, and the cross-check against the independent Python reference.
 name: C
 
 on:
@@ -33,7 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build and test
-        run: make -C c test CC=${{ matrix.cc }} CFLAGS="-O2 -Werror"
+        run: make -C c test test-cli CC=${{ matrix.cc }} CFLAGS="-O2 -Werror"
 
   windows-gcc:
     name: windows-latest, gcc
@@ -49,7 +49,7 @@ jobs:
           msystem: UCRT64
           install: make mingw-w64-ucrt-x86_64-gcc
       - name: Build and test
-        run: make -C c test CC=gcc CFLAGS="-O2 -Werror"
+        run: make -C c test test-cli CC=gcc CFLAGS="-O2 -Werror"
 
   windows-msvc:
     name: windows-latest, msvc
@@ -77,7 +77,7 @@ jobs:
         env:
           ASAN_OPTIONS: detect_leaks=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
-        run: make -C c test CC=clang CFLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
+        run: make -C c test test-cli CC=clang CFLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
 
   read-only:
     name: reader alone (MOXI_NO_WRITER, decoder-only zstd)
@@ -119,3 +119,7 @@ jobs:
         run: |
           make -C c
           tools/crosscheck.sh
+      - name: Command-line program, with its files checked by the reference
+        run: |
+          make -C c test-cli PYTHON="$PWD/.venv/bin/python"
+          .venv/bin/python c/cli/tests/check_studies.py build/moxi
