@@ -8,4 +8,5 @@ build/
 *.dll
 __pycache__/
 *.pyc
+r/src/vendor/zstd*.[ch]
 .Rhistory

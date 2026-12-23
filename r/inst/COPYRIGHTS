@@ -1,7 +1,7 @@
 The package is distributed under the MIT license (file LICENSE), except for
 the files below.
 
-src/zstd.c, src/zstd.h, src/zstd_errors.h
+src/vendor/zstd.tar.gz (zstd.c, zstd.h, zstd_errors.h)
   Zstandard 1.6.0, as one source file.
   Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
   License: BSD 3-Clause, in the file zstd-LICENSE next to this one.

@@ -78,8 +78,10 @@ moxi_write(x, "example.moxi")
 
 ## Development
 
-`src/moxi.c`, `src/moxi.h` and `src/zstd*` are copies of files in `../c`. Do not
-edit them here: run `tools/sync-r.sh` in the repository after changing the
+`src/moxi.c` and `src/moxi.h` are copies of files in `../c`, and
+`src/vendor/zstd.tar.gz` holds the three Zstandard files of `../c/vendor/zstd`, which
+`src/Makevars` unpacks while the package is built. Do not edit
+them here: run `tools/sync-r.sh` in the repository after changing the
 originals.
 
 `src/moxi_r_read.c` holds all code that reads files into R. It depends only on

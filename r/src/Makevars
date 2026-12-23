@@ -1,4 +1,23 @@
 # zstd marks its functions as visible; the second line undoes that, so that
 # this library exports R_init_moxi only and cannot clash with another zstd.
 PKG_CFLAGS = $(C_VISIBILITY)
-PKG_CPPFLAGS = -I. -DZSTDLIB_VISIBLE= -DZSTDERRORLIB_VISIBLE=
+PKG_CPPFLAGS = -I. -Ivendor -DZSTDLIB_VISIBLE= -DZSTDERRORLIB_VISIBLE=
+
+# Zstandard's sources are in vendor/zstd.tar.gz, unmodified. They are unpacked
+# to compile moxi_zstd.o, which holds them, and moxi.o, which uses zstd.h, and
+# are removed again once the library is linked. No other file needs them, and
+# nothing depends on the unpacked files, so a second run of make does nothing.
+all: $(SHLIB) zstd-clean
+
+moxi_zstd.o: vendor/zstd.tar.gz
+	cd vendor && tar -xzf zstd.tar.gz
+	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c moxi_zstd.c -o moxi_zstd.o
+
+moxi.o: moxi_zstd.o
+	test -f vendor/zstd.h || (cd vendor && tar -xzf zstd.tar.gz)
+	$(CC) $(ALL_CPPFLAGS) $(ALL_CFLAGS) -c moxi.c -o moxi.o
+
+zstd-clean: $(SHLIB)
+	rm -f vendor/zstd.c vendor/zstd.h vendor/zstd_errors.h
+
+.PHONY: all zstd-clean
