@@ -1,0 +1,4 @@
+id,Phylum,Genus,Genus_prob,seq
+OTU_1,p__Firmicutes,unclassified,0.5,ACGT
+OTU_2,Bacteroidota,g__Bacteroides,,TTTT
+OTU_4,,,1,NA

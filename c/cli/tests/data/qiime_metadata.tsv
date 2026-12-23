@@ -1,0 +1,7 @@
+sample-id	age	zip	ph	control	day	seen	note
+#q2:types	numeric	categorical					
+# a comment
+s1	34	77030	6.5	TRUE	2020-02-29	2020-02-29T12:30:00Z	  padded  
+s2	NA		7	FALSE	1969-12-31	1969-12-31T23:59:59.5Z	"  kept  "
+
+s5	-3	02139	NaN			

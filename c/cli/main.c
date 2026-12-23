@@ -1,0 +1,267 @@
+/*
+ * main.c - the `moxi` command-line program: commands, help, validate, dump.
+ *
+ * SPDX-License-Identifier: MIT
+ */
+#include "cli.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <shellapi.h>
+#include <wchar.h>
+#endif
+
+static const char HELP[] =
+    "usage: moxi COMMAND [arguments]\n"
+    "\n"
+    "Work with moxi files, which hold multi-omics datasets.\n"
+    "\n"
+    "  create     build a moxi file from tables, metadata and trees\n"
+    "  export     write a matrix, a metadata table or a tree as text\n"
+    "  info       summarize a file\n"
+    "  validate   check files completely\n"
+    "  dump       print everything in a file as JSON\n"
+    "\n"
+    "  moxi help COMMAND     more about a command\n"
+    "  moxi --version        version of this program\n";
+
+static const char HELP_CREATE[] =
+    "usage: moxi create -o OUT.moxi [options] [TABLE]\n"
+    "\n"
+    "Tables\n"
+    "  TABLE                          the only matrix; it is called `matrix`, and\n"
+    "                                 its feature axis `feature`\n"
+    "  -m, --matrix NAME[:AXIS]=FILE  a matrix with a name. AXIS names its feature\n"
+    "                                 axis and is NAME when left out; matrices with\n"
+    "                                 the same AXIS share their features. Repeatable\n"
+    "      --samples-in-rows[=NAME,...]\n"
+    "                                 samples are the rows of every table, or of\n"
+    "                                 those named. The default is features in rows\n"
+    "      --default NAME             the matrix to use when none is named\n"
+    "Metadata\n"
+    "  -s, --samples FILE             table of sample metadata. Repeatable\n"
+    "  -f, --features [AXIS=]FILE     table of feature metadata. Repeatable\n"
+    "      --taxonomy [AXIS=]COL,...  the columns of the feature metadata that form\n"
+    "                                 the taxonomy, from broad to narrow\n"
+    "      --ranks [AXIS=]NAME,...    names for the levels of a lineage column\n"
+    "  -t, --tree [AXIS[:NAME]=]FILE  Newick tree over an axis. The name is\n"
+    "                                 `phylogeny` when left out. Repeatable\n"
+    "      --prune-trees              drop tips that are not on the axis; without\n"
+    "                                 this they are an error\n"
+    "About the file\n"
+    "      --title TEXT, --description TEXT, --identifier TEXT, --data-license ID\n"
+    "      --data-owner TEXT, --data-citation TEXT, --file-author TEXT  (repeatable)\n"
+    "      --attr KEY=VALUE           any other text attribute, as in lab:run=7\n"
+    "      --file-written TIME        YYYY-MM-DDThh:mm:ssZ; now when left out\n"
+    "Reading and writing\n"
+    "  -o, --output FILE              the file to write; `-` is standard output\n"
+    "      --sep CHAR                 tab, comma, semicolon or a character. When left\n"
+    "                                 out, tab or comma by what the header line holds\n"
+    "      --no-quotes                quote marks in tables are plain text\n"
+    "      --strict                   all files must name the same samples, and the\n"
+    "                                 same features for each axis. Without this, an\n"
+    "                                 axis holds all identifiers that any table names\n"
+    "\n"
+    "AXIS= may be left out when there is one feature axis. The sample axis is\n"
+    "called `sample`. An input file `-` is standard input.\n"
+    "\n"
+    "Classic BIOM tables (`biom convert --to-tsv`) are read as they are. A last\n"
+    "column called taxonomy, ConsensusLineage or similar, and a metadata column\n"
+    "called Taxon or similar, is split at semicolons into the levels of a taxonomy.\n"
+    "Rank prefixes (`g__`) are dropped, and names such as `unclassified` become\n"
+    "missing values. Empty cells and NA are missing; so is NaN in a matrix.\n";
+
+static const char HELP_EXPORT[] =
+    "usage: moxi export FILE [what] [options]\n"
+    "\n"
+    "What to write; the default matrix when none is given\n"
+    "  -m, --matrix NAME         a matrix, with features in rows\n"
+    "  -s, --samples             the metadata of the samples\n"
+    "  -f, --features AXIS       the metadata of an axis\n"
+    "  -t, --tree AXIS[:NAME]    a tree, in Newick format. NAME may be left out when\n"
+    "                            the axis has one tree\n"
+    "Options\n"
+    "  -o, --output FILE         where to write; standard output when left out\n"
+    "      --biom                a matrix as a classic BIOM table, with a taxonomy\n"
+    "                            column when its features have a taxonomy\n"
+    "      --samples-in-rows     a matrix with samples in rows\n"
+    "      --types               metadata with a `#q2:types` line, which keeps text\n"
+    "                            that looks like numbers as text\n"
+    "      --sep CHAR            tab (the default), comma, semicolon or a character\n"
+    "\n"
+    "Missing values are written as NA in a matrix and as empty cells in metadata.\n"
+    "Text that would be read back as something else is written in double quotes.\n";
+
+static const char HELP_INFO[] =
+    "usage: moxi info [--json] FILE\n"
+    "\n"
+    "Summarize a file: attributes, axes and their fields, matrices, trees and\n"
+    "hierarchies. The data are not checked; see `moxi validate`.\n"
+    "\n"
+    "  --json    the same as `moxi dump`\n";
+
+static const char HELP_VALIDATE[] =
+    "usage: moxi validate FILE...\n"
+    "\n"
+    "Check files completely: their structure, every value, and the SHA-256 of the\n"
+    "file. The exit status is 0 when all files are valid and 1 otherwise.\n";
+
+static const char HELP_DUMP[] =
+    "usage: moxi dump FILE\n"
+    "\n"
+    "Validate a file and print everything in it as JSON. Row numbers, codes and\n"
+    "references are printed as they are stored.\n";
+
+static const struct {
+    const char *name, *help;
+} COMMANDS[] = {{"create", HELP_CREATE}, {"export", HELP_EXPORT}, {"info", HELP_INFO},
+                {"validate", HELP_VALIDATE}, {"dump", HELP_DUMP}};
+
+static int print_help(const char *command)
+{
+    size_t i;
+    if (command == NULL) {
+        fputs(HELP, stdout);
+        return 0;
+    }
+    for (i = 0; i < sizeof COMMANDS / sizeof COMMANDS[0]; i++)
+        if (strcmp(command, COMMANDS[i].name) == 0) {
+            fputs(COMMANDS[i].help, stdout);
+            return 0;
+        }
+    die_usage(NULL, "there is no command '%s'", show(command));
+}
+
+static int cmd_validate(int argc, char **argv)
+{
+    args a = {"validate", 0, 0, NULL, 0, NULL, {NULL, 0, 0}};
+    const char *opt, *path;
+    char err[256];
+    int n = 0, bad = 0;
+    a.argc = argc;
+    a.argv = argv;
+    while ((opt = next_arg(&a, &path)) != NULL || path != NULL) {
+        moxi_file *f;
+        if (opt != NULL) die_usage("validate", "unknown option '%s'", show(opt));
+        n++;
+        f = try_open_moxi(path, err, sizeof err);
+        if (f == NULL) {
+            fprintf(stderr, "moxi: %s: %s\n", path, err);
+            bad = 1;
+            continue;
+        }
+        if (moxi_validate(f) != MOXI_OK) {
+            fprintf(stderr, "moxi: %s: %s\n", path, moxi_errmsg(f));
+            bad = 1;
+        } else {
+            printf("%s: valid\n", path);
+        }
+        moxi_close(f);
+    }
+    if (n == 0) die_usage("validate", "no file given");
+    free(a.name.p);
+    close_output(stdout, NULL);
+    return bad;
+}
+
+static int cmd_dump(int argc, char **argv)
+{
+    args a = {"dump", 0, 0, NULL, 0, NULL, {NULL, 0, 0}};
+    const char *opt, *path, *file = NULL;
+    moxi_file *f;
+    int bad;
+    a.argc = argc;
+    a.argv = argv;
+    while ((opt = next_arg(&a, &path)) != NULL || path != NULL) {
+        if (opt != NULL) die_usage("dump", "unknown option '%s'", show(opt));
+        if (file != NULL) die_usage("dump", "one file at a time, please");
+        file = path;
+    }
+    if (file == NULL) die_usage("dump", "no file given");
+    f = open_moxi(file);
+    if (moxi_validate(f) != MOXI_OK) die("%s: %s", file, moxi_errmsg(f));
+    open_output(NULL);
+    bad = cli_dump(f);
+    moxi_close(f);
+    free(a.name.p);
+    close_output(stdout, NULL);
+    return bad;
+}
+
+static int is_help(const char *s) { return strcmp(s, "-h") == 0 || strcmp(s, "--help") == 0; }
+
+static int run(int argc, char **argv)
+{
+    const char *c;
+    int i;
+    if (argc < 2) {
+        fputs(HELP, stderr);
+        return 2;
+    }
+    c = argv[1];
+    if (strcmp(c, "--version") == 0) {
+        printf("moxi %s (library %s, file format %d.%d)\n", CLI_VERSION, MOXI_LIBRARY_VERSION, MOXI_FORMAT_MAJOR,
+               MOXI_FORMAT_MINOR);
+        return 0;
+    }
+    if (is_help(c) || strcmp(c, "help") == 0) return print_help(argc > 2 ? argv[2] : NULL);
+    if (argc > 2 && is_help(argv[2])) return print_help(c);
+    for (i = 1; i < argc; i++)
+        if (!utf8_ok(argv[i], strlen(argv[i]))) die_usage(NULL, "argument %d is not valid UTF-8", i);
+    if (strcmp(c, "create") == 0) return cmd_create(argc - 2, argv + 2);
+    if (strcmp(c, "export") == 0) return cmd_export(argc - 2, argv + 2);
+    if (strcmp(c, "info") == 0) return cmd_info(argc - 2, argv + 2);
+    if (strcmp(c, "validate") == 0) return cmd_validate(argc - 2, argv + 2);
+    if (strcmp(c, "dump") == 0) return cmd_dump(argc - 2, argv + 2);
+    die_usage(NULL, "there is no command '%s'", show(c));
+}
+
+#if defined(_WIN32)
+static UINT old_code_page;
+static void restore_code_page(void) { SetConsoleOutputCP(old_code_page); }
+
+static char *to_utf8(const wchar_t *w)
+{
+    int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, NULL, 0, NULL, NULL);
+    char *s = (char *)cli_alloc((size_t)n + 1, 1);
+    WideCharToMultiByte(CP_UTF8, 0, w, -1, s, n, NULL, NULL);
+    return s;
+}
+
+/* The arguments of main() are in the local code page. The command line has
+ * them in Unicode, but with wildcards where the C library may have put file
+ * names; so it is used when the numbers agree, and not for wildcards. */
+static char **utf8_arguments(int argc, char **argv)
+{
+    int n = 0, i;
+    wchar_t **wide = CommandLineToArgvW(GetCommandLineW(), &n);
+    char **out = (char **)cli_alloc((size_t)argc + 1, sizeof *out);
+    for (i = 0; i < argc; i++) {
+        if (wide != NULL && n == argc && wcspbrk(wide[i], L"*?") == NULL) {
+            out[i] = to_utf8(wide[i]);
+        } else {
+            int len = MultiByteToWideChar(CP_ACP, 0, argv[i], -1, NULL, 0);
+            wchar_t *w = (wchar_t *)cli_alloc((size_t)len + 1, sizeof *w);
+            MultiByteToWideChar(CP_ACP, 0, argv[i], -1, w, len);
+            out[i] = to_utf8(w);
+            free(w);
+        }
+    }
+    if (wide != NULL) LocalFree(wide);
+    return out;
+}
+#endif
+
+int main(int argc, char **argv)
+{
+#if defined(_WIN32)
+    argv = utf8_arguments(argc, argv);
+    old_code_page = GetConsoleOutputCP();
+    if (old_code_page != 0 && old_code_page != CP_UTF8 && SetConsoleOutputCP(CP_UTF8)) atexit(restore_code_page);
+#endif
+    return run(argc, argv);
+}

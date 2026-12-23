@@ -1,0 +1,5 @@
+#SampleID	Barcode	Plate	Description
+#a comment line
+s1	ACGT	007	first
+s2	TTTT	012	"two ""words"", tab	here
+and a new line"

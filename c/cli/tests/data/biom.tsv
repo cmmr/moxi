@@ -1,0 +1,6 @@
+# Constructed from biom file
+#OTU ID	s1	s2	s3	taxonomy
+OTU_1	0.0	5.0	2.0	k__Bacteria; p__Firmicutes; c__Bacilli; o__Lactobacillales; f__; g__; s__
+OTU_2	1.0	0.0	0.0	k__Bacteria; p__Bacteroidota; c__; o__; f__; g__; s__
+OTU_3	300.0	0.0	0.0	Unassigned
+OTU_4	0.0	0.0	7.0	k__Archaea; p__unclassified; c__; o__; f__; g__; s__
