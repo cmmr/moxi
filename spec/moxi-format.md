@@ -758,12 +758,13 @@ treats the attribute as one it does not know, except for `uuid`,
 | `title` | string | short name of the dataset |
 | `description` | string | longer description |
 | `comment` | string | free text |
-| `creator` | string, sequence | people or organisations responsible |
+| `data_owner` | string, sequence | people or organisations the data belong to |
 | `identifier` | string | persistent identifier of the dataset, such as a DOI |
-| `license` | string | SPDX license identifier |
-| `citation` | string, sequence | how to cite the dataset |
+| `data_license` | string | license the data are released under, as an SPDX identifier |
+| `data_citation` | string, sequence | how to cite the data |
 | `file_written` | datetime | when this file was written; required |
 | `file_writer` | string | program that wrote this file, with its version; required |
+| `file_author` | string, sequence | people who made this file |
 | `uuid` | string | identifier of this file; required |
 | `derived_from` | string, sequence | `uuid` of each file this one was made from directly |
 | `default` | string | name of the matrix to use when none is named |
@@ -791,6 +792,10 @@ treats the attribute as one it does not know, except for `uuid`,
   its own three attributes and SHOULD list the old `uuid` in `derived_from`.
   `derived_from` lists direct parents only; earlier ancestors are found by
   following it from file to file.
+- `file_author` is optional and is never generated: a writer records it only
+  when its caller supplies it. Keys that begin with `file_` describe this
+  file; keys that begin with `data_` describe the data in it, and a file
+  made from another normally carries them over.
 - A program that only re-encodes a file, leaving its logical content as it
   was (for example with other compression), keeps all three attributes. Two
   files with the same `uuid` therefore hold the same content but may differ

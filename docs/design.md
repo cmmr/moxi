@@ -191,7 +191,7 @@ case.
 
 | Scope | Source | Examples |
 |---|---|---|
-| File | DataCite, Dublin Core, SPDX | `title`, `creator`, `identifier`, `license`, `created`, `citation`, `generator`, `comment` |
+| File | DataCite, Dublin Core, SPDX | `title`, `identifier`, `comment`, `data_owner`, `data_license`, `data_citation`, `file_written`, `file_writer`, `file_author` |
 | Sample fields | MIxS | `collection_date`, `lat_lon`, `env_broad_scale` |
 | Sequencing | MIxS | `target_gene`, `pcr_primers`, `seq_meth` |
 | Anything else | Namespace prefix | `mieco:rarefied_depth` |
@@ -347,6 +347,10 @@ have not been reviewed by the owner, except where noted.
   run that produced the data took place. The names are the owner's; earlier
   drafts used `created`, `modified`, `generator` and `generated`. Output is
   repeatable only when the caller supplies `uuid` and `file_written`.
+- **Key prefixes.** File keys that describe the file begin with `file_`
+  (`file_written`, `file_writer`, `file_author`); those that describe the
+  data begin with `data_` (`data_owner`, `data_license`, `data_citation`,
+  formerly `creator`, `license` and `citation`). The names are the owner's.
 - **Versions.** A reader rejects every 0.x version it was not written for.
 - **Flags and codes.** Every flag bit is critical: a reader that meets an
   unknown one reports the file as unsupported and does not guess.

@@ -979,8 +979,9 @@ static int mx_check_identity(const mx_model *m, mx_err *e)
 /* Registered keys, by the kind of owner they apply to (spec 15). */
 static int mx_key_registered(uint8_t owner_type, const char *key, uint32_t len)
 {
-    static const char *const file_keys[] = {"title", "description", "comment", "creator", "identifier", "license",
-                                            "citation", "file_written", "file_writer", "uuid", "derived_from", "default", NULL};
+    static const char *const file_keys[] = {"title", "description", "comment", "identifier", "data_owner", "data_license",
+                                            "data_citation", "file_written", "file_writer", "file_author", "uuid",
+                                            "derived_from", "default", NULL};
     static const char *const axis_keys[] = {"description", "feature_type", "seq_meth", "target_gene",
                                             "target_subfragment", "pcr_primers", "lib_layout", NULL};
     static const char *const field_keys[] = {"description", "unit", "ontology", "tz", NULL};

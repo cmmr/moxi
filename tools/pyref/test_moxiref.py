@@ -129,7 +129,7 @@ def full_model():
     m["hierarchies"] = [{"name": "taxonomy", "axis": 1, "levels": [
         {"field": 2, "confidence": None}, {"field": 3, "confidence": 4}]}]
     m["attributes"] = [
-        attr("creator", array("string", ["a", "b"]), scalar=False),
+        attr("data_owner", array("string", ["a", "b"]), scalar=False),
         attr("mieco:n", array("int64", [None])),
         attr("title", array("string", ["t"])),
         attr("feature_type", array("string", ["asv"]), "axis", 1),
@@ -1343,7 +1343,7 @@ class TestInvalidModels(Base):
                 (attr("title", two, scalar=False), "15"),
                 (attr("title", array("uint8", [0], "enum", levels=["a"])),
                  "15"),
-                (attr("creator", text), "15")):
+                (attr("data_owner", text), "15")):
             m = identified(base(1, attributes=[t]))
             m["matrices"] = [mx.make_matrix("a", 0, 0, [[1]], "int8")]
             with self.subTest(key=t["key"]):
@@ -1351,7 +1351,7 @@ class TestInvalidModels(Base):
                 warnings = []
                 self.assertEqual(mx.loads(mx._build(m), warnings=warnings), m)
                 self.assertEqual(len(warnings), 1, warnings)
-        m = base(1, attributes=[attr("creator", text, scalar=False)])
+        m = base(1, attributes=[attr("data_owner", text, scalar=False)])
         m = identified(m)
         m["trees"] = [tree([1, 2])]
         m["matrices"] = [mx.make_matrix(n, 0, 0, [[1]], "int8") for n in "ab"]

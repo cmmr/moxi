@@ -97,8 +97,9 @@ IDENTITY = ("uuid", "file_written", "file_writer")      # required
 REGISTERED = {
     "file": {
         "title": "string", "description": "string", "comment": "string",
-        "creator": "string*", "identifier": "string", "license": "string",
-        "citation": "string*", "file_written": "datetime",
+        "data_owner": "string*", "identifier": "string", "data_license": "string",
+        "file_author": "string*",
+        "data_citation": "string*", "file_written": "datetime",
         "file_writer": "string",
         "uuid": "string", "derived_from": "string*", "default": "string"},
     "axis": {

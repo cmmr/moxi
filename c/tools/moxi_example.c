@@ -252,11 +252,14 @@ int main(int argc, char **argv)
 
     OK(str_attr(MOXI_OWNER_FILE, 0, "title", "moxi example"));
     OK(str_attr(MOXI_OWNER_FILE, 0, "default", "counts"));
-    OK(str_attr(MOXI_OWNER_FILE, 0, "license", "CC0-1.0"));
+    OK(str_attr(MOXI_OWNER_FILE, 0, "data_license", "CC0-1.0"));
     {
-        static const char *const creators[2] = {"A. Person", "B. Person"};
-        OK(moxi_add_strings(w, creators, NULL, 2, &a));
-        OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "creator", 7, a, 0));
+        static const char *const owners[2] = {"A. Person", "B. Person"};
+        static const char *const author[1] = {"C. Person"};
+        OK(moxi_add_strings(w, owners, NULL, 2, &a));
+        OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "data_owner", 10, a, 0));
+        OK(moxi_add_strings(w, author, NULL, 1, &a));
+        OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "file_author", 11, a, 0));
     }
     OK(str_attr(MOXI_OWNER_AXIS, feature_axis, "target_gene", "16S rRNA"));
     {
