@@ -234,6 +234,11 @@ int main(int argc, char **argv)
 
     fputs("{\n", stdout);
     printf("  \"version\": [%u,%u],\n", info.major, info.minor);
+    {
+        char text[37];
+        moxi_uuid_text(info.uuid, text);
+        printf("  \"uuid\": \"%s\",\n", text);
+    }
 
     if (open_list("axes", info.n_axes, 2, 0)) {
         for (i = 0; i < info.n_axes; i++) {

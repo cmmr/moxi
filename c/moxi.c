@@ -6,10 +6,6 @@
  *
  * SPDX-License-Identifier: MIT
  */
-#if defined(_WIN32) && !defined(_CRT_RAND_S)
-#define _CRT_RAND_S /* rand_s, for generated UUIDs */
-#endif
-
 #include "moxi.h"
 
 #include <limits.h>
@@ -29,7 +25,8 @@
 
 #define MX_ERRLEN 256
 #define MX_HEADER_SIZE 16u
-#define MX_TRAILER_SIZE 48u
+#define MX_TRAILER_SIZE 64u
+#define MX_TRAILER_UUID 40u /* offset of the uuid field in the trailer */
 #define MX_BLOCK_REC 32u
 #define MX_WINDOW_LOG_MAX 27
 #define MX_DEFAULT_MAX_BLOCK ((uint64_t)1 << 30)
@@ -218,6 +215,109 @@ static uint32_t mx_crc32(uint32_t crc, const uint8_t *p, uint64_t n)
         crc = t[crc & 15u] ^ (crc >> 4);
     }
     return ~crc;
+}
+
+/* ---- SHA-256 (FIPS 180-4), for the UUID of a file, spec 4.1 ---------------- */
+
+typedef struct mx_sha256 {
+    uint32_t h[8];
+    uint64_t length; /* bytes hashed so far */
+    uint8_t buf[64];
+    unsigned fill;
+} mx_sha256;
+
+static uint32_t mx_rotr(uint32_t x, unsigned n) { return (x >> n) | (x << (32 - n)); }
+
+static void mx_sha256_block(mx_sha256 *s, const uint8_t *p)
+{
+    static const uint32_t k[64] = {
+        0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u, 0x923f82a4u, 0xab1c5ed5u,
+        0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u, 0x72be5d74u, 0x80deb1feu, 0x9bdc06a7u, 0xc19bf174u,
+        0xe49b69c1u, 0xefbe4786u, 0x0fc19dc6u, 0x240ca1ccu, 0x2de92c6fu, 0x4a7484aau, 0x5cb0a9dcu, 0x76f988dau,
+        0x983e5152u, 0xa831c66du, 0xb00327c8u, 0xbf597fc7u, 0xc6e00bf3u, 0xd5a79147u, 0x06ca6351u, 0x14292967u,
+        0x27b70a85u, 0x2e1b2138u, 0x4d2c6dfcu, 0x53380d13u, 0x650a7354u, 0x766a0abbu, 0x81c2c92eu, 0x92722c85u,
+        0xa2bfe8a1u, 0xa81a664bu, 0xc24b8b70u, 0xc76c51a3u, 0xd192e819u, 0xd6990624u, 0xf40e3585u, 0x106aa070u,
+        0x19a4c116u, 0x1e376c08u, 0x2748774cu, 0x34b0bcb5u, 0x391c0cb3u, 0x4ed8aa4au, 0x5b9cca4fu, 0x682e6ff3u,
+        0x748f82eeu, 0x78a5636fu, 0x84c87814u, 0x8cc70208u, 0x90befffau, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u};
+    uint32_t w[64], a, b, c, d, e, f, g, h;
+    unsigned i;
+    for (i = 0; i < 16; i++)
+        w[i] = ((uint32_t)p[4 * i] << 24) | ((uint32_t)p[4 * i + 1] << 16) | ((uint32_t)p[4 * i + 2] << 8) | p[4 * i + 3];
+    for (i = 16; i < 64; i++) {
+        uint32_t s0 = mx_rotr(w[i - 15], 7) ^ mx_rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+        uint32_t s1 = mx_rotr(w[i - 2], 17) ^ mx_rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+        w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+    }
+    a = s->h[0], b = s->h[1], c = s->h[2], d = s->h[3], e = s->h[4], f = s->h[5], g = s->h[6], h = s->h[7];
+    for (i = 0; i < 64; i++) {
+        uint32_t t1 = h + (mx_rotr(e, 6) ^ mx_rotr(e, 11) ^ mx_rotr(e, 25)) + ((e & f) ^ (~e & g)) + k[i] + w[i];
+        uint32_t t2 = (mx_rotr(a, 2) ^ mx_rotr(a, 13) ^ mx_rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
+        h = g, g = f, f = e, e = d + t1, d = c, c = b, b = a, a = t1 + t2;
+    }
+    s->h[0] += a, s->h[1] += b, s->h[2] += c, s->h[3] += d, s->h[4] += e, s->h[5] += f, s->h[6] += g, s->h[7] += h;
+}
+
+static void mx_sha256_init(mx_sha256 *s)
+{
+    static const uint32_t h0[8] = {0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au,
+                                   0x510e527fu, 0x9b05688cu, 0x1f83d9abu, 0x5be0cd19u};
+    memcpy(s->h, h0, sizeof h0);
+    s->length = 0;
+    s->fill = 0;
+}
+
+static void mx_sha256_update(mx_sha256 *s, const uint8_t *p, uint64_t n)
+{
+    s->length += n;
+    while (n > 0) {
+        unsigned take = 64 - s->fill;
+        if (take > n) take = (unsigned)n;
+        memcpy(s->buf + s->fill, p, take);
+        s->fill += take;
+        p += take;
+        n -= take;
+        if (s->fill == 64) {
+            mx_sha256_block(s, s->buf);
+            s->fill = 0;
+        }
+    }
+}
+
+static void mx_sha256_final(mx_sha256 *s, uint8_t out[32])
+{
+    uint64_t bits = s->length * 8;
+    uint8_t pad[72];
+    unsigned i, n = (s->fill < 56 ? 56 : 120) - s->fill;
+    memset(pad, 0, sizeof pad);
+    pad[0] = 0x80;
+    for (i = 0; i < 8; i++) pad[n + i] = (uint8_t)(bits >> (56 - 8 * i));
+    mx_sha256_update(s, pad, (uint64_t)n + 8);
+    for (i = 0; i < 8; i++) {
+        out[4 * i] = (uint8_t)(s->h[i] >> 24);
+        out[4 * i + 1] = (uint8_t)(s->h[i] >> 16);
+        out[4 * i + 2] = (uint8_t)(s->h[i] >> 8);
+        out[4 * i + 3] = (uint8_t)s->h[i];
+    }
+}
+
+/* Turns a finished digest into the UUID of spec 4.1. */
+static void mx_uuid_from_digest(const uint8_t digest[32], uint8_t uuid[16])
+{
+    memcpy(uuid, digest, 16);
+    uuid[6] = (uint8_t)((uuid[6] & 0x0Fu) | 0x80u); /* version 8 */
+    uuid[8] = (uint8_t)((uuid[8] & 0x3Fu) | 0x80u); /* RFC 9562 variant */
+}
+
+void moxi_uuid_text(const uint8_t uuid[16], char out[37])
+{
+    static const char hex[] = "0123456789abcdef";
+    int i, at = 0;
+    for (i = 0; i < 16; i++) {
+        if (i == 4 || i == 6 || i == 8 || i == 10) out[at++] = '-';
+        out[at++] = hex[uuid[i] >> 4];
+        out[at++] = hex[uuid[i] & 15u];
+    }
+    out[at] = '\0';
 }
 
 /* ---- UTF-8, spec 2 ------------------------------------------------------- */
@@ -929,22 +1029,6 @@ static int mx_check_attrs(const mx_model *m, mx_err *e)
     return MOXI_OK;
 }
 
-/* A UUID in the text form of RFC 9562, lower case (spec 15.1). */
-static int mx_uuid_ok(const char *p, uint64_t len)
-{
-    uint64_t i;
-    if (len != 36) return 0;
-    for (i = 0; i < 36; i++) {
-        char c = p[i];
-        if (i == 8 || i == 13 || i == 18 || i == 23) {
-            if (c != '-') return 0;
-        } else if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
-            return 0;
-        }
-    }
-    return 1;
-}
-
 static uint32_t mx_model_file_attr(const mx_model *m, const char *key)
 {
     uint32_t i;
@@ -954,24 +1038,23 @@ static uint32_t mx_model_file_attr(const mx_model *m, const char *key)
     return MOXI_NONE;
 }
 
-/* Every file has `uuid`, `file_written` and `file_writer` attributes of the
- * right shape (spec 15.1). The text itself is checked where array data is
- * read. */
+/* Every file has `file_written` and `file_writer` attributes of the right
+ * shape (spec 15.1). The text itself is checked where array data is read. */
 static int mx_check_identity(const mx_model *m, mx_err *e)
 {
-    static const char *const keys[3] = {"uuid", "file_writer", "file_written"};
+    static const char *const keys[2] = {"file_writer", "file_written"};
     uint32_t k;
-    for (k = 0; k < 3; k++) {
+    for (k = 0; k < 2; k++) {
         uint32_t no = mx_model_file_attr(m, keys[k]);
         const moxi_array_info *a;
         int ok;
         if (no == MOXI_NONE) return mx_fail(e, MOXI_E_FORMAT, "the file has no `%s` attribute (15.1)", keys[k]);
         a = &m->arrays[m->attrs[no].array];
         ok = (m->attrs[no].flags & MOXI_ATTR_SCALAR) != 0 && a->null_count == 0;
-        if (k < 2) ok = ok && a->type == MOXI_STRING && a->logical == MOXI_L_NONE;
+        if (k < 1) ok = ok && a->type == MOXI_STRING && a->logical == MOXI_L_NONE;
         else ok = ok && a->logical == MOXI_L_DATETIME;
         if (!ok)
-            return mx_fail(e, MOXI_E_FORMAT, "`%s` must be one %s (15.1)", keys[k], k < 2 ? "string" : "datetime");
+            return mx_fail(e, MOXI_E_FORMAT, "`%s` must be one %s (15.1)", keys[k], k < 1 ? "string" : "datetime");
     }
     return MOXI_OK;
 }
@@ -980,7 +1063,7 @@ static int mx_check_identity(const mx_model *m, mx_err *e)
 static int mx_key_registered(uint8_t owner_type, const char *key, uint32_t len)
 {
     static const char *const file_keys[] = {"title", "description", "comment", "identifier", "data_owner", "data_license",
-                                            "data_citation", "file_written", "file_writer", "file_author", "uuid",
+                                            "data_citation", "file_written", "file_writer", "file_author",
                                             "derived_from", "default", NULL};
     static const char *const axis_keys[] = {"description", "feature_type", "seq_meth", "target_gene",
                                             "target_subfragment", "pcr_primers", "lib_layout", NULL};
@@ -1498,11 +1581,12 @@ static int mx_open_impl(moxi_file *f)
     body_end = f->src.size - MX_TRAILER_SIZE;
     if (f->src.read_at(f->src.ctx, body_end, tail, sizeof tail) != 0)
         return mx_fail(e, MOXI_E_IO, "cannot read the trailer");
-    if (memcmp(tail + 40, MX_END_MAGIC, sizeof MX_END_MAGIC) != 0)
+    if (memcmp(tail + 56, MX_END_MAGIC, sizeof MX_END_MAGIC) != 0)
         return mx_fail(e, MOXI_E_FORMAT, "the end magic is wrong: the file is truncated or has trailing data (4)");
     if (mx_rd64(tail + 32) != f->src.size)
         return mx_fail(e, MOXI_E_FORMAT, "file_size in the trailer does not match the file (4)");
     f->info.file_size = f->src.size;
+    memcpy(f->info.uuid, tail + MX_TRAILER_UUID, 16);
 
     mx_parse_block(tail, &dirb);
     if ((rc = mx_check_block_desc(&dirb, MX_HEADER_SIZE, body_end, e, "directory", 0)) != MOXI_OK) return rc;
@@ -2238,6 +2322,37 @@ static int mx_validate_tree(moxi_file *f, uint32_t no)
     return rc;
 }
 
+int moxi_verify_uuid(moxi_file *f)
+{
+    mx_sha256 sha;
+    uint8_t digest[32], uuid[16], *buf;
+    uint64_t pos = 0, size, uuid_at;
+    const uint64_t step = 1u << 16;
+    if (f == NULL) return MOXI_E_ARG;
+    size = f->src.size;
+    uuid_at = size - MX_TRAILER_SIZE + MX_TRAILER_UUID;
+    buf = (uint8_t *)mx_alloc(&f->al, step);
+    if (buf == NULL) return mx_fail(&f->err, MOXI_E_NOMEM, "out of memory");
+    mx_sha256_init(&sha);
+    while (pos < size) {
+        uint64_t n = size - pos < step ? size - pos : step, k;
+        if (f->src.read_at(f->src.ctx, pos, buf, (size_t)n) != 0) {
+            mx_free(&f->al, buf);
+            return mx_fail(&f->err, MOXI_E_IO, "cannot read %llu bytes at offset %llu", MX_U(n), MX_U(pos));
+        }
+        for (k = 0; k < 16; k++) /* the uuid field counts as zero (4.1) */
+            if (uuid_at + k >= pos && uuid_at + k < pos + n) buf[uuid_at + k - pos] = 0;
+        mx_sha256_update(&sha, buf, n);
+        pos += n;
+    }
+    mx_free(&f->al, buf);
+    mx_sha256_final(&sha, digest);
+    mx_uuid_from_digest(digest, uuid);
+    if (memcmp(uuid, f->info.uuid, 16) != 0)
+        return mx_fail(&f->err, MOXI_E_CHECKSUM, "the UUID in the trailer does not match the bytes of the file (4.1)");
+    return MOXI_OK;
+}
+
 int moxi_default_matrix(moxi_file *f, uint32_t *matrix_no)
 {
     uint32_t attr, found;
@@ -2330,11 +2445,7 @@ int moxi_validate(moxi_file *f)
     if (rc == MOXI_OK) {
         moxi_array a;
         moxi_str id;
-        rc = moxi_read_array(f, m->attrs[moxi_find_attr(f, MOXI_OWNER_FILE, 0, "uuid", 4)].array, &a);
-        if (rc == MOXI_OK && (moxi_array_string(&a, 0, &id) != MOXI_OK || !mx_uuid_ok(id.ptr, id.len)))
-            rc = mx_fail(&f->err, MOXI_E_FORMAT, "`uuid` is not a UUID in lower-case text form (15.1)");
-        moxi_free_array(f, &a);
-        if (rc == MOXI_OK) rc = moxi_read_array(f, m->attrs[moxi_find_attr(f, MOXI_OWNER_FILE, 0, "file_writer", 11)].array, &a);
+        rc = moxi_read_array(f, m->attrs[moxi_find_attr(f, MOXI_OWNER_FILE, 0, "file_writer", 11)].array, &a);
         if (rc == MOXI_OK && (moxi_array_string(&a, 0, &id) != MOXI_OK || id.len == 0))
             rc = mx_fail(&f->err, MOXI_E_FORMAT, "`file_writer` is empty (15.1)");
         moxi_free_array(f, &a);
@@ -2356,6 +2467,7 @@ int moxi_validate(moxi_file *f)
         moxi_free_array(f, &v);
         moxi_free_array(f, &r);
     }
+    if (rc == MOXI_OK) rc = moxi_verify_uuid(f);
     return rc;
 }
 
@@ -2376,6 +2488,8 @@ struct moxi_writer {
     uint64_t chunk_entries;
     uint64_t pos;
     void *cctx;
+    mx_sha256 sha; /* over every byte written, for the UUID */
+    uint8_t uuid[16];
 
     moxi_block_info *blocks;
     moxi_array_info *arrays;
@@ -2422,6 +2536,7 @@ static int mx_w_write(moxi_writer *w, const void *buf, uint64_t n)
 {
     if (n == 0) return MOXI_OK;
     if (w->sink.write(w->sink.ctx, buf, (size_t)n) != 0) return mx_w_fail(w, MOXI_E_IO, "cannot write %llu bytes", MX_U(n));
+    mx_sha256_update(&w->sha, (const uint8_t *)buf, n);
     w->pos += n;
     return MOXI_OK;
 }
@@ -2623,6 +2738,7 @@ int moxi_writer_open(const moxi_sink *sink, const moxi_writer_options *options, 
     w->chunk_entries = (options != NULL && options->chunk_entries != 0) ? options->chunk_entries : MX_DEFAULT_CHUNK_ENTRIES;
     w->any_key = options != NULL && options->allow_unregistered_keys;
     w->open_matrix = MOXI_NONE;
+    mx_sha256_init(&w->sha);
     memset(head, 0, sizeof head);
     memcpy(head, MX_MAGIC, sizeof MX_MAGIC);
     head[9] = MOXI_FORMAT_MAJOR;
@@ -2691,6 +2807,13 @@ void moxi_writer_close(moxi_writer *w)
 }
 
 const char *moxi_writer_errmsg(const moxi_writer *w) { return w != NULL ? w->err.msg : "no writer"; }
+
+int moxi_writer_uuid(const moxi_writer *w, uint8_t uuid[16])
+{
+    if (w == NULL || uuid == NULL || !w->finished) return MOXI_E_ARG;
+    memcpy(uuid, w->uuid, 16);
+    return MOXI_OK;
+}
 
 /* ---- arrays -------------------------------------------------------------- */
 
@@ -3452,18 +3575,6 @@ static int mx_w_has_file_attr(const moxi_writer *w, const char *key)
     return 0;
 }
 
-int moxi_set_uuid(moxi_writer *w, const char *uuid)
-{
-    uint32_t a;
-    int rc;
-    if ((rc = mx_w_ready(w)) != MOXI_OK) return rc;
-    if (uuid == NULL || !mx_uuid_ok(uuid, strlen(uuid)))
-        return mx_w_fail(w, MOXI_E_ARG, "not a UUID in lower-case text form (8-4-4-4-12)");
-    if (mx_w_has_file_attr(w, "uuid")) return mx_w_fail(w, MOXI_E_ARG, "the file already has a uuid");
-    if ((rc = moxi_add_strings(w, &uuid, NULL, 1, &a)) != MOXI_OK) return rc;
-    return moxi_add_attr(w, MOXI_OWNER_FILE, 0, "uuid", 4, a, 1);
-}
-
 int moxi_set_file_written(moxi_writer *w, int64_t microseconds)
 {
     moxi_array_spec s;
@@ -3494,106 +3605,39 @@ int moxi_set_file_writer(moxi_writer *w, const char *program)
 
 int moxi_derive_from(moxi_writer *w, moxi_file *const *parents, uint32_t n_parents)
 {
+    char (*text)[37];
     const char **ids;
-    moxi_array *arrays;
-    uint64_t *lens;
-    uint32_t i, n_read = 0, out;
+    uint32_t i, out;
     int rc;
     if ((rc = mx_w_ready(w)) != MOXI_OK) return rc;
     if (parents == NULL || n_parents == 0) return mx_w_fail(w, MOXI_E_ARG, "no parent file given");
     if (mx_w_has_file_attr(w, "derived_from")) return mx_w_fail(w, MOXI_E_ARG, "`derived_from` is already set");
+    text = (char (*)[37])mx_calloc(&w->al, n_parents, sizeof *text);
     ids = (const char **)mx_calloc(&w->al, n_parents, sizeof *ids);
-    lens = (uint64_t *)mx_calloc(&w->al, n_parents, sizeof *lens);
-    arrays = (moxi_array *)mx_calloc(&w->al, n_parents, sizeof *arrays);
-    if (ids == NULL || lens == NULL || arrays == NULL) rc = mx_w_nomem(w);
+    if (text == NULL || ids == NULL) rc = mx_w_nomem(w);
     for (i = 0; i < n_parents && rc == MOXI_OK; i++) {
-        moxi_file *p = parents[i];
-        uint32_t no = p != NULL ? moxi_find_attr(p, MOXI_OWNER_FILE, 0, "uuid", 4) : MOXI_NONE;
-        moxi_str id;
-        if (no == MOXI_NONE || moxi_read_array(p, p->m.attrs[no].array, &arrays[i]) != MOXI_OK) {
-            rc = mx_w_fail(w, MOXI_E_ARG, "cannot read the uuid of parent %u", i);
+        if (parents[i] == NULL) {
+            rc = mx_w_fail(w, MOXI_E_ARG, "parent %u is NULL", i);
             break;
         }
-        n_read = i + 1;
-        if (moxi_array_string(&arrays[i], 0, &id) != MOXI_OK || !mx_uuid_ok(id.ptr, id.len)) {
-            rc = mx_w_fail(w, MOXI_E_ARG, "the uuid of parent %u is malformed", i);
-            break;
-        }
-        ids[i] = id.ptr;
-        lens[i] = id.len;
+        moxi_uuid_text(parents[i]->info.uuid, text[i]);
+        ids[i] = text[i];
     }
-    if (rc == MOXI_OK) rc = moxi_add_strings(w, ids, lens, n_parents, &out);
+    if (rc == MOXI_OK) rc = moxi_add_strings(w, ids, NULL, n_parents, &out);
     if (rc == MOXI_OK) rc = moxi_add_attr(w, MOXI_OWNER_FILE, 0, "derived_from", 12, out, 0);
-    for (i = 0; i < n_read; i++) moxi_free_array(parents[i], &arrays[i]);
+    mx_free(&w->al, text);
     mx_free(&w->al, (void *)ids);
-    mx_free(&w->al, lens);
-    mx_free(&w->al, arrays);
     return rc;
 }
 
-/* Fills buf with random bytes from the system. Returns 0 when the system
- * offers none. */
-static int mx_system_random(uint8_t *buf, size_t n)
-{
-#if defined(_WIN32)
-    size_t i;
-    for (i = 0; i < n; i++) {
-        unsigned int r;
-        if (rand_s(&r) != 0) return 0;
-        buf[i] = (uint8_t)r;
-    }
-    return 1;
-#else
-    FILE *fp = fopen("/dev/urandom", "rb");
-    size_t got;
-    if (fp == NULL) return 0;
-    got = fread(buf, 1, n, fp);
-    fclose(fp);
-    return got == n;
-#endif
-}
-
-/* Sixteen bytes for a UUID. Without a system source this falls back to
- * mixing the clock, the processor time and addresses, which is unique in
- * practice but not unpredictable. */
-static void mx_uuid_bytes(const moxi_writer *w, uint8_t out[16])
-{
-    if (!mx_system_random(out, 16)) {
-        uint64_t x[2], h = 1469598103934665603ull;
-        int i;
-        x[0] = (uint64_t)time(NULL) ^ ((uint64_t)clock() << 32) ^ (uint64_t)(uintptr_t)w;
-        x[1] = (uint64_t)(uintptr_t)out ^ (w->pos << 20) ^ (uint64_t)(uintptr_t)w->blocks;
-        for (i = 0; i < 16; i++) {
-            h ^= (x[i / 8] >> (8 * (i % 8))) & 0xFFu;
-            h *= 1099511628211ull;
-            h ^= h >> 29;
-            out[i] = (uint8_t)(h >> 24);
-        }
-    }
-    out[6] = (uint8_t)((out[6] & 0x0Fu) | 0x40u); /* version 4 */
-    out[8] = (uint8_t)((out[8] & 0x3Fu) | 0x80u); /* RFC variant */
-}
-
-/* Gives the file its `uuid`, `file_written` and `file_writer` where the
- * caller set none (spec 15.1). */
+/* Gives the file its `file_written` and `file_writer` where the caller set
+ * none (spec 15.1). */
 static int mx_w_identity(moxi_writer *w)
 {
     int rc = MOXI_OK;
-    if (!mx_w_has_file_attr(w, "uuid")) {
-        static const char hex[] = "0123456789abcdef";
-        uint8_t b[16];
-        char text[37];
-        int i, at = 0;
-        mx_uuid_bytes(w, b);
-        for (i = 0; i < 16; i++) {
-            if (i == 4 || i == 6 || i == 8 || i == 10) text[at++] = '-';
-            text[at++] = hex[b[i] >> 4];
-            text[at++] = hex[b[i] & 15u];
-        }
-        text[at] = '\0';
-        rc = moxi_set_uuid(w, text);
-    }
-    if (rc == MOXI_OK && !mx_w_has_file_attr(w, "file_written")) {
+    if (mx_w_has_file_attr(w, "uuid"))
+        return mx_w_fail(w, MOXI_E_ARG, "`uuid` is not an attribute; the UUID is computed from the file (4.1)");
+    if (!mx_w_has_file_attr(w, "file_written")) {
         time_t now = time(NULL);
         rc = moxi_set_file_written(w, now == (time_t)-1 ? 0 : (int64_t)now * 1000000);
     }
@@ -3938,8 +3982,17 @@ int moxi_writer_finish(moxi_writer *w)
     memset(tail, 0, sizeof tail);
     mx_put_block(tail, &dirb);
     mx_wr64(tail + 32, w->pos + MX_TRAILER_SIZE);
-    memcpy(tail + 40, MX_END_MAGIC, sizeof MX_END_MAGIC);
-    if ((rc = mx_w_write(w, tail, sizeof tail)) != MOXI_OK) return rc;
+    memcpy(tail + 56, MX_END_MAGIC, sizeof MX_END_MAGIC);
+    {
+        /* The UUID is the hash of the whole file with its own field zero (4.1). */
+        uint8_t digest[32];
+        mx_sha256_update(&w->sha, tail, sizeof tail);
+        mx_sha256_final(&w->sha, digest);
+        mx_uuid_from_digest(digest, w->uuid);
+        memcpy(tail + MX_TRAILER_UUID, w->uuid, 16);
+    }
+    if (w->sink.write(w->sink.ctx, tail, sizeof tail) != 0) return mx_w_fail(w, MOXI_E_IO, "cannot write the trailer");
+    w->pos += sizeof tail;
 #ifndef MOXI_NO_STDIO
     if (w->fp != NULL && fflush(w->fp) != 0) return mx_w_fail(w, MOXI_E_IO, "cannot flush the file");
 #endif

@@ -28,14 +28,14 @@ The file has three layers.
    refer to arrays by number.
 
 All records live in one **directory** at the end of the file. A reader reads
-the 16-byte header, the 48-byte trailer and the directory, and then knows
+the 16-byte header, the 64-byte trailer and the directory, and then knows
 where everything is.
 
 ```
 +--------+---------+---------+-----+-----------+---------+
 | header | block 0 | block 1 | ... | directory | trailer |
 +--------+---------+---------+-----+-----------+---------+
-  16 B                                            48 B
+  16 B                                            64 B
 ```
 
 ## 2. Conventions
@@ -78,13 +78,14 @@ endings.
 
 ## 4. Trailer
 
-The file ends with 48 bytes.
+The file ends with 64 bytes.
 
 | Offset | Size | Field | Value |
 |---|---|---|---|
 | 0 | 32 | directory | block descriptor (section 5.1) of the directory |
 | 32 | 8 | file_size | total length of the file in bytes, `u64` |
-| 40 | 8 | end magic | `89 4D 4F 58 49 45 4E 44` (`\x89MOXIEND`) |
+| 40 | 16 | uuid | identifier of the file (section 4.1) |
+| 56 | 8 | end magic | `89 4D 4F 58 49 45 4E 44` (`\x89MOXIEND`) |
 
 The trailer starts at the first multiple of 8 at or after the end of the
 directory, so the length of a file is a multiple of 8. Padding bytes are
@@ -92,6 +93,32 @@ zero everywhere in a file; readers need not check them.
 
 A reader MUST check both magic values and MUST check `file_size` against the
 actual length. A mismatch means the file is truncated or has trailing data.
+
+### 4.1 The UUID
+
+Every file is identified by a UUID that is computed from its own bytes.
+
+1. Take the complete file with the 16 `uuid` bytes of the trailer set to
+   zero.
+2. Compute the SHA-256 digest (FIPS 180-4) of those bytes.
+3. Take the first 16 bytes of the digest. In byte 6, set the high four bits
+   to `1000`. In byte 8, set the high two bits to `10`. This marks the result
+   as a version 8 UUID of the RFC 9562 variant.
+
+The 16 bytes are stored in the trailer in that order. In text, a UUID is
+written in the form of RFC 9562: the bytes in order as 32 hexadecimal digits
+in lower case, grouped 8-4-4-4-12 with hyphens.
+
+- A writer computes the UUID as the last step of writing a file. A caller
+  cannot choose it.
+- A reader that verifies a file recomputes the UUID and MUST treat a
+  mismatch as an invalid file. The check covers every byte, so it also
+  detects damage that the block checksums cannot see, such as a changed
+  header or padding byte. A reader MAY open and use a file without
+  verifying it.
+- Two files have the same UUID exactly when they are the same bytes. A
+  program that re-encodes a file, for example with other compression,
+  produces a file with another UUID.
 
 ## 5. Blocks
 
@@ -740,15 +767,16 @@ with owner code 8. Each row is one processing step, oldest first.
 | `parameters` | string | the settings used, preferably as a JSON object |
 
 All are optional and others may be added. A field with one of these names
-SHOULD have the type given. The file attributes `uuid` and
-`derived_from` (section 15.1) link a file to the files it came from.
+SHOULD have the type given. The UUID of a file (section 4.1) and the file
+attribute `derived_from` (section 15.1) link a file to the files it came
+from.
 
 ## 15. Registered keys and preferred names
 
 This section is a first draft of the registry. Every key and name in it is
-optional in a file, except `uuid`, `file_written` and `file_writer`. A writer that writes a
-registered key MUST give it the type listed. A reader that finds another type
-treats the attribute as one it does not know, except for `uuid`,
+optional in a file, except `file_written` and `file_writer`. A writer that
+writes a registered key MUST give it the type listed. A reader that finds
+another type treats the attribute as one it does not know, except for
 `file_written`, `file_writer` and `default`, whose rules are below.
 
 ### 15.1 File attributes
@@ -765,42 +793,36 @@ treats the attribute as one it does not know, except for `uuid`,
 | `file_written` | datetime | when this file was written; required |
 | `file_writer` | string | program that wrote this file, with its version; required |
 | `file_author` | string, sequence | people who made this file |
-| `uuid` | string | identifier of this file; required |
-| `derived_from` | string, sequence | `uuid` of each file this one was made from directly |
+| `derived_from` | string, sequence | UUID, in text form, of each file this one was made from directly |
 | `default` | string | name of the matrix to use when none is named |
 
-**Identity.** Every file has the attributes `uuid`, `file_written` and
-`file_writer`. A file without any one of them is invalid.
+**Identity.** Every file has the attributes `file_written` and
+`file_writer`. A file without either is invalid. Together with the UUID in
+the trailer (section 4.1) they say what a file is, when it was written and by
+what.
 
-- `uuid` is a scalar string holding a UUID in the text form of RFC 9562: 36
-  characters, hexadecimal digits in lower case, grouped 8-4-4-4-12 with
-  hyphens. Readers check the form only, not the version.
 - `file_written` is a scalar datetime. It says when the file was written.
   Files are never edited in place, so it is also when the file was last
-  modified: every change makes a new file with a new `uuid` and a new
+  modified: every change makes a new file with a new UUID and a new
   `file_written`.
 - `file_writer` is a scalar string that names the program that wrote the
   file, with its version, for example `mieco 1.2.0 (moxi-c 0.1.0)`. It MUST
   NOT be empty.
-- None of the three may be missing.
+- Neither may be missing.
 - A writer uses the values its caller supplies. When the caller supplies no
-  `uuid`, the writer MUST generate a random one (version 4) from the best
-  source of randomness the system offers. When the caller supplies no
   `file_written`, the writer MUST use the current time. When the caller
   supplies no `file_writer`, the writer MUST use its own name and version.
-- A program that writes a new file from an existing one gives the new file
-  its own three attributes and SHOULD list the old `uuid` in `derived_from`.
-  `derived_from` lists direct parents only; earlier ancestors are found by
-  following it from file to file.
+- `uuid` is not an attribute. A writer MUST NOT write a file attribute with
+  that key.
+- A program that writes a new file from an existing one SHOULD list the old
+  file's UUID in `derived_from`. `derived_from` lists direct parents only;
+  earlier ancestors are found by following it from file to file.
 - `file_author` is optional and is never generated: a writer records it only
   when its caller supplies it. Keys that begin with `file_` describe this
   file; keys that begin with `data_` describe the data in it, and a file
   made from another normally carries them over.
 - A program that only re-encodes a file, leaving its logical content as it
-  was (for example with other compression), keeps all three attributes. Two
-  files with the same `uuid` therefore hold the same content but may differ
-  in bytes, and `file_written` and `file_writer` say when, and by which
-  program, that content was first written.
+  was, MAY keep `file_written` and `file_writer` as they were.
 - A reader reports `file_written` and never the time stamps of the file
   system, which change whenever a file is copied.
 
@@ -912,9 +934,10 @@ Preferred levels for `reason_array` (section 9.4): `not_applicable`,
 
 One implementation MUST produce the same decoded content for the same input
 and the same settings: the same tables, records and array contents, in the
-same order. The input includes `uuid` and `file_written`; a caller that
-wants repeatable output supplies both (section 15.1). Built from the same zstd version, it MUST also produce the same
-bytes. To that end:
+same order. The input includes `file_written`; a caller that wants
+repeatable output supplies it (section 15.1). Built from the same zstd
+version, the implementation MUST also produce the same bytes, and therefore
+the same UUID. To that end:
 
 - Blocks are written in the order of the BLOCK table, each at the first
   multiple of 8 at or after the end of the block before it. The first block
@@ -922,9 +945,9 @@ bytes. To that end:
   rule.
 - STRINGS holds each distinct string once, with no other bytes, in order of
   first use when the tables are read in order of table id and record number.
-- Apart from a generated `uuid` and `file_written`, nothing that varies between
-  runs is written unless the caller supplies it: no other timestamps or
-  random values, no host or user names.
+- Apart from a generated `file_written`, nothing that varies between runs is
+  written unless the caller supplies it: no other timestamps, no random
+  values, no host or user names.
 - A writer does not write arrays, blocks or strings that nothing refers to.
 
 Two different implementations need not produce the same file for the same

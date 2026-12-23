@@ -339,14 +339,18 @@ have not been reviewed by the owner, except where noted.
 
 - **Default matrix.** The file attribute `default` names the matrix a reader
   uses when a request needs one and names none. Requested by the owner.
-- **Identity and dates.** Every file has `uuid`, `file_written` and
-  `file_writer` attributes, and a writer generates what its caller does not
-  supply. `file_written` is when the file was written, which is also when it
-  was last modified, because a file is never edited in place. `file_writer`
-  names the writing program. `run_date`, on a matrix, is when the instrument
-  run that produced the data took place. The names are the owner's; earlier
-  drafts used `created`, `modified`, `generator` and `generated`. Output is
-  repeatable only when the caller supplies `uuid` and `file_written`.
+- **Identity and dates.** A file's UUID is computed from its own bytes: the
+  SHA-256 of the whole file with the UUID field zero, shaped as a version 8
+  UUID and stored in the trailer. It is not an attribute and a caller cannot
+  set it, so a reader can verify it, and the check covers every byte of the
+  file. The owner chose this over a random UUID. Every file also has
+  `file_written` and `file_writer` attributes, which the writer fills in when
+  its caller does not. `file_written` is when the file was written, which is
+  also when it was last modified, because a file is never edited in place.
+  `run_date`, on a matrix, is when the instrument run that produced the data
+  took place. The names are the owner's; earlier drafts used `created`,
+  `modified`, `generator` and `generated`. Output, and with it the UUID, is
+  repeatable when the caller supplies `file_written`.
 - **Key prefixes.** File keys that describe the file begin with `file_`
   (`file_written`, `file_writer`, `file_author`); those that describe the
   data begin with `data_` (`data_owner`, `data_license`, `data_citation`,

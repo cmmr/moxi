@@ -151,12 +151,21 @@ void moxi_close(moxi_file *file);
 const char *moxi_errmsg(const moxi_file *file);
 
 /* Decodes every array and checks the rules that depend on array contents
- * (unique identifiers, index ranges, sparse ordering, tree shape, ...). */
+ * (unique identifiers, index ranges, sparse ordering, tree shape, ...),
+ * then verifies the UUID. */
 int moxi_validate(moxi_file *file);
+
+/* Recomputes the UUID from every byte of the file (spec 4.1) and compares
+ * it with the one stored in the trailer. MOXI_E_CHECKSUM on a mismatch. */
+int moxi_verify_uuid(moxi_file *file);
+
+/* Writes a UUID in text form: 36 characters and a terminating zero. */
+void moxi_uuid_text(const uint8_t uuid[16], char out[37]);
 
 typedef struct moxi_info {
     uint8_t major, minor;
     uint64_t file_size;
+    uint8_t uuid[16]; /* as stored in the trailer; see moxi_uuid_text */
     uint32_t n_blocks, n_arrays, n_axes, n_fields, n_matrices, n_chunks;
     uint32_t n_trees, n_hierarchies, n_levels, n_attrs;
 } moxi_info;
@@ -435,21 +444,23 @@ int moxi_add_field(moxi_writer *writer, uint8_t owner_type, uint32_t owner,
 int moxi_add_attr(moxi_writer *writer, uint8_t owner_type, uint32_t owner,
                   const char *key, size_t key_len, uint32_t array, int scalar);
 
-/* Every file has `uuid`, `file_written` and `file_writer` attributes (spec
- * 15.1). moxi_writer_finish fills in whatever the caller did not set: a
- * random UUID, the current time, and "moxi-c <version>". Set the first two
- * to get the same bytes on every run.
+/* Every file has `file_written` and `file_writer` attributes (spec 15.1).
+ * moxi_writer_finish fills in whatever the caller did not set: the current
+ * time and "moxi-c <version>". Set file_written to get the same bytes, and
+ * so the same UUID, on every run.
  *
- *   uuid          36 characters, lower-case hexadecimal, 8-4-4-4-12
  *   file_written  microseconds since 1970-01-01T00:00:00Z
  *   file_writer   the program writing the file, with its version, for
  *                 example "mieco 1.2.0 (moxi-c 0.1.0)" */
-int moxi_set_uuid(moxi_writer *writer, const char *uuid);
 int moxi_set_file_written(moxi_writer *writer, int64_t microseconds);
 int moxi_set_file_writer(moxi_writer *writer, const char *program);
 
-/* Records the open files this one is made from: lists their uuids in
- * `derived_from`. The new file still gets its own identity. */
+/* The UUID of the file, available once moxi_writer_finish has succeeded. It
+ * is a SHA-256 hash of the whole file (spec 4.1); a caller cannot set it. */
+int moxi_writer_uuid(const moxi_writer *writer, uint8_t uuid[16]);
+
+/* Records the open files this one is made from: lists their UUIDs in
+ * `derived_from`. */
 int moxi_derive_from(moxi_writer *writer, moxi_file *const *parents, uint32_t n_parents);
 
 typedef struct moxi_tree_spec {
