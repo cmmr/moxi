@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 #
-# Vendor Zstandard as a single C file into c/vendor/zstd/.
+# Vendor Zstandard as single C files into c/vendor/zstd/:
+#
+#   zstd.c         compressor and decompressor
+#   zstddeclib.c   decompressor only
 #
 #   tools/vendor-zstd.sh 1.6.0
 #
 # Downloads the official release tarball, checks it against the sha256 file
-# published with the release, and runs upstream's combine.py. The one change
-# to upstream's template is that ZSTD_MULTITHREAD is not defined, so zstd.c
-# needs no thread library. README.md in the output directory is written by
-# hand: update its version and sha256 after running this.
+# published with the release, and runs upstream's combine.py on upstream's two
+# templates. zstd.c differs from upstream's in two ways: ZSTD_MULTITHREAD is
+# not defined, so it needs no thread library, and the dictionary builder is
+# left out, so it does not use stderr, assert, clock or qsort. README.md in
+# the output directory is written by hand: update its version and sha256 after
+# running this.
 #
 # Needs: bash, curl, tar, sha256sum (or shasum), Python 3.8 or later.
 # Set PYTHON to choose the interpreter.
@@ -45,24 +50,31 @@ fi
 # Only these parts are needed (the tests contain symlinks that fail on Windows).
 tar -xzf "$name.tar.gz" "$name/LICENSE" "$name/lib" "$name/build/single_file_libs"
 
-# Generate, with the "#ifndef __EMSCRIPTEN__ / #define ZSTD_MULTITHREAD" block
-# removed. "-X utf8" and "tr" make the output the same on every platform.
+# amalgamate NAME: turn the template NAME-in.c into NAME.c. The sed command
+# removes the "#ifndef __EMSCRIPTEN__ / #define ZSTD_MULTITHREAD" block and the
+# dictBuilder includes; the decoder's template has neither. "-X utf8" and "tr"
+# make the output the same on every platform.
 libs=$name/build/single_file_libs
-sed -e '/^#ifndef __EMSCRIPTEN__/,/^#endif/d' \
-    -e 's/^ \* Note: multithreading is enabled.*/ * Note: moxi removed the ZSTD_MULTITHREAD define (see README.md)./' \
-    "$libs/zstd-in.c" > "$libs/zstd-moxi-in.c"
-if grep -q 'define ZSTD_MULTITHREAD' "$libs/zstd-moxi-in.c"; then
-  echo "zstd-in.c changed upstream: ZSTD_MULTITHREAD is still defined" >&2
-  exit 1
-fi
-"$python" -I -X utf8 "$libs/combine.py" -r "$name/lib" \
-  -x legacy/zstd_legacy.h -o zstd.c "$libs/zstd-moxi-in.c" 2> combine.log
-if grep -E 'Error|Warning' combine.log; then
-  exit 1
-fi
+amalgamate() {
+  sed -e '/^#ifndef __EMSCRIPTEN__/,/^#endif/d' \
+      -e '/^#include "dictBuilder\//d' \
+      -e 's/^ \* Note: multithreading is enabled.*/ * Note: moxi removed ZSTD_MULTITHREAD and dictBuilder (see README.md)./' \
+      "$libs/$1-in.c" > "$libs/$1-moxi-in.c"
+  "$python" -I -X utf8 "$libs/combine.py" -r "$name/lib" \
+    -x legacy/zstd_legacy.h -o "$1.crlf" "$libs/$1-moxi-in.c" 2> combine.log
+  if grep -E 'Error|Warning' combine.log; then
+    exit 1
+  fi
+  tr -d '\r' < "$1.crlf" > "$1.c"
+  if grep -E '^ *# *define ZSTD_MULTITHREAD|start inlining dictBuilder' "$1.c"; then
+    echo "$1-in.c changed upstream: update the sed command" >&2
+    exit 1
+  fi
+}
+amalgamate zstd
+amalgamate zstddeclib
 
 # Copy.
 mkdir -p "$dest"
-tr -d '\r' < zstd.c > "$dest/zstd.c"
-cp "$name/lib/zstd.h" "$name/lib/zstd_errors.h" "$name/LICENSE" "$dest/"
+cp zstd.c zstddeclib.c "$name/lib/zstd.h" "$name/lib/zstd_errors.h" "$name/LICENSE" "$dest/"
 echo "Vendored zstd $version into $dest"

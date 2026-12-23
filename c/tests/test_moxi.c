@@ -86,7 +86,7 @@ static int str_is(moxi_str s, const char *lit) { return s.len == strlen(lit) && 
 #define NS 5 /* samples  */
 #define NF 4 /* features */
 
-static const char *const SAMPLES[NS] = {"s1", "s2", "s3", "s4", "s\xC3\xA9" "5"};
+static const char *const SAMPLES[NS] = {"s1", "s2", "s3", "s4", ("s\xC3\xA9" "5")};
 static const char *const FEATURES[NF] = {"asv1", "asv2", "asv3", "asv4"};
 /* row-major, samples by features */
 static const double COUNTS[NS * NF] = {0, 5, 0, 0, 7, 0, 0, 300, 0, 0, 0, 0, 1, 0, 70000, 0, 0, 0, 0, 2};
