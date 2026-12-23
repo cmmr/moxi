@@ -3536,8 +3536,10 @@ static int mx_w_matrix(moxi_writer *w, const moxi_matrix_spec *spec, const mx_ms
                 mx_put(b.values, elem_type, base + k, vals[k]);
             }
         } else {
-            memset(b.values + base * es, 0, (size_t)(width * es));
-            memset(b.ok + base, 1, (size_t)width);
+            if (width > 0) {   /* no columns: the buffers may be NULL */
+                memset(b.values + base * es, 0, (size_t)(width * es));
+                memset(b.ok + base, 1, (size_t)width);
+            }
             for (k = 0; k < cnt; k++) {
                 b.ok[base + cols[k]] = ok[k];
                 mx_put(b.values, elem_type, base + cols[k], vals[k]);
