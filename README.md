@@ -39,7 +39,7 @@ leave something out, and the binary ones need HDF5 to read. moxi aims for:
 | `c/vendor/zstd/` | Zstandard 1.6.0 as one source file (BSD-3-Clause) |
 | `c/tests/` | Unit tests, including damaged-file tests |
 | `c/tools/` | `moxi_dump` (file to JSON), `moxi_recode` (read and rewrite), `moxi_example` |
-| `c/cli/` | `moxi`, the command-line program: `create` (from delimited tables, classic tabular BIOM, metadata, taxonomy and Newick trees), `export`, `info`, `validate`, `dump` |
+| `c/cli/` | `moxi`, the command-line program: `create` (from delimited tables, classic tabular BIOM, metadata, taxonomy and Newick trees, or from a folder that `export --all` wrote), `export`, `info`, `validate`, `dump`. It can make and write out everything a file can hold |
 | `python/` | The `moxi` Python package: `moxi.read()`, `moxi.write()` and `Dataset`, with NumPy and optionally pandas and SciPy. `tools/sync-python.sh` keeps its copies of the C core in step |
 | `r/` | The `moxi` R package: `moxi_read()`, `moxi_write()` and helpers. Its `src/` holds copies of the C core, kept in step by `tools/sync-r.sh` |
 | `tools/pyref/` | A second implementation in pure Python, written from the specification alone, with the builder and checker for the test files |

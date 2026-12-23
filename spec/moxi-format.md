@@ -709,12 +709,20 @@ The text after a closing parenthesis:
   identifiers, and all of them are stored in `label_array`.
 - `support:name` inside quotes, as in `'94.0:g__Azomonas'`, is split at the
   first colon when the part before it is a number between 0 and 100.
-- Any other text is a label.
+- Two numbers joined by a slash, as in `85.2/97`, are kept whole as the
+  label, and the last number is the support value.
+- Any other text is a label. A number inside quotes is a label, and does not
+  count when deciding whether the numbers of a tree are support values.
 
-Support written elsewhere is read too: a number alone in a comment after the
-branch length (`:0.1[95]`), the `B` tag of an NHX comment, and the
-`bootstrap`, `posterior`, `prob` and `support` keys of a `[&key=value]`
-comment.
+Support written elsewhere is read too. When more than one of these gives a
+value for the same branch, the first in this list is used, and text after
+the closing parenthesis then stays a label:
+
+1. the `support`, `bootstrap`, `posterior` and `prob` keys, in that order,
+   of a `[&key=value]` comment;
+2. the `B` tag of an NHX comment;
+3. a number alone in a comment after the branch length, as in `:0.1[95]`;
+4. the second field of `:length:bootstrap:probability`.
 
 ## 12. Hierarchies
 
