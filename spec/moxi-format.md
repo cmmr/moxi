@@ -676,6 +676,46 @@ The width of `length_array` and `support_array` follows section 7.5.
 
 The same structure stores a dendrogram over the sample axis.
 
+### 11.4 Support values
+
+A support value belongs to a branch, not to a node. Element `j` of
+`support_array` is the support of the branch above internal node `n + j`,
+the one that leads to its parent. Software that moves the root of a tree
+MUST move each support value with its branch. The root has no branch above
+it, so a writer SHOULD leave its support missing.
+
+### 11.5 Trees read from Newick
+
+A Newick string does not say whether its tree is rooted, and it has one slot
+after each closing parenthesis that programs use for a name, for a support
+value, or for both. A writer that reads Newick SHOULD follow these rules, so
+that the same text gives the same tree whichever program reads it, and
+SHOULD let its caller override each of them.
+
+Rooting:
+
+- A `[&R]` or `[&U]` comment before the tree decides.
+- Otherwise the tree is rooted when its outermost node has at most two
+  children, and unrooted when it has three or more.
+
+Names of tips are identifiers of the axis and are matched byte for byte. An
+underscore is not turned into a blank.
+
+The text after a closing parenthesis:
+
+- Text that is a number counts as a support value only when every such
+  number in the tree is between 0 and 100. One number outside that range
+  means the numbers are names, as in trees that name their nodes by integer
+  identifiers, and all of them are stored in `label_array`.
+- `support:name` inside quotes, as in `'94.0:g__Azomonas'`, is split at the
+  first colon when the part before it is a number between 0 and 100.
+- Any other text is a label.
+
+Support written elsewhere is read too: a number alone in a comment after the
+branch length (`:0.1[95]`), the `B` tag of an NHX comment, and the
+`bootstrap`, `posterior`, `prob` and `support` keys of a `[&key=value]`
+comment.
+
 ## 12. Hierarchies
 
 A hierarchy names an ordered list of fields on one axis as the levels of a
