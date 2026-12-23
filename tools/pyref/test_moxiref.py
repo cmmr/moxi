@@ -1,0 +1,1387 @@
+"""Tests for moxiref.py. Run with: python -m unittest test_moxiref (from this
+directory) or python tools/pyref/test_moxiref.py."""
+
+import copy
+import json
+import math
+import os
+import random
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+import zlib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import moxiref as mx                                            # noqa: E402
+from moxiref import MoxiError, MoxiUnsupported, array           # noqa: E402
+
+NONE = 0xFFFFFFFF
+STRINGS, BLOCK, ARRAY, AXIS, FIELD, MATRIX, CHUNK, TREE, HIERARCHY, LEVEL, \
+    ATTR = range(1, 12)
+
+E_ACUTE = chr(0xE9)                 # two bytes in UTF-8
+KANJI = chr(0x6F22) + chr(0x5B57)   # three bytes each
+EMOJI = chr(0x1F9EC)                # four bytes
+
+INT_RANGE = {
+    "int8": (-2**7, 2**7 - 1), "int16": (-2**15, 2**15 - 1),
+    "int32": (-2**31, 2**31 - 1), "int64": (-2**63, 2**63 - 1),
+    "uint8": (0, 2**8 - 1), "uint16": (0, 2**16 - 1),
+    "uint32": (0, 2**32 - 1), "uint64": (0, 2**64 - 1)}
+
+
+def base(n=4, **parts):
+    """A model with a sample axis of n entries and nothing else."""
+    m = {"version": [0, 1],
+         "axes": [{"name": "samples", "role": "sample",
+                   "ids": ["S%d" % i for i in range(n)]}],
+         "fields": [], "matrices": [], "trees": [], "hierarchies": [],
+         "attributes": []}
+    m.update(parts)
+    return m
+
+
+def axis(name, n, role="feature", prefix="F"):
+    return {"name": name, "role": role,
+            "ids": ["%s%d" % (prefix, i) for i in range(n)]}
+
+
+def field(name, values, owner_type="axis", owner=0, reason=None):
+    return {"name": name, "owner_type": owner_type, "owner": owner,
+            "values": values, "reason": reason}
+
+
+def attr(key, value, owner_type="file", owner=0, scalar=True):
+    return {"key": key, "owner_type": owner_type, "owner": owner,
+            "scalar": scalar, "value": value}
+
+
+def tree(parent, ax=0, name="t", rooted=True, length=None, label=None,
+         support=None):
+    return {"name": name, "axis": ax, "rooted": rooted,
+            "parent": array("uint32", parent), "length": length,
+            "label": label, "support": support}
+
+
+def full_model():
+    """Every kind of object in one model."""
+    m = base(3)
+    m["axes"] += [axis("asv", 5), axis("terms", 2, "other", "GO:")]
+    m["fields"] = [
+        field("age", array("float64", [1.5, None, math.nan]),
+              reason=array("uint8", [None, 1, None], "enum",
+                           levels=["not_collected", "restricted_access"])),
+        field("site", array("string", ["gut", None, E_ACUTE])),
+        field("phylum", array("uint8", [0, 0, 1, None, 1], "enum",
+                              levels=["Firmicutes", "Bacteroidota"]),
+              owner=1),
+        field("genus", array("string", ["a", "b", None, None, "c"]), owner=1),
+        field("conf", array("float32", [1, 0.5, 0.25, None, 1]), owner=1),
+        field("batch", array("int32", [7, 8, 9]), "matrix_rows", 0),
+        field("rt", array("float64", [0, 1, 2, 3, 4]), "matrix_cols", 0),
+        field("time", array("int64", [-1, 10**15], "datetime"), "history"),
+        field("tool", array("string", ["x", None]), "history"),
+    ]
+    m["matrices"] = [
+        mx.make_matrix("counts", 0, 1, [[0, 5, None, 0, 2], [0] * 5,
+                                        [1, 1, 1, 1, 255]], "uint8",
+                       layout="sparse", max_entries=4),
+        mx.make_matrix("go", 1, 2, [[True, False]] * 5, "bool",
+                       layout="sparse", omit_values=True),
+        mx.make_matrix("dist", 0, 0, [[0, 1, 2], [1, 0, None], [2, None, 0]],
+                       "float32", layout="dense", symmetric=True),
+    ]
+    m["trees"] = [tree([5, 5, 6, 7, 6, 6, 7], 1,
+                       length=array("float64", [1, 1, 1, 0, 1, 1, None]),
+                       label=array("string", ["n1", None]),
+                       support=array("float32", [None, 1]))]
+    m["hierarchies"] = [{"name": "taxonomy", "axis": 1, "levels": [
+        {"field": 2, "confidence": None}, {"field": 3, "confidence": 4}]}]
+    m["attributes"] = [
+        attr("creator", array("string", ["a", "b"]), scalar=False),
+        attr("mieco:n", array("int64", [None])),
+        attr("title", array("string", ["t"])),
+        attr("feature_type", array("string", ["asv"]), "axis", 1),
+        attr("unit", array("string", ["years"]), "field", 0),
+        attr("value_type", array("string", ["count"]), "matrix", 0),
+        attr("x:y", array("bool", [True]), "tree", 0),
+        attr("source", array("string", ["SILVA"]), "hierarchy", 0),
+    ]
+    return m
+
+
+class Patch:
+    """Edits the bytes of an uncompressed file and then repairs the CRCs, so
+    that a test reaches the rule it is about. Independent of moxiref."""
+
+    def __init__(self, model):
+        self.buf = bytearray(mx.dumps(model, codec="none"))
+        self.trailer = len(self.buf) - 48
+        self.dir, _, self.dir_size = struct.unpack_from("<QQQ", self.buf,
+                                                        self.trailer)
+        n, = struct.unpack_from("<I", self.buf, self.dir)
+        self.tables = {}
+        for i in range(n):
+            e = self.dir + 8 + 24 * i
+            tid, _, size, count, off = struct.unpack_from("<HHIQQ", self.buf,
+                                                          e)
+            self.tables[tid] = (e, size, count, self.dir + off)
+
+    def rec(self, table, i):
+        _, size, count, off = self.tables[table]
+        i = range(count)[i]
+        return off + i * size
+
+    def get(self, table, i, at, fmt):
+        return struct.unpack_from("<" + fmt, self.buf,
+                                  self.rec(table, i) + at)[0]
+
+    def set(self, table, i, at, fmt, value):
+        struct.pack_into("<" + fmt, self.buf, self.rec(table, i) + at, value)
+        return self
+
+    def entry(self, table, at, fmt, value):
+        struct.pack_into("<" + fmt, self.buf, self.tables[table][0] + at,
+                         value)
+        return self
+
+    def block(self, i):
+        """(offset, size) of block i in the file."""
+        return self.get(BLOCK, i, 0, "Q"), self.get(BLOCK, i, 8, "Q")
+
+    def array_block(self, i, which="data"):
+        return self.block(self.get(ARRAY, i, {"validity": 4, "data": 8,
+                                              "extra": 12}[which], "I"))
+
+    def poke(self, where, at, data):
+        off, size = where
+        assert at + len(data) <= size
+        self.buf[off + at:off + at + len(data)] = data
+        return self
+
+    def done(self, crcs=True, dir_crc=True):
+        if crcs:
+            for i in range(self.tables[BLOCK][2]):
+                off, size = self.block(i)
+                if off + size <= self.trailer:
+                    self.set(BLOCK, i, 24, "I",
+                             zlib.crc32(self.buf[off:off + size]))
+        if dir_crc:
+            d = self.buf[self.dir:self.dir + self.dir_size]
+            struct.pack_into("<I", self.buf, self.trailer + 24, zlib.crc32(d))
+        return bytes(self.buf)
+
+
+class Base(unittest.TestCase):
+    def rt(self, model):
+        """Round trip with and without compression."""
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "x.moxi")
+            for codec in ("zstd", "none"):
+                warnings = []
+                mx.write(model, path, codec=codec)
+                back = mx.read(path, canonical=True, warnings=warnings)
+                self.assertEqual(back, model)
+                self.assertTrue(mx._same(back, model))
+        json.loads(mx.to_json(model))
+        return back
+
+    def bad(self, data, section, text="", kind=MoxiError):
+        with self.assertRaises(kind) as e:
+            mx.loads(data)
+        self.assertEqual(e.exception.section, section, str(e.exception))
+        self.assertIn(text, str(e.exception))
+
+    def refuse(self, model, section, text=""):
+        """The writer refuses the model, and the reader refuses the file that
+        an unchecked writer would have made of it."""
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "x.moxi")
+            with self.assertRaises(MoxiError) as e:
+                mx.write(model, path)
+            self.assertFalse(os.path.exists(path))
+        self.assertEqual(e.exception.section, section, str(e.exception))
+        self.assertIn(text, str(e.exception))
+        self.bad(mx._build(model), section, text)
+
+    def refuse_build(self, model, section, text=""):
+        """The model cannot even be serialised."""
+        with self.assertRaises(MoxiError) as e:
+            mx.dumps(model)
+        self.assertEqual(e.exception.section, section, str(e.exception))
+        self.assertIn(text, str(e.exception))
+
+
+class TestBytes(Base):
+    def test_minimal_file_by_hand(self):
+        """A file assembled here from the tables of the specification."""
+        def desc(off, data):
+            return struct.pack("<QQQIBBBB", off, len(data), len(data),
+                               zlib.crc32(data), 0, 0, 1, 0)
+        offsets = struct.pack("<3Q", 0, 1, 3)
+        text = b"abc"
+        out = bytes.fromhex("894d4f58490d0a1a0a") + b"\0\1" + bytes(5)
+        out += offsets + text + bytes(5)
+        tables = {
+            1: (1, 1, b"s"),
+            2: (32, 2, desc(16, offsets) + desc(40, text)),
+            3: (40, 1, struct.pack("<BBHIIIIIQQ", 12, 0, 0, NONE, 0, 1, NONE,
+                                   0, 2, 0)),
+            4: (24, 1, struct.pack("<IIB3xIQ", 0, 1, 1, 0, 2)),
+            5: (24, 0, b""), 6: (64, 0, b""), 7: (32, 0, b""),
+            8: (40, 0, b""), 9: (24, 0, b""), 10: (8, 0, b""),
+            11: (24, 0, b"")}
+        head, body, at = struct.pack("<II", 11, 0), b"", 8 + 24 * 11
+        for tid, (size, count, data) in tables.items():
+            head += struct.pack("<HHIQQ", tid, 1, size, count, at + len(body))
+            body += data + bytes(-len(data) % 8)
+        out += head + body + desc(48, head + body)
+        out += struct.pack("<Q", len(out) + 16) + b"\x89MOXIEND"
+        model = base()
+        model["axes"][0].update(name="s", ids=["a", "bc"])
+        self.assertEqual(mx.loads(out, canonical=True), model)
+        self.assertEqual(mx.dumps(model, codec="none"), out)
+
+    def test_bitmap_bit_order(self):
+        p = Patch(base(10, fields=[field("b", array(
+            "bool", [True, False, False, None, False, False, False, True,
+                     False, True]))]))
+        off, size = p.array_block(1)
+        self.assertEqual(p.buf[off:off + size], b"\x81\x02")
+        off, size = p.array_block(1, "validity")
+        self.assertEqual(p.buf[off:off + size], b"\xf7\x03")
+
+    def test_filters(self):
+        self.assertEqual(mx._shuffle(bytes(range(6)), 2), bytes([0, 2, 4, 1,
+                                                                 3, 5]))
+        v = struct.pack("<4H", 5, 3, 65535, 0)
+        self.assertEqual(mx._delta(v, 2), struct.pack("<4H", 5, 65534, 65532,
+                                                      1))
+        rnd = random.Random(1)
+        for s in (1, 2, 4, 8):
+            for n in (0, 1, 2, 7, 100):
+                raw = rnd.randbytes(n * s)
+                self.assertEqual(mx._unshuffle(mx._shuffle(raw, s), s), raw)
+                self.assertEqual(mx._undelta(mx._delta(raw, s), s), raw)
+
+    def test_filtered_uncompressed_block(self):
+        """Codec 0 with a filter: this writer never makes one."""
+        vals = [3, 70000, 5, -1]
+        raw = struct.pack("<4i", *vals)
+        for filt, enc in ((1, mx._shuffle(raw, 4)),
+                          (2, mx._shuffle(mx._delta(raw, 4), 4))):
+            p = Patch(base(4, fields=[field("x", array("int32", vals))]))
+            p.poke(p.array_block(1), 0, enc)
+            b = p.get(ARRAY, 1, 8, "I")
+            p.set(BLOCK, b, 29, "B", filt).set(BLOCK, b, 30, "B", 4)
+            self.assertEqual(mx.loads(p.done())["fields"][0]["values"]["data"],
+                             vals)
+
+    def test_deterministic(self):
+        self.assertEqual(mx.dumps(full_model()), mx.dumps(full_model()))
+
+
+class TestRoundTrip(Base):
+    def test_full_model(self):
+        self.rt(full_model())
+
+    def test_integers(self):
+        for t, (lo, hi) in INT_RANGE.items():
+            for data in ([lo, hi, 0, 1], [lo, None, hi, None], [None] * 4):
+                with self.subTest(type=t, data=data):
+                    self.rt(base(4, fields=[field("x", array(t, data))]))
+
+    def test_floats(self):
+        inf = math.inf
+        for t, big, small in (("float32", 3.4028234663852886e38, 2.0**-149),
+                              ("float64", sys.float_info.max, 5e-324)):
+            for data in ([big, -big, small, -0.0], [math.nan, inf, -inf, None],
+                         [None] * 4, [0.0, 1.0, -1.0, 0.1 if t == "float64"
+                                      else 0.5]):
+                with self.subTest(type=t, data=data):
+                    back = self.rt(base(4, fields=[field("x", array(t,
+                                                                    data))]))
+                    got = back["fields"][0]["values"]["data"]
+                    for a, b in zip(got, data):
+                        if b is not None and b == 0:
+                            self.assertEqual(math.copysign(1, a),
+                                             math.copysign(1, b))
+
+    def test_bool(self):
+        for data in ([True, False, True, True] * 5, [None, True, False, None]
+                     * 5, [None] * 20):
+            self.rt(base(20, fields=[field("x", array("bool", data))]))
+
+    def test_strings(self):
+        data = ["", E_ACUTE, KANJI + EMOJI, None, 'q"\\\n\t\x01\x7f', "a" * 999]
+        m = base(6, fields=[field(KANJI, array("string", data))])
+        m["axes"][0]["ids"][2] = EMOJI
+        m["axes"][0]["name"] = E_ACUTE
+        self.rt(m)
+        self.assertEqual(json.loads(mx.to_json(m))["fields"][0]["values"]
+                         ["data"], data)
+
+    def test_logical(self):
+        for a in (array("int32", [-1, 0, None, 20000], "date"),
+                  array("int64", [-1, 0, None, 10**17], "datetime"),
+                  array("uint32", [3, 0, None, 1], "ref", axis=0),
+                  array("uint64", [1, 0, None, 1], "ref", axis=1)):
+            m = base(4, fields=[field("x", a)])
+            m["axes"].append(axis("f", 2))
+            with self.subTest(a=a):
+                self.rt(m)
+
+    def test_enum(self):
+        for t in ("uint8", "uint16", "uint32"):
+            for ordered in (True, False):
+                self.rt(base(4, fields=[field("x", array(
+                    t, [2, 0, None, 2], "enum", ordered=ordered,
+                    levels=["b", "a", "", "unused " + E_ACUTE]))]))
+        # No levels at all is fine as long as every element is missing.
+        self.rt(base(4, fields=[field("x", array("uint8", [None] * 4, "enum",
+                                                 levels=[]))]))
+
+    def test_lists(self):
+        ints = array("int16", [1, None, 3, 4])
+        enum = array("uint8", [0, 1, None, 0], "enum", levels=["p", "q"])
+        ref = array("uint32", [0, 1, None, 3], "ref", axis=0)
+        text = array("string", ["a", "", None, KANJI])
+        for child in (ints, enum, ref, text, array("bool", [True, None, False,
+                                                            True])):
+            self.rt(base(4, fields=[field("x", array(
+                "list", [2, None, 0, 2], child=child))]))
+        nested = array("list", [1, 0, None, 3], child=enum)
+        self.rt(base(4, fields=[field("x", array("list", [3, None, 0, 1],
+                                                 child=nested))]))
+        self.rt(base(4, fields=[field("x", array(
+            "list", [None, 0, 0, None], child=array("float32", [])))]))
+
+    def test_dense(self):
+        m = base(3)
+        m["axes"].append(axis("f", 4))
+        cells = [[1, 0, None, 4], [0, 0, 0, 0], [5, 6, 7, None]]
+        for t in list(INT_RANGE) + ["float32", "float64"]:
+            c = [[None if v is None else float(v) for v in r] for r in cells] \
+                if t.startswith("f") else cells
+            for size in (1, 5, 8, 100):
+                x = mx.make_matrix("m", 0, 1, c, t, layout="dense",
+                                   max_entries=size)
+                m["matrices"] = [x]
+                back = self.rt(m)
+                self.assertEqual(mx.matrix_cells(back["matrices"][0]), c)
+        c = [[v if v is None else v > 0 for v in r] for r in cells]
+        m["matrices"] = [mx.make_matrix("m", 0, 1, c, "bool", layout="dense",
+                                        max_entries=5)]
+        self.assertEqual(mx.matrix_cells(self.rt(m)["matrices"][0]), c)
+
+    def test_sparse(self):
+        m = base(3)
+        m["axes"].append(axis("f", 5))
+        cells = [[0, 5, None, 0, 2], [0] * 5, [1, 0, 0, 0, None]]
+        for t in list(INT_RANGE) + ["float32", "float64"]:
+            for size in (1, 3, 100):
+                x = mx.make_matrix("m", 0, 1, cells, t, layout="sparse",
+                                   max_entries=size)
+                m["matrices"] = [x]
+                back = self.rt(m)
+                self.assertEqual(mx.matrix_cells(back["matrices"][0]), cells)
+        # The worked example of section 10.2
+        c = mx.make_matrix("m", 0, 1, cells[:1], "int8",
+                           layout="sparse")["chunks"][0]
+        self.assertEqual(c, {"row_count": 1, "offsets": [0, 3],
+                             "indices": [1, 2, 4], "values": [5, None, 2]})
+
+    def test_sparse_special_floats(self):
+        m = base(1)
+        m["axes"].append(axis("f", 4))
+        m["matrices"] = [mx.make_matrix(
+            "m", 0, 1, [[math.nan, math.inf, 5e-324, None]], "float64",
+            layout="sparse")]
+        self.rt(m)
+
+    def test_sparse_bool(self):
+        m = base(3)
+        m["axes"].append(axis("f", 3))
+        t, f = True, False
+        cells = [[t, f, t], [f, None, f], [f, t, f]]
+        for omit in (True, False):
+            x = mx.make_matrix("m", 0, 1, cells, "bool", layout="sparse",
+                               omit_values=omit, max_entries=1)
+            m["matrices"] = [x]
+            self.assertEqual([c["values"] for c in x["chunks"]],
+                             [None if omit else [t, t], [None],
+                              None if omit else [t]])
+            back = self.rt(m)
+            self.assertEqual(mx.matrix_cells(back["matrices"][0]), cells)
+
+    def test_symmetric(self):
+        m = base(3)
+        cells = [[1, 2, None], [2, 0, 3], [None, 3, 0]]
+        for layout in ("dense", "sparse"):
+            for size in (1, 3, 100):
+                x = mx.make_matrix("d", 0, 0, cells, "int8", layout=layout,
+                                   symmetric=True, max_entries=size)
+                m["matrices"] = [x]
+                back = self.rt(m)
+                self.assertEqual(mx.matrix_cells(back["matrices"][0]), cells)
+
+    def test_symmetric_maps(self):
+        m = base(4)
+        m["matrices"] = [mx.make_matrix(
+            "d", 0, 0, [[0, 1], [1, 0]], "int8", layout="dense",
+            symmetric=True, row_map=array("uint32", [3, 1]),
+            col_map=array("uint64", [3, 1]))]
+        self.rt(m)
+
+    def test_maps(self):
+        m = base(4)
+        m["axes"].append(axis("f", 3))
+        cells = [[1, 2], [3, 4], [5, 6]]
+        for rt, ct in (("uint32", "uint64"), ("uint64", "uint32")):
+            m["matrices"] = [mx.make_matrix(
+                "m", 0, 1, cells, "int8", row_map=array(rt, [2, 0, 3]),
+                col_map=array(ct, [2, 0]))]
+            m["fields"] = [
+                field("batch", array("int8", [1, 2, 3]), "matrix_rows"),
+                field("rt", array("int8", [1, 2]), "matrix_cols")]
+            self.rt(m)
+
+    def test_empty_matrices(self):
+        m = base(0)
+        m["axes"] += [axis("none", 0), axis("f", 3)]
+        # No rows and no chunks, with and without columns
+        for layout in ("dense", "sparse"):
+            for cols, n in ((1, 0), (2, 3)):
+                m["matrices"] = [mx.make_matrix("m", 0, cols, [], "int8",
+                                                n_cols=n, layout=layout)]
+                self.rt(m)
+            # Rows but no columns: chunks are still needed
+            x = mx.make_matrix("m", 2, 0, [[], [], []], "bool", layout=layout,
+                               omit_values=True)
+            self.assertEqual(len(x["chunks"]), 1)
+            m["matrices"] = [x]
+            self.rt(m)
+            m["matrices"] = [mx.make_matrix("m", 0, 0, [], "int8",
+                                            symmetric=True, layout=layout)]
+            self.rt(m)
+        # Rows left out by an empty map
+        m = base(2)
+        m["matrices"] = [mx.make_matrix("m", 0, 0, [], "int8", n_cols=2,
+                                        row_map=array("uint32", []))]
+        self.rt(m)
+
+    def test_empty_file(self):
+        self.rt(base(0))
+        self.rt(base(1))
+        m = base(0, fields=[field("a", array(t, [])) for t in ("bool",)])
+        self.rt(m)
+        for a in (array("string", []), array("float64", []),
+                  array("uint8", [], "enum", levels=[]),
+                  array("list", [], child=array("list", [], child=array(
+                      "int8", [])))):
+            self.rt(base(0, fields=[field("a", a)]))
+
+    def test_trees(self):
+        m = base(5)
+        f64 = "float64"
+        # A cherry, a multifurcation, a single-child root and an absent tip
+        m["trees"] = [
+            tree([5, 5, 6, 6, 8, 6, 7, 8], name="a",
+                 length=array(f64, [1, None, 0, 2, None, -1, .5, 3])),
+            tree([5, 5, 5, 5, 5, 6], name="star", rooted=False,
+                 label=array("string", [""]),
+                 support=array("float32", [math.nan])),
+            tree([5] * 5, name="no tips", length=array(f64, [0, None, 0, 0,
+                                                             0]),
+                 label=array("string", []), support=array(f64, [])),
+        ]
+        m["trees"][1]["parent"]["type"] = "uint64"
+        self.rt(m)
+        e = base(0)
+        e["trees"] = [tree([])]
+        self.rt(e)
+        m["axes"].append(axis("f", 1))
+        m["trees"].append(tree([1, 2], 1, name="a"))
+        self.rt(m)
+
+    def test_hierarchies(self):
+        m = base(1)
+        m["axes"].append(axis("f", 3))
+        m["fields"] = [
+            field("k", array("uint8", [0, 0, None], "enum", levels=["B"]),
+                  owner=1),
+            field("p", array("string", ["x", None, None]), owner=1),
+            field("pc", array("float32", [1, None, None]), owner=1),
+            field("kc", array("uint8", [100, 50, 0]), owner=1)]
+        m["hierarchies"] = [
+            {"name": "h", "axis": 1, "levels": [
+                {"field": 0, "confidence": 3}, {"field": 1, "confidence": 2}]},
+            {"name": "h2", "axis": 1, "levels": [
+                {"field": 0, "confidence": None}]}]
+        self.rt(m)
+
+    def test_attributes(self):
+        every = [array(t, [None, 1]) for t in INT_RANGE]
+        every += [array("float32", [None, .5]), array("float64", [None, .1]),
+                  array("string", [None, "x"]), array("bool", [None, True]),
+                  array("list", [None, 1], child=array("int8", [1])),
+                  array("uint8", [None, 0], "enum", levels=["a"]),
+                  array("int32", [None, 5], "date"),
+                  array("uint32", [None, 0], "ref", axis=0)]
+        m = base(1)
+        for i, a in enumerate(every):
+            m["attributes"].append(attr("t:seq%02d" % i, a, scalar=False))
+        for i, a in enumerate(every):
+            for j in range(2):
+                b = copy.deepcopy(a)
+                b["data"] = b["data"][j:j + 1]
+                if a["type"] == "list" and j == 0:
+                    b["child"]["data"] = []
+                m["attributes"].append(attr("u:one%02d_%d" % (i, j), b))
+        m["attributes"].append(attr("v:empty", array("int8", []),
+                                    scalar=False))
+        self.rt(m)
+
+    def test_history(self):
+        m = base(1)
+        m["fields"] = [
+            field("time", array("int64", [0, None], "datetime"), "history"),
+            field("custom", array("float32", [0, 1]), "history")]
+        self.rt(m)
+        for f in m["fields"]:
+            f["values"]["data"] = []
+        self.rt(m)
+
+    def test_larger_blocks_and_speed(self):
+        rnd = random.Random(2)
+        n = 40000
+        m = base(n)
+        m["fields"] = [
+            field("r", array("float64", [rnd.random() for _ in range(n)])),
+            field("i", array("int32", [i // 7 for i in range(n)]))]
+        self.rt(m)
+
+    def test_version_is_optional_when_writing(self):
+        m = base(1)
+        del m["version"]
+        self.assertEqual(mx.loads(mx.dumps(m)), base(1))
+
+    def test_shared_blocks_and_full_bitmap(self):
+        """Files this writer does not make but the format allows."""
+        m = base(4, fields=[field("a", array("int8", [1, 2, 0, 4])),
+                            field("b", array("int8", [1, 2, None, 4]))])
+        p = Patch(m)
+        # b uses the data block of a, whose third element is zero.
+        p.set(ARRAY, 2, 8, "I", p.get(ARRAY, 1, 8, "I"))
+        self.assertEqual(mx.loads(p.done()), m)
+        # A validity bitmap with nothing missing
+        p.poke(p.array_block(2, "validity"), 0, b"\x0f")
+        p.set(ARRAY, 2, 32, "Q", 0)
+        m["fields"][1]["values"]["data"][2] = 0
+        self.assertEqual(mx.loads(p.done()), m)
+
+    def test_unknown_table_and_longer_records(self):
+        """Section 6.1: skip unknown tables, step by record_size."""
+        data = mx.dumps(base(2), codec="none")
+        t = len(data) - 48
+        off, size = struct.unpack_from("<QQ", data, t)
+        d = data[off:off + size]
+        entries = [list(struct.unpack_from("<HHIQQ", d, 8 + 24 * i))
+                   for i in range(11)]
+        for critical in (0, 1):
+            body, es = b"", []
+            for tid, fl, rs, cnt, at in entries + [[99, critical, 4, 2, 0]]:
+                recs = [d[at + rs * i:at + rs * (i + 1)] for i in range(cnt)] \
+                    if tid != 99 else [b"abcd"] * 2
+                if tid > 1 and tid != 99:
+                    recs, rs = [r + b"\xff" * 8 for r in recs], rs + 8
+                es.append((tid, fl, rs, cnt, 8 + 24 * 12 + len(body)))
+                body += b"".join(recs)
+                body += bytes(-len(body) % 8)
+            nd = struct.pack("<II", 12, 0) + b"".join(
+                struct.pack("<HHIQQ", *e) for e in es) + body
+            out = data[:off] + nd
+            out += struct.pack("<QQQIBBBB", off, len(nd), len(nd),
+                               zlib.crc32(nd), 0, 0, 1, 0)
+            out += struct.pack("<Q", len(out) + 16) + b"\x89MOXIEND"
+            if critical:
+                self.bad(out, "6.1", "unknown critical", MoxiUnsupported)
+            else:
+                self.assertEqual(mx.loads(out), base(2))
+
+    def test_reserved_bytes_are_ignored_with_a_warning(self):
+        p = Patch(base(1))
+        p.buf[12] = 7
+        p.set(AXIS, 0, 10, "B", 1)
+        warnings = []
+        self.assertEqual(mx.loads(p.done(), warnings=warnings), base(1))
+        self.assertEqual(len(warnings), 2, warnings)
+
+    def test_auto_layout(self):
+        # 200 columns: sparse needs 8 * 2 + 5 * stored bytes, dense 200
+        row = [1] * 36 + [0] * 164
+        self.assertEqual(mx.make_matrix("m", 0, 1, [row], "int8")["layout"],
+                         "sparse")
+        row[36] = 1
+        self.assertEqual(mx.make_matrix("m", 0, 1, [row], "int8")["layout"],
+                         "dense")
+
+
+class TestCorruptFrame(Base):
+    """Sections 3 to 5: header, trailer and blocks."""
+
+    def setUp(self):
+        self.model = full_model()
+        self.p = Patch(self.model)
+
+    def test_patch_is_neutral(self):
+        self.assertEqual(mx.loads(self.p.done()), self.model)
+
+    def test_magic(self):
+        for i in range(9):
+            q = Patch(self.model)
+            q.buf[i] ^= 0x80
+            self.bad(q.done(), "3", "magic")
+        self.p.buf[-1] ^= 1
+        self.bad(self.p.done(), "4", "end magic")
+
+    def test_version(self):
+        for at, v in ((9, 1), (10, 0), (10, 2)):
+            q = Patch(self.model)
+            q.buf[at] = v
+            self.bad(q.done(), "17", "version", MoxiUnsupported)
+
+    def test_truncated(self):
+        data = mx.dumps(self.model)
+        for n in (0, 5, 9, 16, 40, 63, 64, 100, len(data) // 2, len(data) - 1):
+            with self.subTest(n=n), self.assertRaises(MoxiError):
+                mx.loads(data[:n])
+        with self.assertRaises(MoxiError):
+            mx.loads(data + b"\0")
+        cut = data[:200] + data[208:]
+        self.bad(cut, "4", "file_size")
+
+    def test_crc(self):
+        off, _ = self.p.block(0)
+        self.p.buf[off + 1] ^= 1
+        self.bad(self.p.done(crcs=False), "5.1", "block 0: CRC")
+        q = Patch(self.model)
+        q.set(AXIS, 0, 8, "B", 2)
+        self.bad(q.done(dir_crc=False), "5.1", "directory block: CRC")
+
+    def test_every_byte_of_a_compressed_file(self):
+        """Any single corrupted byte is found, reserved bytes aside."""
+        m = base(2, fields=[field("x", array("int32", [1, None]))])
+        data = mx.dumps(m)
+        for i in range(len(data)):
+            if 11 <= i < 16 or i == len(data) - 17:
+                continue
+            b = bytearray(data)
+            b[i] ^= 0x55
+            with self.subTest(i=i), self.assertRaises(MoxiError):
+                mx.loads(bytes(b))
+
+    def test_descriptor(self):
+        cases = [
+            (0, "Q", 17, "5.1", "multiple of 8"),
+            (0, "Q", 0, "5.1", "between the header"),
+            (0, "Q", 1 << 60, "5.1", "between the header"),
+            (8, "Q", 1 << 60, "5.1", "between the header"),
+            (16, "Q", 9, "5.2", "stored_size"),
+            (30, "B", 4, "5.1", "item_size"),
+            (30, "B", 3, "5.1", "item_size"),
+        ]
+        for at, fmt, v, section, text in cases:
+            q = Patch(self.model)
+            q.set(BLOCK, 0, at, fmt, v)
+            with self.subTest(at=at, v=v):
+                self.bad(q.done(), section, text)
+        for at in (28, 29):
+            q = Patch(self.model)
+            q.set(BLOCK, 0, at, "B", 3)
+            self.bad(q.done(), "5.1", "unknown", MoxiUnsupported)
+        q = Patch(self.model)
+        q.set(BLOCK, 1, 29, "B", 1).set(BLOCK, 1, 30, "B", 8)
+        self.assertNotEqual(q.block(1)[1] % 8, 0)
+        self.bad(q.done(), "5.1", "multiple of item_size")
+
+    def test_empty_block(self):
+        p = Patch(base(1, fields=[field("a", array("string", [""]))]))
+        i = p.get(ARRAY, 1, 12, "I")
+        self.assertEqual(p.block(i)[1], 0)
+        p.set(BLOCK, i, 28, "B", 1)
+        self.bad(p.done(), "5.1", "empty block")
+
+    def test_overlap(self):
+        self.p.set(BLOCK, 1, 0, "Q", self.p.block(0)[0])
+        self.bad(self.p.done(), "5.1", "overlaps")
+
+    def test_block_over_the_directory(self):
+        self.p.set(BLOCK, -1, 0, "Q", self.p.dir + 8)
+        self.bad(self.p.done(), "6", "after the directory")
+
+    def test_gaps(self):
+        off, size = self.p.block(1)
+        self.assertNotEqual(size % 8, 0)
+        self.p.buf[off + size] = 1
+        self.bad(self.p.done(), "5.1", "is not zero")
+        p = Patch(base(4, fields=[field("x", array("int32", [1, 2, 3, 4]))]))
+        i = p.get(ARRAY, 1, 8, "I")
+        p.set(BLOCK, i, 0, "Q", p.block(i)[0] + 8)
+        p.set(BLOCK, i, 8, "Q", 8).set(BLOCK, i, 16, "Q", 8)
+        self.bad(p.done(), "5.1", "is 8 bytes")
+
+    def test_limit(self):
+        data = mx.dumps(self.model)
+        with self.assertRaises(MoxiError) as e:
+            mx.loads(data, max_decoded_size=100)
+        self.assertEqual(e.exception.section, "5.3")
+
+    def frame(self, stored, decoded):
+        """A file whose only field is one zstd block with these bytes."""
+        n = 4000
+        m = base(1)
+        m["attributes"] = [attr("x:y", array("uint8", [0] * n), scalar=False)]
+        p = Patch(m)
+        i = p.get(ARRAY, 1, 8, "I")
+        self.assertEqual(i, p.tables[BLOCK][2] - 1)
+        off, _ = p.block(i)
+        cut = bytes(-len(stored) % 8)
+        buf = bytearray(p.buf[:off] + stored + cut + p.buf[p.dir:])
+        shift = p.dir - (off + len(stored) + len(cut))
+        p.buf = buf
+        p.dir -= shift
+        p.trailer -= shift
+        p.tables = {k: (a - shift, b, c, d - shift)
+                    for k, (a, b, c, d) in p.tables.items()}
+        struct.pack_into("<Q", p.buf, p.trailer, p.dir)
+        struct.pack_into("<Q", p.buf, p.trailer + 32, len(p.buf))
+        p.set(BLOCK, i, 8, "Q", len(stored)).set(BLOCK, i, 16, "Q", decoded)
+        p.set(BLOCK, i, 28, "B", 1)
+        return p.done()
+
+    def test_zstd(self):
+        good = mx._zstd_compress(bytes(4000), 3)
+        self.assertEqual(mx.loads(self.frame(good, 4000))["attributes"][0]
+                         ["value"]["data"], [0] * 4000)
+        self.bad(self.frame(good + good, 4000), "5.2", "bytes follow")
+        self.bad(self.frame(good + b"\0", 4000), "5.2", "bytes follow")
+        self.bad(self.frame(good[:-1], 4000), "5.2", "cut short")
+        self.bad(self.frame(good, 3999), "5.2", "content size")
+        self.bad(self.frame(b"\0" * 20, 4000), "5.2", "not a Zstandard")
+        flip = bytearray(good)
+        flip[-1] ^= 1
+        self.bad(self.frame(bytes(flip), 4000), "5.2", "zstd:")
+
+    def test_zstd_handmade_frames(self):
+        magic = bytes.fromhex("28b52ffd")
+        # One RLE block of 4000 zeros: no content size, 8 KiB window
+        rle = ((4000 << 3) | (1 << 1) | 1).to_bytes(3, "little") + b"\0"
+        warnings = []
+        mx.loads(self.frame(magic + b"\x00\x18" + rle, 4000),
+                 warnings=warnings)
+        self.assertEqual(len(warnings), 2, warnings)
+        self.bad(self.frame(magic + b"\x00\x18" + rle, 4001), "5.2",
+                 "does not decode")
+        self.bad(self.frame(magic + b"\x00\x18" + rle, 3999), "5.2",
+                 "does not decode")
+        # Window descriptor 2^28; dictionary id 5
+        self.bad(self.frame(magic + b"\x00\x90" + rle, 4000), "5.2", "window")
+        self.bad(self.frame(magic + b"\x01\x18\x05" + rle, 4000), "5.2",
+                 "dictionary")
+
+
+class TestCorruptDirectory(Base):
+    """Sections 6 and 7: tables and arrays."""
+
+    def setUp(self):
+        self.p = Patch(full_model())
+
+    def test_entries(self):
+        cases = [
+            (ARRAY, 0, "H", BLOCK, "6.1", "sorted"),
+            (ATTR, 0, "H", 12, "6.1", "unknown critical"),
+            (ARRAY, 2, "H", 0, "6.2", "not marked critical"),
+            (ARRAY, 4, "I", 39, "6.1", "record_size"),
+            (ARRAY, 8, "Q", 1 << 60, "6.1", "inside the directory"),
+            (ARRAY, 16, "Q", 1 << 60, "6.1", "inside the directory"),
+            (ARRAY, 16, "Q", 0, "6.1", "overlaps the table entries"),
+            (STRINGS, 4, "I", 2, "6.", ""),
+        ]
+        for table, at, fmt, v, section, text in cases:
+            q = Patch(full_model())
+            q.entry(table, at, fmt, v)
+            with self.subTest(table=table, at=at, v=v):
+                with self.assertRaises(MoxiError) as e:
+                    mx.loads(q.done())
+                self.assertTrue(e.exception.section.startswith(section))
+                self.assertIn(text, str(e.exception))
+        q = Patch(full_model())
+        q.entry(ARRAY, 16, "Q", q.tables[BLOCK][3] - q.dir)
+        self.bad(q.done(), "6.1", "overlaps")
+        q = Patch(full_model())
+        q.entry(ARRAY, 16, "Q", q.tables[ARRAY][3] - q.dir + 4)
+        self.bad(q.done(), "6.1", "multiple of 8")
+        # A table goes missing: the last entry gets an unknown, optional id
+        q = Patch(full_model())
+        q.entry(ATTR, 0, "H", 12).entry(ATTR, 2, "H", 0)
+        self.bad(q.done(), "6.2", "ATTR is absent")
+        q = Patch(full_model())
+        struct.pack_into("<I", q.buf, q.dir, 1 << 30)
+        self.bad(q.done(), "6.1", "do not fit")
+
+    def test_string_reference(self):
+        self.p.set(AXIS, 0, 4, "I", 10000)
+        self.bad(self.p.done(), "6.3", "outside STRINGS")
+
+    def test_strings_utf8(self):
+        _, _, _, off = self.p.tables[STRINGS]
+        self.p.buf[off] = 0xFF
+        self.bad(self.p.done(), "2", "UTF-8")
+        self.p.buf[off] = 0
+        self.bad(self.p.done(), "2", "zero byte")
+
+    def patch_array(self, values, section, text, *sets, kind=MoxiError):
+        """Field 0 is array 1; `sets` are (offset, format, value)."""
+        p = Patch(base(4, fields=[field("x", values)]))
+        for at, fmt, v in sets:
+            p.set(ARRAY, 1, at, fmt, v)
+        self.bad(p.done(), section, text, kind)
+
+    def test_array_records(self):
+        i8 = array("int8", [1, None, 3, 4])
+        full = array("int8", [1, 2, 3, 4])
+        text = array("string", ["a", "b", "c", "d"])
+        enum = array("uint8", [0, 0, 1, 1], "enum", levels=["a", "b"])
+        listy = array("list", [1, 1, 1, 1], child=full)
+        cases = [
+            (i8, "7.2", "unknown type", (0, "B", 14)),
+            (i8, "7.2", "unknown type", (0, "B", 0)),
+            (i8, "7.4", "unknown logical", (1, "B", 5)),
+            (i8, "7.4", "physical type", (1, "B", 2)),
+            (text, "7.4", "physical type", (1, "B", 1)),
+            (i8, "7.3", "null_count is 2", (32, "Q", 2)),
+            (full, "7.3", "no validity block", (32, "Q", 1)),
+            (i8, "7.1", "no BLOCK record", (4, "I", 1000)),
+            (i8, "7.1", "no BLOCK record", (8, "I", 1000)),
+            (i8, "7.1", "is NONE", (8, "I", NONE)),
+            (text, "7.1", "is NONE", (12, "I", NONE)),
+            (full, "7.2", "extra_block on type", (12, "I", 0)),
+            (full, "7.2", "child_array on type", (16, "I", 0)),
+            (enum, "7.2", "is NONE", (16, "I", NONE)),
+            (listy, "7.2", "is NONE", (16, "I", NONE)),
+            (listy, "7.2", "no ARRAY record", (16, "I", 99)),
+            (listy, "7.1", "cycle", (16, "I", 1), (24, "Q", 4)),
+            (full, "7.2", "data block", (24, "Q", 5)),
+            (i8, "7.3", "validity block", (24, "Q", 9)),
+            (text, "7.2", "data block", (24, "Q", 3)),
+            (enum, "7.4", "logical_param", (20, "I", 1)),
+            (full, "7.2", "data block", (24, "Q", 1 << 62)),
+        ]
+        for values, section, message, *sets in cases:
+            with self.subTest(message=message, sets=sets):
+                self.patch_array(values, section, message, *sets)
+
+    def test_enum_levels_must_be_strings(self):
+        p = Patch(base(2, fields=[
+            field("a", array("int8", [1, 2])),
+            field("b", array("uint8", [0, 0], "enum", levels=["x"]))]))
+        p.set(ARRAY, 2, 16, "I", 1)
+        self.bad(p.done(), "7.4", "not a string array")
+
+    def test_bitmap_padding(self):
+        p = Patch(base(3, fields=[field("a", array("bool", [True, None,
+                                                            False]))]))
+        for which in ("data", "validity"):
+            q = copy.deepcopy(p)
+            off, _ = q.array_block(1, which)
+            q.buf[off] |= 0x80
+            self.bad(q.done(), "2", "unused bits")
+
+    def test_data_under_missing(self):
+        for t, v in (("int8", b"\1"), ("float32", b"\0\0\0\x80"),
+                     ("float64", b"\0" * 6 + b"\xf8\x7f"), ("bool", b"\2")):
+            p = Patch(base(3, fields=[field("a", array(t, [None, None,
+                                                           None]))]))
+            p.poke(p.array_block(1), 0, v)
+            with self.subTest(type=t):
+                self.bad(p.done(), "7.3", "is not zero")
+        for a in (array("string", ["a", "b", "c"]),
+                  array("list", [1, 1, 1], child=array("int8", [1, 2, 3]))):
+            m = base(3, fields=[field("a", a), field("b", array(
+                "int8", [1, None, 3]))])
+            p = Patch(m)
+            j = p.tables[ARRAY][2] - 1
+            p.set(ARRAY, 1, 4, "I", p.get(ARRAY, j, 4, "I"))
+            p.set(ARRAY, 1, 32, "Q", 1)
+            self.bad(p.done(), "7.3", "is not zero")
+
+    def test_offsets(self):
+        for a in (array("string", ["a", "b", "c"]),
+                  array("list", [1, 1, 1], child=array("int8", [1, 2, 3]))):
+            for at, v, text in ((0, 1, "offsets[0]"), (1, 3, "decrease"),
+                                (3, 2, "last offset"), (3, 4, "last offset"),
+                                (3, 2**64 - 1, "last offset")):
+                p = Patch(base(3, fields=[field("a", a)]))
+                p.poke(p.array_block(1), 8 * at, struct.pack("<Q", v))
+                with self.subTest(a=a["type"], at=at, v=v):
+                    self.bad(p.done(), "7.2", text)
+
+    def test_utf8_split_across_elements(self):
+        """Valid as one run of bytes, but not element by element."""
+        p = Patch(base(2, fields=[field("a", array("string", [E_ACUTE,
+                                                              "b"]))]))
+        p.poke(p.array_block(1), 8, struct.pack("<Q", 1))
+        self.bad(p.done(), "2", "UTF-8")
+
+
+class TestInvalidModels(Base):
+    """Broken rules about content: both the writer and the reader object."""
+
+    def with_axis(self, n=4):
+        m = base(3)
+        m["axes"].append(axis("f", n))
+        return m
+
+    def test_values(self):
+        cases = [
+            (array("uint8", [0, 2, 0], "enum", levels=["a", "b"]), "7.4",
+             "code out of range"),
+            (array("uint8", [0, 1, 0], "enum", levels=["a", "a"]), "7.4",
+             "repeated"),
+            (array("uint8", [0, 1, 0], "enum", levels=["a", None]), "7.4",
+             "missing"),
+            (array("int8", [0, 1, 0], "enum", levels=["a", "b"]), "7.4",
+             "physical type"),
+            (array("uint32", [0, 3, 0], "ref", axis=0), "7.4", "ref value"),
+            (array("uint32", [0, 1, 0], "ref", axis=9), "7.4", "no AXIS"),
+            (array("uint8", [0, 1, 0], "ref", axis=0), "7.4", "physical type"),
+            (array("int64", [0, 1, 0], "date"), "7.4", "physical type"),
+            (array("list", [1, 1, 0], child=array("int8", [1])), "7.2",
+             "last offset"),
+            (array("string", ["a", "\0", ""]), "2", "zero byte"),
+            (array("int8", [1, 2]), "9.3", "2 elements, not 3"),
+        ]
+        for values, section, text in cases:
+            with self.subTest(values=values):
+                self.refuse(base(3, fields=[field("x", values)]), section,
+                            text)
+
+    def test_unserialisable(self):
+        cases = [
+            (array("int8", [128, 0, 0]), "7.2", "fit"),
+            (array("uint8", [-1, 0, 0]), "7.2", "fit"),
+            (array("float32", [1e300, 0, 0]), "7.2", "fit"),
+            (array("float32", [0.1, 0, 0]), "7.5", "representable"),
+            (array("int8", [1.5, 0, 0]), "model", ""),
+            (array("int8", [True, 0, 0]), "model", ""),
+            (array("bool", [1, 0, 0]), "model", ""),
+            (array("string", [b"a", "", ""]), "model", ""),
+            (array("string", [chr(0xD800), "", ""]), "2", "Unicode"),
+            (array("list", [-1, 1, 0], child=array("int8", [])), "model", ""),
+            (array("float16", [0, 0, 0]), "model", ""),
+            (array("int8", [0, 0, 0], "decimal"), "model", ""),
+            ({"type": "int8", "logical": "none"}, "model", "'data'"),
+            ({"type": "int8", "logical": "none", "data": [], "x": 1}, "model",
+             "unknown key"),
+        ]
+        for values, section, text in cases:
+            with self.subTest(values=values):
+                self.refuse_build(base(3, fields=[field("x", values)]),
+                                  section, text)
+        self.refuse_build(base(3, extra=1), "model", "unknown key")
+        self.refuse_build(base(3, version=[1, 0]), "3")
+
+    def test_axes(self):
+        m = base(2)
+        m["axes"] = []
+        self.refuse(m, "8.1", "no sample axis")
+        for ids, section, text in ((["a", "a"], "8.1", "repeated"),
+                                   (["a", ""], "8.1", "empty"),
+                                   (["a", None], "8.1", "missing")):
+            m = base(2)
+            m["axes"][0]["ids"] = ids
+            self.refuse(m, section, text)
+        m = base(2)
+        m["axes"][0]["role"] = "feature"
+        self.refuse(m, "8.1", "sample axis")
+        m = base(2)
+        m["axes"].append(axis("f", 1, "sample"))
+        self.refuse(m, "8.1", "sample axis")
+        m["axes"][1] = axis("samples", 1)
+        self.refuse(m, "8.1", "repeated")
+        m["axes"][1] = axis("", 1)
+        self.refuse(m, "8.1", "empty")
+        p = Patch(base(2))
+        p.set(AXIS, 0, 16, "Q", 3)
+        self.bad(p.done(), "8.1", "2 elements, not 3")
+        p = Patch(base(2))
+        p.set(AXIS, 0, 8, "B", 4)
+        self.bad(p.done(), "8.1", "unknown role", MoxiUnsupported)
+
+    def test_fields(self):
+        i8 = array("int8", [1, 2, 3])
+        a, b = field("a", i8), field("b", i8)
+        self.refuse(base(3, fields=[a, a]), "9.3", "repeated")
+        self.refuse(base(3, fields=[field("", i8)]), "9.3", "empty")
+        m = self.with_axis(3)
+        m["fields"] = [field("a", i8, owner=1), b]
+        self.refuse(m, "9.3", "sorted")
+        self.refuse(base(3, fields=[field("a", i8, "history"), b]), "9.3",
+                    "sorted")
+        self.refuse(base(3, fields=[field("a", i8, owner=1)]), "9.2",
+                    "no AXIS")
+        self.refuse(base(3, fields=[field("a", i8, "matrix_rows")]), "9.2",
+                    "no MATRIX")
+        self.refuse(base(3, fields=[field("a", i8, "file")]), "9.2", "owned")
+        self.refuse(base(3, fields=[field("a", i8, "history", 1)]), "9.2",
+                    "not 0")
+        self.refuse(base(3, fields=[field("a", i8, "history"), field(
+            "b", array("int8", [1]), "history")]), "9.3", "elements")
+        p = Patch(base(3, fields=[a]))
+        p.set(FIELD, 0, 8, "B", 9)
+        self.bad(p.done(), "9.2", "unknown owner_type", MoxiUnsupported)
+
+    def test_reasons(self):
+        v = array("int8", [1, None, None])
+        for reason, text in (
+                (array("uint8", [0, 0, None], "enum", levels=["r"]),
+                 "is present"),
+                (array("uint8", [None, 0], "enum", levels=["r"]), "elements"),
+                (array("string", [None, "r", None]), "logical type")):
+            self.refuse(base(3, fields=[field("a", v, reason=reason)]), "9.4",
+                        text)
+
+    def matrix(self, section, text, cells=((1, 0, 0, 2), (0, 0, 0, 0),
+                                           (0, 3, 0, 4)), kw=(), chunk=(),
+               **change):
+        m = self.with_axis(4)
+        x = mx.make_matrix("m", 0, 1, [list(r) for r in cells], "int8",
+                           **{"layout": "sparse", **dict(kw)})
+        x.update(change)
+        for k, v in dict(chunk).items():
+            x["chunks"][0][k] = v
+        m["matrices"] = [x]
+        self.refuse(m, section, text)
+
+    def test_matrices(self):
+        # indices 0 3 | | 1 3, offsets 0 2 2 4, values 1 2 3 4
+        go = self.matrix
+        go("10.2", "zero cell", chunk={"values": [1, 0, 3, 4]})
+        go("10.3", "do not increase", chunk={"indices": [3, 0, 1, 3]})
+        go("10.3", "do not increase", chunk={"indices": [0, 0, 1, 3]})
+        go("10.3", "out of range", chunk={"indices": [0, 4, 1, 3]})
+        go("10.3", "decrease", chunk={"offsets": [0, 3, 2, 4]})
+        go("10.3", "offsets[0]", chunk={"offsets": [1, 2, 2, 4]})
+        go("10.3", "elements", chunk={"offsets": [0, 2, 2, 3]})
+        go("10.3", "elements", chunk={"offsets": [0, 2, 4]})
+        go("10.3", "missing", chunk={"indices": [0, None, 1, 3]})
+        go("10.3", "values_array is NONE", chunk={"values": None})
+        go("10.3", "indices_array is NONE", chunk={"indices": None})
+        go("10.3", "offsets_array is NONE", chunk={"offsets": None})
+        go("10.3", "past the last row", chunk={"row_count": 4})
+        go("10.3", "cover 0 of 3", chunks=[])
+        go("10.1", "the name is empty", name="")
+        go("10.1", "no AXIS", row_axis=7)
+        go("10.1", "4 entries and the axis 3", col_axis=0)
+        go("10.1", "two different axes", symmetric=True)
+        go("10.1", "2 elements, not 3", row_map=array("uint32", [0, 1]))
+        go("10.1", "repeated", row_map=array("uint32", [0, 1, 1]))
+        go("10.1", "out of range", row_map=array("uint32", [0, 1, 3]))
+        go("10.1", "missing", row_map=array("uint32", [0, 1, None]))
+        go("10.1", "has type", row_map=array("int32", [0, 1, 2]))
+        go("10.1", "logical type", row_map=array("uint32", [0, 1, 2], "ref",
+                                                 axis=0))
+        dense = {"layout": "dense"}
+        go("10.3", "elements, not 12", kw=dense, chunk={"values": [1] * 11})
+        go("10.3", "indices or offsets", kw=dense, chunk={"indices": []})
+        go("10.3", "has no rows", kw={"max_entries": 1},
+           chunk={"row_count": 0})
+        m = self.with_axis()
+        x = mx.make_matrix("m", 0, 1, [[1] * 4] * 3, "int8")
+        m["matrices"] = [x, x]
+        self.refuse(m, "10.1", "repeated")
+
+    def test_sparse_zero_kinds(self):
+        for t, v in (("float64", 0.0), ("float64", -0.0), ("bool", False)):
+            m = self.with_axis()
+            x = mx.make_matrix("m", 0, 1, [[1] * 4] * 3, "int8",
+                               layout="sparse")
+            x["elem_type"] = t
+            x["chunks"][0]["values"] = [True if t == "bool" else 1.0] * 11 \
+                + [v]
+            m["matrices"] = [x]
+            self.refuse(m, "10.2", "zero cell")
+
+    def test_symmetric(self):
+        m = base(3)
+        x = mx.make_matrix("m", 0, 0, [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+                           "int8", layout="sparse", symmetric=True)
+        x["chunks"][0]["indices"] = [1, 1, 2]
+        m["matrices"] = [x]
+        self.refuse(m, "10.2", "above the diagonal")
+        m = base(3)
+        for rm, cm in ((None, [0, 1, 2]), ([0, 1, 2], None),
+                       ([0, 1, 2], [0, 2, 1])):
+            x = mx.make_matrix("m", 0, 0, [[1] * 3] * 3, "int8",
+                               symmetric=True, layout="dense",
+                               row_map=rm and array("uint32", rm),
+                               col_map=cm and array("uint32", cm))
+            m["matrices"] = [x]
+            self.refuse(m, "10.1", "different maps")
+
+    def test_matrix_records(self):
+        cells = [[1, 0, 0, 2], [0] * 4, [0, 3, 0, 4]]
+        m = self.with_axis()
+        m["matrices"] = [mx.make_matrix("m", 0, 1, cells, "int8",
+                                        layout="sparse", max_entries=2)]
+        cases = [
+            (MATRIX, 0, 40, "Q", 5, "10.1", "n_stored"),
+            (MATRIX, 0, 48, "I", 1, "10.3", "outside the CHUNK"),
+            (MATRIX, 0, 52, "I", 3, "10.3", "outside the CHUNK"),
+            (MATRIX, 0, 52, "I", 1, "10.3", "cover 2 of 3"),
+            (MATRIX, 0, 56, "B", 3, "10.3", "has type int8"),
+            (MATRIX, 0, 56, "B", 12, "10.1", "elem_type"),
+            (MATRIX, 0, 56, "B", 20, "10.1", "unknown elem_type"),
+            (MATRIX, 0, 57, "B", 3, "10.1", "unknown layout"),
+            (CHUNK, 0, 0, "Q", 1, "10.3", "row_start"),
+            (CHUNK, 1, 0, "Q", 1, "10.3", "row_start"),
+            (CHUNK, 0, 16, "I", 99, "10.3", "no ARRAY"),
+        ]
+        for table, i, at, fmt, v, section, text in cases:
+            p = Patch(m)
+            p.set(table, i, at, fmt, v)
+            with self.subTest(table=table, at=at, v=v):
+                self.bad(p.done(), section, text)
+
+    def test_index_width(self):
+        """uint64 column numbers need more than 2^32 columns."""
+        m = base(2)
+        m["fields"] = [field("a", array("uint64", [0, 1]))]
+        m["matrices"] = [mx.make_matrix("m", 0, 0, [[1, 0], [0, 1]], "int8",
+                                        layout="sparse")]
+        p = Patch(m)
+        p.set(CHUNK, 0, 20, "I", 1)
+        self.bad(p.done(), "10.3", "has type uint64")
+
+    def test_trees(self):
+        def go(section, text, parent, n=3, **kw):
+            m = base(n)
+            m["trees"] = [tree(parent, **kw)]
+            self.refuse(m, section, text)
+        f32 = "float32"
+        go("11.2", "node 1 has parent 2", [3, 2, 3, 4])       # parent is a tip
+        go("11.2", "has parent 9", [3, 3, 9, 4])              # out of range
+        go("11.2", "node 3 has parent 3", [3, 3, 3, 3])       # self
+        go("11.2", "node 4 has parent 3", [3, 3, 4, 4, 3])    # backwards
+        go("11.2", "not the last", [3, 3, 4, 5, 5])           # two roots
+        go("11.2", "no children", [4, 4, 4, 4, 5])
+        go("11.2", "less than the axis", [2, 2])
+        go("11.1", "empty", [3, 3, 3, 4], name="")
+        go("11.1", "no AXIS", [3, 3, 3, 4], ax=5)
+        go("11.3", "branch length", [3, 3, 4, 4],
+           length=array(f32, [1, 1, 1, 0]))
+        go("11.3", "elements", [3, 3, 3, 4], length=array(f32, [1, 1, 1]))
+        go("11.3", "has type", [3, 3, 3, 4], length=array("int8", [1] * 4))
+        go("11.3", "elements", [3, 3, 3, 4], label=array("string", []))
+        go("11.3", "has type", [3, 3, 3, 4], support=array("string", ["1"]))
+        m = base(3)
+        m["trees"] = [tree([3, 3, 3, 4])] * 2
+        self.refuse(m, "11.1", "repeated")
+        m["trees"] = [tree([3, 3, None, 4])]
+        self.refuse(m, "11.2", "missing")
+
+    def test_hierarchies(self):
+        def go(text, levels, name="h", ax=0):
+            m = base(3)
+            m["axes"].append(axis("f", 3))
+            m["fields"] = [
+                field("a", array("string", ["x", None, "y"])),
+                field("n", array("int8", [1, 2, 3])),
+                field("e", array("string", ["x", "", None])),
+                field("d", array("int32", [1, 2, 3], "date")),
+                field("o", array("string", ["x", "y", "z"]), owner=1)]
+            m["hierarchies"] = [{"name": name, "axis": ax, "levels": [
+                {"field": f, "confidence": c} for f, c in levels]}]
+            self.refuse(m, "12", text)
+        go("no levels", [])
+        go("empty", [(0, None)], name="")
+        go("no AXIS", [(0, None)], ax=9)
+        go("neither", [(1, None)])
+        go("repeated", [(0, None), (0, None)])
+        go("does not belong", [(4, None)])
+        go("does not belong", [(0, 4)])
+        go("not numeric", [(0, 0)])
+        go("not numeric", [(0, 3)])
+        go("no FIELD", [(77, None)])
+        go("empty string", [(2, None)])
+        m = base(1, fields=[field("a", array("string", ["x"]))])
+        h = {"name": "h", "axis": 0, "levels": [{"field": 0,
+                                                 "confidence": None}]}
+        m["hierarchies"] = [h, h]
+        self.refuse(m, "12", "repeated")
+        m["hierarchies"] = [h]
+        p = Patch(m)
+        p.set(HIERARCHY, 0, 16, "I", 2)
+        self.bad(p.done(), "12", "outside the LEVEL")
+
+    def test_attributes(self):
+        one = array("int8", [1])
+        a, b = attr("x:a", one), attr("x:b", one)
+        self.refuse(base(1, attributes=[a, a]), "13", "repeated")
+        self.refuse(base(1, attributes=[b, a]), "13", "sorted")
+        self.refuse(base(1, attributes=[attr("title", one, "axis"), a]), "13")
+        self.refuse(base(1, attributes=[attr("x:a", one, "axis"), a]), "13",
+                    "sorted")
+        for key in ("", "X:a", "x:", ":a", "x:a:b", "x a", "x:a\n", "1x",
+                    "x:" + E_ACUTE):
+            with self.subTest(key=key):
+                self.refuse(base(1, attributes=[attr(key, one)]), "13",
+                            "malformed")
+        self.refuse(base(1, attributes=[attr("unit", one)]), "13",
+                    "not a registered")
+        self.refuse(base(1, attributes=[attr("x:a", array("int8", []))]),
+                    "13", "scalar")
+        self.refuse(base(1, attributes=[attr("x:a", one, "tree")]), "13",
+                    "no TREE")
+        self.refuse(base(1, attributes=[attr("x:a", one, "file", 1)]), "13",
+                    "not 0")
+        self.refuse(base(1, attributes=[attr("x:a", one, "history")]), "9.2",
+                    "owned")
+
+    def test_random_directory_damage(self):
+        """No input makes the reader raise anything but MoxiError."""
+        rnd = random.Random(3)
+        for _ in range(3000):
+            p = Patch(full_model()) if _ == 0 else copy.copy(q)
+            if _ == 0:
+                q = copy.copy(p)
+                clean = bytes(p.buf)
+            p.buf = bytearray(clean)
+            for _k in range(rnd.randint(1, 3)):
+                at = rnd.randrange(p.dir, p.dir + p.dir_size)
+                p.buf[at] = rnd.choice((0, 1, 2, 8, 0x7F, 0xFF,
+                                        rnd.randrange(256)))
+            try:
+                mx.loads(p.done(), max_decoded_size=1 << 20)
+            except MoxiError:
+                pass
+
+
+class TestCanonical(Base):
+    def test_strings_order(self):
+        p = Patch(base(1, fields=[field("a", array("int8", [1])),
+                                  field("b", array("int8", [1]))]))
+        a, b = p.get(FIELD, 0, 0, "I"), p.get(FIELD, 1, 0, "I")
+        p.set(FIELD, 0, 0, "I", b).set(FIELD, 1, 0, "I", a)
+        data = p.done()
+        mx.loads(data)
+        with self.assertRaises(MoxiError) as e:
+            mx.loads(data, canonical=True)
+        self.assertEqual(e.exception.section, "16")
+
+    def test_block_order(self):
+        p = Patch(base(1, fields=[field("a", array("int8", [1])),
+                                  field("b", array("int8", [2]))]))
+        i, j = p.get(ARRAY, 1, 8, "I"), p.get(ARRAY, 2, 8, "I")
+        x, y = p.block(i)[0], p.block(j)[0]
+        p.set(BLOCK, i, 0, "Q", y).set(BLOCK, j, 0, "Q", x)
+        data = p.done()
+        mx.loads(data)
+        with self.assertRaises(MoxiError) as e:
+            mx.loads(data, canonical=True)
+        self.assertEqual(e.exception.section, "16")
+
+
+class TestCommandLine(Base):
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, os.path.join(HERE,
+                                                            "moxiref.py"),
+                               *args], capture_output=True)
+
+    def test_check_and_dump(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "x.moxi")
+            mx.write(full_model(), path)
+            r = self.run_cli("check", "--canonical", path)
+            self.assertEqual((r.returncode, r.stderr), (0, b""))
+            r = self.run_cli("dump", path)
+            self.assertEqual(r.returncode, 0)
+            self.assertEqual(r.stdout.decode("utf-8"),
+                             mx.to_json(full_model()))
+            self.assertNotIn(b"\r", r.stdout)
+            with open(path, "r+b") as f:
+                f.write(b"x")
+            for command in ("check", "dump"):
+                r = self.run_cli(command, path)
+                self.assertEqual((r.returncode, r.stdout), (1, b""))
+                self.assertIn(b"section 3", r.stderr)
+            self.assertEqual(self.run_cli("check", path + "?").returncode, 1)
+
+    def test_json_layout(self):
+        m = base(2, fields=[
+            field("x", array("float64", [math.nan, -math.inf])),
+            field("y", array("list", [None, 1], child=array(
+                "uint8", [0], "enum", levels=['a"\n'])))])
+        self.assertEqual(mx.to_json(m), """\
+{
+  "version": [0,1],
+  "axes": [
+    {
+      "name": "samples",
+      "role": "sample",
+      "ids": ["S0","S1"]
+    }
+  ],
+  "fields": [
+    {
+      "name": "x",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "float64",
+        "logical": "none",
+        "data": ["NaN","-Infinity"]
+      },
+      "reason": null
+    },
+    {
+      "name": "y",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "list",
+        "logical": "none",
+        "data": [null,1],
+        "child": {
+          "type": "uint8",
+          "logical": "enum",
+          "ordered": false,
+          "levels": ["a\\"\\u000a"],
+          "data": [0]
+        }
+      },
+      "reason": null
+    }
+  ],
+  "matrices": [],
+  "trees": [],
+  "hierarchies": [],
+  "attributes": []
+}
+""")
+
+    def test_float_text(self):
+        for v, text in ((0.1, "0.10000000000000001"), (5.0, "5"),
+                        (-0.0, "-0"), (1e300, "1.0000000000000001e+300"),
+                        (5e-324, "4.9406564584124654e-324"),
+                        (1e16, "10000000000000000"), (1e17, "1e+17")):
+            self.assertEqual(mx._scalar_json(v), text)
+
+
+if __name__ == "__main__":
+    unittest.main()
