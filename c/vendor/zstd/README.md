@@ -57,6 +57,20 @@ and `zstddeclib.c` in one:
 
 The output is the same bytes on Windows and Linux.
 
+## Archives
+
+`zstd.tar.gz` holds `zstd.c`, `zstd.h` and `zstd_errors.h`, and
+`zstd-decoder.tar.gz` holds `zstddeclib.c` and the same two headers, all
+unmodified. `tools/pack-zstd.sh` writes them, and with `--check` confirms that
+they match the files here.
+
+They are for packages whose checks read the sources they ship. `R CMD check`
+notes the pragmas in these files that silence warnings of MSVC and clang
+(none of which R's compilers give). An R package can ship an archive in a
+subfolder of `src/` instead, unpack it while it is built and remove the files
+once the library is linked: `r/src/Makevars` shows how. Other builds can use
+the files directly.
+
 ## Compiling
 
     cc -O2 -c zstd.c          # or zstddeclib.c

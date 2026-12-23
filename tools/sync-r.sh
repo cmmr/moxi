@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copies the C library and zstd, unmodified, into the R package. Needs GNU tar.
+# Copies the C library and zstd, unmodified, into the R package.
 #
 #   tools/sync-r.sh           copy
 #   tools/sync-r.sh --check   fail when a copy differs from its source
@@ -29,33 +29,15 @@ for f in moxi.c moxi.h; do
   sync "c/$f" "r/src/$f"
 done
 
-# Zstandard goes in as r/src/vendor/zstd.tar.gz, which r/src/Makevars unpacks when
-# the package is built. The fixed order, dates and owners make the archive the
-# same bytes whenever its three files are the same.
-zstd_files="zstd.c zstd.h zstd_errors.h"
-pack=r/src/vendor/zstd.tar.gz
-same=1
-for f in $zstd_files; do
-  if ! { [ -f "$pack" ] && tar -xzOf "$pack" "$f" 2>/dev/null | cmp -s - "c/vendor/zstd/$f"; }; then
-    same=0
-  fi
-done
-if [ $same -eq 0 ]; then
-  if [ $check -eq 1 ]; then
-    echo "differs: $pack (from c/vendor/zstd)" >&2
-    status=1
-  else
-    work=$(mktemp -d)
-    for f in $zstd_files; do cp "c/vendor/zstd/$f" "$work/"; done
-    tar -C "$work" --mtime='1970-01-01 00:00:00Z' --owner=0 --group=0 --numeric-owner --mode=644 \
-        -cf "$work/zstd.tar" $zstd_files
-    mkdir -p "$(dirname "$pack")"
-    gzip -9n "$work/zstd.tar"
-    cp "$work/zstd.tar.gz" "$pack"
-    rm -rf "$work"
-    echo "packed c/vendor/zstd -> $pack"
-  fi
+# Zstandard goes in as an archive, which r/src/Makevars unpacks when the
+# package is built. tools/pack-zstd.sh makes it.
+if [ $check -eq 1 ]; then
+  tools/pack-zstd.sh --check || status=1
+else
+  tools/pack-zstd.sh
 fi
+mkdir -p r/src/vendor
+sync c/vendor/zstd/zstd.tar.gz r/src/vendor/zstd.tar.gz
 sync c/vendor/zstd/LICENSE r/inst/zstd-LICENSE
 sync testdata/moxi/hmp50.moxi r/inst/extdata/hmp50.moxi
 exit $status

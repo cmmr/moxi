@@ -5,6 +5,8 @@
 #   zstd.c         compressor and decompressor
 #   zstddeclib.c   decompressor only
 #
+# and, with tools/pack-zstd.sh, the two archives of them.
+#
 #   tools/vendor-zstd.sh 1.6.0
 #
 # Downloads the official release tarball, checks it against the sha256 file
@@ -80,4 +82,5 @@ amalgamate zstddeclib
 # Copy.
 mkdir -p "$dest"
 cp zstd.c zstddeclib.c "$name/lib/zstd.h" "$name/lib/zstd_errors.h" "$name/LICENSE" "$dest/"
+"$(dirname "$dest")/../../tools/pack-zstd.sh"
 echo "Vendored zstd $version into $dest"
