@@ -318,8 +318,9 @@ Changed from the accepted design:
   limits and "large" variants.
 - **Narrowing.** A matrix has one element type for all its chunks; the writer
   narrows per matrix, not per chunk.
-- **Symmetric matrices.** A triangular layout stores the lower triangle with
-  the diagonal, halving distance matrices.
+- **Symmetric matrices.** A symmetric flag, valid on dense and sparse
+  matrices, stores only the lower triangle with the diagonal. The owner chose
+  this on 2026-12-22 over a separate triangular layout.
 - **Membership matrices.** A sparse bool matrix may omit its values.
 - **Extensibility.** The critical flag is on directory tables, not on blocks.
   Records may also grow at the end in a minor version.

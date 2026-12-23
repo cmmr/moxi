@@ -405,7 +405,7 @@ Preferred levels are listed in section 15.5.
 | 48 | 4 | first_chunk | CHUNK number of the first chunk |
 | 52 | 4 | n_chunks | number of chunks, `u32` |
 | 56 | 1 | elem_type | physical type of the values, codes 1 to 11 |
-| 57 | 1 | layout | 1 = dense, 2 = sparse, 3 = triangular |
+| 57 | 1 | layout | 1 = dense, 2 = sparse |
 | 58 | 2 | flags | bit 0: symmetric |
 | 60 | 4 | reserved | zero |
 
@@ -420,12 +420,12 @@ Preferred levels are listed in section 15.5.
   columns.
 - An axis entry that a map leaves out has no data in this matrix. That is
   different from a row of zeros.
-- `n_stored` is the number of stored entries: `n_rows * n_cols` for dense,
-  `n_rows * (n_rows + 1) / 2` for triangular, and the number of explicit
-  entries for sparse.
-- The symmetric flag declares that the matrix equals its transpose. It
-  requires `row_axis` = `col_axis`, the same map on both sides (both `NONE`,
-  or element-wise equal) and `n_rows` = `n_cols`. Layout 3 MUST have this flag.
+- `n_stored` is the number of stored entries. For dense it is
+  `n_rows * n_cols`, or `n_rows * (n_rows + 1) / 2` with the symmetric flag.
+  For sparse it is the number of explicit entries.
+- The symmetric flag means that only the lower triangle is stored
+  (section 10.2). It requires `row_axis` = `col_axis`, the same map on both
+  sides (both `NONE`, or element-wise equal) and `n_rows` = `n_cols`.
 
 A dense matrix of samples by features, stored row-major, has the same memory
 layout as a column-major matrix of features by samples, which is how R and
@@ -437,20 +437,33 @@ Fortran hold it.
 `r * n_cols + c` of the matrix.
 
 **Sparse (2).** Only some cells are stored, row by row, as column numbers and
-values. A cell that is not stored is zero. A stored value MUST NOT be zero
-unless it is missing.
+values. A cell that is not stored is zero, except for the mirrored cells of a
+symmetric matrix (below). A stored value MUST NOT be zero unless it is
+missing.
 
-**Triangular (3).** For symmetric matrices. Row `r` stores cells (`r`, 0)
-through (`r`, `r`), so the diagonal is included and row `r` has `r + 1` values.
+**Symmetric flag.** With either layout, the flag restricts storage to the
+cells whose column number is at most their row number: the lower triangle
+with the diagonal. Cell (`r`, `c`) with `c` > `r` is not stored anywhere and
+has the value of cell (`c`, `r`), including when that value is missing.
+
+- Dense and symmetric: row `r` stores cells (`r`, 0) through (`r`, `r`), so
+  it has `r + 1` values.
+- Sparse and symmetric: a stored entry MUST have a column number that is at
+  most its row number. An entry below the diagonal stands for both itself and
+  its mirror.
+
+A symmetric matrix is therefore symmetric by construction, and a writer that
+knows a matrix is symmetric SHOULD set the flag.
 
 Writers choose the layout. A writer SHOULD use sparse when
 
 ```
-n_stored_if_sparse * (elem_size + 4) + 8 * (n_rows + 1)  <  n_rows * n_cols * elem_size
+n_sparse * (elem_size + 4) + 8 * (n_rows + 1)  <  n_dense * elem_size
 ```
 
-where `elem_size` is the width of `elem_type` in bytes (1 for bool). Readers
-MUST support all three layouts.
+where `n_sparse` and `n_dense` are what `n_stored` would be under each
+layout, and `elem_size` is the width of `elem_type` in bytes (1 for bool).
+Readers MUST support both layouts, with and without the symmetric flag.
 
 Writers SHOULD choose the narrowest `elem_type` that holds every value, and
 SHOULD store floating-point input as an integer type when every value is a
@@ -481,7 +494,7 @@ CHUNK record, 32 bytes:
 | Layout | values_array | indices_array | offsets_array |
 |---|---|---|---|
 | dense | `row_count * n_cols` values | `NONE` | `NONE` |
-| triangular | the `r + 1` values of each row `r` in the chunk, in row order | `NONE` | `NONE` |
+| dense, symmetric | the `r + 1` values of each row `r` in the chunk, in row order | `NONE` | `NONE` |
 | sparse | one value per stored entry | one column number per stored entry | `row_count + 1` offsets |
 
 For a sparse chunk:
@@ -492,7 +505,8 @@ For a sparse chunk:
   but not including `offsets[i + 1]`.
 - `indices_array` is a uint32 array, or uint64 when `n_cols` exceeds `2^32`,
   with no missing elements. Within one row the column numbers MUST strictly
-  increase, and each MUST be less than `n_cols`.
+  increase, and each MUST be less than `n_cols`. With the symmetric flag,
+  each MUST also be at most the number of its row.
 - When `elem_type` is bool, `values_array` MAY be `NONE`, which means every
   stored entry is true. This is the compact form for membership matrices.
 
