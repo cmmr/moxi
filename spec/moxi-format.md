@@ -761,14 +761,26 @@ does not know, except for `default`, whose rules are below.
 | `identifier` | string | persistent identifier of the dataset, such as a DOI |
 | `license` | string | SPDX license identifier |
 | `citation` | string, sequence | how to cite the dataset |
-| `created` | datetime | when the dataset was created |
+| `created` | datetime | when this file was written; required |
 | `generator` | string | software and version that wrote the file |
-| `uuid` | string | identifier of this file |
+| `uuid` | string | identifier of this file; required |
 | `derived_from` | string, sequence | `uuid` of each file this one was made from |
 | `default` | string | name of the matrix to use when none is named |
 
-A writer MUST NOT invent `created` or `uuid`. They are written only when the
-caller supplies them (section 16).
+**Identity.** Every file has the attributes `uuid` and `created`. A file
+without either is invalid.
+
+- `uuid` is a scalar string holding a UUID in the text form of RFC 9562: 36
+  characters, hexadecimal digits in lower case, grouped 8-4-4-4-12 with
+  hyphens. It MUST NOT be missing.
+- `created` is a scalar datetime. It MUST NOT be missing.
+- A writer uses the values its caller supplies. When the caller supplies no
+  `uuid`, the writer MUST generate a random one (version 4) from the best
+  source of randomness the system offers. When the caller supplies no
+  `created`, the writer MUST use the current time.
+- A program that writes a new file from an existing one gives the new file
+  its own `uuid`, and SHOULD list the old one in `derived_from`. A program
+  that copies a file unchanged keeps both attributes.
 
 **The default matrix.** Some requests need one matrix and do not say which,
 for example "the counts of this file". A reader answers them as follows.
@@ -863,7 +875,8 @@ Preferred levels for `reason_array` (section 9.4): `not_applicable`,
 
 One implementation MUST produce the same decoded content for the same input
 and the same settings: the same tables, records and array contents, in the
-same order. Built from the same zstd version, it MUST also produce the same
+same order. The input includes `uuid` and `created`; a caller that wants
+repeatable output supplies both (section 15.1). Built from the same zstd version, it MUST also produce the same
 bytes. To that end:
 
 - Blocks are written in the order of the BLOCK table, each at the first
@@ -872,8 +885,9 @@ bytes. To that end:
   rule.
 - STRINGS holds each distinct string once, with no other bytes, in order of
   first use when the tables are read in order of table id and record number.
-- Nothing that varies between runs is written unless the caller supplies it:
-  no timestamps, no random identifiers, no host or user names.
+- Apart from a generated `uuid` and `created`, nothing that varies between
+  runs is written unless the caller supplies it: no other timestamps or
+  random values, no host or user names.
 - A writer does not write arrays, blocks or strings that nothing refers to.
 
 Two different implementations need not produce the same file for the same

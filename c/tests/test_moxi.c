@@ -208,6 +208,11 @@ static void build(membuf *m, int codec, uint64_t chunk_entries)
     }
     add_str_attr(w, MOXI_OWNER_FILE, 0, "title", "unit test");
     add_str_attr(w, MOXI_OWNER_FILE, 0, "default", "counts");
+    CHECK(moxi_set_uuid(w, "not-a-uuid") == MOXI_E_ARG);
+    CHECK(moxi_set_uuid(w, "0123ABCD-0000-4000-8000-000000000000") == MOXI_E_ARG); /* upper case */
+    CHECK_OK(moxi_set_uuid(w, "0123abcd-0000-4000-8000-000000000000"));
+    CHECK(moxi_set_uuid(w, "0123abcd-0000-4000-8000-000000000001") == MOXI_E_ARG); /* set twice */
+    CHECK_OK(moxi_set_created(w, -86400000000LL)); /* a day before 1970 */
     {
         const char *const tools[2] = {"moxi-test", "moxi-test"};
         CHECK_OK(moxi_add_strings(w, tools, NULL, 2, &a));
@@ -352,11 +357,22 @@ static void verify(const membuf *m)
 
     /* Attributes are sorted by owner, then key. */
     moxi_attrs_of(f, MOXI_OWNER_FILE, 0, &first, &count);
-    CHECK(first == 0 && count == 2);
+    CHECK(first == 0 && count == 4);
     CHECK_OK(moxi_get_attr(f, 0, &at));
-    CHECK(str_is(at.key, "default") && (at.flags & MOXI_ATTR_SCALAR) != 0);
+    CHECK(str_is(at.key, "created") && (at.flags & MOXI_ATTR_SCALAR) != 0);
+    CHECK_OK(moxi_read_array(f, at.array, &a));
+    CHECK(a.logical == MOXI_L_DATETIME && ((const int64_t *)a.data)[0] == -86400000000LL);
+    moxi_free_array(f, &a);
     CHECK_OK(moxi_get_attr(f, 1, &at));
+    CHECK(str_is(at.key, "default"));
+    CHECK_OK(moxi_get_attr(f, 2, &at));
     CHECK(str_is(at.key, "title"));
+    CHECK_OK(moxi_get_attr(f, 3, &at));
+    CHECK(str_is(at.key, "uuid"));
+    CHECK_OK(moxi_read_array(f, at.array, &a));
+    CHECK_OK(moxi_array_string(&a, 0, &s));
+    CHECK(str_is(s, "0123abcd-0000-4000-8000-000000000000"));
+    moxi_free_array(f, &a);
     moxi_close(f);
 }
 
@@ -623,6 +639,61 @@ static void test_symmetric_sparse(void)
     free(m.p);
 }
 
+/* A file whose caller sets no identity gets a generated one. */
+static void read_identity(const membuf *m, char uuid[37], int64_t *created)
+{
+    moxi_file *f = NULL;
+    moxi_attr at;
+    moxi_array a;
+    moxi_str s;
+    uuid[0] = '\0';
+    *created = 0;
+    CHECK_OK(moxi_open_memory(m->p, m->n, NULL, &f));
+    if (f == NULL) return;
+    CHECK_OK(moxi_validate(f));
+    CHECK_OK(moxi_get_attr(f, moxi_find_attr(f, MOXI_OWNER_FILE, 0, "uuid", 4), &at));
+    CHECK_OK(moxi_read_array(f, at.array, &a));
+    CHECK_OK(moxi_array_string(&a, 0, &s));
+    CHECK(s.len == 36);
+    if (s.len == 36) {
+        memcpy(uuid, s.ptr, 36);
+        uuid[36] = '\0';
+    }
+    moxi_free_array(f, &a);
+    CHECK_OK(moxi_get_attr(f, moxi_find_attr(f, MOXI_OWNER_FILE, 0, "created", 7), &at));
+    CHECK_OK(moxi_read_array(f, at.array, &a));
+    CHECK(a.logical == MOXI_L_DATETIME && a.length == 1);
+    *created = ((const int64_t *)a.data)[0];
+    moxi_free_array(f, &a);
+    moxi_close(f);
+}
+
+static void test_identity(void)
+{
+    membuf m1, m2;
+    char u1[37], u2[37];
+    int64_t c1, c2;
+    const char *const one[1] = {"only"};
+    uint32_t ids;
+    int k;
+    for (k = 0; k < 2; k++) {
+        membuf *m = k == 0 ? &m1 : &m2;
+        moxi_writer *w = open_writer(m, -1, 0);
+        CHECK_OK(moxi_add_strings(w, one, NULL, 1, &ids));
+        CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
+        CHECK_OK(moxi_writer_finish(w));
+        moxi_writer_close(w);
+    }
+    read_identity(&m1, u1, &c1);
+    read_identity(&m2, u2, &c2);
+    CHECK(strcmp(u1, u2) != 0);       /* random */
+    CHECK(u1[14] == '4' && (u1[19] == '8' || u1[19] == '9' || u1[19] == 'a' || u1[19] == 'b'));
+    CHECK(c1 > 1700000000000000LL && c2 >= c1); /* a plausible current time */
+    printf("  generated uuid %s\n", u1);
+    free(m1.p);
+    free(m2.p);
+}
+
 /* The writer must refuse directories that break the rules. */
 static void test_writer_refusals(void)
 {
@@ -811,6 +882,8 @@ int main(void)
     printf("matrices\n");
     test_matrices();
     test_symmetric_sparse();
+    printf("identity\n");
+    test_identity();
     printf("writer refusals\n");
     test_writer_refusals();
     printf("directory damage\n");

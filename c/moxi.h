@@ -435,6 +435,14 @@ int moxi_add_field(moxi_writer *writer, uint8_t owner_type, uint32_t owner,
 int moxi_add_attr(moxi_writer *writer, uint8_t owner_type, uint32_t owner,
                   const char *key, size_t key_len, uint32_t array, int scalar);
 
+/* Every file has a `uuid` and a `created` attribute (spec 15.1). When the
+ * caller sets neither, moxi_writer_finish generates a random UUID and uses
+ * the current time. Set both to get the same bytes on every run.
+ *   uuid          36 characters, lower-case hexadecimal, 8-4-4-4-12
+ *   microseconds  since 1970-01-01T00:00:00Z */
+int moxi_set_uuid(moxi_writer *writer, const char *uuid);
+int moxi_set_created(moxi_writer *writer, int64_t microseconds);
+
 typedef struct moxi_tree_spec {
     const char *name;
     size_t name_len;

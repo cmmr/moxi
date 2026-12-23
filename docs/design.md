@@ -267,6 +267,7 @@ MuData, QIIME 2 artifacts, and the metabolomics and proteomics structures
     parameters, time. QIIME 2 artifacts have this; the R structures do not.
 12. **Deterministic output.** The same content always produces the same
     bytes. No timestamp is written unless the caller supplies one.
+    (Superseded in part: see "Identity" in section 15.)
 13. **A lossless text form.** A folder of tab-separated files plus a
     manifest that packs to, and unpacks from, a `.moxi` file with nothing
     lost. It allows inspection, diffs and hand editing without the library.
@@ -338,6 +339,9 @@ have not been reviewed by the owner, except where noted.
 
 - **Default matrix.** The file attribute `default` names the matrix a reader
   uses when a request needs one and names none. Requested by the owner.
+- **Identity.** Every file has a `uuid` and a `created` attribute, and a
+  writer generates them when its caller supplies none. Requested by the
+  owner. Output is therefore repeatable only when the caller supplies both.
 - **Versions.** A reader rejects every 0.x version it was not written for.
 - **Flags and codes.** Every flag bit is critical: a reader that meets an
   unknown one reports the file as unsupported and does not guess.

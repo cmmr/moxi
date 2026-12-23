@@ -6,6 +6,10 @@
  *
  * SPDX-License-Identifier: MIT
  */
+#if defined(_WIN32) && !defined(_CRT_RAND_S)
+#define _CRT_RAND_S /* rand_s, for generated UUIDs */
+#endif
+
 #include "moxi.h"
 
 #include <limits.h>
@@ -13,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #ifndef MOXI_NO_ZSTD
 #include "zstd.h"
@@ -924,6 +929,48 @@ static int mx_check_attrs(const mx_model *m, mx_err *e)
     return MOXI_OK;
 }
 
+/* A UUID in the text form of RFC 9562, lower case (spec 15.1). */
+static int mx_uuid_ok(const char *p, uint64_t len)
+{
+    uint64_t i;
+    if (len != 36) return 0;
+    for (i = 0; i < 36; i++) {
+        char c = p[i];
+        if (i == 8 || i == 13 || i == 18 || i == 23) {
+            if (c != '-') return 0;
+        } else if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static uint32_t mx_model_file_attr(const mx_model *m, const char *key)
+{
+    uint32_t i;
+    size_t len = strlen(key);
+    for (i = 0; i < m->n_attrs && m->attrs[i].owner_type == MOXI_OWNER_FILE; i++)
+        if (mx_str_eq(m->attrs[i].key, key, len)) return i;
+    return MOXI_NONE;
+}
+
+/* Every file has a `uuid` and a `created` attribute of the right shape
+ * (spec 15.1). The text of the UUID is checked where array data is read. */
+static int mx_check_identity(const mx_model *m, mx_err *e)
+{
+    uint32_t u = mx_model_file_attr(m, "uuid"), c = mx_model_file_attr(m, "created");
+    const moxi_array_info *a;
+    if (u == MOXI_NONE) return mx_fail(e, MOXI_E_FORMAT, "the file has no `uuid` attribute (15.1)");
+    if (c == MOXI_NONE) return mx_fail(e, MOXI_E_FORMAT, "the file has no `created` attribute (15.1)");
+    a = &m->arrays[m->attrs[u].array];
+    if ((m->attrs[u].flags & MOXI_ATTR_SCALAR) == 0 || a->type != MOXI_STRING || a->logical != MOXI_L_NONE || a->null_count != 0)
+        return mx_fail(e, MOXI_E_FORMAT, "`uuid` must be one string (15.1)");
+    a = &m->arrays[m->attrs[c].array];
+    if ((m->attrs[c].flags & MOXI_ATTR_SCALAR) == 0 || a->logical != MOXI_L_DATETIME || a->null_count != 0)
+        return mx_fail(e, MOXI_E_FORMAT, "`created` must be one datetime (15.1)");
+    return MOXI_OK;
+}
+
 /* Registered keys, by the kind of owner they apply to (spec 15). */
 static int mx_key_registered(uint8_t owner_type, const char *key, uint32_t len)
 {
@@ -967,6 +1014,7 @@ static int mx_check_model(const mx_model *m, const moxi_allocator *al, mx_err *e
         if (rc == MOXI_OK) rc = mx_check_trees(m, keys, e);
         if (rc == MOXI_OK) rc = mx_check_hierarchies(m, keys, level_keys, e);
         if (rc == MOXI_OK) rc = mx_check_attrs(m, e);
+        if (rc == MOXI_OK) rc = mx_check_identity(m, e);
     }
     mx_free(al, keys);
     mx_free(al, level_keys);
@@ -2273,6 +2321,14 @@ int moxi_validate(moxi_file *f)
         moxi_free_array(f, &a);
         moxi_free_array(f, &lv);
     }
+    if (rc == MOXI_OK) {
+        moxi_array a;
+        moxi_str id;
+        rc = moxi_read_array(f, m->attrs[moxi_find_attr(f, MOXI_OWNER_FILE, 0, "uuid", 4)].array, &a);
+        if (rc == MOXI_OK && (moxi_array_string(&a, 0, &id) != MOXI_OK || !mx_uuid_ok(id.ptr, id.len)))
+            rc = mx_fail(&f->err, MOXI_E_FORMAT, "`uuid` is not a UUID in lower-case text form (15.1)");
+        moxi_free_array(f, &a);
+    }
     if (rc == MOXI_OK && moxi_find_attr(f, MOXI_OWNER_FILE, 0, "default", 7) != MOXI_NONE) {
         uint32_t ignored;
         rc = moxi_default_matrix(f, &ignored);
@@ -3375,6 +3431,115 @@ int moxi_write_matrix_csr(moxi_writer *w, const moxi_matrix_spec *spec, const ui
     return mx_w_matrix(w, spec, &src, keep_float, matrix_no);
 }
 
+/* ---- identity ------------------------------------------------------------ */
+
+static int mx_w_has_file_attr(const moxi_writer *w, const char *key)
+{
+    uint64_t i;
+    size_t len = strlen(key);
+    for (i = 0; i < w->n_attrs; i++)
+        if (w->attrs[i].owner_type == MOXI_OWNER_FILE && mx_str_eq(w->attrs[i].key, key, len)) return 1;
+    return 0;
+}
+
+int moxi_set_uuid(moxi_writer *w, const char *uuid)
+{
+    uint32_t a;
+    int rc;
+    if ((rc = mx_w_ready(w)) != MOXI_OK) return rc;
+    if (uuid == NULL || !mx_uuid_ok(uuid, strlen(uuid)))
+        return mx_w_fail(w, MOXI_E_ARG, "not a UUID in lower-case text form (8-4-4-4-12)");
+    if (mx_w_has_file_attr(w, "uuid")) return mx_w_fail(w, MOXI_E_ARG, "the file already has a uuid");
+    if ((rc = moxi_add_strings(w, &uuid, NULL, 1, &a)) != MOXI_OK) return rc;
+    return moxi_add_attr(w, MOXI_OWNER_FILE, 0, "uuid", 4, a, 1);
+}
+
+int moxi_set_created(moxi_writer *w, int64_t microseconds)
+{
+    moxi_array_spec s;
+    uint32_t a;
+    int rc;
+    if ((rc = mx_w_ready(w)) != MOXI_OK) return rc;
+    if (mx_w_has_file_attr(w, "created")) return mx_w_fail(w, MOXI_E_ARG, "the file already has a creation time");
+    memset(&s, 0, sizeof s);
+    s.type = MOXI_INT64;
+    s.logical = MOXI_L_DATETIME;
+    s.child_array = MOXI_NONE;
+    s.length = 1;
+    s.data = &microseconds;
+    if ((rc = moxi_add_array(w, &s, &a)) != MOXI_OK) return rc;
+    return moxi_add_attr(w, MOXI_OWNER_FILE, 0, "created", 7, a, 1);
+}
+
+/* Fills buf with random bytes from the system. Returns 0 when the system
+ * offers none. */
+static int mx_system_random(uint8_t *buf, size_t n)
+{
+#if defined(_WIN32)
+    size_t i;
+    for (i = 0; i < n; i++) {
+        unsigned int r;
+        if (rand_s(&r) != 0) return 0;
+        buf[i] = (uint8_t)r;
+    }
+    return 1;
+#else
+    FILE *fp = fopen("/dev/urandom", "rb");
+    size_t got;
+    if (fp == NULL) return 0;
+    got = fread(buf, 1, n, fp);
+    fclose(fp);
+    return got == n;
+#endif
+}
+
+/* Sixteen bytes for a UUID. Without a system source this falls back to
+ * mixing the clock, the processor time and addresses, which is unique in
+ * practice but not unpredictable. */
+static void mx_uuid_bytes(const moxi_writer *w, uint8_t out[16])
+{
+    if (!mx_system_random(out, 16)) {
+        uint64_t x[2], h = 1469598103934665603ull;
+        int i;
+        x[0] = (uint64_t)time(NULL) ^ ((uint64_t)clock() << 32) ^ (uint64_t)(uintptr_t)w;
+        x[1] = (uint64_t)(uintptr_t)out ^ (w->pos << 20) ^ (uint64_t)(uintptr_t)w->blocks;
+        for (i = 0; i < 16; i++) {
+            h ^= (x[i / 8] >> (8 * (i % 8))) & 0xFFu;
+            h *= 1099511628211ull;
+            h ^= h >> 29;
+            out[i] = (uint8_t)(h >> 24);
+        }
+    }
+    out[6] = (uint8_t)((out[6] & 0x0Fu) | 0x40u); /* version 4 */
+    out[8] = (uint8_t)((out[8] & 0x3Fu) | 0x80u); /* RFC variant */
+}
+
+/* Gives the file its `uuid` and `created` when the caller set neither
+ * (spec 15.1). */
+static int mx_w_identity(moxi_writer *w)
+{
+    int rc = MOXI_OK;
+    if (!mx_w_has_file_attr(w, "uuid")) {
+        static const char hex[] = "0123456789abcdef";
+        uint8_t b[16];
+        char text[37];
+        int i, at = 0;
+        mx_uuid_bytes(w, b);
+        for (i = 0; i < 16; i++) {
+            if (i == 4 || i == 6 || i == 8 || i == 10) text[at++] = '-';
+            text[at++] = hex[b[i] >> 4];
+            text[at++] = hex[b[i] & 15u];
+        }
+        text[at] = '\0';
+        rc = moxi_set_uuid(w, text);
+    }
+    if (rc == MOXI_OK && !mx_w_has_file_attr(w, "created")) {
+        time_t now = time(NULL);
+        rc = moxi_set_created(w, now == (time_t)-1 ? 0 : (int64_t)now * 1000000);
+    }
+    return rc;
+}
+
 /* ---- finishing ----------------------------------------------------------- */
 
 typedef struct mx_field_order {
@@ -3665,6 +3830,7 @@ int moxi_writer_finish(moxi_writer *w)
     uint64_t dir_size = 0;
     int rc;
     if ((rc = mx_w_ready(w)) != MOXI_OK) return rc;
+    if ((rc = mx_w_identity(w)) != MOXI_OK) return rc;
     if ((rc = mx_w_sort(w)) != MOXI_OK) return rc;
     if ((rc = mx_w_pad(w)) != MOXI_OK) return rc;
 
