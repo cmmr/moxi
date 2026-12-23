@@ -93,6 +93,7 @@ int main(int argc, char **argv)
     int rc, raw = 0, argi;
 
     moxi_writer_options_init(&wo);
+    wo.allow_unregistered_keys = 1; /* a copy keeps the keys it reads */
     for (argi = 1; argi < argc; argi++) {
         if (strcmp(argv[argi], "--raw") == 0) raw = 1;
         else if (strcmp(argv[argi], "--none") == 0) wo.codec = MOXI_CODEC_NONE;

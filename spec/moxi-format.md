@@ -55,6 +55,8 @@ where everything is.
 - Text is UTF-8. It MUST be valid UTF-8, MUST NOT contain the byte `0x00`, and
   SHOULD be in Unicode Normalization Form C. Text is never null-terminated.
   Names, keys, identifiers and enum levels are compared byte for byte.
+  Names are unique among objects of one kind only: an axis and a matrix may
+  have the same name.
 - A **bitmap** of `n` bits occupies `ceil(n / 8)` bytes. Bit `i` is bit
   `i mod 8` of byte `i / 8`, counting the least significant bit as bit 0.
   Unused bits in the last byte MUST be zero.
@@ -85,8 +87,8 @@ The file ends with 48 bytes.
 | 40 | 8 | end magic | `89 4D 4F 58 49 45 4E 44` (`\x89MOXIEND`) |
 
 The trailer starts at the first multiple of 8 at or after the end of the
-directory, so the length of a file is a multiple of 8. A reader MUST accept
-up to 7 padding bytes before the trailer.
+directory, so the length of a file is a multiple of 8. Padding bytes are
+zero everywhere in a file; readers need not check them.
 
 A reader MUST check both magic values and MUST check `file_size` against the
 actual length. A mismatch means the file is truncated or has trailing data.
@@ -118,8 +120,8 @@ their own; a block descriptor says where the block is and how to decode it.
   trailer.
 - A block with `decoded_size` 0 is empty: it has `stored_size` 0, codec 0,
   filter 0, `item_size` 1 and `crc32` 0. Its `offset` is still a multiple of 8
-  that lies from the end of the header to the start of the directory, and
-  another block may start at the same offset.
+  that lies from the end of the header to the start of the directory. It
+  occupies no bytes, so it overlaps nothing, wherever it points.
 - `item_size` need not match the type of the array that uses the block.
   Writers SHOULD use the element width, which is 8 for string and list
   offsets.
@@ -190,7 +192,7 @@ Table entry, 24 bytes:
   Tables do not overlap each other or the entries. A writer stores them in
   the order of their entries, the first directly after the entries and each
   at the first multiple of 8 at or after the end of the one before, with zero
-  padding.
+  padding. A reader accepts any layout that obeys the first two sentences.
 - The record size of STRINGS is always 1. Every other record size is a
   multiple of 8. `record_size` is checked even when `count` is 0.
 - No table other than STRINGS holds more than `2^32 - 2` records, and STRINGS
@@ -257,8 +259,8 @@ consumers unchanged.
 | 24 | 8 | length | number of elements, `u64` |
 | 32 | 8 | null_count | number of missing elements, `u64` |
 
-References from an array to its child MUST NOT form a cycle, and a chain of
-children MUST NOT be longer than 64. Two arrays MAY refer to the same block,
+References from an array to its child MUST NOT form a cycle, and an array
+MUST NOT have more than 64 arrays below it, counting enum levels. Two arrays MAY refer to the same block,
 and several records MAY refer to the same array. `data_block` is never
 `NONE`, even when the block is empty. Flag bit 0 and `logical_param` are zero
 wherever this section gives them no meaning.
@@ -473,7 +475,8 @@ Preferred levels are listed in section 15.5.
 - The chunks of the matrices follow each other in the CHUNK table in the
   order of the matrices, with nothing between them: `first_chunk` equals the
   sum of `n_chunks` over all earlier matrices, also for a matrix that has no
-  chunks.
+  chunks. Records after the last matrix's chunks are unused; a writer does
+  not write any and a reader ignores them.
 - An axis entry that a map leaves out has no data in this matrix. That is
   different from a row of zeros.
 - `n_stored` is the number of stored entries. For dense it is
@@ -670,7 +673,7 @@ LEVEL record, 8 bytes:
   the broadest level to the narrowest. `n_levels` MUST be at least 1. The
   levels of the hierarchies follow each other in the LEVEL table in the order
   of the hierarchies: `first_level` equals the sum of `n_levels` over all
-  earlier hierarchies.
+  earlier hierarchies. Records after the last hierarchy's levels are unused.
 - Each `field` MUST be owned by the hierarchy's axis (owner code 1) and MUST
   be a string array or an enum array. A field MAY appear in more than one
   hierarchy but only once in each.
@@ -718,7 +721,7 @@ ATTR record, 24 bytes:
 - A writer MUST NOT write a key without a namespace unless section 15
   registers it for that kind of owner. A reader MUST accept one it does not
   know and SHOULD pass it on to its caller, since later versions will
-  register more.
+  register more. A program that copies a file MAY keep such a key.
 - The ATTR table is sorted by `owner_type`, then `owner`, then `key`. Keys
   are compared byte by byte as unsigned values, and a key comes before a
   longer key that starts with it.
@@ -829,9 +832,10 @@ Preferred field names on feature axes: `sequence`, `ncbi_taxid`, `length`,
 By convention a companion matrix has the same axes, maps and shape as the
 matrix it describes. Readers do not check this.
 
-In these tables "string" and "number" mean a scalar unless "sequence" is
-added, and "number" means a physical type from int8 to float64 with logical
-type none.
+In these tables "string", "number" and "datetime" mean a scalar unless
+"sequence" is added; a sequence of one element is not a scalar. "String"
+means the physical type string with logical type none, and "number" a
+physical type from int8 to float64 with logical type none.
 
 ### 15.5 Tree and hierarchy attributes, and missing-value reasons
 
@@ -911,8 +915,8 @@ offset, length or record number, that:
    least the size this document gives;
 4. every string reference lies inside STRINGS;
 5. every record number is `NONE` where allowed or less than the count of the
-   table it refers to (`first_chunk` and `first_level` of an object with
-   none, and `owner` of the file and the history table, refer to nothing);
+   table it refers to (`first_chunk` of a matrix without chunks, and `owner`
+   of the file and the history table, refer to nothing);
 6. every block's `decoded_size` matches what its array's type and `length`
    require;
 7. every offset in a string, list or sparse chunk is in range and does not

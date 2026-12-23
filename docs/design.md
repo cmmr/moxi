@@ -327,3 +327,31 @@ Changed from the accepted design:
 - **Determinism.** The decoded content is canonical. Compressed bytes match
   only between writers built from the same zstd version and settings.
 - **Unit.** It is a field attribute, not a logical type.
+
+## 15. Settled while implementing
+
+A C library and an independent Python implementation were written against
+the draft on 2026-12-22. The second implementer, working from the
+specification alone, reported 38 ambiguities and later 10 more; all are
+resolved in the specification. The choices below came out of that work and
+have not been reviewed by the owner, except where noted.
+
+- **Default matrix.** The file attribute `default` names the matrix a reader
+  uses when a request needs one and names none. Requested by the owner.
+- **Versions.** A reader rejects every 0.x version it was not written for.
+- **Flags and codes.** Every flag bit is critical: a reader that meets an
+  unknown one reports the file as unsupported and does not guess.
+- **Registered keys.** They are registered per kind of owner. Writers may not
+  write an unregistered key without a namespace; readers accept them.
+- **Chunk and level order.** The chunks of the matrices, and the levels of
+  the hierarchies, follow each other in the order of their owners.
+- **Negative zero.** It is a zero cell, so a sparse matrix cannot keep its
+  sign. A writer keeps such a matrix as floating point.
+- **Determinism.** Promised for one implementation, not across
+  implementations: the numbering of arrays and blocks is the writer's choice.
+- **zstd.** Version 1.6.0, vendored without multithreading. The window limit
+  of 2^27 bytes is checked from the frame header, because one-shot decoding
+  does not enforce it. The C writer uses level 9.
+- **Hierarchies in real data.** The test datasets contain features assigned
+  at a level below a missing one, and the same name under different parents.
+  Both stay legal.

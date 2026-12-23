@@ -355,6 +355,9 @@ typedef struct moxi_writer_options {
     int level;
     /* Close a matrix chunk before this many stored entries. 0 means 2^22. */
     uint64_t chunk_entries;
+    /* Non-zero lets keys without a namespace through even when the format
+     * does not register them. Only for programs that copy a file (spec 13). */
+    int allow_unregistered_keys;
 } moxi_writer_options;
 
 /* Sets every member of options to its default. */

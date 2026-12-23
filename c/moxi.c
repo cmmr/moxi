@@ -731,8 +731,6 @@ static int mx_check_matrices(const mx_model *m, mx_key *keys, mx_err *e)
         if (stored != x->n_stored)
             return mx_fail(e, MOXI_E_FORMAT, "matrix %u: n_stored does not match the chunks (10.1)", i);
     }
-    if (next_chunk != m->n_chunks)
-        return mx_fail(e, MOXI_E_FORMAT, "a chunk belongs to no matrix (10.3)");
     if (!mx_keys_unique(keys, m->n_matrices))
         return mx_fail(e, MOXI_E_FORMAT, "two matrices have the same name (10.1)");
     return MOXI_OK;
@@ -874,8 +872,11 @@ static int mx_check_hierarchies(const mx_model *m, mx_key *keys, mx_key *level_k
         keys[i].ptr = h->name.ptr;
         keys[i].len = h->name.len;
     }
-    if (next_level != m->n_levels)
-        return mx_fail(e, MOXI_E_FORMAT, "a level belongs to no hierarchy (12)");
+    for (k = next_level; k < m->n_levels; k++) { /* unused records: distinct keys, so they never clash */
+        level_keys[k].group = (uint64_t)m->n_hiers + k;
+        level_keys[k].ptr = "";
+        level_keys[k].len = 0;
+    }
     if (!mx_keys_unique(level_keys, m->n_levels))
         return mx_fail(e, MOXI_E_FORMAT, "a field appears twice in one hierarchy (12)");
     if (!mx_keys_unique(keys, m->n_hiers))
@@ -2305,7 +2306,7 @@ struct moxi_writer {
 #ifndef MOXI_NO_STDIO
     FILE *fp;
 #endif
-    int codec, level;
+    int codec, level, any_key;
     uint64_t chunk_entries;
     uint64_t pos;
     void *cctx;
@@ -2554,6 +2555,7 @@ int moxi_writer_open(const moxi_sink *sink, const moxi_writer_options *options, 
     w->codec = codec;
     w->level = (options != NULL && options->level != 0) ? options->level : MX_DEFAULT_LEVEL;
     w->chunk_entries = (options != NULL && options->chunk_entries != 0) ? options->chunk_entries : MX_DEFAULT_CHUNK_ENTRIES;
+    w->any_key = options != NULL && options->allow_unregistered_keys;
     w->open_matrix = MOXI_NONE;
     memset(head, 0, sizeof head);
     memcpy(head, MX_MAGIC, sizeof MX_MAGIC);
@@ -3693,7 +3695,7 @@ int moxi_writer_finish(moxi_writer *w)
     {
         /* A writer does not write a key without a namespace unless it is registered (13). */
         uint64_t i;
-        for (i = 0; i < w->n_attrs; i++) {
+        for (i = 0; i < w->n_attrs && !w->any_key; i++) {
             const moxi_attr *t = &w->attrs[i];
             if (memchr(t->key.ptr, ':', t->key.len) == NULL && !mx_key_registered(t->owner_type, t->key.ptr, t->key.len))
                 return mx_w_fail(w, MOXI_E_ARG, "the key `%.*s` is not registered for this kind of owner; give it a namespace (13)",

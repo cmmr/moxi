@@ -9,11 +9,13 @@ speed, holds whole files in memory, and is not meant for production use.
 |---|---|
 | `moxiref.py` | the module and command line |
 | `test_moxiref.py` | tests (unittest) |
-| `SPEC-ISSUES.md` | problems found in the specification, and how each was read |
+| `build_fixtures.py` | builds `testdata/moxi/*.moxi` from `testdata/source` |
+| `check_fixtures.py` | compares those files with `testdata/source` |
+| `SPEC-ISSUES.md` | points at which the specification is still ambiguous |
 
 ## Running it
 
-It needs Python 3.9 or later. Reading or writing compressed files also needs
+It needs Python 3.10 or later. Reading or writing compressed files also needs
 Python 3.14, which has zstd in its standard library, or the `zstandard`
 package. From the root of the repository:
 
@@ -28,6 +30,8 @@ python -m venv .venv
 .venv/Scripts/python tools/pyref/moxiref.py check --canonical FILE
 .venv/Scripts/python tools/pyref/moxiref.py dump FILE
 .venv/Scripts/python tools/pyref/test_moxiref.py
+.venv/Scripts/python tools/pyref/build_fixtures.py [STUDY ...]
+.venv/Scripts/python tools/pyref/check_fixtures.py [STUDY ...]
 ```
 
 - `check` validates a file. It prints `FILE: valid` and exits with 0, or prints
@@ -35,7 +39,8 @@ python -m venv .venv
   SHOULD, non-zero reserved bytes and similar oddities are printed to stderr as
   warnings and do not change the exit status.
 - `check --canonical` also checks what a reader can see of section 16: the
-  position of every block, and the order of STRINGS.
+  position of every block, the order of STRINGS, and that no array, block or
+  string is unused. A valid file need not pass.
 - `dump` validates a file and prints its content as JSON (below). On an invalid
   file it prints nothing to stdout and exits with 1.
 - `--max-decoded-size N` sets the limit of section 5.3 (default 2^31 bytes per
@@ -57,12 +62,15 @@ model = mx.loads(data)
 - `write(model, path, *, codec, level)` returns `path`. It builds the file in
   memory, reads it back with the validating reader and compares the result with
   the model. A model that would give an invalid file raises `MoxiError`, and
-  nothing is written.
+  nothing is written. So does an attribute that only a writer must refuse: a key
+  without a namespace that section 15 does not register for that kind of owner,
+  or a registered key with another type.
 - `MoxiError.section` is the section of the broken rule, or `"model"` when the
   model does not have the shape described below. `MoxiUnsupported`, a subclass,
   is raised for versions and codes that this reader does not know.
 - `array()` and `make_matrix()` help to build models. `matrix_cells()` expands
-  a matrix model to full rows.
+  a matrix model to full rows. `default_matrix(model)` returns the matrix to use
+  when none is named, by the three steps of section 15.1, or raises `MoxiError`.
 
 The writer stores what the model says. It does not narrow integers, turn floats
 into integers or change a layout; the SHOULD rules of section 10.2 are left to
@@ -240,22 +248,38 @@ Two files with equal dumps have the same logical content. The dump does not show
 array and block numbers, sharing, compression, unused records, reserved bytes or
 unknown tables.
 
+## Fixtures
+
+`build_fixtures.py` writes one file per study of `testdata/source`, with zstd
+level 19. Running it again gives the same bytes, given the same version of zstd.
+
+| Dump | File |
+|---|---|
+| union of the samples | axis `sample` |
+| `samples.tsv` | fields on that axis: integers in the narrowest type, unsigned if possible; doubles as float64; factors as enums |
+| each table | a feature axis and a matrix, both named after the table; rows are the table's samples, with a `row_map` unless they are all samples in the same order |
+| taxonomy ranks | string fields on the feature axis and a hierarchy `taxonomy` |
+| sequences | string field `sequence` |
+| `counts.tsv` | narrowest unsigned type; layout and chunks by `make_matrix()`; attribute `value_type` = `count` |
+| `tree.tsv`, `tree.json` | tree `phylogeny`; node labels in `label` |
+| BIOM attributes on which all tables of the study agree | file attributes: `id` as `title`, `comment`, `generated-by` as `generator`, `creation-date` as `created`, all others as `biom:<name>` |
+| BIOM attributes that differ between tables | attributes of each matrix: `id` as `description`, all others as `biom:<name>` |
+| first table, when there are several | file attribute `default` |
+
+`check_fixtures.py` shares no code with the builder. It reads each file with
+`read()` and compares every identifier, metadata value, factor level, taxon,
+sequence, count and attribute with the dump. Trees are compared without node
+numbers, as sets of (parent clade, child clade, length) and (clade, label).
+
 ## Specification issues
 
-[SPEC-ISSUES.md](SPEC-ISSUES.md) lists every point at which the specification
-was ambiguous, contradictory or silent, and what this module does. These choices
-affect which files `check` accepts:
+[SPEC-ISSUES.md](SPEC-ISSUES.md) lists what the specification still leaves open,
+and what this module does there. These choices affect which files `check`
+accepts:
 
-- only version 0.1 is accepted;
-- statements of fact in the specification are enforced like a MUST, but section
-  16 is checked only with `--canonical`;
-- data under a missing element must have all bytes zero, also in sparse
-  matrices;
-- negative zero counts as a zero cell and may not be stored in a sparse matrix;
-- maps, parents, column numbers, offsets, tree data and enum levels must have
-  logical type none;
-- an unprefixed attribute key must be registered in section 15 for that kind of
-  owner, so trees can have only `namespace:name` keys;
-- a present empty string in a hierarchy field is an error, but other placeholder
-  text is not looked for;
-- lists may be nested at most 100 deep.
+- an axis and a matrix may have the same name;
+- a chain of children may have 64 arrays below the one at the top;
+- non-zero padding before the trailer, tables in an unusual order, and unused
+  records are accepted;
+- registered keys with another type, and unregistered keys without a namespace,
+  give a warning, except that a wrong `default` is an error.
