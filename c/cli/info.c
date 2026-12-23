@@ -8,15 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char *type_name(uint8_t t)
-{
-    static const char *const names[14] = {"?", "bool", "int8", "int16", "int32", "int64", "uint8", "uint16",
-                                          "uint32", "uint64", "float32", "float64", "string", "list"};
-    return t <= 13 ? names[t] : "?";
-}
-
 /* What a field holds, in words. */
-static void put_type(moxi_file *m, uint32_t array_no)
+static void show_type(moxi_file *m, uint32_t array_no)
 {
     moxi_array_info a, child;
     moxi_axis x;
@@ -35,11 +28,44 @@ static void put_type(moxi_file *m, uint32_t array_no)
     default:
         if (a.type == MOXI_LIST) {
             fputs("lists of ", stdout);
-            put_type(m, a.child_array);
+            show_type(m, a.child_array);
         } else {
             fputs(type_name(a.type), stdout);
         }
         break;
+    }
+}
+
+/* The value of an attribute on one line; long sequences are cut. */
+static void show_value(moxi_file *m, uint32_t array_no)
+{
+    enum { MAX_SHOWN = 4 };
+    values v;
+    strbuf text = {NULL, 0, 0};
+    uint64_t i;
+    size_t k;
+    values_open(m, array_no, &v);
+    for (i = 0; i < v.a.length && i < MAX_SHOWN; i++) {
+        if (i > 0) buf_put(&text, "; ", 2);
+        if (!put_value(&text, &v, i)) buf_put(&text, "NA", 2);
+    }
+    for (k = 0; k < text.n; k++) putchar((unsigned char)text.p[k] < 0x20 ? ' ' : text.p[k]);
+    if (v.a.length == 0) fputs("(no values)", stdout);
+    if (v.a.length > MAX_SHOWN) printf("; ... (%" PRIu64 " values)", v.a.length);
+    values_close(m, &v);
+    free(text.p);
+}
+
+static void put_attributes(moxi_file *m, uint8_t owner_type, uint32_t owner, int indent)
+{
+    uint32_t first, n, i;
+    moxi_attr t;
+    moxi_attrs_of(m, owner_type, owner, &first, &n);
+    for (i = first; i < first + n; i++) {
+        moxi_get_attr(m, i, &t);
+        printf("%*s%-*s ", indent, "", indent < 24 ? 24 - indent : 0, show_n(t.key.ptr, t.key.len));
+        show_value(m, t.array);
+        putchar('\n');
     }
 }
 
@@ -50,68 +76,36 @@ static void put_fields(moxi_file *m, uint8_t owner_type, uint32_t owner, const c
     moxi_array_info a;
     moxi_fields_of(m, owner_type, owner, &first, &n);
     if (n == 0) return;
-    printf("    %s:\n", what);
+    if (what != NULL) printf("    %s:\n", what);
     for (i = first; i < first + n; i++) {
         moxi_get_field(m, i, &f);
         moxi_get_array(m, f.array, &a);
-        printf("      %-22s ", show_n(f.name.ptr, f.name.len));
-        put_type(m, f.array);
+        printf("%s%-22s ", what != NULL ? "      " : "  ", show_n(f.name.ptr, f.name.len));
+        show_type(m, f.array);
         if (a.null_count > 0) printf(", %" PRIu64 " missing", a.null_count);
-        putchar('\n');
-    }
-}
-
-/* The value of an attribute on one line, or how long it is. */
-static void put_value(moxi_file *m, uint32_t array_no)
-{
-    enum { MAX_SHOWN = 4 };
-    moxi_array a;
-    uint64_t i;
-    char num[NUMBER_TEXT];
-    read_array(m, array_no, &a);
-    for (i = 0; i < a.length && i < MAX_SHOWN; i++) {
-        if (i > 0) fputs("; ", stdout);
-        if (!MOXI_IS_VALID(&a, i)) {
-            fputs("NA", stdout);
-        } else if (a.type == MOXI_STRING) {
-            moxi_str s;
-            uint32_t k;
-            moxi_array_string(&a, i, &s);
-            for (k = 0; k < s.len; k++) putchar((unsigned char)s.ptr[k] < 0x20 ? ' ' : s.ptr[k]);
-        } else if (a.logical == MOXI_L_DATETIME) {
-            format_datetime(num, ((const int64_t *)a.data)[i]);
-            fputs(num, stdout);
-        } else if (a.logical == MOXI_L_DATE) {
-            format_date(num, ((const int32_t *)a.data)[i]);
-            fputs(num, stdout);
-        } else if (a.type == MOXI_LIST || a.logical != MOXI_L_NONE) {
-            fputs("...", stdout);
-        } else if (a.type == MOXI_BOOL) {
-            fputs(MOXI_BIT((const uint8_t *)a.data, i) ? "true" : "false", stdout);
-        } else {
-            double *v = (double *)cli_alloc((size_t)a.length, sizeof *v);
-            if (moxi_array_as_f64(&a, v, 0) == MOXI_OK) {
-                format_number(num, v[i]);
-                fputs(num, stdout);
-            }
-            free(v);
+        if (f.reason_array != MOXI_NONE) {
+            moxi_get_array(m, f.reason_array, &a);
+            printf(", %" PRIu64 " of them with a reason", a.length - a.null_count);
         }
+        putchar('\n');
+        put_attributes(m, MOXI_OWNER_FIELD, i, what != NULL ? 8 : 4);
     }
-    if (a.length > MAX_SHOWN) printf("; ... (%" PRIu64 " values)", a.length);
-    moxi_free_array(m, &a);
 }
 
-static void put_attributes(moxi_file *m, uint8_t owner_type, uint32_t owner, int indent)
+/* How the blocks of the file are stored. */
+static void put_storage(moxi_file *m, uint32_t n_blocks)
 {
-    uint32_t first, n, i;
-    moxi_attr t;
-    moxi_attrs_of(m, owner_type, owner, &first, &n);
-    for (i = first; i < first + n; i++) {
-        moxi_get_attr(m, i, &t);
-        printf("%*s%-*s ", indent, "", 24 - indent, show_n(t.key.ptr, t.key.len));
-        put_value(m, t.array);
-        putchar('\n');
+    uint64_t stored = 0, decoded = 0;
+    uint32_t i, n = 0;
+    for (i = 0; i < n_blocks; i++) {
+        moxi_block_info b;
+        moxi_get_block(m, i, &b);
+        stored += b.stored_size;
+        decoded += b.decoded_size;
+        if (b.codec == MOXI_CODEC_ZSTD) n++;
     }
+    if (n == 0) printf("  %-22s not compressed\n", "storage");
+    else printf("  %-22s zstd, %" PRIu64 " bytes of data in %" PRIu64 "\n", "storage", decoded, stored);
 }
 
 static void put_axis_name(moxi_file *m, uint32_t no)
@@ -130,6 +124,7 @@ static void put_summary(moxi_file *m, const char *path)
     moxi_get_info(m, &n);
     moxi_sha256_text(n.sha256, hash);
     printf("%s\n  %-22s moxi %u.%u, %" PRIu64 " bytes\n  %-22s %s\n", path, "format", n.major, n.minor, n.file_size, "sha256", hash);
+    put_storage(m, n.n_blocks);
     put_attributes(m, MOXI_OWNER_FILE, 0, 2);
 
     printf("\naxes\n");
@@ -146,6 +141,7 @@ static void put_summary(moxi_file *m, const char *path)
     if (moxi_default_matrix(m, &chosen) != MOXI_OK) chosen = MOXI_NONE;
     for (i = 0; i < n.n_matrices; i++) {
         moxi_matrix x;
+        moxi_axis ax;
         moxi_get_matrix(m, i, &x);
         printf("  %-22s %" PRIu64 " x %" PRIu64 " (", show_n(x.name.ptr, x.name.len), x.n_rows, x.n_cols);
         put_axis_name(m, x.row_axis);
@@ -159,6 +155,14 @@ static void put_summary(moxi_file *m, const char *path)
             double cells = (double)x.n_rows * (double)x.n_cols;
             if ((x.flags & MOXI_MATRIX_SYMMETRIC) != 0) cells = (double)x.n_rows * ((double)x.n_rows + 1) / 2;
             printf("sparse with %" PRIu64 " cells stored (%.3g%%)", x.n_stored, cells > 0 ? 100.0 * (double)x.n_stored / cells : 0.0);
+        }
+        {
+            uint64_t rows, cols;
+            moxi_get_axis(m, x.row_axis, &ax);
+            rows = ax.length;
+            moxi_get_axis(m, x.col_axis, &ax);
+            cols = ax.length;
+            if (x.n_rows != rows || x.n_cols != cols) printf(", part of %" PRIu64 " x %" PRIu64, rows, cols);
         }
         if (n.n_matrices > 1 && i == chosen) fputs(", default", stdout);
         putchar('\n');
@@ -192,9 +196,22 @@ static void put_summary(moxi_file *m, const char *path)
             moxi_get_level(m, x.first_level + k, &lv);
             moxi_get_field(m, lv.field, &f);
             printf("%s%s", k == 0 ? ": " : ", ", show_n(f.name.ptr, f.name.len));
+            if (lv.confidence_field == MOXI_NONE) continue;
+            moxi_get_field(m, lv.confidence_field, &f);
+            printf(" (%s)", show_n(f.name.ptr, f.name.len));
         }
         putchar('\n');
         put_attributes(m, MOXI_OWNER_HIERARCHY, i, 4);
+    }
+
+    moxi_fields_of(m, MOXI_OWNER_HISTORY, 0, &i, &k);
+    if (k > 0) {
+        moxi_field f;
+        moxi_array_info a;
+        moxi_get_field(m, i, &f);
+        moxi_get_array(m, f.array, &a);
+        printf("\nhistory (%" PRIu64 " steps)\n", a.length);
+        put_fields(m, MOXI_OWNER_HISTORY, 0, NULL);
     }
 }
 

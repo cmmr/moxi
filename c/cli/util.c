@@ -19,9 +19,14 @@
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <direct.h>
 #include <fcntl.h>
 #include <io.h>
 #include <wchar.h>
+#else
+#include <dirent.h>
+#include <sys/stat.h>
+#include <sys/types.h>
 #endif
 
 /* ---- messages ------------------------------------------------------------ */
@@ -48,6 +53,18 @@ void die_at(const char *path, uint64_t line, const char *fmt, ...)
     va_end(ap);
     fputc('\n', stderr);
     exit(1);
+}
+
+void bad_input(const char *path, uint64_t line, const char *fmt, ...)
+{
+    va_list ap;
+    if (line == IN_ARGS || line == 0) fprintf(stderr, "moxi: %s: ", path);
+    else fprintf(stderr, "moxi: %s:%" PRIu64 ": ", path, line);
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    fputc('\n', stderr);
+    exit(line == IN_ARGS ? 2 : 1);
 }
 
 void die_usage(const char *command, const char *fmt, ...)
@@ -336,68 +353,241 @@ static int digits_at(const char *s, int n)
     return v;
 }
 
-/* YYYY-MM-DD at the start of s. */
-static int date_at(const char *s, int64_t *days)
+/* YYYY-MM-DD at the start of s. Returns the number of characters, or 0. */
+static size_t date_at(const char *s, int any_year, int64_t *days)
 {
     static const int in_month[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-    int y, m, d, leap;
-    if ((y = digits_at(s, 4)) < 0 || s[4] != '-' || (m = digits_at(s + 5, 2)) < 0 || s[7] != '-' ||
-        (d = digits_at(s + 8, 2)) < 0 || m < 1 || m > 12 || d < 1)
+    const char *p = s;
+    int neg = 0, m, d, leap;
+    int64_t y = 0;
+    size_t n;
+    if (any_year && (*p == '+' || *p == '-')) neg = *p++ == '-';
+    for (n = 0; is_digit(p[n]) && n < 8; n++) y = y * 10 + (p[n] - '0');
+    if (n < 4 || (n > 4 && (!any_year || p == s))) return 0;
+    if (neg) y = -y;
+    p += n;
+    if (p[0] != '-' || (m = digits_at(p + 1, 2)) < 0 || p[3] != '-' || (d = digits_at(p + 4, 2)) < 0 || m < 1 || m > 12 || d < 1)
         return 0;
     leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
     if (d > in_month[m - 1] + (m == 2 && leap)) return 0;
     *days = days_of(y, m, d);
-    return 1;
+    return (size_t)(p + 6 - s);
 }
 
-int parse_date(const char *s, int32_t *days)
+int parse_date(const char *s, int any_year, int32_t *days)
 {
     int64_t v;
-    if (!date_at(s, &v) || s[10] != '\0') return 0;
+    size_t n = date_at(s, any_year, &v);
+    if (n == 0 || s[n] != '\0' || v < INT32_MIN || v > INT32_MAX) return 0;
     *days = (int32_t)v;
     return 1;
 }
 
 /* YYYY-MM-DDThh:mm:ss, up to six decimals, and a final Z. */
-int parse_datetime(const char *s, int64_t *microseconds)
+int parse_datetime(const char *s, int any_year, int64_t *microseconds)
 {
-    int64_t days, us = 0;
+    const int64_t day = INT64_C(86400000000);
+    int64_t days, us = 0, t;
     int h, m, sec, k = 0;
-    if (!date_at(s, &days) || s[10] != 'T' || (h = digits_at(s + 11, 2)) < 0 || h > 23 || s[13] != ':' ||
-        (m = digits_at(s + 14, 2)) < 0 || m > 59 || s[16] != ':' || (sec = digits_at(s + 17, 2)) < 0 || sec > 59)
+    size_t n = date_at(s, any_year, &days);
+    if (n == 0) return 0;
+    s += n;
+    if (s[0] != 'T' || (h = digits_at(s + 1, 2)) < 0 || h > 23 || s[3] != ':' || (m = digits_at(s + 4, 2)) < 0 || m > 59 ||
+        s[6] != ':' || (sec = digits_at(s + 7, 2)) < 0 || sec > 59)
         return 0;
-    s += 19;
+    s += 9;
     if (*s == '.') {
         for (s++; is_digit(*s) && k < 6; s++, k++) us = us * 10 + (*s - '0');
         if (k == 0) return 0;
         for (; k < 6; k++) us *= 10;
     }
     if (s[0] != 'Z' || s[1] != '\0') return 0;
-    *microseconds = ((days * 24 + h) * 60 + m) * 60000000 + (int64_t)sec * 1000000 + us;
+    t = ((int64_t)h * 60 + m) * 60000000 + (int64_t)sec * 1000000 + us;
+    if (days < 0) { /* count back from the next midnight, which int64 holds */
+        days++;
+        t -= day;
+        if (days < INT64_MIN / day || days * day < INT64_MIN - t) return 0;
+    } else if (days > INT64_MAX / day || days * day > INT64_MAX - t) {
+        return 0;
+    }
+    *microseconds = days * day + t;
+    return 1;
+}
+
+int is_na(const char *s) { return s[0] == '\0' || strcmp(s, "NA") == 0; }
+int is_true(const char *s) { return strcmp(s, "true") == 0 || strcmp(s, "TRUE") == 0 || strcmp(s, "True") == 0; }
+int is_false(const char *s) { return strcmp(s, "false") == 0 || strcmp(s, "FALSE") == 0 || strcmp(s, "False") == 0; }
+
+/* ---- integers of every type ----------------------------------------------- */
+
+const char *type_name(uint8_t t)
+{
+    static const char *const names[14] = {"?",      "bool",   "int8",   "int16",   "int32",   "int64",  "uint8",
+                                          "uint16", "uint32", "uint64", "float32", "float64", "string", "list"};
+    return t <= 13 ? names[t] : "?";
+}
+
+size_t elem_size(uint8_t type)
+{
+    switch (type) {
+    case MOXI_BOOL:
+    case MOXI_INT8:
+    case MOXI_UINT8: return 1;
+    case MOXI_INT16:
+    case MOXI_UINT16: return 2;
+    case MOXI_INT32:
+    case MOXI_UINT32:
+    case MOXI_FLOAT32: return 4;
+    case MOXI_INT64:
+    case MOXI_UINT64:
+    case MOXI_FLOAT64: return 8;
+    default: return 0;
+    }
+}
+
+int parse_whole(const char *s, whole *out)
+{
+    whole w = {0, 0};
+    w.neg = *s == '-';
+    if (*s == '+' || *s == '-') s++;
+    if (*s == '\0') return 0;
+    for (; *s != '\0'; s++) {
+        uint64_t d;
+        if (!is_digit(*s)) return 0;
+        d = (uint64_t)(*s - '0');
+        if (w.mag > (UINT64_MAX - d) / 10) return 0;
+        w.mag = w.mag * 10 + d;
+    }
+    if (w.mag == 0) w.neg = 0;
+    if (w.neg && w.mag > (uint64_t)1 << 63) return 0;
+    *out = w;
+    return 1;
+}
+
+int double_whole(double v, whole *out)
+{
+    if (!(v >= -9223372036854775808.0 && v < 18446744073709551616.0) || floor(v) != v) return 0;
+    out->neg = v < 0;
+    out->mag = (uint64_t)(v < 0 ? -v : v);
+    return 1;
+}
+
+int whole_double(whole w, double *out)
+{
+    whole back;
+    double v = (double)w.mag;
+    if (w.neg) v = -v;
+    *out = v;
+    return double_whole(v, &back) && back.mag == w.mag;
+}
+
+int to_float32(double v, float *out)
+{
+    const double limit = 3.4028235677973366e+38; /* from here on, numbers round to infinity */
+    *out = 0;
+    if (v > DBL_MAX) *out = HUGE_VALF;
+    else if (v < -DBL_MAX) *out = -HUGE_VALF;
+    else if (v >= limit || v <= -limit) return 0;
+    else if (v > FLT_MAX) *out = FLT_MAX;
+    else if (v < -FLT_MAX) *out = -FLT_MAX;
+    else *out = (float)v;
+    return 1;
+}
+
+/* The largest magnitude of an integer type. */
+static uint64_t int_limit(uint8_t type, int neg)
+{
+    unsigned bits = 8 * (unsigned)elem_size(type);
+    if (type >= MOXI_UINT8 && type <= MOXI_UINT64) return neg ? 0 : bits == 64 ? UINT64_MAX : ((uint64_t)1 << bits) - 1;
+    return ((uint64_t)1 << (bits - 1)) - (neg ? 0 : 1);
+}
+
+uint8_t narrowest_int(uint64_t low, uint64_t high)
+{
+    uint8_t t = low > 0 ? MOXI_INT8 : MOXI_UINT8, last = low > 0 ? MOXI_INT64 : MOXI_UINT64;
+    for (; t <= last; t++)
+        if (low <= int_limit(t, 1) && high <= int_limit(t, 0)) return t;
+    return 0;
+}
+
+int put_int(void *data, uint8_t type, size_t i, whole w)
+{
+    uint64_t v = w.neg ? 0 - w.mag : w.mag;
+    if (w.mag > int_limit(type, w.neg)) return 0;
+    switch (type) { /* two's complement in every case */
+    case MOXI_INT8:
+    case MOXI_UINT8: ((uint8_t *)data)[i] = (uint8_t)v; break;
+    case MOXI_INT16:
+    case MOXI_UINT16: ((uint16_t *)data)[i] = (uint16_t)v; break;
+    case MOXI_INT32:
+    case MOXI_UINT32: ((uint32_t *)data)[i] = (uint32_t)v; break;
+    default: ((uint64_t *)data)[i] = v; break;
+    }
+    return 1;
+}
+
+whole get_int(const void *data, uint8_t type, size_t i)
+{
+    whole w = {0, 0};
+    int64_t v = 0;
+    switch (type) {
+    case MOXI_UINT8: w.mag = ((const uint8_t *)data)[i]; return w;
+    case MOXI_UINT16: w.mag = ((const uint16_t *)data)[i]; return w;
+    case MOXI_UINT32: w.mag = ((const uint32_t *)data)[i]; return w;
+    case MOXI_UINT64: w.mag = ((const uint64_t *)data)[i]; return w;
+    case MOXI_INT8: v = ((const int8_t *)data)[i]; break;
+    case MOXI_INT16: v = ((const int16_t *)data)[i]; break;
+    case MOXI_INT32: v = ((const int32_t *)data)[i]; break;
+    default: v = ((const int64_t *)data)[i]; break;
+    }
+    w.neg = v < 0;
+    w.mag = v < 0 ? 0 - (uint64_t)v : (uint64_t)v;
+    return w;
+}
+
+/* ---- numbers to text ------------------------------------------------------- */
+
+/* NaN, the infinities, zero, and whole numbers. */
+static int simple_number(char out[NUMBER_TEXT], double v)
+{
+    if (v != v) strcpy(out, "NaN");
+    else if (v > DBL_MAX) strcpy(out, "Inf");
+    else if (v < -DBL_MAX) strcpy(out, "-Inf");
+    else if (v == 0.0) strcpy(out, signbit(v) ? "-0.0" : "0");
+    else if (v > -1e15 && v < 1e15 && v == (double)(int64_t)v) sprintf(out, "%.0f", v);
+    else return 0;
     return 1;
 }
 
 void format_number(char out[NUMBER_TEXT], double v)
 {
     int prec;
-    if (v != v) strcpy(out, "NaN");
-    else if (v > DBL_MAX) strcpy(out, "Inf");
-    else if (v < -DBL_MAX) strcpy(out, "-Inf");
-    else if (v == 0.0) strcpy(out, 1.0 / v < 0 ? "-0.0" : "0");
-    else if (v > -1e15 && v < 1e15 && v == (double)(int64_t)v) sprintf(out, "%.0f", v);
-    else
-        for (prec = 15; prec <= 17; prec++) {
-            sprintf(out, "%.*g", prec, v);
-            if (strtod(out, NULL) == v) break;
-        }
+    if (simple_number(out, v)) return;
+    for (prec = 15; prec <= 17; prec++) {
+        sprintf(out, "%.*g", prec, v);
+        if (strtod(out, NULL) == v) break;
+    }
 }
 
+void format_float32(char out[NUMBER_TEXT], float v)
+{
+    int prec;
+    if (simple_number(out, v)) return;
+    for (prec = 6; prec <= 17; prec++) {
+        sprintf(out, "%.*g", prec, (double)v);
+        if ((float)strtod(out, NULL) == v) break;
+    }
+}
+
+void format_whole(char out[NUMBER_TEXT], whole w) { sprintf(out, "%s%" PRIu64, w.neg ? "-" : "", w.mag); }
+
+/* Years outside of 0 to 9999 have a sign, as in ISO 8601. */
 void format_date(char out[NUMBER_TEXT], int64_t days)
 {
     int64_t y;
     int m, d;
     date_of(days, &y, &m, &d);
-    sprintf(out, "%04" PRId64 "-%02d-%02d", y, m, d);
+    sprintf(out, "%s%04" PRId64 "-%02d-%02d", y < 0 ? "-" : y > 9999 ? "+" : "", y < 0 ? -y : y, m, d);
 }
 
 void format_datetime(char out[NUMBER_TEXT], int64_t us)
@@ -415,18 +605,27 @@ void format_datetime(char out[NUMBER_TEXT], int64_t us)
 
 /* ---- files --------------------------------------------------------------- */
 
-static FILE *open_path(const char *path, const char *mode)
-{
 #if defined(_WIN32)
-    /* The C library would read the path in the local code page. */
-    wchar_t wmode[4];
+/* The C library would read a path in the local code page. */
+static wchar_t *wide_path(const char *path)
+{
     wchar_t *wide;
-    FILE *f;
-    size_t i;
     int n = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
     if (n <= 0) return NULL;
     wide = (wchar_t *)cli_alloc((size_t)n, sizeof *wide);
     MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, n);
+    return wide;
+}
+#endif
+
+static FILE *open_path(const char *path, const char *mode)
+{
+#if defined(_WIN32)
+    wchar_t wmode[4];
+    wchar_t *wide = wide_path(path);
+    FILE *f;
+    size_t i;
+    if (wide == NULL) return NULL;
     for (i = 0; i < 3 && mode[i] != '\0'; i++) wmode[i] = (wchar_t)mode[i];
     wmode[i] = 0;
     f = _wfopen(wide, wmode);
@@ -435,6 +634,59 @@ static FILE *open_path(const char *path, const char *mode)
 #else
     return fopen(path, mode);
 #endif
+}
+
+char *join_path(const char *dir, const char *name)
+{
+    size_t n = strlen(dir), k = strlen(name);
+    char *s = (char *)cli_alloc(n + k + 2, 1);
+    memcpy(s, dir, n);
+    if (n > 0 && dir[n - 1] != '/' && dir[n - 1] != '\\') s[n++] = '/';
+    memcpy(s + n, name, k + 1);
+    return s;
+}
+
+void make_folder(const char *path)
+{
+    int made, exists, empty = 1;
+#if defined(_WIN32)
+    wchar_t *wide = wide_path(path);
+    errno = 0;
+    made = wide != NULL && _wmkdir(wide) == 0;
+    exists = errno == EEXIST;
+    if (!made && exists) {
+        struct _wfinddata_t entry;
+        intptr_t at;
+        strbuf all = {NULL, 0, 0};
+        wchar_t *pattern;
+        buf_put(&all, path, strlen(path));
+        buf_put(&all, "/*", 2);
+        pattern = wide_path(all.p);
+        at = _wfindfirst(pattern, &entry);
+        if (at == -1) die("%s: cannot create the folder: a file has this name", path);
+        do {
+            if (wcscmp(entry.name, L".") != 0 && wcscmp(entry.name, L"..") != 0) empty = 0;
+        } while (empty && _wfindnext(at, &entry) == 0);
+        _findclose(at);
+        free(pattern);
+        free(all.p);
+    }
+    free(wide);
+#else
+    errno = 0;
+    made = mkdir(path, 0777) == 0;
+    exists = errno == EEXIST;
+    if (!made && exists) {
+        DIR *d = opendir(path);
+        struct dirent *entry;
+        if (d == NULL) die("%s: cannot create the folder: a file has this name", path);
+        while (empty && (entry = readdir(d)) != NULL)
+            if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0) empty = 0;
+        closedir(d);
+    }
+#endif
+    if (!made && !exists) die("%s: cannot create the folder: %s", path, errno != 0 ? strerror(errno) : "unknown error");
+    if (!empty) die("%s: the folder is not empty; give the name of a new one", path);
 }
 
 FILE *open_input(const char *path)
@@ -489,6 +741,28 @@ void check_text(const char *path, const unsigned char *h, size_t n)
     while (i < n && (h[i] == ' ' || h[i] == '\t' || h[i] == '\r' || h[i] == '\n')) i++;
     if (i < n && h[i] == '{')
         die("%s: this is JSON (BIOM 1.0?); convert it to text with `biom convert --to-tsv` first", path);
+}
+
+void read_text(const char *path, char **base, char **text, size_t *n)
+{
+    strbuf all = {NULL, 0, 0};
+    const char *name = strcmp(path, "-") == 0 ? "standard input" : path;
+    FILE *f = open_input(path);
+    size_t got;
+    for (;;) {
+        all.p = (char *)cli_grow(all.p, &all.cap, all.n + 65537, 1);
+        got = fread(all.p + all.n, 1, all.cap - all.n - 1, f);
+        if (got == 0) break;
+        all.n += got;
+    }
+    if (ferror(f)) die("%s: cannot read the file", name);
+    if (f != stdin) fclose(f);
+    all.p[all.n] = '\0';
+    check_text(name, (const unsigned char *)all.p, all.n);
+    if (!utf8_ok(all.p, all.n)) die("%s: the text is not valid UTF-8; save the file as UTF-8", name);
+    *base = *text = all.p;
+    *n = all.n;
+    if (all.n >= 3 && memcmp(all.p, "\xEF\xBB\xBF", 3) == 0) *text += 3, *n -= 3;
 }
 
 #if defined(_WIN32)

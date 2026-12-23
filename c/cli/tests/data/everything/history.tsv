@@ -1,0 +1,5 @@
+step	time	tool	parameters
+#moxi:types	datetime	string	string
+1	2020-01-01T00:00:00Z	dada2	{"maxEE": 2}
+2			
+3	2020-01-02T00:00:00Z	moxi	

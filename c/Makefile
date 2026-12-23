@@ -38,7 +38,7 @@ $(B)/moxi.o: moxi.c moxi.h | $(B)
 $(B)/test_moxi$(EXE): tests/test_moxi.c $(B)/moxi.o $(B)/zstd.o
 	$(CC) $(CFLAGS) $(WARN) $(INC) $^ -lm -o $@
 
-$(B)/moxi$(EXE): $(CLI) cli/cli.h moxi.h $(B)/moxi.o $(B)/zstd.o
+$(B)/moxi$(EXE): $(CLI) $(wildcard cli/*.h) moxi.h $(B)/moxi.o $(B)/zstd.o
 	$(CC) $(CFLAGS) $(WARN) $(INC) $(CLI) $(B)/moxi.o $(B)/zstd.o -lm -o $@
 
 $(B)/moxi_dump$(EXE): cli/dump.c

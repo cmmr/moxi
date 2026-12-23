@@ -1,8 +1,10 @@
 /*
  * cli.h - what the files of the `moxi` command-line program share.
  *
- * The program is a short-lived process, so it does not unwind after an
- * error: die() prints one line on stderr and ends the process.
+ * The program is a short-lived process. It does not unwind after an error:
+ * die() prints one line on stderr and ends the process. Large buffers are
+ * freed when they are done with; small things that live as long as the
+ * dataset that is being built are left to the end of the process.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -16,7 +18,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define CLI_VERSION "0.1.0"
+#define CLI_VERSION "0.2.0"
 #define CLI_NONE 0xFFFFFFFFu
 
 #if defined(__GNUC__) && !defined(_WIN32)
@@ -42,6 +44,10 @@ CLI_NORETURN void die_at(const char *path, uint64_t line, const char *fmt, ...) 
 CLI_NORETURN void die_usage(const char *command, const char *fmt, ...) CLI_PRINTF(2, 3);
 /* "moxi: warning: ...". */
 void warn(const char *fmt, ...) CLI_PRINTF(1, 2);
+/* Bad input: die_at() for text from a file, die_usage() for text from the
+ * command line, which is recognised by its line number, IN_ARGS. */
+#define IN_ARGS UINT64_MAX
+CLI_NORETURN void bad_input(const char *path, uint64_t line, const char *fmt, ...) CLI_PRINTF(3, 4);
 /* Text from a file, made fit for a message: short, and without control
  * characters. The result is one of a few static buffers. */
 const char *show(const char *s);
@@ -98,12 +104,39 @@ enum { NUM_NOT = 0, NUM_INT, NUM_REAL, NUM_SPECIAL, NUM_RANGE };
 int parse_number(const char *s, double *value);
 /* Reads an integer literal. Returns 0 when int64 cannot hold it. */
 int parse_int64(const char *s, int64_t *value);
-int parse_date(const char *s, int32_t *days);
-int parse_datetime(const char *s, int64_t *microseconds);
+/* With `any_year` 0 a year has four digits. Otherwise it may also have a sign
+ * and more digits, as format_date writes years outside of 0 to 9999. */
+int parse_date(const char *s, int any_year, int32_t *days);
+int parse_datetime(const char *s, int any_year, int64_t *microseconds);
+int is_true(const char *s);  /* true, TRUE, True    */
+int is_false(const char *s); /* false, FALSE, False */
+int is_na(const char *s);    /* empty or NA         */
+
+/* Integers from -2^63 to 2^64-1, as a sign and a magnitude. */
+typedef struct whole {
+    uint64_t mag;
+    int neg;
+} whole;
+int parse_whole(const char *s, whole *out);  /* an integer literal            */
+int double_whole(double v, whole *out);      /* a double without a fraction   */
+int whole_double(whole w, double *out);      /* 0 when a double cannot hold it */
+/* The nearest float32. Returns 0 when a finite number is too large for one. */
+int to_float32(double v, float *out);
+/* The narrowest integer type for values from -low to high, unsigned when low
+ * is 0. Returns 0 when there is none. */
+uint8_t narrowest_int(uint64_t low, uint64_t high);
+/* Stores a whole number as element i of an array of an integer type. Returns
+ * 0 when it does not fit. */
+int put_int(void *data, uint8_t type, size_t i, whole w);
+whole get_int(const void *data, uint8_t type, size_t i);
+size_t elem_size(uint8_t type); /* 1 for bool; 0 for strings and lists */
+const char *type_name(uint8_t type);
 
 /* The shortest text that parse_number turns back into the same value. */
 #define NUMBER_TEXT 40
 void format_number(char out[NUMBER_TEXT], double v);
+void format_float32(char out[NUMBER_TEXT], float v);
+void format_whole(char out[NUMBER_TEXT], whole w);
 void format_date(char out[NUMBER_TEXT], int64_t days);
 void format_datetime(char out[NUMBER_TEXT], int64_t microseconds);
 
@@ -112,6 +145,12 @@ void format_datetime(char out[NUMBER_TEXT], int64_t microseconds);
 /* Paths are UTF-8 on every system. "-" is standard input or output. */
 FILE *open_input(const char *path);
 FILE *open_output(const char *path);
+char *join_path(const char *dir, const char *name);
+/* Makes a folder. One that exists must be empty. */
+void make_folder(const char *path);
+/* Reads a whole text file, checks that it is UTF-8, and skips a byte order
+ * mark. *text ends with a zero and is to be freed through *base. */
+void read_text(const char *path, char **base, char **text, size_t *n);
 /* Dies when anything written to f got lost. */
 void close_output(FILE *f, const char *path);
 /* Dies when the first bytes of a file show that it is not plain text. */
@@ -171,15 +210,92 @@ typedef struct table {
 /* Opens a file and reads its header. sep 0 means tab or comma, by what the
  * header holds. Leading comment lines are skipped. */
 void table_open(table *t, const char *path, int sep, int quotes);
+/* The same for text that has been read already. */
+void table_open_text(table *t, const char *path, const char *text, size_t n, int sep, int quotes);
 /* Steps to the next row that is not blank. Returns 0 at the end. A row never
  * has more cells than the header; it may have fewer. */
 int table_next(table *t);
+/* The same for text without a header: every row is handed out as it is. */
+void rows_open(table *t, const char *path, int sep);
+int rows_next(table *t);
 void table_close(table *t);
 #define CELL(t, j) ((t)->text.p + (t)->start[j])
 
 /* Writes one cell, quoted when reading it back needs that. quote < 0 never
  * quotes, quote > 0 always does. */
 void put_cell(FILE *f, const char *s, size_t n, int sep, int quote);
+
+/* The types of the columns stand in a row that begins with one of these. The
+ * first is this program's own, the second the one of QIIME 2. */
+#define TYPES_ROW "#moxi:types"
+#define Q2_TYPES_ROW "#q2:types"
+
+/* ---- values: text to arrays and back (values.c) --------------------------- */
+
+typedef struct cell {
+    const char *text; /* NULL = there is none */
+    uint64_t line;
+    int quoted;
+} cell;
+
+enum { T_AUTO = 0, T_INTEGER, T_NUMBER, T_PLAIN, T_ENUM, T_DATE, T_DATETIME, T_REF, T_LIST, T_REASON };
+
+/* What a column or an attribute holds. The names are listed in values.c. */
+typedef struct vtype {
+    int kind;
+    uint8_t type; /* T_PLAIN: the physical type. T_ENUM, T_REF: 0 = choose */
+    int ordered, has_levels;
+    const char **levels;
+    size_t n_levels;
+    const char *name;    /* T_REF: the axis. T_REASON: the field */
+    struct vtype *child; /* T_LIST: the elements. T_REASON: the enum */
+} vtype;
+
+/* Reads the name of a type. Returns 0 and leaves a message when it is not
+ * one. *end, when end is not NULL, is set to the text after the type;
+ * otherwise nothing may follow. */
+int parse_type(const char *text, vtype *out, const char **end, char err[256]);
+int is_text_type(const vtype *t);
+/* Turns n cells into an array of the file that is being built. path and name
+ * are for messages. */
+struct builder;
+uint32_t add_values(struct builder *b, const vtype *t, const cell *c, size_t n, const char *path, const char *name);
+/* Splits the text of a list. The cells are new. */
+void split_list(const cell *in, int of_lists, const char *path, const char *name, cell **out, size_t *n);
+/* One item of a list, with escapes where they are needed. */
+void put_item(strbuf *b, const char *s, size_t n);
+
+/* An array that is being read, with what is needed to print it. */
+typedef struct values {
+    moxi_array a;
+    struct values *sub; /* levels, identifiers or elements; NULL without */
+} values;
+void values_open(moxi_file *m, uint32_t array_no, values *v);
+void values_close(moxi_file *m, values *v);
+/* Is this a type whose values are free text: string, enum or ref? */
+int values_are_text(const values *v);
+/* A string, enum or ref. ptr is NULL when the element is missing. */
+moxi_str values_str(const values *v, uint64_t i);
+/* Appends the text of element i. Returns 0 when it is missing. */
+int put_value(strbuf *b, const values *v, uint64_t i);
+/* Appends the name of the type of an array, as parse_type reads it. */
+void put_type(strbuf *b, moxi_file *m, uint32_t array_no);
+
+/* ---- matrices with exact values (matrix.c) -------------------------------- */
+
+/* The cells of a matrix that are not zero, row by row. */
+enum { V_MISSING = 0, V_WHOLE, V_NEGATIVE, V_REAL };
+typedef struct sheet {
+    size_t n_rows, n_cols, n;
+    uint64_t *offsets; /* n_rows + 1 */
+    uint32_t *col;
+    uint64_t *bits; /* a magnitude, or the bytes of a double */
+    uint8_t *tag;
+} sheet;
+void sheet_read(moxi_file *m, uint32_t matrix_no, sheet *s); /* symmetric matrices are expanded */
+void sheet_transpose(sheet *s);
+void sheet_free(sheet *s);
+void format_cell(char out[NUMBER_TEXT], const sheet *s, size_t i, int is_float32);
 
 /* ---- lineages (taxonomy.c) ----------------------------------------------- */
 
@@ -204,23 +320,59 @@ void lineages_free(lineages *l);
 
 /* ---- trees (newick.c) ---------------------------------------------------- */
 
-/* A parsed Newick tree. Internal nodes are numbered in the order in which
- * they close, so a child comes before its parent and the root is last. */
-typedef struct newick {
+/* What the labels of internal nodes in Newick text are. */
+enum { LABELS_AUTO = 0, LABELS_NAME, LABELS_SUPPORT };
+
+/* A tree read from text. A child comes before its parent and the root is the
+ * last internal node. */
+typedef struct tree_text {
     size_t n_tips, n_inner;
     const char **tip_name;
     uint8_t *tip_quoted;
-    uint32_t *tip_parent; /* number of an internal node */
-    double *tip_length;   /* NaN = none */
+    uint32_t *tip_parent; /* number of an internal node, or CLI_NONE */
+    double *tip_length;
+    uint8_t *tip_has_length;
     uint32_t *inner_parent; /* CLI_NONE for the root */
     double *inner_length, *inner_support;
+    uint8_t *inner_has_length, *inner_has_support;
     const char **inner_label; /* NULL = none */
     int rooted;
+    /* the types of the arrays to write; 0 = there is no such array */
+    uint8_t parent_type, length_type, support_type;
+    int has_labels;
     arena mem;
-} newick;
-void read_newick(newick *t, const char *path);
-void newick_free(newick *t);
+} tree_text;
+/* Reads Newick text or a table of nodes; the file itself says which. */
+void read_tree(tree_text *t, const char *path, int node_labels, int sep, int quotes);
+void tree_text_free(tree_text *t);
 void write_newick(FILE *f, moxi_file *m, uint32_t tree_no);
+/* Does read_tree give the very same tree for what write_newick writes, but
+ * for the rooted flag? */
+int newick_is_exact(moxi_file *m, uint32_t tree_no);
+void write_nodes(FILE *f, moxi_file *m, uint32_t tree_no, int sep);
+
+/* ---- tables written by export (export.c) ---------------------------------- */
+
+enum { TYPES_NONE = 0, TYPES_MOXI, TYPES_Q2 };
+/* The fields of one owner. */
+void write_fields_table(moxi_file *m, FILE *out, uint8_t owner_type, uint32_t owner, int sep, int types);
+/* A matrix as it is stored: its rows are rows. */
+void write_stored_matrix(moxi_file *m, FILE *out, uint32_t matrix_no, int sep);
+/* The entry of the axis that each row or column of a matrix describes. */
+uint64_t *read_map(moxi_file *m, uint32_t array_no, uint64_t n);
+
+/* ---- attributes (attrs.c) -------------------------------------------------- */
+
+/* The name of the owner of an attribute, such as field/sample/age. */
+void put_owner(strbuf *b, moxi_file *m, uint8_t owner_type, uint32_t owner);
+/* Does this attribute describe the file and not the data in it? */
+int is_about_file(const moxi_attr *t);
+enum { ATTRS_DATA = 1, ATTRS_FILE = 2 };
+void write_attrs_table(moxi_file *m, FILE *out, int which, int sep);
+
+/* ---- a whole dataset as text (folder.c) ------------------------------------ */
+
+void export_folder(moxi_file *m, const char *dir);
 
 /* ---- commands ------------------------------------------------------------ */
 

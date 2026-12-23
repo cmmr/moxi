@@ -1,0 +1,4 @@
+id,a,b,c
+a,0,0.5,NA
+b,0.5,0,NaN
+c,NA,NaN,0

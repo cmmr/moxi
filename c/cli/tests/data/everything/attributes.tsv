@@ -1,0 +1,21 @@
+owner	key	type	value
+	data_owner	string[]	[A. Person]
+	default	string	counts
+	lab:days	date[]	[2020-01-01;NA]
+	lab:kind	enum(a;b)	b
+	lab:lists	list(uint8)[]	[[1;2];NA;[]]
+	lab:none	float32[]	[]
+	title	string	
+axis/sample	description	string	""
+axis/GO terms\/BP	feature_type	string	term
+field/sample/age	unit	string	years
+field/sample/=odd	description	string	a = b
+row-field/counts/run	description	string	sequencing run
+col-field/counts/drift	unit	string	"NA"
+history-field/time	tz	string	Europe/Berlin
+matrix/counts	depth	uint16	1000
+matrix/counts	lab:control	ref(sample)	s4
+matrix/distance	run_date	datetime	2020-01-01T00:00:00Z
+tree/asv/every kind of node	method	string	by hand
+hierarchy/asv/taxonomy	source	string	SILVA
+hierarchy/sample/place	lab:levels	int8	-1

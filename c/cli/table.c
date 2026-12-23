@@ -142,6 +142,14 @@ int table_next(table *t)
     return 1;
 }
 
+int rows_next(table *t)
+{
+    do {
+        if (!read_row(t)) return 0;
+    } while (t->n_cells == 0);
+    return 1;
+}
+
 /* ---- the header ---------------------------------------------------------- */
 
 /* Is this a usual name for the column of identifiers? */
@@ -181,13 +189,10 @@ static int count_outside_quotes(const char *s, int c)
     return n;
 }
 
-void table_open(table *t, const char *path, int sep, int quotes)
-{
-    strbuf line = {NULL, 0, 0};
-    idset seen;
-    size_t i, first;
-    int c;
+static void read_header(table *t, int sep);
 
+static void start_file(table *t, const char *path, int quotes)
+{
     memset(t, 0, sizeof *t);
     t->path = strcmp(path, "-") == 0 ? "standard input" : path;
     t->f = open_input(path);
@@ -197,6 +202,39 @@ void table_open(table *t, const char *path, int sep, int quotes)
     fill(t);
     check_text(t->path, t->in, t->in_n);
     if (t->in_n >= 3 && memcmp(t->in, "\xEF\xBB\xBF", 3) == 0) t->in_at = 3;
+}
+
+void rows_open(table *t, const char *path, int sep)
+{
+    start_file(t, path, 1);
+    t->sep = sep;
+}
+
+void table_open(table *t, const char *path, int sep, int quotes)
+{
+    start_file(t, path, quotes);
+    read_header(t, sep);
+}
+
+void table_open_text(table *t, const char *path, const char *text, size_t n, int sep, int quotes)
+{
+    memset(t, 0, sizeof *t);
+    t->path = path;
+    t->in = (unsigned char *)cli_alloc(n, 1);
+    memcpy(t->in, text, n);
+    t->in_n = n;
+    t->eof = 1;
+    t->quotes = quotes;
+    t->next_line = 1;
+    read_header(t, sep);
+}
+
+static void read_header(table *t, int sep)
+{
+    strbuf line = {NULL, 0, 0};
+    idset seen;
+    size_t i, first;
+    int c;
 
     /* Find the header line, look at it, and give it back to the reader. */
     for (;;) {

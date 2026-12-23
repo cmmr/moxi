@@ -1,0 +1,5 @@
+sample-id	run	run_date
+#moxi:types	enum(r1;r2)	date
+s4	r2	2020-01-01
+s1	r1	
+s2	r1	2020-01-02

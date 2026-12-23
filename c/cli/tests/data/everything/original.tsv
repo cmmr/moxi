@@ -1,0 +1,5 @@
+owner	key	type	value
+	derived_from	string[]	[0000000000000000000000000000000000000000000000000000000000000000]
+	file_author	string[]	[A. Person;B\; Person]
+	file_writer	string	hand 1.0
+	file_written	datetime	2020-02-29T12:30:00.000001Z

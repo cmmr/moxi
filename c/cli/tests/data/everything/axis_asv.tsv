@@ -1,0 +1,5 @@
+feature-id	Kingdom	Kingdom conf.	Genus	Taxon
+#moxi:types	string	float32	enum(Bacillus;g__odd)	string
+asv1	Bacteria	0.99	Bacillus	k__Bacteria; p__Firmicutes
+asv2	Bacteria			
+asv3			g__odd	unclassified

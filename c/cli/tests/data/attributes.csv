@@ -1,0 +1,5 @@
+owner,key,type,value
+,title,,T
+,data_owner,,A;B
+matrix/matrix,run_date,,2020-01-01
+field/sample/age,lab:limits,uint8[],0;120

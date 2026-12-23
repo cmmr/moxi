@@ -114,7 +114,7 @@ its1${TAB}NA${TAB}1.5${TAB}0
 its2${TAB}NA${TAB}0${TAB}-2
 its3${TAB}NA${TAB}0${TAB}0.001" "$MOXI" export "$T/union.moxi"
 has "union: samples" "4 samples" "$T/union.info"
-has "union: default" "3 x 3 (sample x its), float64, dense, default" "$T/union.info"
+has "union: default" "3 x 3 (sample x its), float64, dense, part of 4 x 3, default" "$T/union.info"
 create shared --matrix a:otu=biom.tsv --matrix b:otu=biom.tsv
 has "shared: one axis" "3 x 4 (sample x otu)" "$T/shared.info"
 create rows --samples-in-rows by_sample.csv
@@ -242,12 +242,199 @@ for x in "title                  T" "description            D" "identifier      
     has "attributes" "$x" "$T/attrs.info"
 done
 
+# ---- types of columns --------------------------------------------------------------
+
+plain4() { printf 'id\ts\na\t1\nb\t2\nc\t3\nd\t4\n' > "$T/four.tsv"; }
+plain4
+create typed --samples typed.csv --type site=enum --type 'why=reason(age;enum(not_collected;not_provided))' \
+    --type 'field/sample/grade=ordered(a;b)' --type 'tags=list(string)' --type 'twin=ref(sample)' --type age=float32 \
+    --type n=int16 --type Taxon=string
+same "typed" "sample-id${TAB}site${TAB}age${TAB}age (reason)${TAB}grade${TAB}tags${TAB}twin${TAB}when${TAB}n${TAB}Taxon
+#moxi:types${TAB}enum(gut;skin)${TAB}float32${TAB}reason(age;enum(not_collected;not_provided))${TAB}ordered(a;b)${TAB}list(string)${TAB}ref(sample)${TAB}date${TAB}int16${TAB}string
+a${TAB}gut${TAB}34${TAB}${TAB}b${TAB}[x;y]${TAB}b${TAB}2020-01-01${TAB}300${TAB}k__A
+b${TAB}skin${TAB}${TAB}not_collected${TAB}a${TAB}[]${TAB}a${TAB}${TAB}2${TAB}k__B
+c${TAB}gut${TAB}${TAB}${TAB}${TAB}[NA;\"\";\\NA]${TAB}${TAB}1999-12-31${TAB}7${TAB}" "$MOXI" export "$T/typed.moxi" --samples --types
+has "typed: info" "2 missing, 1 of them with a reason" "$T/typed.info"
+"$MOXI" export "$T/typed.moxi" --samples --types --sep comma -o "$T/typed.csv"
+create typed2 --samples "$T/typed.csv"
+if cmp -s "$T/typed.moxi" "$T/typed2.moxi"; then good; else bad "typed: the round trip changed the file"; fi
+same "typed: for QIIME 2" "#q2:types${TAB}categorical${TAB}numeric${TAB}categorical${TAB}categorical${TAB}categorical${TAB}${TAB}numeric${TAB}categorical" \
+    sh -c '"$1" export "$2" -s --types=q2 2> /dev/null | sed -n 2p' sh "$MOXI" "$T/typed.moxi"
+create typed_row --samples typed_row.csv --type age=uint8
+same "a row of types, and an option that wins" "#moxi:types${TAB}enum(oral;gut;skin)${TAB}uint8${TAB}reason(age;enum(not_collected))" \
+    sh -c '"$1" export "$2" -s --types | sed -n 2p' sh "$MOXI" "$T/typed_row.moxi"
+has "text is not turned into an enum" "site                   string" <("$MOXI" create -s typed.csv -o - | cat > "$T/x.moxi"; "$MOXI" info "$T/x.moxi")
+
+# ---- matrices of every kind ---------------------------------------------------------
+
+create big big.tsv --store float64
+printf 'id\ts1\nf1\t18446744073709551615\nf2\t9007199254740993\n' > "$T/big.tsv"
+create exact "$T/big.tsv"
+same "integers keep all digits" "$(sed "s/^id/feature/" "$T/big.tsv")" "$MOXI" export "$T/exact.moxi"
+create distance -m d:sample,sample=distance.csv --keep-nan
+has "distance" "3 x 3 (sample x sample), float64, symmetric, dense" "$T/distance.info"
+same "distance: NaN and missing" "sample,a,b,c
+a,0,0.5,NA
+b,0.5,0,NaN
+c,NA,NaN,0" "$MOXI" export "$T/distance.moxi" --sep comma
+create full -m d:sample,sample=distance.csv --store d=full,sparse,float32
+has "full" "float32, sparse with 6 cells stored" "$T/full.info"
+create lopsided -m d:sample,sample=lopsided.csv
+has "not symmetric" "3 x 3 (sample x sample), float64, dense" "$T/lopsided.info"
+create member --axis term:other -m go:gene,term=member.tsv --store bool,sparse
+has "member" "3 x 2 (gene x term), bool, sparse with 3 cells stored" "$T/member.info"
+has "member: the role" "term                   2 entries" "$T/member.info"
+create chunks biom.tsv --chunk-cells 3 --compression none
+has "no compression" "storage                not compressed" "$T/chunks.info"
+create level biom.tsv --compression zstd:19
+create axes --axis patient:sample=typed.csv -m "x:patient,sample=lopsided.csv" --axis empty:other
+has "axes: another name for the samples" "patient                3 samples" "$T/axes.info"
+has "axes: an axis without entries" "empty                  0 entries" "$T/axes.info"
+
+# ---- metadata of a matrix, history, hierarchies --------------------------------------
+
+printf 'id,depth\ns3,9\ns1,7\n' > "$T/rows.csv"
+printf 'id,drift\nOTU_2,0.5\n' > "$T/cols.csv"
+create sides biom.tsv --matrix-rows "$T/rows.csv" --matrix-cols matrix="$T/cols.csv" --history history.csv \
+    --type col-field/matrix/drift=float32 --attr row-field/matrix/depth/unit=reads --attr history-field/tool/lab:x=y
+same "rows of a matrix" "sample-id${TAB}depth
+s1${TAB}7
+s2${TAB}
+s3${TAB}9" "$MOXI" export "$T/sides.moxi" --matrix-rows matrix
+same "columns of a matrix" "#moxi:types${TAB}float32" sh -c '"$1" export "$2" --matrix-cols matrix --types | sed -n 2p' sh "$MOXI" "$T/sides.moxi"
+same "history" "step,time,tool,action
+1,2020-01-01T00:00:00Z,dada2,denoise
+2,,moxi,create" "$MOXI" export "$T/sides.moxi" --history --sep comma
+has "history: info" "history (2 steps)" "$T/sides.info"
+create hierarchy "$T/plain.tsv" -f features.csv -s typed.csv --taxonomy Phylum --hierarchy "feature:tax=Phylum,Genus(Genus_prob)" \
+    --hierarchy sample:place=site --attr hierarchy/feature/tax/source=SILVA --attr hierarchy/feature/taxonomy/version=1
+has "hierarchy" "tax                    over feature: Phylum, Genus (Genus_prob)" "$T/hierarchy.info"
+has "hierarchy of samples" "place                  over sample: site" "$T/hierarchy.info"
+
+# ---- labels of internal nodes ---------------------------------------------------------
+
+# inner LABEL TREE EXPECTED [ARGS]: the internal nodes as label|support, and the
+# tree must come back the same from Newick text.
+inner() {
+    local label=$1 want=$3 name=inner
+    printf '%s\n' "$2" > "$T/in.nwk"
+    shift 3
+    rm -f "$T/again.moxi"
+    create $name "$T/four.tsv" -t "$T/in.nwk" "$@"
+    same "inner: $label" "$want" sh -c \
+        '"$1" export "$2" -t feature --nodes --sep "|" | awk -F "|" "BEGIN { l = s = 0 } NR == 1 { for (i = 1; i <= NF; i++) { if (\$i == \"label\") l = i; if (\$i == \"support\") s = i } next } NR > 2 && \$3 == \"\" { printf \"%s%s;%s\", sep, l ? \$l : \"\", s ? \$s : \"\"; sep = \" \" } END { print \"\" }"' \
+        sh "$MOXI" "$T/$name.moxi"
+    "$MOXI" export "$T/$name.moxi" -t feature -o "$T/out.nwk"
+    create again "$T/four.tsv" -t "$T/out.nwk"
+    if cmp -s "$T/$name.moxi" "$T/again.moxi"; then good; else bad "inner: $label: changed by the round trip: $(cat "$T/out.nwk")"; fi
+}
+inner "FastTree" "((a:0.1,b:0.2)0.987:0.05,(c:0.1,d:0.3)1.000:0.02);" ";0.987 ;1 ;"
+inner "bootstrap and a name" "((a,b)95,(c,d)Clade_A)Root;" ";95 Clade_A; Root;"
+inner "SILVA" "((a:0.1,b:0.2)57387:0.05,(c:0.1,d:0.3)2375:0.02)3;" "57387; 2375; 3;"
+inner "one number out of range" "((a,b)95,(c,d)57387);" "95; 57387; ;"
+inner "numbers as support" "((a,b)950,(c,d)'1000')x;" ";950 ;1000 x;" --node-labels support
+inner "numbers as names" "((a,b)95,(c,d)'99');" "95; 99; ;" --node-labels name
+inner "a number in quotes is a name" "((a,b)'95',(c,d)96);" "95; ;96 ;"
+inner "negative, NaN and inf" "((a,b)nan,(c,d)inf)-;" "nan; inf; -;"
+inner "GTDB" "((a:0.1,b:0.2)'94.0:g__Azomonas':0.05,(c,d)'100.0:p__X; c__Y:z':0.2)'200:n':1;" "g__Azomonas;94 p__X; c__Y:z;100 200:n;"
+inner "IQ-TREE" "((a:0.1,b:0.2)85.2/97:0.05,(c:0.1,d:0.3)100/0.98/99:0.02,(e/f));" "85.2/97;97 100/0.98/99;99 ;" --prune-trees
+inner "RAxML" "((a:0.1[1],b:0.2):0.05[95],(c:0.1,d:0.3):0.02[100])[7];" ";95 ;100 ;"
+inner "NHX" "((a:0.1[&&NHX:S=x:B=3],b:0.2):0.05[&&NHX:S=human:D=N:B=100],(c,d)n[&&NHX:B=7]);" ";100 n;7 ;"
+inner "FigTree and MrBayes" "((a[&bootstrap=2]:1,b:2)[&height_range={1,2},bootstrap=75.0,!color=#fff]:0.5,(c,d):1[&prob=1.0e+00,prob_stddev=0])[&posterior=\"0.98\"];" \
+    ";75 ;1 ;0.98"
+inner "BEAST, [&support]" "((a,b)[&rate=1,support=-5]:0.5,(c,d)x[&posterior=0.5,support=99]);" ";-5 x;99 ;"
+inner "Rich Newick" "((a:1:2:3,b::5):0.5:95,(c,d)n:1::0.7,(e::1:2));" ";95 n; ;" --prune-trees
+inner "a label that says the same" "((a,b)95:1[&bootstrap=95],(c,d)96:1[95]);" ";95 96;95 ;"
+inner "other comments" "[tree] ((a[x],b)[no support]95[9]:1[label],(c,d)[95]:1);" ";95 ; ;"
+printf '((a,b)57387:1,(c,d)95:1);\n' > "$T/mixed.nwk"
+"$MOXI" create "$T/four.tsv" -t "$T/mixed.nwk" -o "$T/x.moxi" 2> "$T/err"
+has "a mix of numbers gives a note" "taken for names, since 57387 is not from 0 to 100" "$T/err"
+printf '((a,b)57387:1,(c,d)2375:1);\n' > "$T/ids.nwk"
+"$MOXI" create "$T/four.tsv" -t "$T/ids.nwk" -o "$T/x.moxi" 2> "$T/err"
+if [ -s "$T/err" ]; then bad "identifiers alone need no note"; else good; fi
+create rooted "$T/four.tsv" -t "$T/ids.nwk" -t feature:two="$T/ids.nwk" --unrooted=feature:two
+has "rooted by its shape" "phylogeny              over feature, rooted" "$T/rooted.info"
+has "unrooted by option" "two                    over feature, unrooted" "$T/rooted.info"
+create rooted2 "$T/four.tsv" -t "$T/ids.nwk" --unrooted --rooted=feature
+has "the last option wins" "phylogeny              over feature, rooted" "$T/rooted2.info"
+printf 'node,parent,length\na,y,1\nb,y,2\ny,z,\nc,z,3\nz,,\n' > "$T/nodes.csv"
+create nodes "$T/four.tsv" -t "$T/nodes.csv"
+same "a table of nodes" "(c:3,(a:1,b:2));" "$MOXI" export "$T/nodes.moxi" -t feature
+
+# ---- attributes of everything -----------------------------------------------------------
+
+create owners biom.tsv --samples typed.csv --tree tree.nwk --attr matrix/matrix/value_type=count --attr matrix/matrix/run_date=2020-01-01 \
+    --attr matrix/matrix/depth=1000 --attr axis/feature/feature_type=otu --attr field/sample/age/unit=years \
+    --attr tree/feature/phylogeny/method=fasttree --attr hierarchy/feature/taxonomy/source=SILVA --attr 'lab:n(uint16)=7' \
+    --attr 'lab:days[](date)=2020-01-01' --attr 'lab:days[](date)=2020-01-02' --attr 'lab:tags(list(string))=a;b' --attr lab:url=http://x/y=z \
+    --default matrix
+same "attributes" "owner${TAB}key${TAB}type${TAB}value
+${TAB}default${TAB}string${TAB}matrix
+${TAB}lab:days${TAB}date[]${TAB}[2020-01-01;2020-01-02]
+${TAB}lab:n${TAB}uint16${TAB}7
+${TAB}lab:tags${TAB}list(string)${TAB}[a;b]
+${TAB}lab:url${TAB}string${TAB}http://x/y=z
+axis/feature${TAB}feature_type${TAB}string${TAB}otu
+field/sample/age${TAB}unit${TAB}string${TAB}years
+matrix/matrix${TAB}depth${TAB}uint16${TAB}1000
+matrix/matrix${TAB}run_date${TAB}date${TAB}2020-01-01
+matrix/matrix${TAB}value_type${TAB}string${TAB}count
+tree/feature/phylogeny${TAB}method${TAB}string${TAB}fasttree
+hierarchy/feature/taxonomy${TAB}source${TAB}string${TAB}SILVA" "$MOXI" export "$T/owners.moxi" --attributes
+create attr_table biom.tsv -s typed.csv --attributes attributes.csv --title U --derived-from "$T/owners.moxi"
+for x in "title                  U" "data_owner             A; B" "run_date             2020-01-01" "lab:limits       0; 120" \
+    "derived_from           $("$MOXI" info "$T/owners.moxi" | sed -n 's/^  sha256 *//p')"; do
+    has "a table of attributes" "$x" "$T/attr_table.info"
+done
+
+# ---- a whole dataset as text --------------------------------------------------------------
+
+# The folder holds one of everything. It must come back as it is, but for the
+# hash of the file.
+hashless() { sed 's/sha256=[0-9a-f]*/sha256=/' "$1"; }
+if "$MOXI" create --from everything --reencode -o "$T/all.moxi" 2> "$T/err" && "$MOXI" validate "$T/all.moxi" > /dev/null &&
+    "$MOXI" export "$T/all.moxi" --all "$T/all" 2>> "$T/err"; then
+    hashless everything/manifest.tsv > "$T/want"
+    hashless "$T/all/manifest.tsv" > "$T/got"
+    cp "$T/all/manifest.tsv" "$T/manifest.tsv"
+    cp everything/manifest.tsv "$T/all/manifest.tsv"
+    if cmp -s "$T/want" "$T/got" && diff -r everything "$T/all" > "$T/diff"; then good; else bad "everything: $(head -5 "$T/diff")"; fi
+    cp "$T/manifest.tsv" "$T/all/manifest.tsv"
+else
+    bad "everything: $(cat "$T/err")"
+fi
+# Without --reencode it is a new file, made from the old one.
+"$MOXI" create --from "$T/all" -o "$T/new.moxi" --file-written 2026-01-02T03:04:05Z --title New
+"$MOXI" info "$T/new.moxi" > "$T/new.info"
+has "derived from" "derived_from           $("$MOXI" info "$T/all.moxi" | sed -n 's/^  sha256 *//p')" "$T/new.info"
+has "a new writer" "file_writer            moxi-cli" "$T/new.info"
+has "an option wins over the folder" "title                  New" "$T/new.info"
+if grep -q file_author "$T/new.info"; then bad "file_author was carried over"; else good; fi
+
+# Every file made so far, and the studies: the dump is the same but for the hash.
+roundtrip() {
+    local f=$1 n=$2
+    rm -rf "$T/folder"
+    if "$MOXI" export "$f" --all "$T/folder" 2> "$T/err" && "$MOXI" create --from "$T/folder" --reencode -o "$T/back.moxi" 2>> "$T/err"; then
+        "$MOXI" dump "$f" | grep -v '^  "sha256": ' > "$T/one.json"
+        "$MOXI" dump "$T/back.moxi" | grep -v '^  "sha256": ' > "$T/two.json"
+        if cmp -s "$T/one.json" "$T/two.json"; then good; else bad "round trip: $n: $(diff "$T/one.json" "$T/two.json" | head -4 | cut -c 1-200)"; fi
+    else
+        bad "round trip: $n: $(cat "$T/err")"
+    fi
+}
+for f in "$T"/*.moxi; do
+    case "$f" in */back.moxi) continue ;; esac
+    roundtrip "$f" "$(basename "$f")"
+done
+for f in "$HERE"/../../../testdata/moxi/*.moxi; do roundtrip "$f" "$(basename "$f")"; done
+
 # ---- refusals --------------------------------------------------------------------
 
 refuses 1 "bad_number.tsv:3: 'abc' is not a number (column 's2')" create $N bad_number.tsv
 refuses 1 "bad_hex.tsv:2: '0x10' is not a number" create $N bad_hex.tsv
 refuses 1 "bad_range.tsv:2: 1e999 is too large" create $N bad_range.tsv
-refuses 1 "bad_big.tsv:2: 9007199254740993 is too large an integer" create $N bad_big.tsv
+refuses 1 "bad_big.tsv:2: 123456789012345678901234 is too large an integer" create $N bad_big.tsv
 refuses 1 "bad_short.tsv:2: the row has 2 cells, but the header has 3" create $N bad_short.tsv
 refuses 1 "bad_long.tsv:3: the row has 4 cells, but the header has 3" create $N bad_long.tsv
 refuses 1 "bad_dup_row.tsv:4: the identifier 'f1' occurs twice" create $N bad_dup_row.tsv
@@ -262,7 +449,7 @@ refuses 1 "bad_after_quote.csv:2: text follows a quoted cell" create $N -s bad_a
 refuses 1 "bad_lineage_list.tsv:2: the lineage is a Python list" create $N bad_lineage_list.tsv
 refuses 1 "bad_lineage_conflict.tsv:2: 'OTU_1' has another lineage" create $N biom.tsv -f bad_lineage_conflict.tsv
 refuses 1 "bad_type.tsv:3: 'x' is not a number" create $N -s bad_type.tsv
-refuses 1 "bad_type_name.tsv:2: 'float' is not a column type" create $N -s bad_type_name.tsv
+refuses 1 "bad_type_name.tsv:2: 'float' is not a column type of QIIME 2" create $N -s bad_type_name.tsv
 refuses 1 "bad_empty.tsv: the file has no header line" create $N bad_empty.tsv
 refuses 1 "biom1.json: this is JSON" create $N biom1.json
 printf '\211HDF\r\n\032\n rest' > "$T/x.biom"
@@ -294,7 +481,7 @@ refuses 1 "is missing before '('" create $N biom.tsv -t bad_no_comma.nwk
 refuses 1 "a tip has no name" create $N biom.tsv -t bad_tip.nwk
 refuses 1 "the file must hold one tree" create $N biom.tsv -t bad_two_trees.nwk
 refuses 1 "the tip 'OTU_1' occurs twice" create $N biom.tsv -t bad_twice.nwk
-refuses 1 "two branch lengths" create $N biom.tsv -t bad_two_lengths.nwk
+refuses 1 "more than a length, a bootstrap value and a probability" create $N biom.tsv -t bad_two_lengths.nwk
 refuses 1 "no tip of the tree is on the axis 'feature'" create $N biom.tsv -t bad_none.nwk
 refuses 1 "NEXUS" create $N biom.tsv -t bad_nexus.nwk
 refuses 1 "must begin with '('" create $N biom.tsv -t bad_no_parens.nwk
@@ -313,7 +500,7 @@ refuses 2 "several feature axes" create $N -m a=biom.tsv -m b=its.tsv -t tree.nw
 refuses 2 "there is no axis 'c'" create $N -m a=biom.tsv -m b=its.tsv -t c=tree.nwk
 refuses 2 "two trees over 'feature' are called 'phylogeny'" create $N biom.tsv -t tree.nwk -t tree_poly.nwk
 refuses 2 "there is no matrix 'c'" create $N biom.tsv --default c
-refuses 2 "no text attribute 'depth'" create $N biom.tsv --attr depth=1
+refuses 2 "no attribute 'depth' for the file" create $N biom.tsv --attr depth=1
 refuses 2 "is not a key" create $N biom.tsv --attr Lab:x=1
 refuses 2 "is not a key" create $N biom.tsv --attr lab:=1
 refuses 2 "is given twice" create $N biom.tsv --title a --title b
@@ -322,6 +509,101 @@ refuses 2 "is not a time" create $N biom.tsv --file-written yesterday
 refuses 2 "is not a separator" create $N biom.tsv --sep ab
 refuses 2 "there is no command 'foo'" foo
 refuses 2 "there is no command 'foo'" help foo
+
+# types, stores, attributes and other options
+refuses 1 "typed.csv:2: 'gut' is not one of the 1 levels" create $N -s typed.csv --type 'site=enum(oral)'
+refuses 1 "typed.csv:2: 300 does not fit the type uint8" create $N -s typed.csv --type n=uint8
+refuses 1 "'gut' is not an integer" create $N -s typed.csv --type site=int8
+refuses 1 "'gut' is neither true nor false" create $N -s typed.csv --type site=bool
+refuses 1 "'gut' is not a date" create $N -s typed.csv --type site=date
+refuses 1 "'gut' is not on the axis 'sample'" create $N -s typed.csv --type 'site=ref(sample)'
+refuses 1 "names an axis that does not exist" create $N -s typed.csv --type 'site=ref(x)'
+refuses 1 "'[a' is never closed" create $N -s "$(printf 'id,l\nx,[a\n' > "$T/l.csv"; echo "$T/l.csv")" --type 'l=list(string)'
+refuses 1 "text follows the list" create $N -s "$(printf 'id,l\nx,[a]b\n' > "$T/l.csv"; echo "$T/l.csv")" --type 'l=list(string)'
+refuses 1 "gives reasons for the column 'x', which does not exist" create $N -s typed.csv --type 'why=reason(x)'
+refuses 1 "there is a reason for a missing value, 'gut', but the value is '34'" create $N -s typed.csv --type 'site=reason(age)'
+refuses 2 "'foo' is not a type" create $N -s typed.csv --type site=foo
+refuses 2 "needs its levels" create $N -s typed.csv --type site=ordered
+refuses 2 "the level 'a' is given twice" create $N -s typed.csv --type 'site=enum(a;a)'
+refuses 2 "never closed" create $N -s typed.csv --type 'site=list(string'
+refuses 2 "no table has the column 'nope'" create $N -s typed.csv --type nope=string
+refuses 2 "COLUMN=TYPE is needed" create $N -s typed.csv --type site
+refuses 1 "'TRUE' is not a number (column 'T1'); for a matrix of true and false use --store m=bool" create $N -m m:gene,term=member.tsv
+refuses 1 "lopsided.csv: the matrix is not symmetric" create $N -m d:sample,sample=lopsided.csv --store symmetric
+refuses 1 "needs the same identifiers" create $N biom.tsv --store symmetric
+refuses 1 "does not fit the type uint8" create $N biom.tsv --store uint8
+refuses 1 "cannot be kept exactly" create $N big.tsv
+refuses 2 "'odd' is not one of dense" create $N biom.tsv --store odd
+refuses 2 "there is no matrix 'x'" create $N biom.tsv --store x=dense
+refuses 2 "is not a compression" create $N biom.tsv --compression gzip
+refuses 2 "is not a compression" create $N biom.tsv --compression zstd:99
+refuses 2 "needs a number of cells" create $N biom.tsv --chunk-cells 0
+refuses 2 "is not a role" create $N biom.tsv --axis x:y
+refuses 2 "two axes are called" create $N biom.tsv --axis x --axis x
+refuses 2 "needs auto, name or support" create $N biom.tsv --node-labels x
+refuses 2 "there is no tree" create $N biom.tsv --rooted
+refuses 2 "there is no tree 'x'" create $N biom.tsv -t tree.nwk --rooted=x
+refuses 1 "is not a row of the matrix 'matrix'" create $N -m matrix=biom.tsv -m its.tsv=its.tsv \
+    --matrix-rows matrix="$(printf 'id,x\ns1,1\ns4,1\n' > "$T/s4.csv"; echo "$T/s4.csv")"
+refuses 1 "'zz' is not on the axis 'sample'" create $N biom.tsv --matrix-rows "$(printf 'id,x\nzz,1\n' > "$T/zz.csv"; echo "$T/zz.csv")"
+refuses 1 "must number the steps" create $N biom.tsv --history "$(printf 'tool,version\nx,1\n' > "$T/h.csv"; echo "$T/h.csv")"
+refuses 1 "names the column 'x', which the metadata of 'feature' lacks" create $N biom.tsv --hierarchy h=x
+refuses 2 "two hierarchies over 'sample' are called 'h'" create $N -s typed.csv -m x=biom.tsv --hierarchy sample:h=site --hierarchy sample:h=site
+refuses 1 "cannot be an empty text" create $N -s "$(printf 'id,l\nx,""\ny,b\n' > "$T/l.csv"; echo "$T/l.csv")" -m x=biom.tsv --hierarchy sample:h=l
+refuses 2 "there is no field 'x'" create $N biom.tsv --attr field/sample/x/unit=1
+refuses 2 "there is no axis 'x'" create $N biom.tsv --attr axis/x/lab:a=1
+refuses 2 "is not an owner" create $N biom.tsv --attr foo/x/lab:a=1
+refuses 2 "must be one number" create $N biom.tsv --attr 'matrix/matrix/depth(string)=1'
+refuses 2 "'x' is not a number" create $N biom.tsv --attr matrix/matrix/depth=x
+refuses 2 "the hash of a file is computed" create $N biom.tsv --attr sha256=x
+refuses 2 "lists the SHA-256 of files" create $N biom.tsv --attr derived_from=x
+refuses 2 "the identifier is empty" create $N biom.tsv --identifier ""
+refuses 1 "has the columns owner, key, type and value" create $N biom.tsv --attributes biom.tsv
+refuses 1 "is not a branch length; a label such as 95:name must stand in single quotes" create $N "$T/four.tsv" \
+    -t "$(echo '((a,b)0.98:g__X:0.3,(c,d));' > "$T/bad.nwk"; echo "$T/bad.nwk")"
+refuses 1 "the parent 'q' is not in the table" create $N "$T/four.tsv" -t "$(printf 'node,parent\na,q\n' > "$T/bad.csv"; echo "$T/bad.csv")"
+refuses 1 "has no column 'colour'" create $N "$T/four.tsv" -t "$(printf 'node,colour\na,q\n' > "$T/bad.csv"; echo "$T/bad.csv")"
+refuses 1 "children come first" create $N "$T/four.tsv" \
+    -t "$(printf 'node,parent,tip\nr,x,\nx,r,\ny,,\na,x,a\nb,r,b\nc,y,c\n' > "$T/bad.csv"; echo "$T/bad.csv")"
+
+# folders
+refuses 2 "does not go with --samples" create $N --from everything -s typed.csv
+refuses 2 "--reencode goes with --from" create $N biom.tsv --reencode
+refuses 1 "manifest.tsv: cannot open" create $N --from ..
+refuses 1 "the folder is not empty" export "$T/biom.moxi" --all "$T/folder"
+refuses 1 "a file has this name" export "$T/biom.moxi" --all "$T/biom.moxi"
+refuses 2 "takes neither --output nor --sep" export "$T/biom.moxi" --all "$T/f" -o x
+# spoil TEXT SED-SCRIPT [FILE]: a change to the folder that must be refused.
+spoil() {
+    rm -rf "$T/spoilt"
+    cp -r everything "$T/spoilt"
+    sed "$2" "everything/${3:-manifest.tsv}" > "$T/spoilt/${3:-manifest.tsv}"
+    refuses 1 "$1" create $N --from "$T/spoilt"
+}
+spoil "this is not a manifest" 1d
+spoil "version=2 of the text form is not known" 's/version=1/version=2/'
+spoil "manifest.tsv:3: the row 'axis' needs role=..." '3s/role=sample//'
+spoil "the first axis, and no other" '4s/role=feature/role=sample/'
+spoil "two axes are called 'sample'" '4s/name=asv/name=sample/'
+spoil "'colour' is not one of axis" '4s/^axis/colour/'
+spoil "has no key 'colour'" '4s/$/\tcolour=red/'
+spoil "is not of the form key=value" '4s/$/\tred/'
+spoil "there is no axis 'x'" 's/rows=nothing/rows=x/'
+spoil "is not the name of a file in the folder" 's/file=history.tsv/file=..\/history.tsv/'
+spoil "is not the name of a file in the folder" 's/file=history.tsv/file=\/etc\/passwd/'
+spoil "does not add up to the 3 rows" 's/chunk_rows=1;2/chunk_rows=1;1/'
+spoil "chunk_rows= must be numbers" 's/chunk_rows=1;2/chunk_rows=x/'
+spoil "layout= must be dense or sparse" 's/layout=dense/layout=x/'
+spoil "symmetric= must be yes or no" 's/symmetric=no/symmetric=x/'
+spoil "a matrix cannot have type=string" 's/type=bool/type=string/'
+spoil "does not fit the type uint8" 's/type=uint64/type=uint8/'
+spoil "a confidence= must follow" 's/level=Kingdom//'
+spoil "a second row 'history'" '$s/attributes/history/'
+spoil "sha256= must be 64 digits" 's/sha256=0/sha256=x/'
+spoil "'s9' is not on the axis 'sample'" 's/^s4/s9/' matrix_counts.tsv
+spoil "is not one of the 5 levels" 's/	gut	/	elbow	/' axis_sample.tsv
+spoil "every new file has its own" 's/title/file_writer/' attributes.tsv
+spoil "is given twice" 's/title/default/' attributes.tsv
 
 refuses 1 "2 matrices and no default" export "$T/shared.moxi"
 refuses 1 "there is no matrix 'x'" export "$T/biom.moxi" -m x
@@ -347,8 +629,8 @@ if [ $? -eq 1 ] && grep -q "biom.moxi: valid" "$T/out"; then good; else bad "val
 "$MOXI" info --json "$T/biom.moxi" > "$T/a.json"
 "$MOXI" dump "$T/biom.moxi" > "$T/b.json"
 if cmp -s "$T/a.json" "$T/b.json"; then good; else bad "info --json"; fi
-for c in "" create export info validate dump; do
-    if "$MOXI" help $c | grep -q '^usage: moxi'; then good; else bad "help $c"; fi
+for c in "" create export info validate dump types; do
+    if "$MOXI" help $c | grep -Eq '^(usage: moxi|Types of columns)'; then good; else bad "help $c"; fi
 done
 if "$MOXI" --version | grep -q '^moxi [0-9]'; then good; else bad "--version"; fi
 

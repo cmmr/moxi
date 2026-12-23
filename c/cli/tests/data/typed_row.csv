@@ -1,0 +1,5 @@
+id,site,age,why
+#moxi:types,enum(oral;gut;skin),float32,reason(age)
+a,gut,34,
+b,skin,,not_collected
+c,gut,,

@@ -1,0 +1,21 @@
+moxi-text	version=1
+original	sha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef	file=original.tsv
+axis	name=sample	role=sample	file=axis_sample.tsv
+axis	name=asv	role=feature	file=axis_asv.tsv
+axis	name=GO terms/BP	role=other	file=axis_GO_terms_BP.tsv
+axis	name=nothing	role=other	file=axis_nothing.tsv
+matrix	name=counts	rows=sample	cols=asv	type=uint64	layout=sparse	symmetric=no	row_map=uint64	chunk_rows=1;2	file=matrix_counts.tsv	row_fields=rows_counts.tsv	col_fields=cols_counts.tsv
+matrix	name=membership	rows=asv	cols=GO terms/BP	type=bool	layout=sparse	symmetric=no	file=matrix_membership.tsv
+matrix	name=all true	rows=asv	cols=GO terms/BP	type=bool	layout=sparse	symmetric=no	true_values=stored	file=matrix_all_true.tsv
+matrix	name=distance	rows=sample	cols=sample	type=float32	layout=sparse	symmetric=yes	row_map=uint32	col_map=uint32	file=matrix_distance.tsv
+matrix	name=Distance	rows=sample	cols=sample	type=float64	layout=dense	symmetric=no	file=matrix_Distance-2.tsv
+matrix	name=empty	rows=nothing	cols=asv	type=int8	layout=dense	symmetric=no	file=matrix_empty.tsv
+matrix	name=narrow	rows=sample	cols=nothing	type=int16	layout=dense	symmetric=no	file=matrix_narrow.tsv
+tree	axis=asv	name=phylogeny	rooted=yes	file=tree_asv_phylogeny.nwk
+tree	axis=asv	name=every kind of node	rooted=no	file=tree_asv_every_kind_of_node.tsv
+tree	axis=asv	name=no nodes	rooted=yes	file=tree_asv_no_nodes.tsv
+tree	axis=sample	name=phylogeny	rooted=no	file=tree_sample_phylogeny.nwk
+hierarchy	axis=asv	name=taxonomy	level=Kingdom	confidence=Kingdom conf.	level=Genus
+hierarchy	axis=sample	name=place	level=site
+history	file=history.tsv
+attributes	file=attributes.tsv
