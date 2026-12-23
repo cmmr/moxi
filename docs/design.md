@@ -2,8 +2,9 @@
 
 Status: **draft**. Items marked *Requirement* come from the project owner.
 Items marked *Accepted* were proposed and then accepted by the owner on
-2026-12-22. Section 12 lists additions that are *Proposed* and not yet
-accepted. Section 13 lists what is still undecided.
+2026-12-22. Section 12 holds a second round of accepted additions; where it
+differs from an earlier section, section 12 wins. Section 13 lists what is
+still undecided.
 
 ## 1. Goals
 
@@ -48,7 +49,8 @@ floating point. The writer chooses sparse or dense storage.
 
 *Accepted.*
 
-- Each matrix references the sample axis and one feature axis.
+- Each matrix references two axes. The usual case is the sample axis and one
+  feature axis; section 12.1 allows any pair.
 - Each matrix may carry an index map into the sample axis, so a matrix can
   cover a subset of samples. A sample missing from an assay is not a row of
   zeros.
@@ -149,7 +151,7 @@ Species, Strain]`. The members are called levels.
   nothing needs, and would need more validation.
 - Many-to-many schemes (GO terms, KEGG pathways) do not fit a column
   hierarchy. They are a sparse membership matrix between a feature axis and a
-  term axis, left for a later version.
+  term axis (section 12.1), or a list column.
 
 ## 7. File layout
 
@@ -210,12 +212,12 @@ a second, independent reader to show that the specification is complete.
   conda-forge and bioconda, and taken on PyPI, crates.io and npm. `moxifile`,
   `pymoxi`, `libmoxi` and `moxio` are free on PyPI, crates.io, npm and CRAN.
 
-## 12. Candidate additions
+## 12. Additions from the gap review
 
-*Proposed.* These come from comparing the accepted design against BIOM,
+*Accepted.* These come from comparing the first design against BIOM,
 phyloseq, rbiom, TreeSummarizedExperiment, MultiAssayExperiment, AnnData and
 MuData, QIIME 2 artifacts, and the metabolomics and proteomics structures
-(mzTab-M, QFeatures). None is accepted yet.
+(mzTab-M, QFeatures). All fourteen are in scope for version 1.
 
 ### 12.1 Structure
 
@@ -282,6 +284,9 @@ MuData, QIIME 2 artifacts, and the metabolomics and proteomics structures
 
 ## 13. Open questions
 
-1. Accept or change each item in section 12.
-2. How a missing value is represented in key-value metadata.
-3. Library names for Python and Rust.
+1. How a missing value is represented in key-value metadata.
+2. Library names for Python and Rust.
+3. The fixed vocabularies for `value_type`, `transform`, sample role and
+   missing-value reasons.
+4. The block size rule for chunking by sample.
+5. The layout of the lossless text form.
