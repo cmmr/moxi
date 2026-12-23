@@ -212,9 +212,10 @@ static void build(membuf *m, int codec, uint64_t chunk_entries)
     CHECK(moxi_set_uuid(w, "0123ABCD-0000-4000-8000-000000000000") == MOXI_E_ARG); /* upper case */
     CHECK_OK(moxi_set_uuid(w, "0123abcd-0000-4000-8000-000000000000"));
     CHECK(moxi_set_uuid(w, "0123abcd-0000-4000-8000-000000000001") == MOXI_E_ARG); /* set twice */
-    CHECK_OK(moxi_set_created(w, -86400000000LL)); /* a day before 1970 */
-    CHECK_OK(moxi_set_modified(w, 1000000));
-    CHECK(moxi_set_modified(w, 2000000) == MOXI_E_ARG); /* set twice */
+    CHECK_OK(moxi_set_file_written(w, -86400000000LL)); /* a day before 1970 */
+    CHECK(moxi_set_file_written(w, 2000000) == MOXI_E_ARG); /* set twice */
+    CHECK(moxi_set_file_writer(w, "") == MOXI_E_ARG);
+    CHECK_OK(moxi_set_file_writer(w, "test_moxi 1.0"));
     {
         const char *const tools[2] = {"moxi-test", "moxi-test"};
         CHECK_OK(moxi_add_strings(w, tools, NULL, 2, &a));
@@ -361,16 +362,17 @@ static void verify(const membuf *m)
     moxi_attrs_of(f, MOXI_OWNER_FILE, 0, &first, &count);
     CHECK(first == 0 && count == 5);
     CHECK_OK(moxi_get_attr(f, 0, &at));
-    CHECK(str_is(at.key, "created") && (at.flags & MOXI_ATTR_SCALAR) != 0);
+    CHECK(str_is(at.key, "default") && (at.flags & MOXI_ATTR_SCALAR) != 0);
+    CHECK_OK(moxi_get_attr(f, 1, &at));
+    CHECK(str_is(at.key, "file_writer"));
+    CHECK_OK(moxi_read_array(f, at.array, &a));
+    CHECK_OK(moxi_array_string(&a, 0, &s));
+    CHECK(str_is(s, "test_moxi 1.0"));
+    moxi_free_array(f, &a);
+    CHECK_OK(moxi_get_attr(f, 2, &at));
+    CHECK(str_is(at.key, "file_written"));
     CHECK_OK(moxi_read_array(f, at.array, &a));
     CHECK(a.logical == MOXI_L_DATETIME && ((const int64_t *)a.data)[0] == -86400000000LL);
-    moxi_free_array(f, &a);
-    CHECK_OK(moxi_get_attr(f, 1, &at));
-    CHECK(str_is(at.key, "default"));
-    CHECK_OK(moxi_get_attr(f, 2, &at));
-    CHECK(str_is(at.key, "modified"));
-    CHECK_OK(moxi_read_array(f, at.array, &a));
-    CHECK(a.logical == MOXI_L_DATETIME && ((const int64_t *)a.data)[0] == 1000000);
     moxi_free_array(f, &a);
     CHECK_OK(moxi_get_attr(f, 3, &at));
     CHECK(str_is(at.key, "title"));
@@ -683,12 +685,21 @@ static void read_identity(const membuf *m, char uuid[37], int64_t *created)
         uuid[36] = '\0';
     }
     moxi_free_array(f, &a);
-    *created = read_time(f, "created");
-    CHECK(read_time(f, "modified") == *created); /* a new dataset */
+    *created = read_time(f, "file_written");
+    {
+        moxi_attr wa;
+        moxi_array arr;
+        moxi_str prog;
+        CHECK_OK(moxi_get_attr(f, moxi_find_attr(f, MOXI_OWNER_FILE, 0, "file_writer", 11), &wa));
+        CHECK_OK(moxi_read_array(f, wa.array, &arr));
+        CHECK_OK(moxi_array_string(&arr, 0, &prog));
+        CHECK(str_is(prog, "moxi-c " MOXI_LIBRARY_VERSION));
+        moxi_free_array(f, &arr);
+    }
     moxi_close(f);
 }
 
-/* A file made from another keeps its `created` and names its parent. */
+/* A file made from another names its parent and gets its own identity. */
 static void test_derive(const membuf *parent_bytes)
 {
     membuf m;
@@ -704,16 +715,15 @@ static void test_derive(const membuf *parent_bytes)
     w = open_writer(&m, -1, 0);
     CHECK_OK(moxi_add_strings(w, one, NULL, 1, &ids));
     CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
-    CHECK_OK(moxi_derive_from(w, parent));
-    CHECK(moxi_derive_from(w, parent) == MOXI_E_ARG); /* twice */
+    CHECK_OK(moxi_derive_from(w, &parent, 1));
+    CHECK(moxi_derive_from(w, &parent, 1) == MOXI_E_ARG); /* twice */
     CHECK_OK(moxi_writer_finish(w));
     moxi_writer_close(w);
     moxi_close(parent);
     CHECK_OK(moxi_open_memory(m.p, m.n, NULL, &f));
     if (f != NULL) {
         CHECK_OK(moxi_validate(f));
-        CHECK(read_time(f, "created") == -86400000000LL);
-        CHECK(read_time(f, "modified") > 1700000000000000LL);
+        CHECK(read_time(f, "file_written") > 1700000000000000LL);
         no = moxi_find_attr(f, MOXI_OWNER_FILE, 0, "derived_from", 12);
         CHECK(no != MOXI_NONE);
         CHECK_OK(moxi_get_attr(f, no, &at));

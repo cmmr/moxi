@@ -954,24 +954,24 @@ static uint32_t mx_model_file_attr(const mx_model *m, const char *key)
     return MOXI_NONE;
 }
 
-/* Every file has `uuid`, `created` and `modified` attributes of the right
- * shape (spec 15.1). The text of the UUID is checked where array data is
+/* Every file has `uuid`, `file_written` and `file_writer` attributes of the
+ * right shape (spec 15.1). The text itself is checked where array data is
  * read. */
 static int mx_check_identity(const mx_model *m, mx_err *e)
 {
-    static const char *const dates[2] = {"created", "modified"};
-    uint32_t u = mx_model_file_attr(m, "uuid"), k;
-    const moxi_array_info *a;
-    if (u == MOXI_NONE) return mx_fail(e, MOXI_E_FORMAT, "the file has no `uuid` attribute (15.1)");
-    a = &m->arrays[m->attrs[u].array];
-    if ((m->attrs[u].flags & MOXI_ATTR_SCALAR) == 0 || a->type != MOXI_STRING || a->logical != MOXI_L_NONE || a->null_count != 0)
-        return mx_fail(e, MOXI_E_FORMAT, "`uuid` must be one string (15.1)");
-    for (k = 0; k < 2; k++) {
-        uint32_t c = mx_model_file_attr(m, dates[k]);
-        if (c == MOXI_NONE) return mx_fail(e, MOXI_E_FORMAT, "the file has no `%s` attribute (15.1)", dates[k]);
-        a = &m->arrays[m->attrs[c].array];
-        if ((m->attrs[c].flags & MOXI_ATTR_SCALAR) == 0 || a->logical != MOXI_L_DATETIME || a->null_count != 0)
-            return mx_fail(e, MOXI_E_FORMAT, "`%s` must be one datetime (15.1)", dates[k]);
+    static const char *const keys[3] = {"uuid", "file_writer", "file_written"};
+    uint32_t k;
+    for (k = 0; k < 3; k++) {
+        uint32_t no = mx_model_file_attr(m, keys[k]);
+        const moxi_array_info *a;
+        int ok;
+        if (no == MOXI_NONE) return mx_fail(e, MOXI_E_FORMAT, "the file has no `%s` attribute (15.1)", keys[k]);
+        a = &m->arrays[m->attrs[no].array];
+        ok = (m->attrs[no].flags & MOXI_ATTR_SCALAR) != 0 && a->null_count == 0;
+        if (k < 2) ok = ok && a->type == MOXI_STRING && a->logical == MOXI_L_NONE;
+        else ok = ok && a->logical == MOXI_L_DATETIME;
+        if (!ok)
+            return mx_fail(e, MOXI_E_FORMAT, "`%s` must be one %s (15.1)", keys[k], k < 2 ? "string" : "datetime");
     }
     return MOXI_OK;
 }
@@ -980,12 +980,12 @@ static int mx_check_identity(const mx_model *m, mx_err *e)
 static int mx_key_registered(uint8_t owner_type, const char *key, uint32_t len)
 {
     static const char *const file_keys[] = {"title", "description", "comment", "creator", "identifier", "license",
-                                            "citation", "created", "modified", "generator", "uuid", "derived_from", "default", NULL};
+                                            "citation", "file_written", "file_writer", "uuid", "derived_from", "default", NULL};
     static const char *const axis_keys[] = {"description", "feature_type", "seq_meth", "target_gene",
                                             "target_subfragment", "pcr_primers", "lib_layout", NULL};
     static const char *const field_keys[] = {"description", "unit", "ontology", "tz", NULL};
     static const char *const matrix_keys[] = {"description", "value_type", "unit", "transform", "normalization",
-                                              "depth", "method", "generated", "companion_of", "companion_role", NULL};
+                                              "depth", "method", "run_date", "companion_of", "companion_role", NULL};
     static const char *const tree_keys[] = {"description", "method", "source", NULL};
     static const char *const hierarchy_keys[] = {"description", "source", "version", "classifier", NULL};
     static const char *const *const tables[6] = {file_keys, axis_keys, field_keys, matrix_keys, tree_keys, hierarchy_keys};
@@ -2333,6 +2333,10 @@ int moxi_validate(moxi_file *f)
         if (rc == MOXI_OK && (moxi_array_string(&a, 0, &id) != MOXI_OK || !mx_uuid_ok(id.ptr, id.len)))
             rc = mx_fail(&f->err, MOXI_E_FORMAT, "`uuid` is not a UUID in lower-case text form (15.1)");
         moxi_free_array(f, &a);
+        if (rc == MOXI_OK) rc = moxi_read_array(f, m->attrs[moxi_find_attr(f, MOXI_OWNER_FILE, 0, "file_writer", 11)].array, &a);
+        if (rc == MOXI_OK && (moxi_array_string(&a, 0, &id) != MOXI_OK || id.len == 0))
+            rc = mx_fail(&f->err, MOXI_E_FORMAT, "`file_writer` is empty (15.1)");
+        moxi_free_array(f, &a);
     }
     if (rc == MOXI_OK && moxi_find_attr(f, MOXI_OWNER_FILE, 0, "default", 7) != MOXI_NONE) {
         uint32_t ignored;
@@ -2368,8 +2372,6 @@ struct moxi_writer {
     FILE *fp;
 #endif
     int codec, level, any_key;
-    int modified_known; /* `modified` was set through moxi_set_modified */
-    int64_t modified_value;
     uint64_t chunk_entries;
     uint64_t pos;
     void *cctx;
@@ -3461,13 +3463,13 @@ int moxi_set_uuid(moxi_writer *w, const char *uuid)
     return moxi_add_attr(w, MOXI_OWNER_FILE, 0, "uuid", 4, a, 1);
 }
 
-static int mx_w_set_time(moxi_writer *w, const char *key, int64_t microseconds)
+int moxi_set_file_written(moxi_writer *w, int64_t microseconds)
 {
     moxi_array_spec s;
     uint32_t a;
     int rc;
     if ((rc = mx_w_ready(w)) != MOXI_OK) return rc;
-    if (mx_w_has_file_attr(w, key)) return mx_w_fail(w, MOXI_E_ARG, "the file already has a `%s` time", key);
+    if (mx_w_has_file_attr(w, "file_written")) return mx_w_fail(w, MOXI_E_ARG, "the file already has a `file_written` time");
     memset(&s, 0, sizeof s);
     s.type = MOXI_INT64;
     s.logical = MOXI_L_DATETIME;
@@ -3475,53 +3477,56 @@ static int mx_w_set_time(moxi_writer *w, const char *key, int64_t microseconds)
     s.length = 1;
     s.data = &microseconds;
     if ((rc = moxi_add_array(w, &s, &a)) != MOXI_OK) return rc;
-    return moxi_add_attr(w, MOXI_OWNER_FILE, 0, key, strlen(key), a, 1);
+    return moxi_add_attr(w, MOXI_OWNER_FILE, 0, "file_written", 12, a, 1);
 }
 
-int moxi_set_created(moxi_writer *w, int64_t microseconds) { return mx_w_set_time(w, "created", microseconds); }
-
-int moxi_set_modified(moxi_writer *w, int64_t microseconds)
+int moxi_set_file_writer(moxi_writer *w, const char *program)
 {
-    int rc = mx_w_set_time(w, "modified", microseconds);
-    if (rc == MOXI_OK) {
-        w->modified_known = 1;
-        w->modified_value = microseconds;
-    }
-    return rc;
-}
-
-int moxi_derive_from(moxi_writer *w, moxi_file *parent)
-{
-    moxi_array a;
-    moxi_str id;
-    uint32_t cno, uno, out;
-    int64_t created;
-    const char *one;
-    uint64_t len;
+    uint32_t a;
     int rc;
     if ((rc = mx_w_ready(w)) != MOXI_OK) return rc;
-    if (parent == NULL) return mx_w_fail(w, MOXI_E_ARG, "NULL argument");
-    if (mx_w_has_file_attr(w, "created") || mx_w_has_file_attr(w, "derived_from"))
-        return mx_w_fail(w, MOXI_E_ARG, "`created` or `derived_from` is already set");
-    cno = moxi_find_attr(parent, MOXI_OWNER_FILE, 0, "created", 7);
-    uno = moxi_find_attr(parent, MOXI_OWNER_FILE, 0, "uuid", 4);
-    if (cno == MOXI_NONE || uno == MOXI_NONE) return mx_w_fail(w, MOXI_E_ARG, "the parent file has no identity");
-    if (moxi_read_array(parent, parent->m.attrs[cno].array, &a) != MOXI_OK)
-        return mx_w_fail(w, MOXI_E_ARG, "cannot read the parent's `created`: %.150s", moxi_errmsg(parent));
-    created = ((const int64_t *)a.data)[0];
-    moxi_free_array(parent, &a);
-    if (moxi_read_array(parent, parent->m.attrs[uno].array, &a) != MOXI_OK)
-        return mx_w_fail(w, MOXI_E_ARG, "cannot read the parent's `uuid`: %.150s", moxi_errmsg(parent));
-    if (moxi_array_string(&a, 0, &id) != MOXI_OK || !mx_uuid_ok(id.ptr, id.len)) {
-        moxi_free_array(parent, &a);
-        return mx_w_fail(w, MOXI_E_ARG, "the parent's `uuid` is malformed");
+    if (program == NULL || program[0] == '\0') return mx_w_fail(w, MOXI_E_ARG, "the name of the writing program is empty");
+    if (mx_w_has_file_attr(w, "file_writer")) return mx_w_fail(w, MOXI_E_ARG, "the file already has a `file_writer`");
+    if ((rc = moxi_add_strings(w, &program, NULL, 1, &a)) != MOXI_OK) return rc;
+    return moxi_add_attr(w, MOXI_OWNER_FILE, 0, "file_writer", 11, a, 1);
+}
+
+int moxi_derive_from(moxi_writer *w, moxi_file *const *parents, uint32_t n_parents)
+{
+    const char **ids;
+    moxi_array *arrays;
+    uint64_t *lens;
+    uint32_t i, n_read = 0, out;
+    int rc;
+    if ((rc = mx_w_ready(w)) != MOXI_OK) return rc;
+    if (parents == NULL || n_parents == 0) return mx_w_fail(w, MOXI_E_ARG, "no parent file given");
+    if (mx_w_has_file_attr(w, "derived_from")) return mx_w_fail(w, MOXI_E_ARG, "`derived_from` is already set");
+    ids = (const char **)mx_calloc(&w->al, n_parents, sizeof *ids);
+    lens = (uint64_t *)mx_calloc(&w->al, n_parents, sizeof *lens);
+    arrays = (moxi_array *)mx_calloc(&w->al, n_parents, sizeof *arrays);
+    if (ids == NULL || lens == NULL || arrays == NULL) rc = mx_w_nomem(w);
+    for (i = 0; i < n_parents && rc == MOXI_OK; i++) {
+        moxi_file *p = parents[i];
+        uint32_t no = p != NULL ? moxi_find_attr(p, MOXI_OWNER_FILE, 0, "uuid", 4) : MOXI_NONE;
+        moxi_str id;
+        if (no == MOXI_NONE || moxi_read_array(p, p->m.attrs[no].array, &arrays[i]) != MOXI_OK) {
+            rc = mx_w_fail(w, MOXI_E_ARG, "cannot read the uuid of parent %u", i);
+            break;
+        }
+        n_read = i + 1;
+        if (moxi_array_string(&arrays[i], 0, &id) != MOXI_OK || !mx_uuid_ok(id.ptr, id.len)) {
+            rc = mx_w_fail(w, MOXI_E_ARG, "the uuid of parent %u is malformed", i);
+            break;
+        }
+        ids[i] = id.ptr;
+        lens[i] = id.len;
     }
-    one = id.ptr;
-    len = id.len;
-    rc = moxi_add_strings(w, &one, &len, 1, &out);
-    moxi_free_array(parent, &a);
+    if (rc == MOXI_OK) rc = moxi_add_strings(w, ids, lens, n_parents, &out);
     if (rc == MOXI_OK) rc = moxi_add_attr(w, MOXI_OWNER_FILE, 0, "derived_from", 12, out, 0);
-    if (rc == MOXI_OK) rc = moxi_set_created(w, created);
+    for (i = 0; i < n_read; i++) moxi_free_array(parents[i], &arrays[i]);
+    mx_free(&w->al, (void *)ids);
+    mx_free(&w->al, lens);
+    mx_free(&w->al, arrays);
     return rc;
 }
 
@@ -3568,8 +3573,8 @@ static void mx_uuid_bytes(const moxi_writer *w, uint8_t out[16])
     out[8] = (uint8_t)((out[8] & 0x3Fu) | 0x80u); /* RFC variant */
 }
 
-/* Gives the file its `uuid`, `modified` and `created` where the caller set
- * none (spec 15.1). */
+/* Gives the file its `uuid`, `file_written` and `file_writer` where the
+ * caller set none (spec 15.1). */
 static int mx_w_identity(moxi_writer *w)
 {
     int rc = MOXI_OK;
@@ -3587,16 +3592,11 @@ static int mx_w_identity(moxi_writer *w)
         text[at] = '\0';
         rc = moxi_set_uuid(w, text);
     }
-    if (rc == MOXI_OK && !mx_w_has_file_attr(w, "modified")) {
+    if (rc == MOXI_OK && !mx_w_has_file_attr(w, "file_written")) {
         time_t now = time(NULL);
-        rc = moxi_set_modified(w, now == (time_t)-1 ? 0 : (int64_t)now * 1000000);
+        rc = moxi_set_file_written(w, now == (time_t)-1 ? 0 : (int64_t)now * 1000000);
     }
-    if (rc == MOXI_OK && !mx_w_has_file_attr(w, "created")) {
-        /* a dataset that is new was created when this file was written */
-        if (!w->modified_known)
-            return mx_w_fail(w, MOXI_E_ARG, "set `created` too, or set `modified` with moxi_set_modified");
-        rc = moxi_set_created(w, w->modified_value);
-    }
+    if (rc == MOXI_OK && !mx_w_has_file_attr(w, "file_writer")) rc = moxi_set_file_writer(w, "moxi-c " MOXI_LIBRARY_VERSION);
     return rc;
 }
 

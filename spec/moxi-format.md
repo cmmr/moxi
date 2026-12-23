@@ -746,10 +746,10 @@ SHOULD have the type given. The file attributes `uuid` and
 ## 15. Registered keys and preferred names
 
 This section is a first draft of the registry. Every key and name in it is
-optional in a file, except `uuid`, `created` and `modified`. A writer that writes a
+optional in a file, except `uuid`, `file_written` and `file_writer`. A writer that writes a
 registered key MUST give it the type listed. A reader that finds another type
-treats the attribute as one it does not know, except for `uuid`, `created`,
-`modified` and `default`, whose rules are below.
+treats the attribute as one it does not know, except for `uuid`,
+`file_written`, `file_writer` and `default`, whose rules are below.
 
 ### 15.1 File attributes
 
@@ -762,49 +762,45 @@ treats the attribute as one it does not know, except for `uuid`, `created`,
 | `identifier` | string | persistent identifier of the dataset, such as a DOI |
 | `license` | string | SPDX license identifier |
 | `citation` | string, sequence | how to cite the dataset |
-| `created` | datetime | when the dataset first existed as a file; required |
-| `modified` | datetime | when the content of this file was written; required |
-| `generator` | string | software and version that wrote the file |
+| `file_written` | datetime | when this file was written; required |
+| `file_writer` | string | program that wrote this file, with its version; required |
 | `uuid` | string | identifier of this file; required |
 | `derived_from` | string, sequence | `uuid` of each file this one was made from directly |
 | `default` | string | name of the matrix to use when none is named |
 
-**Identity and dates.** Every file has the attributes `uuid`, `created` and
-`modified`. A file without any one of them is invalid.
+**Identity.** Every file has the attributes `uuid`, `file_written` and
+`file_writer`. A file without any one of them is invalid.
 
 - `uuid` is a scalar string holding a UUID in the text form of RFC 9562: 36
   characters, hexadecimal digits in lower case, grouped 8-4-4-4-12 with
-  hyphens. It MUST NOT be missing. Readers check the form only, not the
-  version.
-- `modified` is a scalar datetime that MUST NOT be missing. It says when the
-  content of this file was written. Files are never edited in place, so
-  every change makes a new file with a new `uuid` and a new `modified`.
-- `created` is a scalar datetime that MUST NOT be missing. It says when the
-  dataset first existed as a file, and it does not change afterwards: a file
-  made from another one carries its parent's `created`.
+  hyphens. Readers check the form only, not the version.
+- `file_written` is a scalar datetime. It says when the file was written.
+  Files are never edited in place, so it is also when the file was last
+  modified: every change makes a new file with a new `uuid` and a new
+  `file_written`.
+- `file_writer` is a scalar string that names the program that wrote the
+  file, with its version, for example `mieco 1.2.0 (moxi-c 0.1.0)`. It MUST
+  NOT be empty.
+- None of the three may be missing.
 - A writer uses the values its caller supplies. When the caller supplies no
   `uuid`, the writer MUST generate a random one (version 4) from the best
   source of randomness the system offers. When the caller supplies no
-  `modified`, the writer MUST use the current time. When the caller supplies
-  no `created`, the writer MUST use the value of `modified`.
+  `file_written`, the writer MUST use the current time. When the caller
+  supplies no `file_writer`, the writer MUST use its own name and version.
 - A program that writes a new file from an existing one gives the new file
-  its own `uuid` and `modified`, keeps the old file's `created`, and SHOULD
-  list the old `uuid` in `derived_from`. `derived_from` lists direct parents
-  only; earlier ancestors are found by following it from file to file. A
-  file made from several files takes the earliest `created` among them. A program that converts a dataset
-  from another format SHOULD supply that dataset's creation time as
-  `created`.
+  its own three attributes and SHOULD list the old `uuid` in `derived_from`.
+  `derived_from` lists direct parents only; earlier ancestors are found by
+  following it from file to file.
 - A program that only re-encodes a file, leaving its logical content as it
   was (for example with other compression), keeps all three attributes. Two
   files with the same `uuid` therefore hold the same content but may differ
   in bytes.
-- `created` SHOULD NOT be later than `modified`. Readers do not check this.
-- A reader reports these dates and never the time stamps of the file system,
-  which change whenever a file is copied.
+- A reader reports `file_written` and never the time stamps of the file
+  system, which change whenever a file is copied.
 
-When the data itself was produced is a different question with a different
-answer for each assay. It is recorded on the matrix, as `generated` (section
-15.4). When each sample was collected is a field on the sample axis
+When the data themselves were produced is a different question with a
+different answer for each assay. It is recorded on the matrix, as `run_date`
+(section 15.4). When each sample was collected is a field on the sample axis
 (`collection_date`), and the time of each processing step is in the history
 table (section 14).
 
@@ -864,12 +860,16 @@ Preferred field names on feature axes: `sequence`, `ncbi_taxid`, `length`,
 | `normalization` | string | `none`, `rarefied`, `total_sum`, `css`, `tmm`, `median_ratio`, `quantile`, `other` |
 | `depth` | number | depth rarefied to, when `normalization` is `rarefied` |
 | `method` | string | method that produced a derived matrix, such as `bray_curtis` or `pcoa` |
-| `generated` | datetime or date | when the data in the matrix were produced, for example the day of the sequencing run |
+| `run_date` | date or datetime | when the instrument run that produced the data took place: the sequencing run, the mass-spectrometry acquisition, the plate read. Left out for matrices computed from other matrices |
 | `companion_of` | string | name of the matrix this one describes |
 | `companion_role` | string | `imputed`, `below_detection`, `standard_error`, `confidence`, `detected` |
 
 By convention a companion matrix has the same axes, maps and shape as the
 matrix it describes. Readers do not check this.
+
+When the samples of one matrix were run on different days, `run_date` is
+left off the matrix and given as a field of the same name on the rows of the
+matrix (owner code 6), next to fields such as the run or batch.
 
 In these tables "string", "number", "date" and "datetime" mean a scalar unless
 "sequence" is added; a sequence of one element is not a scalar. "String"
@@ -902,8 +902,8 @@ Preferred levels for `reason_array` (section 9.4): `not_applicable`,
 
 One implementation MUST produce the same decoded content for the same input
 and the same settings: the same tables, records and array contents, in the
-same order. The input includes `uuid`, `created` and `modified`; a caller
-that wants repeatable output supplies all three (section 15.1). Built from the same zstd version, it MUST also produce the same
+same order. The input includes `uuid` and `file_written`; a caller that
+wants repeatable output supplies both (section 15.1). Built from the same zstd version, it MUST also produce the same
 bytes. To that end:
 
 - Blocks are written in the order of the BLOCK table, each at the first
@@ -912,7 +912,7 @@ bytes. To that end:
   rule.
 - STRINGS holds each distinct string once, with no other bytes, in order of
   first use when the tables are read in order of table id and record number.
-- Apart from a generated `uuid`, `created` and `modified`, nothing that varies between
+- Apart from a generated `uuid` and `file_written`, nothing that varies between
   runs is written unless the caller supplies it: no other timestamps or
   random values, no host or user names.
 - A writer does not write arrays, blocks or strings that nothing refers to.
