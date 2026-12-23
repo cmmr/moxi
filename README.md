@@ -8,7 +8,8 @@ metabolites, and similar), with a reference reader and writer in plain C.
 > break files. The specification is [spec/moxi-format.md](spec/moxi-format.md);
 > the reasoning behind it is in [docs/design.md](docs/design.md). A C reader
 > and writer and an independent Python implementation exist and agree with
-> each other on the test files. There are no R or Python packages yet.
+> each other on the test files. An R package is in `r/`; there is no Python
+> package yet.
 
 ## Why another format
 
@@ -37,6 +38,7 @@ leave something out, and the binary ones need HDF5 to read. moxi aims for:
 | `c/vendor/zstd/` | Zstandard 1.6.0 as one source file (BSD-3-Clause) |
 | `c/tests/` | Unit tests, including damaged-file tests |
 | `c/tools/` | `moxi_dump` (file to JSON), `moxi_recode` (read and rewrite), `moxi_example` |
+| `r/` | The `moxi` R package: `moxi_read()`, `moxi_write()` and helpers. Its `src/` holds copies of the C core, kept in step by `tools/sync-r.sh` |
 | `tools/pyref/` | A second implementation in pure Python, written from the specification alone, with the builder and checker for the test files |
 | `tools/fixtures/` | R scripts that export BIOM files to a neutral text dump |
 | `tools/crosscheck.sh` | Compares the C and Python implementations on every test file |

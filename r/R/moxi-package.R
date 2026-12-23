@@ -1,0 +1,125 @@
+#' moxi: read and write multi-omics files
+#'
+#' A moxi file holds one multi-omics dataset in a single compressed binary
+#' file: matrices over one set of samples, metadata for samples and features,
+#' trees, taxonomies, the processing history and key-value attributes.
+#'
+#' @section Reading:
+#' [moxi_read()] reads a whole file into an object of class `"moxi"`,
+#' [moxi_info()] lists what is in a file, and [moxi_validate()] checks a file.
+#' [moxi_matrix()], [moxi_fields()], [moxi_phylo()] and [moxi_hierarchy()]
+#' take one thing out of an object.
+#'
+#' @section Writing:
+#' [moxi_new()] builds an object from matrices, data frames and trees.
+#' [moxi_add_axis()], [moxi_add_matrix()], [moxi_add_tree()] and
+#' [moxi_add_hierarchy()] add to one. [moxi_write()] writes it.
+#'
+#' @section The "moxi" object:
+#' A list with class `"moxi"`. Its parts can be read and changed like those of
+#' any list; [moxi_write()] checks the result.
+#'
+#' \describe{
+#'   \item{`version`}{Version of the file format, such as `"0.1"`.}
+#'   \item{`sha256`}{Hash of the file the object was read from, as 64
+#'     hexadecimal digits. `NULL` for an object that was not read from a file.
+#'     Changing the object does not change it.}
+#'   \item{`attributes`}{Attributes of the file: a named list. See
+#'     *Attributes* below.}
+#'   \item{`axes`}{A named list. Each axis is an ordered set of identifiers.
+#'     The first one holds the samples. An axis is a list of
+#'     `role` (`"sample"`, `"feature"` or `"other"`),
+#'     `fields` (a data frame with the metadata, one row per entry; **the
+#'     identifiers are its row names**),
+#'     `field_info` (see *Fields*) and `attributes`.}
+#'   \item{`matrices`}{A named list. Each matrix is a list of
+#'     `row_axis` and `col_axis` (names of axes),
+#'     `values` (a matrix; rows are entries of `row_axis`, so samples in the
+#'     usual case; its dimnames say which entries it covers, in which order),
+#'     `type` (the stored type, such as `"uint16"`; `NULL` lets the writer
+#'     choose), `symmetric`,
+#'     `row_fields` and `col_fields` (data frames of metadata that belong to
+#'     this matrix only, or `NULL`), `row_field_info`, `col_field_info` and
+#'     `attributes`.}
+#'   \item{`trees`}{A named list. Each tree is a list of
+#'     `axis` (the name of the axis whose entries are the tips),
+#'     `rooted`,
+#'     `parent` (one node number per node: the entries of the axis come first,
+#'     then the internal nodes, and the root last; `NA` for the root and for
+#'     entries that are not in the tree),
+#'     `length` (the branch above each node, or `NULL`),
+#'     `label` and `support` (one value per internal node, or `NULL`) and
+#'     `attributes`. [moxi_phylo()] converts it.}
+#'   \item{`hierarchies`}{A named list. Each is a list of
+#'     `axis`,
+#'     `levels` (names of fields on that axis, broadest first),
+#'     `confidence` (names of numeric fields with the confidence of each
+#'     level, or `NA`) and `attributes`.}
+#'   \item{`history`}{A data frame with one row per processing step, or
+#'     `NULL`.}
+#'   \item{`history_info`}{See *Fields*.}
+#' }
+#'
+#' Trees and hierarchies on different axes may have the same name, so
+#' `names(x$trees)` can hold duplicates.
+#'
+#' @section Fields:
+#' A field is a column of a data frame. What a column cannot hold is in the
+#' list next to the data frame (`field_info` and the like), under the name of
+#' the field, as a list with either or both of
+#' `attributes` (a named list, for example `list(unit = "years")`) and
+#' `reason` (a factor with one element per row, that says why a value is
+#' missing and is `NA` where one is present). Entries for columns that do not
+#' exist are ignored.
+#'
+#' @section Attributes:
+#' Attributes are named lists. A vector of length one is stored as a single
+#' value, anything else as a sequence. Wrap a vector in [I()] to store a
+#' sequence of length one. `data_owner`, `data_citation`, `file_author` and
+#' `derived_from` are always sequences, as the format requires.
+#'
+#' Keys without a namespace are defined by the format, for example `title`,
+#' `description`, `data_license` and `identifier` for the file, or `unit` for
+#' a field. Keys of your own need a namespace: `mylab:batch`.
+#'
+#' @section Types:
+#' \tabular{ll}{
+#'   **moxi** \tab **R** \cr
+#'   bool \tab logical \cr
+#'   int8, int16, int32, uint8, uint16 \tab integer \cr
+#'   uint32, int64, uint64 \tab double \cr
+#'   float32, float64 \tab double \cr
+#'   string \tab character, marked as UTF-8 \cr
+#'   enum \tab factor, or ordered factor; levels that are not used are kept \cr
+#'   date \tab `Date` \cr
+#'   datetime \tab `POSIXct` in UTC \cr
+#'   ref (entry of an axis) \tab integer, counted from 1, with the name of the axis as the attribute `moxi_ref` \cr
+#'   list \tab list of vectors; `NULL` for a missing list
+#' }
+#'
+#' `NA` is a missing value. `NaN` is a value of its own and stays `NaN`.
+#'
+#' The writer stores an integer vector in the narrowest integer type that
+#' holds it, and a double vector as float64. When a file was written with some
+#' other type, the vector has that type as the attribute `moxi_type`, and
+#' [moxi_write()] uses it again if the values still fit. [moxi_type()] sets it.
+#' R drops the attribute when a vector is subset. For the cells of a matrix the
+#' type is `type` in the list above; without one, a double matrix that holds
+#' only whole numbers is stored as integers, and reads back as such.
+#'
+#' @section Limits:
+#' - Integers of 2^53 and more are rounded to the nearest double, with a
+#'   warning.
+#' - An integer vector with a value above 65535 and none below 0 is stored as
+#'   uint32, as the format recommends, and so reads back as double. To keep it
+#'   an integer vector, give it the type `"int32"`.
+#' - An int32 vector that holds -2^31, R's code for `NA`, becomes double.
+#' - `POSIXct` holds seconds as a double. The microseconds of the file are
+#'   kept exactly for years from 1698 to 2242.
+#' - The time zone of a `POSIXct` is not stored, only the moment. The format
+#'   has the field attribute `tz` for it.
+#'
+#' @useDynLib moxi, .registration = TRUE, .fixes = "C_"
+#' @keywords internal
+#' @aliases moxi-package moxi
+"_PACKAGE"

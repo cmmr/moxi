@@ -1,0 +1,4 @@
+# zstd marks its functions as visible; the second line undoes that, so that
+# this library exports R_init_moxi only and cannot clash with another zstd.
+PKG_CFLAGS = $(C_VISIBILITY)
+PKG_CPPFLAGS = -I. -DZSTDLIB_VISIBLE= -DZSTDERRORLIB_VISIBLE=

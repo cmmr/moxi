@@ -1,0 +1,35 @@
+Package: moxi
+Type: Package
+Title: Read and Write 'moxi' Multi-Omics Files
+Version: 0.1.0
+Authors@R: c(
+    person(
+      "Daniel P.", "Smith",
+      email   = "dansmith01@gmail.com",
+      role    = c("aut", "cre"),
+      comment = c(ORCID = "0000-0002-2479-2044")),
+    person(
+      "moxi authors",
+      role    = "cph"),
+    person(
+      "Meta Platforms, Inc. and affiliates",
+      role    = c("ctb", "cph"),
+      comment = "bundled Zstandard library"))
+Description: Reads and writes 'moxi' (Multi-Omics eXperiment Interchange)
+    files. A 'moxi' file holds one multi-omics dataset in a single compressed
+    binary file: any number of matrices over one set of samples, metadata for
+    samples and features with typed columns and missing values, phylogenetic
+    trees, taxonomies, processing history and key-value attributes. The
+    reference C library for the format and the 'Zstandard' compression
+    library are included, so no system libraries are needed.
+License: MIT + file LICENSE
+Copyright: See file inst/COPYRIGHTS
+URL: https://github.com/cmmr/moxi
+BugReports: https://github.com/cmmr/moxi/issues
+Depends: R (>= 3.6.0)
+Imports: methods, utils
+Suggests: Matrix, tinytest
+Encoding: UTF-8
+Language: en-US
+Roxygen: list(markdown = TRUE)
+Config/roxygen2/version: 8.1.1

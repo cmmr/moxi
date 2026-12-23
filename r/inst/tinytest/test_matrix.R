@@ -1,0 +1,192 @@
+source("helper.R")
+
+ids <- paste0("s", 1:9)
+fts <- paste0("f", 1:7)
+base <- moxi_new(samples = ids)
+base <- moxi_add_axis(base, "f", fts)
+
+# writes one matrix and returns what is read, with the layout and the chunks
+trip <- function (values, ..., chunk_entries = NULL, col_axis = "f") {
+  file <- temp_moxi()
+  x    <- moxi_add_matrix(base, "m", values, col_axis = col_axis, ...)
+  moxi_write(x, file, chunk_entries = chunk_entries, file_written = fixed_time)
+  info <- moxi_info(file)$matrices
+  list(values = moxi_matrix(file), type = info$type, layout = info$layout, stored = info$n_stored, file = file,
+       object = x)
+}
+fill <- function (x) matrix(x, 9L, 7L, dimnames = list(ids, fts))
+
+set.seed(1)
+few <- function (values) { v <- rep(values[[1L]], 63L); v[c(2, 9, 10, 33, 60)] <- values[-1L]; v }
+cases <- list(
+  bool    = few(c(FALSE, TRUE, TRUE, NA, TRUE, TRUE)),
+  int8    = few(c(0L, -128L, 127L, NA, 1L, 2L)),
+  int16   = few(c(0L, -129L, 127L, NA, 1L, 2L)),
+  int32   = few(c(0L, -32769L, 127L, NA, 1L, .Machine$integer.max)),
+  uint8   = few(c(0L, 255L, 1L, NA, 1L, 2L)),
+  uint16  = few(c(0L, 65535L, 1L, NA, 1L, 2L)),
+  uint32  = few(c(0, 4294967295, 1, NA, 1, 2)),
+  int64   = few(c(0, -4294967296, 1, NA, 1, 2)),
+  uint64  = few(c(0, 4294967296, 1, NA, 1, 2)),
+  float64 = few(c(0, 0.1, NaN, NA, Inf, -1e300)))
+for (type in names(cases)) for (dense in c(FALSE, TRUE)) for (chunk in list(NULL, 1, 10)) {
+  v <- cases[[type]]
+  if (dense) v[!is.na(v) & v == 0] <- if (is.logical(v)) TRUE else if (is.integer(v)) 1L else 1
+  if (dense && type == "bool") v[5] <- FALSE
+  got <- trip(fill(v), chunk_entries = chunk)
+  tag <- paste(type, dense, chunk)
+  expect_identical(got$values, fill(v), info = tag)
+  expect_equal(got$type, type, info = tag)
+  if (type != "bool" && type != "int8" && type != "uint8") expect_equal(got$layout, if (dense) "dense" else "sparse", info = tag)
+}
+
+# explicit types
+expect_identical(trip(fill(few(c(0, 1, 2, NA, 4, 5))))$type, "uint8")
+got <- trip(fill(few(c(0, 1, 2, NA, 4, 5))), type = "float64")
+expect_identical(got$values, fill(few(c(0, 1, 2, NA, 4, 5))))
+expect_equal(got$type, "float64")
+got <- trip(fill(few(c(0, 0.1, NaN, NA, Inf, 5))), type = "float32")
+expect_equal(got$type, "float32")
+expect_equal(got$values, fill(few(c(0, 0.1, NaN, NA, Inf, 5))), tolerance = 1e-7)
+expect_identical(trip(fill(1L), type = "int64")$values, fill(1))
+expect_error(trip(fill(0.5), type = "int8"), "cannot hold")
+expect_error(trip(fill(300L), type = "uint8"), "cannot hold")
+expect_error(trip(fill("a")), "numbers or logicals")
+
+# a recorded type that does not fit any more
+x <- got$object
+x$matrices$m$values[1] <- 0.1
+expect_equal(round_trip(x)$matrices$m$type, "float64")
+
+# negative zero: kept in a dense matrix, a zero cell in a sparse one
+v <- fill(c(-0.0, seq(0.5, 31, by = 0.5)))
+expect_equal(1 / trip(v)$values[[1L]], -Inf)
+v <- fill(0); v[1] <- -0.0; v[2] <- 0.5
+got <- trip(v)
+expect_equal(got$layout, "sparse")
+expect_equal(got$stored, 1)
+expect_equal(1 / got$values[[1L]], Inf)
+
+# rows and columns that are not all entries, in another order
+part <- fill(1:63)[c(7, 2, 9), c(5, 1)]
+got  <- trip(part, row_fields = data.frame(run = c("a", NA, "b"), stringsAsFactors = FALSE),
+             col_fields = data.frame(kept = c(NA, TRUE)))
+expect_identical(got$values, part)
+y <- moxi_read(got$file)
+expect_identical(y$matrices$m$row_fields, data.frame(run = c("a", NA, "b"), row.names = ids[c(7, 2, 9)], stringsAsFactors = FALSE))
+expect_identical(y$matrices$m$col_fields, data.frame(kept = c(NA, TRUE), row.names = fts[c(5, 1)]))
+expect_true(same(y, round_trip(y)))
+expect_error(trip(`rownames<-`(part, c("s1", "s2", "x"))), "not on the axis")
+expect_error(trip(`rownames<-`(part, c("s1", "s2", "s1"))), "twice")
+expect_error(trip(unname(part)), "no names")
+expect_identical(trip(unname(fill(1:63)))$values, fill(1:63))
+
+# empty matrices
+expect_identical(trip(fill(1L)[0, , drop = FALSE])$values, fill(1L)[0, , drop = FALSE])
+expect_identical(trip(fill(1L)[, 0, drop = FALSE])$values, matrix(0L, 9, 0, dimnames = list(ids, NULL)))
+
+# symmetric matrices
+d <- as.matrix(dist(cbind(sin(1:9), cos(1:9)^2)))
+dimnames(d) <- list(ids, ids)
+got <- trip(d, col_axis = "sample")
+expect_identical(got$values, d)
+expect_equal(got$stored, 45)
+expect_true(moxi_info(got$file)$matrices$symmetric)
+expect_identical(trip(d, col_axis = "sample", chunk_entries = 4)$values, d)
+band <- diag(9L)
+band[cbind(c(1, 2, 5, 9), c(2, 1, 9, 5))] <- c(3, 3, NA, NA)
+storage.mode(band) <- "integer"
+dimnames(band) <- list(ids, ids)
+for (chunk in list(NULL, 1, 3)) {
+  got <- trip(band[9:1, 9:1], col_axis = "sample", chunk_entries = chunk, type = "int32")
+  expect_equal(got$layout, "sparse")
+  expect_identical(got$values, band[9:1, 9:1])
+  expect_equal(got$stored, 11)
+  expect_identical(trip(band[9:2, 9:2], col_axis = "sample", chunk_entries = chunk)$values, band[9:2, 9:2])
+}
+got <- trip(d, col_axis = "sample", symmetric = FALSE)
+expect_equal(got$stored, 81)
+expect_error(trip(fill(1:63)[1:7, ], col_axis = "f", symmetric = TRUE), "not symmetric")
+x <- trip(d, col_axis = "sample")$object
+x$matrices$m$values[1, 2] <- 100
+expect_error(moxi_write(x, temp_moxi()), "marked as symmetric")
+x <- moxi_add_matrix(base, "m", dist(`rownames<-`(cbind(1:9), ids)))
+expect_equal(c(x$matrices$m$row_axis, x$matrices$m$col_axis), c("sample", "sample"))
+
+# the same results in the memory layout of the file, and as compressed rows
+for (v in list(d, band)) for (chunk in list(NULL, 4)) {
+  file <- trip(v, col_axis = "sample", chunk_entries = chunk)$file
+  expect_identical(.Call(moxi:::C_moxi_r_matrix, file, 0L, 1L), t(unname(v)))
+}
+for (v in list(fill(cases$uint16), fill(1:63), fill(cases$bool), fill(sqrt(1:63)))) for (chunk in list(NULL, 10)) {
+  file <- trip(v, chunk_entries = chunk)$file
+  expect_identical(.Call(moxi:::C_moxi_r_matrix, file, 0L, 1L), t(unname(v)))
+  s <- .Call(moxi:::C_moxi_r_matrix, file, 0L, 2L)
+  w <- matrix(if (is.logical(v)) FALSE else if (is.integer(v)) 0L else 0, 9, 7)
+  w[cbind(rep(1:9, diff(s$p)), s$j + 1L)] <- s$x
+  expect_identical(w, unname(v))
+}
+
+# an int32 matrix with -2^31, which R's integer cannot hold, in a later chunk
+v <- matrix(as.double(1:63), 9, 7, dimnames = list(ids, fts))
+v[8, 3] <- -2147483648
+v[2, 2] <- NA
+got <- trip(v, type = "int32", chunk_entries = 7)
+expect_identical(got$values, v)
+v[v != -2147483648] <- 0
+v[2, 2] <- NA
+got <- trip(v, type = "int32", chunk_entries = 7)
+expect_equal(got$layout, "sparse")
+expect_identical(got$values, v)
+
+# the default matrix
+counts <- fill(1:63)
+x <- moxi_add_matrix(base, "one", counts, col_axis = "f")
+expect_identical(moxi_matrix(x), counts)
+x <- moxi_add_matrix(x, "two", counts + 1L, col_axis = "f")
+expect_error(moxi_matrix(x), "2 matrices and no default")
+file <- temp_moxi()
+moxi_write(x, file)
+expect_error(moxi_matrix(file), "2 matrices and no default")
+expect_true(is.na(moxi_info(file)$default))
+expect_identical(moxi_matrix(file, "two"), counts + 1L)
+expect_error(moxi_matrix(file, "three"), "no matrix 'three'")
+x$attributes$default <- "two"
+moxi_write(x, file)
+expect_identical(moxi_matrix(x), counts + 1L)
+expect_identical(moxi_matrix(file), counts + 1L)
+expect_equal(moxi_info(file)$default, "two")
+x$attributes$default <- "three"
+expect_error(moxi_write(x, file), "name of a matrix")
+expect_error(moxi_matrix(base), "no matrices")
+
+# sparse matrices of the Matrix package
+if (requireNamespace("Matrix", quietly = TRUE)) {
+  v <- fill(as.double(cases$uint16))
+  m <- Matrix::Matrix(v, sparse = TRUE)
+  got <- trip(m)
+  expect_equal(got$type, "uint16")
+  expect_identical(got$values, fill(cases$uint16))
+  y <- moxi_read(got$file, sparse = TRUE)
+  expect_inherits(moxi_matrix(y), "dgCMatrix")
+  expect_identical(as.matrix(moxi_matrix(y)), v)
+  expect_identical(moxi_matrix(got$file, sparse = TRUE), moxi_matrix(y))
+  moxi_write(y, got$file, file_written = fixed_time)
+  expect_true(same(y, moxi_read(got$file, sparse = TRUE)))
+  # other classes: triplets, patterns, logicals, symmetric, rows first
+  expect_identical(trip(methods::as(m, "TsparseMatrix"))$values, got$values)
+  expect_identical(trip(methods::as(m, "RsparseMatrix"))$values, got$values)
+  expect_identical(trip(methods::as(m != 0 | is.na(m), "nMatrix"))$values, fill(v != 0 | is.na(v)))
+  l <- fill(cases$bool)
+  expect_identical(trip(Matrix::Matrix(l, sparse = TRUE))$values, l)
+  s <- Matrix::forceSymmetric(Matrix::Matrix(band * 1.0, sparse = TRUE))
+  got <- trip(s, col_axis = "sample", type = "int32")
+  expect_identical(got$values, band)
+  expect_equal(got$stored, 11)
+  # an explicit zero is not stored
+  m@x[2] <- 0
+  expect_equal(trip(m)$stored, 4)
+  # dense ones stay dense
+  file <- trip(fill(1:63))$file
+  expect_identical(moxi_matrix(file, sparse = TRUE), fill(1:63))
+}

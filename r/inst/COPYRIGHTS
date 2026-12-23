@@ -1,0 +1,12 @@
+The package is distributed under the MIT license (file LICENSE), except for
+the files below.
+
+src/zstd.c, src/zstd.h, src/zstd_errors.h
+  Zstandard 1.6.0, as one source file.
+  Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
+  License: BSD 3-Clause, in the file zstd-LICENSE next to this one.
+
+extdata/hmp50.moxi
+  16S rRNA gene amplicons of 50 samples from healthy volunteers of the Human
+  Microbiome Project. See extdata/README.md for the credits.
+  Copyright (c) 2025 rbiom authors. License: MIT.
