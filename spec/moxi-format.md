@@ -48,9 +48,13 @@ where everything is.
 - `NONE` is the `u32` value `0xFFFFFFFF`. It means "no such object" wherever a
   record refers to another record by number.
 - Bytes and fields marked *reserved* MUST be written as zero and MUST be
-  ignored by readers.
+  ignored by readers. A reserved byte that is not zero does not make a file
+  invalid.
+- A plain statement about the content of a file, such as "the table is
+  sorted", has the force of MUST.
 - Text is UTF-8. It MUST be valid UTF-8, MUST NOT contain the byte `0x00`, and
   SHOULD be in Unicode Normalization Form C. Text is never null-terminated.
+  Names, keys, identifiers and enum levels are compared byte for byte.
 - A **bitmap** of `n` bits occupies `ceil(n / 8)` bytes. Bit `i` is bit
   `i mod 8` of byte `i / 8`, counting the least significant bit as bit 0.
   Unused bits in the last byte MUST be zero.
@@ -80,6 +84,10 @@ The file ends with 48 bytes.
 | 32 | 8 | file_size | total length of the file in bytes, `u64` |
 | 40 | 8 | end magic | `89 4D 4F 58 49 45 4E 44` (`\x89MOXIEND`) |
 
+The trailer starts at the first multiple of 8 at or after the end of the
+directory, so the length of a file is a multiple of 8. A reader MUST accept
+up to 7 padding bytes before the trailer.
+
 A reader MUST check both magic values and MUST check `file_size` against the
 actual length. A mismatch means the file is truncated or has trailing data.
 
@@ -103,10 +111,18 @@ their own; a block descriptor says where the block is and how to decode it.
 | 30 | 1 | item_size | element width in bytes for the filter: 1, 2, 4 or 8 |
 | 31 | 1 | reserved | zero |
 
-- `offset` MUST be a multiple of 8. Gaps between blocks are filled with zero
-  bytes and MUST be shorter than 8 bytes.
-- Blocks MUST NOT overlap each other, the header, or the trailer.
-- A block with `decoded_size` 0 has `stored_size` 0, codec 0 and filter 0.
+- `offset` MUST be a multiple of 8. Gaps are filled with zero bytes and MUST
+  be shorter than 8 bytes: between the header and the first block, between
+  blocks, and between the last block and the directory.
+- Blocks MUST NOT overlap each other, the header, the directory or the
+  trailer.
+- A block with `decoded_size` 0 is empty: it has `stored_size` 0, codec 0,
+  filter 0, `item_size` 1 and `crc32` 0. Its `offset` is still a multiple of 8
+  that lies from the end of the header to the start of the directory, and
+  another block may start at the same offset.
+- `item_size` need not match the type of the array that uses the block.
+  Writers SHOULD use the element width, which is 8 for string and list
+  offsets.
 - `crc32` is the CRC-32 used by zlib and PNG (reflected polynomial
   `0xEDB88320`, initial value and final XOR `0xFFFFFFFF`).
 - When `filter` is 0, `item_size` MUST be 1. Otherwise `decoded_size` MUST be
@@ -126,11 +142,14 @@ from the item before it, modulo `2^(8 * s)`. The result is then shuffled.
 
 **zstd.** The stored bytes are exactly one Zstandard frame (RFC 8878).
 
-- The frame MUST NOT use a dictionary.
-- The frame MUST NOT need a window larger than `2^27` bytes.
+- It MUST be an ordinary frame, not a skippable one.
+- The frame MUST NOT use a dictionary: its Dictionary_ID is absent or zero.
+- Its Window_Size, as RFC 8878 section 3.1.1.1.2 defines it, MUST NOT exceed
+  `2^27` bytes. For a single-segment frame that is the content size.
 - The frame SHOULD record its content size and SHOULD carry a content
   checksum.
-- The decoded length MUST equal `decoded_size`.
+- The decoded length MUST equal `decoded_size`, and so MUST the content size
+  when the frame records one.
 
 Codec 0 stores the filtered bytes as they are, so `stored_size` equals
 `decoded_size`.
@@ -144,7 +163,8 @@ any decoder output of a different length as an error.
 ## 6. Directory
 
 The directory is one block, described by the trailer. It is the last block in
-the file and is followed only by padding and the trailer. Once decoded, it is
+the file and is followed only by padding and the trailer. It is not listed in
+the BLOCK table; every other block is. Once decoded, it is
 a set of tables.
 
 ### 6.1 Directory header
@@ -167,7 +187,14 @@ Table entry, 24 bytes:
 
 - Entries are sorted by `id`, and each `id` appears once.
 - Each table starts at a multiple of 8 and lies wholly inside the directory.
-  Tables do not overlap.
+  Tables do not overlap each other or the entries. A writer stores them in
+  the order of their entries, the first directly after the entries and each
+  at the first multiple of 8 at or after the end of the one before, with zero
+  padding.
+- The record size of STRINGS is always 1. Every other record size is a
+  multiple of 8. `record_size` is checked even when `count` is 0.
+- No table other than STRINGS holds more than `2^32 - 2` records, and STRINGS
+  holds less than `2^32` bytes.
 - A reader steps through a table by `record_size`, not by the size it knows.
   If `record_size` is larger than expected, the extra bytes at the end of
   each record are ignored. If it is smaller, the file is invalid.
@@ -230,8 +257,11 @@ consumers unchanged.
 | 24 | 8 | length | number of elements, `u64` |
 | 32 | 8 | null_count | number of missing elements, `u64` |
 
-References from an array to its child MUST NOT form a cycle. Two arrays MAY
-refer to the same block.
+References from an array to its child MUST NOT form a cycle, and a chain of
+children MUST NOT be longer than 64. Two arrays MAY refer to the same block,
+and several records MAY refer to the same array. `data_block` is never
+`NONE`, even when the block is empty. Flag bit 0 and `logical_param` are zero
+wherever this section gives them no meaning.
 
 ### 7.2 Physical types
 
@@ -257,7 +287,8 @@ Signed integers are two's complement. A dash means the reference MUST be
 **string.** Element `i` is the bytes of `extra_block` from `offsets[i]` up to
 but not including `offsets[i + 1]`. `offsets[0]` MUST be 0, offsets MUST NOT
 decrease, and the last offset MUST equal the decoded size of `extra_block`.
-Each element MUST be valid UTF-8 on its own.
+Each element MUST be text in the sense of section 2 on its own: valid UTF-8
+with no zero byte.
 
 **list.** Element `i` is the elements of `child_array` from `offsets[i]` up to
 but not including `offsets[i + 1]`. `offsets[0]` MUST be 0, offsets MUST NOT
@@ -274,10 +305,13 @@ set bit marks a present element and a clear bit marks a missing one.
 `null_count` MUST equal the number of clear bits. When `validity_block` is
 `NONE`, `null_count` MUST be 0.
 
-Under a missing element the data MUST be zero: a zero number, a false bit, an
-empty string, an empty list.
+Under a missing element the data MUST be zero: every byte of a number is
+zero, a bool bit is clear, a string or list is empty.
 
-A floating-point NaN is a value, not a missing element. Writers that convert
+A writer SHOULD leave `validity_block` as `NONE` when nothing is missing.
+
+A floating-point NaN is a value, not a missing element. Its sign and payload
+carry no meaning. Writers that convert
 from a system with a missing-value NaN (R's `NA_real_`) MUST record it in the
 validity bitmap.
 
@@ -291,11 +325,11 @@ A logical type says how to read a physical type.
 | 1 | enum | uint8, uint16, uint32 | codes into a set of levels |
 | 2 | date | int32 | days since 1970-01-01 |
 | 3 | datetime | int64 | microseconds since 1970-01-01T00:00:00Z, no leap seconds |
-| 4 | ref | uint32, uint64 | entry numbers of another axis |
+| 4 | ref | uint32, uint64 | entry numbers of an axis |
 
 **enum.** `child_array` is a string array holding the levels in order. It
-MUST have no missing elements and no repeated values. Every code MUST be less
-than the number of levels. Levels that no element uses are allowed and are
+MUST have no missing elements and no repeated values. Every present code MUST
+be less than the number of levels. Levels that no element uses are allowed and are
 kept. Flag bit 0 marks the levels as ordered. `logical_param` is zero. This
 is the only case in which a non-list array has a child.
 
@@ -304,8 +338,14 @@ is a moment before 1970. A date covers about 5.8 million years either side of
 1970, and a datetime about 292,000 years. A date known only to the month or
 year is stored as a string field, not as a date.
 
-**ref.** `logical_param` is the AXIS number the values point into. Every
-present value MUST be less than that axis's `length`.
+**ref.** `logical_param` is the AXIS number the values point into, which may
+be the axis the field itself belongs to. Every present value MUST be less
+than that axis's `length`.
+
+Only the values of fields and attributes, the children of lists, and
+`reason_array` may have a logical type other than none. Every array that
+another section describes by its physical type alone (identifiers, enum
+levels, maps, chunk arrays, the arrays of a tree) has logical type none.
 
 ### 7.5 Floating-point width
 
@@ -428,7 +468,12 @@ Preferred levels are listed in section 15.5.
   with no missing and no repeated values. Element `i` is the entry of
   `row_axis` that row `i` describes. When it is `NONE`, row `i` is entry `i`
   and `n_rows` MUST equal the axis `length`. `col_map` works the same way for
-  columns.
+  columns. Each map value MUST be less than the axis `length`; the values may
+  be in any order.
+- The chunks of the matrices follow each other in the CHUNK table in the
+  order of the matrices, with nothing between them: `first_chunk` equals the
+  sum of `n_chunks` over all earlier matrices, also for a matrix that has no
+  chunks.
 - An axis entry that a map leaves out has no data in this matrix. That is
   different from a row of zeros.
 - `n_stored` is the number of stored entries. For dense it is
@@ -452,10 +497,13 @@ values. A cell that is not stored is zero, except for the mirrored cells of a
 symmetric matrix (below). Every stored entry MUST be either a non-zero value
 or a missing value; a zero cell is never stored.
 
+Zero is tested by numeric comparison, so a negative zero is a zero cell and a
+sparse matrix cannot keep its sign. A NaN is a non-zero value.
+
 A missing cell is a stored entry whose bit in the validity bitmap of
 `values_array` is clear (section 7.3). It has a column number and a slot in
-`values_array` like any other entry, and the bytes in that slot are zero
-filler that readers ignore. A row holding `0, 5, missing, 0, 2` is stored as
+`values_array` like any other entry, and the bytes in that slot are zero, as
+section 7.3 requires. A row holding `0, 5, missing, 0, 2` is stored as
 column numbers `1, 2, 4`, values `5, 0, 2` and validity bits `1, 0, 1`.
 
 **Symmetric flag.** With either layout, the flag restricts storage to the
@@ -480,11 +528,14 @@ n_sparse * (elem_size + 4) + 8 * (n_rows + 1)  <  n_dense * elem_size
 
 where `n_sparse` and `n_dense` are what `n_stored` would be under each
 layout, and `elem_size` is the width of `elem_type` in bytes (1 for bool).
+The rule is deliberately rough; it does not count bitmaps.
 Readers MUST support both layouts, with and without the symmetric flag.
 
 For integer data, writers SHOULD choose the narrowest integer `elem_type`
-that holds every value. Writers SHOULD store floating-point input as an
-integer type when every value is a whole number in range. Floating-point
+that holds every value, and an unsigned type when no value is negative.
+Writers SHOULD store floating-point input as an integer type when every
+present value is a whole number that an integer type holds exactly and none
+is a negative zero. Floating-point
 data that stays floating-point follows section 7.5.
 
 ### 10.3 Chunks
@@ -521,8 +572,8 @@ For a sparse chunk:
   0, offsets do not decrease, and the last offset equals the number of stored
   entries in the chunk. Row `row_start + i` owns entries `offsets[i]` up to
   but not including `offsets[i + 1]`.
-- `indices_array` is a uint32 array, or uint64 when `n_cols` exceeds `2^32`,
-  with no missing elements. Within one row the column numbers MUST strictly
+- `indices_array` has no missing elements. It MUST be uint32 when `n_cols`
+  is at most `2^32`, and uint64 otherwise. Within one row the column numbers MUST strictly
   increase, and each MUST be less than `n_cols`. With the symmetric flag,
   each MUST also be at most the number of its row.
 - When `elem_type` is bool, `values_array` MAY be `NONE`, which means every
@@ -557,7 +608,8 @@ Tree names MUST be non-empty and unique within one axis.
 ### 11.2 Nodes
 
 Let `n` be the axis `length` and `m` = `n_nodes - n` the number of internal
-nodes.
+nodes. `n_nodes` MUST be at least `n`. When `m` is 0, no entry is in the tree
+and there is no root.
 
 - Nodes 0 to `n - 1` are the tips. Tip `i` is axis entry `i`. Tips have no
   stored labels.
@@ -615,15 +667,21 @@ LEVEL record, 8 bytes:
 
 - Hierarchy names MUST be non-empty and unique within one axis.
 - A hierarchy's levels are `n_levels` consecutive LEVEL records, ordered from
-  the broadest level to the narrowest. `n_levels` MUST be at least 1.
+  the broadest level to the narrowest. `n_levels` MUST be at least 1. The
+  levels of the hierarchies follow each other in the LEVEL table in the order
+  of the hierarchies: `first_level` equals the sum of `n_levels` over all
+  earlier hierarchies.
 - Each `field` MUST be owned by the hierarchy's axis (owner code 1) and MUST
   be a string array or an enum array. A field MAY appear in more than one
   hierarchy but only once in each.
 - `confidence_field`, when present, is a numeric field on the same axis that
-  gives the confidence of each entry's assignment at that level.
-- An entry that is not assigned at a level has a missing value there. Writers
-  MUST NOT store placeholder text such as `unclassified` or an empty string,
-  and MUST NOT add rank prefixes such as `g__` to values.
+  gives the confidence of each entry's assignment at that level. Numeric
+  means a physical type from int8 to float64 with logical type none.
+- An entry that is not assigned at a level has a missing value there. A
+  present value MUST NOT be an empty string.
+- Writers SHOULD turn placeholder text such as `unclassified`, and rank
+  prefixes such as `g__`, into missing values and bare names. Readers do not
+  check this.
 - Once a level is missing for an entry, all narrower levels SHOULD be missing
   for that entry.
 - The same value MAY appear under different parents. An entry's position in
@@ -654,11 +712,16 @@ ATTR record, 24 bytes:
   the whole sequence, of any length.
 - A missing value is a missing element of the array.
 - Keys MUST be unique within one owner.
-- A key is either a registered key from section 15 or has the form
-  `namespace:name`. Both parts match `[a-z][a-z0-9_]*`. Unprefixed keys that
-  are not registered are reserved.
-- The ATTR table is sorted by `owner_type`, then `owner`, then the bytes of
-  `key`.
+- A key has the form `name` or `namespace:name`, where each part matches
+  `[a-z][a-z0-9_]*`. A key without a namespace is a registered key: section
+  15 lists them, each for the kinds of owner it applies to.
+- A writer MUST NOT write a key without a namespace unless section 15
+  registers it for that kind of owner. A reader MUST accept one it does not
+  know and SHOULD pass it on to its caller, since later versions will
+  register more.
+- The ATTR table is sorted by `owner_type`, then `owner`, then `key`. Keys
+  are compared byte by byte as unsigned values, and a key comes before a
+  longer key that starts with it.
 
 ## 14. History
 
@@ -673,13 +736,16 @@ with owner code 8. Each row is one processing step, oldest first.
 | `action` | string | what was done, for example the function called |
 | `parameters` | string | the settings used, preferably as a JSON object |
 
-All are optional and others may be added. The file attributes `uuid` and
+All are optional and others may be added. A field with one of these names
+SHOULD have the type given. The file attributes `uuid` and
 `derived_from` (section 15.1) link a file to the files it came from.
 
 ## 15. Registered keys and preferred names
 
-This section is a first draft of the registry. Everything in it is optional
-in a file.
+This section is a first draft of the registry. Every key and name in it is
+optional in a file. A writer that writes a registered key MUST give it the
+type listed. A reader that finds another type treats the attribute as one it
+does not know, except for `default`, whose rules are below.
 
 ### 15.1 File attributes
 
@@ -696,9 +762,21 @@ in a file.
 | `generator` | string | software and version that wrote the file |
 | `uuid` | string | identifier of this file |
 | `derived_from` | string, sequence | `uuid` of each file this one was made from |
+| `default` | string | name of the matrix to use when none is named |
 
 A writer MUST NOT invent `created` or `uuid`. They are written only when the
 caller supplies them (section 16).
+
+**The default matrix.** Some requests need one matrix and do not say which,
+for example "the counts of this file". A reader answers them as follows.
+
+1. When the file has the attribute `default`, the reader uses the matrix it
+   names.
+2. Otherwise, when the file has exactly one matrix, the reader uses that one.
+3. Otherwise the request is an error, and the caller must name a matrix.
+
+`default` MUST be a scalar string that is the name of a matrix in the file. A
+file in which it is anything else is invalid.
 
 ### 15.2 Axis attributes
 
@@ -748,13 +826,28 @@ Preferred field names on feature axes: `sequence`, `ncbi_taxid`, `length`,
 | `companion_of` | string | name of the matrix this one describes |
 | `companion_role` | string | `imputed`, `below_detection`, `standard_error`, `confidence`, `detected` |
 
-A companion matrix has the same axes, maps and shape as the matrix it
-describes.
+By convention a companion matrix has the same axes, maps and shape as the
+matrix it describes. Readers do not check this.
 
-### 15.5 Hierarchy attributes and missing-value reasons
+In these tables "string" and "number" mean a scalar unless "sequence" is
+added, and "number" means a physical type from int8 to float64 with logical
+type none.
+
+### 15.5 Tree and hierarchy attributes, and missing-value reasons
+
+Trees:
 
 | Key | Type | Meaning |
 |---|---|---|
+| `description` | string | what the tree shows |
+| `method` | string | how the tree was built |
+| `source` | string | reference tree or database it came from |
+
+Hierarchies:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `description` | string | what the hierarchy classifies |
 | `source` | string | reference database |
 | `version` | string | version of that database |
 | `classifier` | string | software that made the assignments |
@@ -762,36 +855,47 @@ describes.
 Preferred levels for `reason_array` (section 9.4): `not_applicable`,
 `not_collected`, `not_provided`, `restricted_access`.
 
-## 16. Canonical form
+## 16. Determinism
 
-A writer MUST produce the same decoded content for the same input: the same
-tables, records and array contents, in the same order. To that end:
+One implementation MUST produce the same decoded content for the same input
+and the same settings: the same tables, records and array contents, in the
+same order. Built from the same zstd version, it MUST also produce the same
+bytes. To that end:
 
 - Blocks are written in the order of the BLOCK table, each at the first
-  multiple of 8 after the block before it. The first block starts at
-  offset 16.
-- STRINGS holds each distinct string once, in order of first use when the
-  tables are read in order of table id and record number.
+  multiple of 8 at or after the end of the block before it. The first block
+  starts at offset 16, and the directory follows the last block by the same
+  rule.
+- STRINGS holds each distinct string once, with no other bytes, in order of
+  first use when the tables are read in order of table id and record number.
 - Nothing that varies between runs is written unless the caller supplies it:
   no timestamps, no random identifiers, no host or user names.
+- A writer does not write arrays, blocks or strings that nothing refers to.
 
-The stored bytes of a zstd block depend on the compressor's version and
-settings, so two files with the same content may differ byte for byte.
-Writers built from the same library version with the same settings MUST
-produce identical files.
+Two different implementations need not produce the same file for the same
+data. The numbering of ARRAY and BLOCK records is the writer's choice, and so
+are the choices this document leaves open, such as integer widths, the layout
+of a matrix, its chunking, and the codec and filter of each block.
+
+This section binds writers. A reader MUST NOT reject a file because it does
+not follow it.
 
 ## 17. Versions and compatibility
 
 - A reader MUST reject a file whose major version it does not know.
-- A reader MUST accept a file with a known major version and a higher minor
-  version than it knows, subject to the rules below.
+- Major version 0 is experimental: any 0.x version may break any other. A
+  reader MUST reject every 0.x version it was not written for.
+- From version 1.0 on, a reader MUST accept every minor version of a major
+  version it knows, subject to the rules below.
 - A minor version MAY add non-critical tables, fields at the end of existing
-  records, registered keys, and bits in `flags` fields. Readers ignore what
-  they do not know.
-- A reader that meets an unknown code in `type`, `logical`, `codec`,
-  `filter`, `layout`, `role` or `owner_type` MUST report that object as
-  unsupported and MAY still serve the rest of the file.
-- Major version 0 is experimental: any 0.x version may break any other.
+  records, and registered keys. Readers ignore what they do not know.
+- A minor version MAY also define new bits in `flags` fields and new codes.
+  A reader that meets a set flag bit it does not know, or an unknown code in
+  `type`, `logical`, `elem_type`, `codec`, `filter`, `layout`, `role` or
+  `owner_type`, MUST NOT guess. It reports the file as unsupported, which is
+  different from invalid, and MAY still serve the objects that do not depend
+  on the unknown one. Code 0 is never valid for `type`, `elem_type`, `role`
+  or `layout`.
 
 ## 18. Validation
 
@@ -799,19 +903,26 @@ A file is valid when every MUST in this document holds. A reader that is
 handed an untrusted file MUST at least check, before using any value as an
 offset, length or record number, that:
 
-1. both magic values, the version and `file_size` are as expected;
+0. every sum and product of sizes is computed without overflow;
+1. both magic values, the version and `file_size` are as expected, and the
+   directory's own descriptor lies inside the file;
 2. every block lies inside the file, between the header and the trailer;
 3. every table lies inside the decoded directory, and `record_size` is at
    least the size this document gives;
 4. every string reference lies inside STRINGS;
 5. every record number is `NONE` where allowed or less than the count of the
-   table it refers to;
+   table it refers to (`first_chunk` and `first_level` of an object with
+   none, and `owner` of the file and the history table, refer to nothing);
 6. every block's `decoded_size` matches what its array's type and `length`
    require;
 7. every offset in a string, list or sparse chunk is in range and does not
    decrease;
 8. every enum code, ref value, map value, column number and parent pointer
-   is in range.
+   is in range;
+9. the CRC-32 of every block it decodes matches, and `decoded_size` is
+   within the caller's limit;
+10. references between arrays do not form a cycle, and `null_count` agrees
+    with the validity bitmap.
 
 ## 19. Not yet specified
 
