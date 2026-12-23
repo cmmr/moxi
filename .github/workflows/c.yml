@@ -119,6 +119,7 @@ jobs:
         run: |
           tools/pack-zstd.sh --check
           tools/sync-r.sh --check
+          tools/sync-python.sh --check
       - name: Reference implementation's tests
         run: |
           python -m venv .venv
