@@ -11,7 +11,8 @@
 # published with the release, and runs upstream's combine.py on upstream's two
 # templates. zstd.c differs from upstream's in two ways: ZSTD_MULTITHREAD is
 # not defined, so it needs no thread library, and the dictionary builder is
-# left out, so it does not use stderr, assert, clock or qsort. README.md in
+# left out, so it does not use stderr, assert, clock or qsort. zstddeclib.c
+# differs in one: it keeps the error messages, which upstream's strips. README.md in
 # the output directory is written by hand: update its version and sha256 after
 # running this.
 #
@@ -52,12 +53,14 @@ tar -xzf "$name.tar.gz" "$name/LICENSE" "$name/lib" "$name/build/single_file_lib
 
 # amalgamate NAME: turn the template NAME-in.c into NAME.c. The sed command
 # removes the "#ifndef __EMSCRIPTEN__ / #define ZSTD_MULTITHREAD" block and the
-# dictBuilder includes; the decoder's template has neither. "-X utf8" and "tr"
+# dictBuilder includes, which only the full template has, and the line that
+# strips the error messages, which only the decoder's has. "-X utf8" and "tr"
 # make the output the same on every platform.
 libs=$name/build/single_file_libs
 amalgamate() {
   sed -e '/^#ifndef __EMSCRIPTEN__/,/^#endif/d' \
       -e '/^#include "dictBuilder\//d' \
+      -e '/^#define ZSTD_STRIP_ERROR_STRINGS/d' \
       -e 's/^ \* Note: multithreading is enabled.*/ * Note: moxi removed ZSTD_MULTITHREAD and dictBuilder (see README.md)./' \
       "$libs/$1-in.c" > "$libs/$1-moxi-in.c"
   "$python" -I -X utf8 "$libs/combine.py" -r "$name/lib" \
@@ -66,7 +69,7 @@ amalgamate() {
     exit 1
   fi
   tr -d '\r' < "$1.crlf" > "$1.c"
-  if grep -E '^ *# *define ZSTD_MULTITHREAD|start inlining dictBuilder' "$1.c"; then
+  if grep -E '^ *# *define (ZSTD_MULTITHREAD|ZSTD_STRIP_ERROR_STRINGS)|start inlining dictBuilder' "$1.c"; then
     echo "$1-in.c changed upstream: update the sed command" >&2
     exit 1
   fi

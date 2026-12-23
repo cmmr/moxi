@@ -33,6 +33,7 @@ which, after downloading, verifying and unpacking the tarball, runs this for
     libs=zstd-1.6.0/build/single_file_libs
     sed -e '/^#ifndef __EMSCRIPTEN__/,/^#endif/d' \
         -e '/^#include "dictBuilder\//d' \
+        -e '/^#define ZSTD_STRIP_ERROR_STRINGS/d' \
         -e 's/^ \* Note: multithreading is enabled.*/ * Note: moxi removed ZSTD_MULTITHREAD and dictBuilder (see README.md)./' \
         $libs/$f-in.c > $libs/$f-moxi-in.c
     python -I -X utf8 $libs/combine.py -r zstd-1.6.0/lib \
@@ -40,14 +41,19 @@ which, after downloading, verifying and unpacking the tarball, runs this for
     tr -d '\r' < $f.crlf > c/vendor/zstd/$f.c
 
 This is what upstream's `create_single_file_library.sh` and
-`create_single_file_decoder.sh` do, except for the `sed` step. It changes only
-`zstd.c`:
+`create_single_file_decoder.sh` do, except for the `sed` step. It changes
+`zstd.c` in two ways:
 
 - `ZSTD_MULTITHREAD` is not defined. Upstream's template always defines it,
   which would make zstd.c depend on pthreads (or Windows threads).
 - The dictionary builder (the `ZDICT_*` functions) is left out. moxi does not
   use dictionaries, and this code is the only part of zstd.c that refers to
   `stderr`, `assert`, `clock` and `qsort`, which `R CMD check` can object to.
+
+and `zstddeclib.c` in one:
+
+- `ZSTD_STRIP_ERROR_STRINGS` is not defined, so that a damaged block is
+  reported with zstd's own message. It costs about 3 KB of compiled code.
 
 The output is the same bytes on Windows and Linux.
 
@@ -57,8 +63,8 @@ The output is the same bytes on Windows and Linux.
 
 No flags are required. Both files set `ZSTD_DISABLE_ASM 1`,
 `ZSTD_LEGACY_SUPPORT 0`, `ZSTD_TRACE 0` and `DEBUGLEVEL 0` themselves.
-`zstddeclib.c` also sets `ZSTD_STRIP_ERROR_STRINGS` (upstream's choice), so
-there `ZSTD_getErrorName()` always returns "Error strings stripped".
+Upstream's `zstddeclib.c` also sets `ZSTD_STRIP_ERROR_STRINGS`; the copy here
+does not, so `ZSTD_getErrorName()` gives the real message in both files.
 
 The only external functions either file needs are `malloc`, `calloc`, `free`,
 `memcpy`, `memmove` and `memset`, plus helpers that the compiler may add, such
