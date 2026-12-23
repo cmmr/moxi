@@ -1,0 +1,121 @@
+# The C reference library: unit tests on every platform and compiler, the
+# sanitizers, and the cross-check against the independent Python reference.
+name: C
+
+on:
+  push:
+    branches: [main]
+    paths: ['c/**', 'tools/**', 'testdata/**', 'spec/**', '.github/workflows/c.yml']
+  pull_request:
+    paths: ['c/**', 'tools/**', 'testdata/**', 'spec/**', '.github/workflows/c.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: c-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  unix:
+    name: ${{ matrix.os }}, ${{ matrix.cc }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest,    cc: gcc}
+          - {os: ubuntu-latest,    cc: clang}
+          - {os: ubuntu-24.04-arm, cc: gcc}
+          - {os: macos-latest,     cc: clang}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test
+        run: make -C c test CC=${{ matrix.cc }} CFLAGS="-O2 -Werror"
+
+  windows-gcc:
+    name: windows-latest, gcc
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: make mingw-w64-ucrt-x86_64-gcc
+      - name: Build and test
+        run: make -C c test CC=gcc CFLAGS="-O2 -Werror"
+
+  windows-msvc:
+    name: windows-latest, msvc
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Build
+        shell: cmd
+        run: |
+          mkdir build
+          cl /nologo /O2 /W3 /Ic /Ic\vendor\zstd /Fobuild\ /Febuild\test_moxi.exe c\tests\test_moxi.c c\moxi.c c\vendor\zstd\zstd.c
+      - name: Test
+        shell: cmd
+        run: build\test_moxi.exe
+
+  sanitizers:
+    name: ASan and UBSan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: make -C c test CC=clang CFLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
+
+  read-only:
+    name: reader alone (MOXI_NO_WRITER, decoder-only zstd)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and link
+        run: |
+          cd c
+          gcc -O2 -std=c99 -Wall -Wextra -pedantic -Werror -DMOXI_NO_WRITER -I. -Ivendor/zstd -c moxi.c -o /tmp/moxi_ro.o
+          gcc -O2 -c vendor/zstd/zstddeclib.c -o /tmp/zstddec.o
+          printf '%s\n' '#include "moxi.h"' '#include <stdio.h>' \
+            'int main(int argc, char **argv) { moxi_file *r = NULL; int i, bad = 0;' \
+            '  for (i = 1; i < argc; i++) { if (moxi_open_path(argv[i], NULL, &r) != 0 || moxi_validate(r) != 0) { printf("FAIL %s\n", argv[i]); bad = 1; } if (r) moxi_close(r); r = NULL; }' \
+            '  return bad; }' > /tmp/ro.c
+          gcc -O2 -I. /tmp/ro.c /tmp/moxi_ro.o /tmp/zstddec.o -o /tmp/ro
+          /tmp/ro ../testdata/moxi/*.moxi
+
+  reference:
+    name: Python reference and cross-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Vendored copies are in sync
+        run: |
+          tools/pack-zstd.sh --check
+          tools/sync-r.sh --check
+      - name: Reference implementation's tests
+        run: |
+          python -m venv .venv
+          .venv/bin/python tools/pyref/test_moxiref.py
+          .venv/bin/python tools/pyref/check_fixtures.py
+      - name: Cross-check C against the reference
+        run: |
+          make -C c
+          tools/crosscheck.sh
