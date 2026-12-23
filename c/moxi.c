@@ -461,7 +461,7 @@ static int mx_check_block_desc(const moxi_block_info *b, uint64_t lo, uint64_t h
     if (b->decoded_size % b->item_size != 0)
         return mx_fail(e, MOXI_E_FORMAT, "%s %u: decoded_size is not a multiple of item_size (5.1)", what, no);
     if (b->decoded_size == 0 &&
-        (b->stored_size != 0 || b->codec != MOXI_CODEC_NONE || b->filter != MOXI_FILTER_NONE))
+        (b->stored_size != 0 || b->codec != MOXI_CODEC_NONE || b->filter != MOXI_FILTER_NONE || b->crc32 != 0))
         return mx_fail(e, MOXI_E_FORMAT, "%s %u: an empty block must be stored empty and unfiltered (5.1)", what, no);
     if (b->codec == MOXI_CODEC_NONE && b->stored_size != b->decoded_size)
         return mx_fail(e, MOXI_E_FORMAT, "%s %u: stored and decoded sizes differ without a codec (5.2)", what, no);
@@ -573,8 +573,8 @@ static int mx_check_arrays(const mx_model *m, mx_err *e)
         const moxi_array_info *a = &m->arrays[i];
         uint32_t steps = 0, c = a->child_array;
         while (c != MOXI_NONE) {
-            if (++steps > m->n_arrays)
-                return mx_fail(e, MOXI_E_FORMAT, "array %u: child references form a cycle (7.1)", i);
+            if (++steps > 64)
+                return mx_fail(e, MOXI_E_FORMAT, "array %u: child references form a cycle or a chain longer than 64 (7.1)", i);
             c = m->arrays[c].child_array;
         }
         if (a->logical == MOXI_L_ENUM) {
@@ -923,6 +923,26 @@ static int mx_check_attrs(const mx_model *m, mx_err *e)
     return MOXI_OK;
 }
 
+/* Registered keys, by the kind of owner they apply to (spec 15). */
+static int mx_key_registered(uint8_t owner_type, const char *key, uint32_t len)
+{
+    static const char *const file_keys[] = {"title", "description", "comment", "creator", "identifier", "license",
+                                            "citation", "created", "generator", "uuid", "derived_from", "default", NULL};
+    static const char *const axis_keys[] = {"description", "feature_type", "seq_meth", "target_gene",
+                                            "target_subfragment", "pcr_primers", "lib_layout", NULL};
+    static const char *const field_keys[] = {"description", "unit", "ontology", "tz", NULL};
+    static const char *const matrix_keys[] = {"description", "value_type", "unit", "transform", "normalization",
+                                              "depth", "method", "companion_of", "companion_role", NULL};
+    static const char *const tree_keys[] = {"description", "method", "source", NULL};
+    static const char *const hierarchy_keys[] = {"description", "source", "version", "classifier", NULL};
+    static const char *const *const tables[6] = {file_keys, axis_keys, field_keys, matrix_keys, tree_keys, hierarchy_keys};
+    const char *const *t;
+    if (owner_type > MOXI_OWNER_HIERARCHY) return 0;
+    for (t = tables[owner_type]; *t != NULL; t++)
+        if (strlen(*t) == len && memcmp(*t, key, len) == 0) return 1;
+    return 0;
+}
+
 /* Every rule that can be checked from the directory alone. */
 static int mx_check_model(const mx_model *m, const moxi_allocator *al, mx_err *e)
 {
@@ -1242,11 +1262,11 @@ static int mx_parse_directory(moxi_file *f)
             rc = mx_fail(e, MOXI_E_FORMAT, "table %u runs past the directory (6.1)", id);
         else if (id > MX_N_TABLES) {
             if ((flags & 1u) != 0) rc = mx_fail(e, MOXI_E_UNSUPPORTED, "unknown critical table %u (6.1)", id);
-        } else if (rec < MX_REC_SIZE[id] || (id == MX_T_STRINGS && rec != 1)) {
-            rc = mx_fail(e, MOXI_E_FORMAT, "table %u has record_size %u, too small (6.1)", id, rec);
+        } else if (rec < MX_REC_SIZE[id] || (id == MX_T_STRINGS ? rec != 1 : rec % 8 != 0)) {
+            rc = mx_fail(e, MOXI_E_FORMAT, "table %u has an invalid record_size %u (6.1)", id, rec);
         } else if ((flags & 1u) == 0) {
             rc = mx_fail(e, MOXI_E_FORMAT, "table %u must have the critical bit set (6.2)", id);
-        } else if (id != MX_T_STRINGS && count > 0xFFFFFFFEu) {
+        } else if (count > (id == MX_T_STRINGS ? 0xFFFFFFFFu : 0xFFFFFFFEu)) {
             rc = mx_fail(e, MOXI_E_FORMAT, "table %u has too many records", id);
         } else {
             tab[id].present = 1;
@@ -2235,6 +2255,23 @@ int moxi_validate(moxi_file *f)
         if (rc == MOXI_OK) rc = mx_foreach_entry(f, i, 0, 0, mx_null_cb, NULL);
     }
     for (i = 0; i < m->n_trees && rc == MOXI_OK; i++) rc = mx_validate_tree(f, i);
+    for (i = 0; i < m->n_levels && rc == MOXI_OK; i++) {
+        /* a present value of a hierarchy level is never an empty string (12) */
+        moxi_array a, lv;
+        const moxi_array *strs;
+        uint64_t k;
+        memset(&lv, 0, sizeof lv);
+        rc = moxi_read_array(f, m->fields[m->levels[i].field].array, &a);
+        if (rc == MOXI_OK && a.logical == MOXI_L_ENUM) rc = moxi_read_array(f, a.child_array, &lv);
+        strs = a.logical == MOXI_L_ENUM ? &lv : &a;
+        for (k = 0; rc == MOXI_OK && k < strs->length; k++) {
+            const uint64_t *off = (const uint64_t *)strs->data;
+            if (MOXI_IS_VALID(strs, k) && off[k + 1] == off[k])
+                rc = mx_fail(&f->err, MOXI_E_FORMAT, "level %u: a present value is an empty string (12)", i);
+        }
+        moxi_free_array(f, &a);
+        moxi_free_array(f, &lv);
+    }
     if (rc == MOXI_OK && moxi_find_attr(f, MOXI_OWNER_FILE, 0, "default", 7) != MOXI_NONE) {
         uint32_t ignored;
         rc = moxi_default_matrix(f, &ignored);
@@ -3653,6 +3690,16 @@ int moxi_writer_finish(moxi_writer *w)
     m.attrs = w->attrs;
     rc = mx_check_model(&m, &w->al, &ce);
     if (rc != MOXI_OK) return mx_w_fail(w, rc == MOXI_E_NOMEM ? rc : MOXI_E_ARG, "%.250s", ce.msg);
+    {
+        /* A writer does not write a key without a namespace unless it is registered (13). */
+        uint64_t i;
+        for (i = 0; i < w->n_attrs; i++) {
+            const moxi_attr *t = &w->attrs[i];
+            if (memchr(t->key.ptr, ':', t->key.len) == NULL && !mx_key_registered(t->owner_type, t->key.ptr, t->key.len))
+                return mx_w_fail(w, MOXI_E_ARG, "the key `%.*s` is not registered for this kind of owner; give it a namespace (13)",
+                                 (int)(t->key.len > 100 ? 100 : t->key.len), t->key.ptr);
+        }
+    }
 
     if ((rc = mx_w_directory(w, &dir, &dir_size)) != MOXI_OK) return rc;
     rc = mx_w_emit(w, dir, dir_size, 1, 0, &dirb);
