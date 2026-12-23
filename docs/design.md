@@ -93,8 +93,10 @@ one of those.
   null terminated.
 - `enum` is an integer code array plus a string array of levels. Level order
   and unused levels are preserved.
-- Not every string column is dictionary encoded. The writer uses `enum` for
-  low-cardinality fields and `string` for identifiers and sequences.
+- `enum` is the type of a categorical variable: a factor in R, a
+  `Categorical` in pandas. A writer uses it when its input says the field is
+  categorical, and stores plain text as `string`. It does not turn text into
+  an `enum` because few distinct values occur.
 - Decoded arrays follow Apache Arrow's in-memory column layout, so they can be
   handed to Arrow, numpy or R without conversion.
 

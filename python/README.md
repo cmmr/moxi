@@ -10,11 +10,12 @@ metadata comes as DataFrames; with SciPy, sparse matrices as `csr_array`.
 
 ## Installation
 
-The package is in the `python` directory of the repository. It is not on PyPI; the
-package named moxi there is something else.
+The distribution is named `moxi-format` and the module it installs is `moxi`,
+as `biom-format` installs `biom`. It is not on PyPI yet; the package named
+`moxi` there is something else.
 
 ```sh
-pip install "moxi @ git+https://github.com/cmmr/moxi#subdirectory=python"
+pip install "moxi-format @ git+https://github.com/cmmr/moxi#subdirectory=python"
 ```
 
 It needs Python 3.9 or later and a C compiler, and compiles the Zstandard
