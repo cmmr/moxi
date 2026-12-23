@@ -3,7 +3,8 @@
 #   make            build everything into ../build
 #   make test       run the unit tests
 #   make moxi       build only the command-line program, ../build/moxi
-#   make test-cli   run its tests; PYTHON=... adds the checks by tools/pyref
+#   make test-cli   run its tests; PYTHON=... adds the checks by tools/pyref,
+#                   also of 300 random files
 #   make clean
 #
 # zstd is compiled once into its own object; that is the slow part.
@@ -53,6 +54,9 @@ moxi: $(B)/moxi$(EXE)
 
 test-cli: moxi
 	bash cli/tests/run_tests.sh $(B)/moxi$(EXE) $(PYTHON)
+ifneq ($(PYTHON),)
+	$(PYTHON) cli/tests/check_roundtrip.py $(B)/moxi$(EXE)
+endif
 
 clean:
 	rm -f $(B)/moxi.o $(B)/zstd.o $(BINS)

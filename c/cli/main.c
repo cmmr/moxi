@@ -13,6 +13,9 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <wchar.h>
+#if defined(_MSC_VER)
+#pragma comment(lib, "shell32") /* CommandLineToArgvW; gcc links it anyway */
+#endif
 #endif
 
 static const char HELP[] =
@@ -84,6 +87,7 @@ static const char HELP_CREATE_2[] =
     "                                 left out. Repeatable\n"
     "      --prune-trees              drop tips that are not on the axis; without\n"
     "                                 this they are an error\n"
+    "      --underscores-as-blanks    a tip a_b without quotes also means `a b`\n"
     "      --node-labels auto|name|support\n"
     "                                 what labels of internal nodes are. With auto,\n"
     "                                 numbers are support values when all of them lie\n"

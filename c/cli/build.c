@@ -642,14 +642,13 @@ static void write_hierarchies(builder *b)
 
 /* ---- trees --------------------------------------------------------------- */
 
-/* The axis entry of a tip. Newick readers may turn plain underscores into
- * blanks, so an identifier with blanks is tried when there is none with
- * underscores. */
-static uint32_t find_tip(const axis *x, const char *name, int quoted, strbuf *work)
+/* The axis entry of the tip whose name has blanks in place of underscores.
+ * Some programs write blanks that way, but only names in quotes are certain,
+ * so this is not done unless it is asked for. */
+static uint32_t find_with_blanks(const axis *x, const char *name, strbuf *work)
 {
-    uint32_t e = ids_find(&x->ids, name);
     size_t i;
-    if (e != CLI_NONE || quoted || strchr(name, '_') == NULL) return e;
+    if (strchr(name, '_') == NULL) return CLI_NONE;
     work->n = 0;
     buf_put(work, name, strlen(name));
     for (i = 0; i < work->n; i++)
@@ -664,12 +663,21 @@ static void open_tree(builder *b, tree *r)
     uint8_t *seen = (uint8_t *)cli_alloc(x->ids.n, 1);
     strbuf work = {NULL, 0, 0};
     size_t i, unknown = 0, found = 0, first = 0;
+    int blanks = 0;
     tree_text *t = &r->t;
     read_tree(t, r->path, b->node_labels, b->sep, b->quotes);
     if (r->rooted < 0) r->rooted = t->rooted;
     r->tip = (uint32_t *)cli_alloc(t->n_tips, sizeof *r->tip);
     for (i = 0; i < t->n_tips; i++) {
-        uint32_t e = r->tip[i] = find_tip(x, t->tip_name[i], t->tip_quoted[i], &work);
+        uint32_t e = ids_find(&x->ids, t->tip_name[i]);
+        if (e == CLI_NONE && !t->tip_quoted[i]) {
+            e = find_with_blanks(x, t->tip_name[i], &work);
+            if (e != CLI_NONE && !b->underscores) {
+                e = CLI_NONE;
+                blanks = 1;
+            }
+        }
+        r->tip[i] = e;
         if (e == CLI_NONE) {
             if (unknown++ == 0) first = i;
             continue;
@@ -678,6 +686,10 @@ static void open_tree(builder *b, tree *r)
         seen[e] = 1;
         found++;
     }
+    if (blanks)
+        (b->prune ? warn : die)("%s: the tip '%s' is not on the axis '%s', which has names with blanks; --underscores-as-blanks lets underscores in the tree "
+            "stand for them",
+            r->path, show(t->tip_name[first]), show(x->name));
     if (found == 0 && t->n_tips > 0)
         die("%s: no tip of the tree is on the axis '%s'; the first tip is '%s'", r->path, show(x->name), show(t->tip_name[0]));
     if (unknown > 0 && !b->prune)

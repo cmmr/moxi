@@ -14,7 +14,9 @@
  *     before the tree says whether it is rooted. Blanks around labels and
  *     lengths are ignored. A line break inside a label or number is removed
  *     with the blanks that touch it.
- *   - Underscores are kept as they are.
+ *   - Underscores are kept as they are, and do not stand for blanks.
+ *
+ * These are the rules of section 11.5 of the specification, and some more.
  *
  * Labels of internal nodes are names or support values (LABELS_AUTO):
  *   - Plain numbers without quotes are support values when all of them in the
@@ -38,7 +40,9 @@
  *   - :0.1:95, the second field of Rich Newick (length:bootstrap:probability).
  * So 0.98:g__X:0.3 without quotes is an error, and 0.98:12:95 has length 12.
  * When such a value differs from a number in the label, the label is a name.
- * Support values of tips are dropped, since the format has no place for them.
+ * A support value belongs to the branch above its node (spec 11.4), so one at
+ * the root is dropped, and so are those of tips, for which the format has no
+ * place.
  *
  * Without [&R] or [&U], a tree is rooted when its root has at most two
  * children.
@@ -520,6 +524,7 @@ static void read_newick(tree_text *t, const char *path, const char *text, size_t
     for (i = 0; i + 1 < next_close; i++)
         if (t->inner_parent[i] == CLI_NONE) die("%s: the tree cannot be read", p.path);
     sort_labels(t, quoted, node_labels, path);
+    t->inner_has_support[t->n_inner - 1] = 0; /* the root has no branch above it */
     t->rooted = marked >= 0 ? marked : root_children <= 2;
     t->parent_type = MOXI_UINT32;
     for (i = 0; i < t->n_tips; i++)
@@ -881,7 +886,7 @@ int newick_is_exact(moxi_file *m, uint32_t tree_no)
         good = good && any;
     }
     if (good && s.has_support) {
-        good = s.support.a.type == MOXI_FLOAT64;
+        good = s.support.a.type == MOXI_FLOAT64 && !MOXI_IS_VALID(&s.support.a, s.total - s.n - 1); /* none at the root */
         for (i = any = 0; good && i < s.total - s.n; i++) {
             double x = real_at(&s.support, i);
             if (!MOXI_IS_VALID(&s.support.a, i)) continue;

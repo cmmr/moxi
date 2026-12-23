@@ -215,7 +215,7 @@ x${TAB}\"\"\"one\"\" two\"" "$MOXI" export "$T/quotes.moxi" --samples
 # ---- trees ---------------------------------------------------------------------
 
 create tree biom.tsv --tree tree.nwk
-same "tree" "(('OTU_1':0.1,'OTU_2':0.25)0.95:0.05,('OTU_3':0.001,'OTU_4')'Clade_A')'0.5:the root':0.01;" \
+same "tree" "(('OTU_1':0.1,'OTU_2':0.25)0.95:0.05,('OTU_3':0.001,'OTU_4')'Clade_A')'the root':0.01;" \
     "$MOXI" export "$T/tree.moxi" --tree feature
 "$MOXI" export "$T/tree.moxi" -t feature:phylogeny -o "$T/tree.nwk"
 create tree2 biom.tsv --tree "$T/tree.nwk"
@@ -229,7 +229,8 @@ create subset biom.tsv --tree tree_subset.nwk
 same "subset" "('OTU_2':3,('OTU_1':1,'OTU_4':2)'it''s':1);" "$MOXI" export "$T/subset.moxi" -t feature
 create prune biom.tsv --tree tree_extra.nwk --prune-trees
 same "prune" "((('OTU_1':1)0.9:1)0.7:1,('OTU_2':2):1);" "$MOXI" export "$T/prune.moxi" -t feature
-create blanks blanks.tsv --tree tree_blanks.nwk
+create blanks blanks.tsv --tree tree_blanks.nwk --underscores-as-blanks
+refuses 1 "--underscores-as-blanks lets" create $N blanks.tsv --tree tree_blanks.nwk
 same "blanks" "('a b':1,('c d':2,'e_f':3):1);" "$MOXI" export "$T/blanks.moxi" -t feature
 
 # ---- attributes ------------------------------------------------------------------
@@ -329,6 +330,7 @@ inner() {
     if cmp -s "$T/$name.moxi" "$T/again.moxi"; then good; else bad "inner: $label: changed by the round trip: $(cat "$T/out.nwk")"; fi
 }
 inner "FastTree" "((a:0.1,b:0.2)0.987:0.05,(c:0.1,d:0.3)1.000:0.02);" ";0.987 ;1 ;"
+inner "the root has no support" "((a,b)95,(c,d)'90:x')'100:Root';" ";95 x;90 Root;"
 inner "bootstrap and a name" "((a,b)95,(c,d)Clade_A)Root;" ";95 Clade_A; Root;"
 inner "SILVA" "((a:0.1,b:0.2)57387:0.05,(c:0.1,d:0.3)2375:0.02)3;" "57387; 2375; 3;"
 inner "one number out of range" "((a,b)95,(c,d)57387);" "95; 57387; ;"
@@ -338,10 +340,10 @@ inner "a number in quotes is a name" "((a,b)'95',(c,d)96);" "95; ;96 ;"
 inner "negative, NaN and inf" "((a,b)nan,(c,d)inf)-;" "nan; inf; -;"
 inner "GTDB" "((a:0.1,b:0.2)'94.0:g__Azomonas':0.05,(c,d)'100.0:p__X; c__Y:z':0.2)'200:n':1;" "g__Azomonas;94 p__X; c__Y:z;100 200:n;"
 inner "IQ-TREE" "((a:0.1,b:0.2)85.2/97:0.05,(c:0.1,d:0.3)100/0.98/99:0.02,(e/f));" "85.2/97;97 100/0.98/99;99 ;" --prune-trees
-inner "RAxML" "((a:0.1[1],b:0.2):0.05[95],(c:0.1,d:0.3):0.02[100])[7];" ";95 ;100 ;"
+inner "RAxML" "((a:0.1[1],b:0.2):0.05[95],(c:0.1,d:0.3):0.02[100]):0[7];" ";95 ;100 ;"
 inner "NHX" "((a:0.1[&&NHX:S=x:B=3],b:0.2):0.05[&&NHX:S=human:D=N:B=100],(c,d)n[&&NHX:B=7]);" ";100 n;7 ;"
 inner "FigTree and MrBayes" "((a[&bootstrap=2]:1,b:2)[&height_range={1,2},bootstrap=75.0,!color=#fff]:0.5,(c,d):1[&prob=1.0e+00,prob_stddev=0])[&posterior=\"0.98\"];" \
-    ";75 ;1 ;0.98"
+    ";75 ;1 ;"
 inner "BEAST, [&support]" "((a,b)[&rate=1,support=-5]:0.5,(c,d)x[&posterior=0.5,support=99]);" ";-5 x;99 ;"
 inner "Rich Newick" "((a:1:2:3,b::5):0.5:95,(c,d)n:1::0.7,(e::1:2));" ";95 n; ;" --prune-trees
 inner "a label that says the same" "((a,b)95:1[&bootstrap=95],(c,d)96:1[95]);" ";95 96;95 ;"
@@ -586,8 +588,8 @@ spoil "manifest.tsv:3: the row 'axis' needs role=..." '3s/role=sample//'
 spoil "the first axis, and no other" '4s/role=feature/role=sample/'
 spoil "two axes are called 'sample'" '4s/name=asv/name=sample/'
 spoil "'colour' is not one of axis" '4s/^axis/colour/'
-spoil "has no key 'colour'" '4s/$/\tcolour=red/'
-spoil "is not of the form key=value" '4s/$/\tred/'
+spoil "has no key 'colour'" "4s/\$/${TAB}colour=red/"
+spoil "is not of the form key=value" "4s/\$/${TAB}red/"
 spoil "there is no axis 'x'" 's/rows=nothing/rows=x/'
 spoil "is not the name of a file in the folder" 's/file=history.tsv/file=..\/history.tsv/'
 spoil "is not the name of a file in the folder" 's/file=history.tsv/file=\/etc\/passwd/'

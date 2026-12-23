@@ -433,6 +433,8 @@ int cmd_create(int argc, char **argv)
             b.strict = 1;
         } else if (strcmp(opt, "--prune-trees") == 0) {
             b.prune = 1;
+        } else if (strcmp(opt, "--underscores-as-blanks") == 0) {
+            b.underscores = 1;
         } else if (strcmp(opt, "--keep-nan") == 0) {
             b.keep_nan = 1;
         } else {

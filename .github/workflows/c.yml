@@ -63,9 +63,21 @@ jobs:
         run: |
           mkdir build
           cl /nologo /O2 /W3 /Ic /Ic\vendor\zstd /Fobuild\ /Febuild\test_moxi.exe c\tests\test_moxi.c c\moxi.c c\vendor\zstd\zstd.c
+      # C4090: cl takes a pointer to pointers to const for a change of type
+      # where the standard has none.
+      - name: Build the command-line program
+        shell: cmd
+        run: >
+          cl /nologo /O2 /W3 /WX /wd4090 /D_CRT_SECURE_NO_WARNINGS /Ic /Ic\vendor\zstd /Febuild\moxi.exe
+          c\cli\*.c build\moxi.obj build\zstd.obj /Fobuild\
       - name: Test
         shell: cmd
         run: build\test_moxi.exe
+      - name: Test the command-line program
+        shell: bash
+        run: |
+          bash c/cli/tests/run_tests.sh build/moxi.exe
+          python c/cli/tests/check_roundtrip.py build/moxi.exe --count 50
 
   sanitizers:
     name: ASan and UBSan
@@ -86,7 +98,9 @@ jobs:
         env:
           ASAN_OPTIONS: detect_leaks=0
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
-        run: make -C c test-cli CC=clang CFLAGS="$SAN"
+        run: |
+          make -C c test-cli CC=clang CFLAGS="$SAN"
+          python3 c/cli/tests/fuzz_text.py build/moxi --count 3000
 
   read-only:
     name: reader alone (MOXI_NO_WRITER, decoder-only zstd)

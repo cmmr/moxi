@@ -148,6 +148,7 @@ typedef struct builder {
 
     int sep, quotes, node_labels;
     int strict, prune, keep_nan;
+    int underscores; /* those in the names of tips may stand for blanks */
     int from_folder; /* read a folder as it stands: nothing is sorted or split */
     int reencode;    /* keep what the attributes say about the original file */
     const char *written;

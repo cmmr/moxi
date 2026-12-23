@@ -1,0 +1,161 @@
+"""Feeds damaged text to `moxi create`, best to a build with sanitizers.
+
+    python c/cli/tests/fuzz_text.py MOXI [--count N] [--seed N]
+
+Changes bytes, cells and lines of the folder in tests/data/everything, of
+tables with a row of types, of Newick text, and of the values of options. The
+program must end with status 0, 1 or 2. With status 0, `moxi validate` must
+accept the file that it wrote; otherwise there is one line on standard error
+and no file.
+"""
+
+import argparse
+import os
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+
+DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+WORDS = [b"", b"NA", b'"', b'""', b"[", b"]", b"[a;b", b"[[1];[2;NA]]", b"\\",
+         b"(", b")", b";", b"=", b"/", b":", b"0", b"-1", b"1e999", b"NaN",
+         b"18446744073709551616", b"-9223372036854775809", b"3.5e38", b"100",
+         b"enum()", b"enum(a;b)", b"ordered32(x)", b"ref(sample)", b"ref64(asv)",
+         b"list(" * 70 + b"int8" + b")" * 70, b"list(enum(a))", b"uint8", b"bool",
+         b"float32", b"string", b"date[]", b"reason(age)", b"reason(age;enum(x))",
+         b"2020-02-30", b"-290308-12-21T19:59:05.224192Z", b"\xff", b"\0",
+         b"\xe6\x97\xa5", b"level=Genus", b"rooted=no", b"chunk_rows=1;1;1",
+         b"type=bool", b"layout=dense", b"symmetric=yes", b"row_map=uint64",
+         b"'95:x'", b"85/97", b"[&support=95]", b"[&&NHX:B=5]", b":1:2:3",
+         b"#moxi:types", b"x" * 5000, b"\t", b"\n", b"\r", b"field/sample/age"]
+NEWICK = [b"((OTU_1:0.1,OTU_2:0.2)95:0.05[3],(OTU_3,OTU_4)'94.0:g__X':0.2)R;",
+          b"((OTU_1[&&NHX:B=1],OTU_2:1:2:3)85.2/97:1[&&NHX:S=x:B=100],"
+          b"(OTU_3,OTU_4)[&rate={1,2},posterior=\"0.9\"]:1:95)57387;",
+          b"node,parent,tip,length,label,support\n#moxi:types,uint64,string,"
+          b"float32,string,float64\n0,4,OTU_1,1,,\n1,4,OTU_2,2,,\n"
+          b"4,5,,3,x,95\n2,5,OTU_3,,,\n5,,,,,\n"]
+OPTIONS = [
+    ("--type", b"site=ordered(gut;skin)"), ("--type", b"tags=list(string)"),
+    ("--type", b"field/sample/why=reason(age;enum8(not_collected))"),
+    ("--attr", b"field/sample/age/lab:x[](date)=2020-01-01"),
+    ("--attr", b"matrix/m/value_type=count"),
+    ("--attr", b"lab:l(list(list(uint8)))=[[1;2];[]]"),
+    ("--hierarchy", b"sample:h=site(n),grade"), ("--store", b"m=uint8,dense"),
+    ("--axis", b"x:other"), ("--rooted", None), ("--unrooted", b"f"),
+    ("--node-labels", b"support"), ("--compression", b"zstd:3"),
+    ("--chunk-cells", b"2"), ("--samples-in-rows", None),
+    ("--taxonomy", b"Rank1"), ("--sep", b"comma"), ("--keep-nan", None)]
+
+
+def damage(r, data):
+    for _ in range(r.choice([1, 1, 1, 2, 5])):
+        kind = r.randrange(7)
+        at = r.randrange(len(data) + 1)
+        if kind == 0:      # a byte
+            data = data[:at] + bytes([r.randrange(256)]) + data[at + 1:]
+        elif kind == 1:    # a word in between
+            data = data[:at] + r.choice(WORDS) + data[at:]
+        elif kind == 2:    # something is gone
+            data = data[:at] + data[at + r.choice([1, 3, 30]):]
+        elif kind == 3:    # the end is gone
+            data = data[:at]
+        else:              # another cell, a cell moved, a line twice
+            sep = r.choice([b"\t", b"\t", b"\n", b";", b","])
+            parts = data.split(sep)
+            i, k = r.randrange(len(parts)), r.randrange(len(parts))
+            parts[i] = r.choice(WORDS) if kind == 4 else parts[k]
+            if kind == 6:
+                parts.insert(k, parts[i])
+            data = sep.join(parts)
+    return data
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    p.add_argument("moxi")
+    p.add_argument("--count", type=int, default=2000)
+    p.add_argument("--seed", type=int, default=1)
+    a = p.parse_args()
+    moxi = os.path.abspath(a.moxi)
+    counts = [0, 0, 0]
+    failed = 0
+    everything = os.path.join(DATA, "everything")
+    files = sorted(os.listdir(everything))
+    for seed in range(a.seed, a.seed + a.count):
+        r = random.Random(seed)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "out.moxi")
+
+            def spoilt(name, data):
+                with open(os.path.join(tmp, name), "wb") as f:
+                    f.write(damage(r, data))
+                return os.path.join(tmp, name)
+
+            def read(name):
+                with open(os.path.join(DATA, name), "rb") as f:
+                    return f.read()
+            if r.random() < 0.5:
+                folder = os.path.join(tmp, "folder")
+                shutil.copytree(everything, folder)
+                for name in r.sample(files, r.choice([1, 1, 2])):
+                    if r.random() < 0.4:
+                        name = "manifest.tsv"
+                    with open(os.path.join(folder, name), "rb") as f:
+                        data = damage(r, f.read())
+                    with open(os.path.join(folder, name), "wb") as f:
+                        f.write(data)
+                args = ["--from", folder] + ["--reencode"] * r.randrange(2)
+            else:
+                args = ["-m", "m:f=" + os.path.join(DATA, "biom.tsv"),
+                        "-s", spoilt("s.csv", read(r.choice(
+                            ["typed.csv", "typed_row.csv"])))]
+                if r.random() < 0.5:
+                    args += ["-t", spoilt("t.nwk", r.choice(NEWICK))]
+                if r.random() < 0.3:
+                    args += ["--history", spoilt("h", read("history.csv"))]
+                if r.random() < 0.3:
+                    args += ["--attributes", spoilt("a", read(
+                        "attributes.csv"))]
+                for name, value in r.sample(OPTIONS, r.randrange(4)):
+                    if value is None:
+                        args.append(name)
+                        continue
+                    if r.random() < 0.7:
+                        value = damage(r, value)
+                    value = value.replace(b"\0", b"").decode("utf-8", "ignore")
+                    args += [name, value]
+            args = [moxi, "create", "-o", out, *args]
+            done = subprocess.run(args, capture_output=True, timeout=60)
+            code, err = done.returncode, done.stderr
+            lines = [x for x in err.split(b"\n")
+                     if x and not x.startswith(b"moxi: warning: ")]
+            bad = None
+            if code not in (0, 1, 2) or b"Sanitizer" in err or \
+                    b"runtime error" in err:
+                bad = "status %d" % code
+            elif code == 0:
+                done = subprocess.run([moxi, "validate", out],
+                                      capture_output=True)
+                if done.returncode:
+                    bad = "wrote an invalid file: %r" % done.stderr
+                again = os.path.join(tmp, "again")
+                done = subprocess.run([moxi, "export", out, "--all", again],
+                                      capture_output=True)
+                if done.returncode:
+                    bad = "cannot be exported: %r" % done.stderr
+            elif len(lines) != 1 or os.path.exists(out):
+                bad = "not one line, or a file is left"
+            if bad:
+                failed += 1
+                print("FAIL seed %d: %s\n  %s\n  %s" % (
+                    seed, bad, " ".join(args), err.decode("utf-8", "replace")))
+            else:
+                counts[code] += 1
+    print("fuzz: %d runs, %d accepted, %d refused as data, %d as arguments, "
+          "%d failed" % (a.count, *counts, failed))
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()
