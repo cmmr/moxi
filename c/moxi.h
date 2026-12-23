@@ -10,7 +10,8 @@
  * Build: compile moxi.c together with vendor/zstd/zstd.c. Define
  * MOXI_NO_ZSTD to build without compression (files that use zstd blocks then
  * fail with MOXI_E_UNSUPPORTED). Define MOXI_NO_STDIO to leave out the
- * functions that take a file path.
+ * functions that take a file path. Define MOXI_NO_WRITER to build the reader
+ * alone, which then needs only the decoding half of zstd.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -343,6 +344,8 @@ typedef struct moxi_csr {
 int moxi_read_matrix_csr(moxi_file *file, uint32_t number, moxi_csr *out, double na);
 void moxi_free_csr(moxi_file *file, moxi_csr *csr);
 
+#ifndef MOXI_NO_WRITER
+
 /* ======================================================================== */
 /*  Writing                                                                  */
 /* ======================================================================== */
@@ -517,6 +520,8 @@ int moxi_write_matrix_csr(moxi_writer *writer, const moxi_matrix_spec *spec,
                           const uint64_t *offsets, const uint32_t *indices,
                           const double *values, const uint8_t *validity, int keep_float,
                           uint32_t *matrix_no);
+
+#endif /* MOXI_NO_WRITER */
 
 #ifdef __cplusplus
 }

@@ -131,6 +131,7 @@ static void *mx_calloc(const moxi_allocator *a, uint64_t n, uint64_t size)
     return p;
 }
 
+#ifndef MOXI_NO_WRITER
 /* Grows *p (elements of `elem` bytes) so that it can hold `need` elements. */
 static int mx_reserve(const moxi_allocator *a, void *pp, uint64_t *cap, uint64_t used,
                       uint64_t need, size_t elem)
@@ -150,6 +151,7 @@ static int mx_reserve(const moxi_allocator *a, void *pp, uint64_t *cap, uint64_t
     *cap = ncap;
     return MOXI_OK;
 }
+#endif
 
 /* qsort, but safe to call with no elements and a NULL base. */
 static void mx_sort(void *base, size_t n, size_t size, int (*cmp)(const void *, const void *))
@@ -171,12 +173,15 @@ static uint64_t mx_rd64(const uint8_t *p)
     return (uint64_t)mx_rd32(p) | ((uint64_t)mx_rd32(p + 4) << 32);
 }
 
+#ifndef MOXI_NO_WRITER
 static void mx_wr16(uint8_t *p, uint16_t v)
 {
     p[0] = (uint8_t)v;
     p[1] = (uint8_t)(v >> 8);
 }
+#endif
 
+#ifndef MOXI_NO_WRITER
 static void mx_wr32(uint8_t *p, uint32_t v)
 {
     p[0] = (uint8_t)v;
@@ -184,12 +189,15 @@ static void mx_wr32(uint8_t *p, uint32_t v)
     p[2] = (uint8_t)(v >> 16);
     p[3] = (uint8_t)(v >> 24);
 }
+#endif
 
+#ifndef MOXI_NO_WRITER
 static void mx_wr64(uint8_t *p, uint64_t v)
 {
     mx_wr32(p, (uint32_t)v);
     mx_wr32(p + 4, (uint32_t)(v >> 32));
 }
+#endif
 
 /* Array data is used in place as native integers and floats, so this
  * implementation needs a little-endian host. */
@@ -399,6 +407,7 @@ static int mx_triangle(uint64_t n, uint64_t *out)
 
 /* ---- filters, spec 5.2 --------------------------------------------------- */
 
+#ifndef MOXI_NO_WRITER
 static void mx_shuffle(const uint8_t *in, uint8_t *out, uint64_t n, unsigned s)
 {
     unsigned j;
@@ -406,6 +415,7 @@ static void mx_shuffle(const uint8_t *in, uint8_t *out, uint64_t n, unsigned s)
     for (j = 0; j < s; j++)
         for (i = 0; i < n; i++) out[(uint64_t)j * n + i] = in[i * s + j];
 }
+#endif
 
 static void mx_unshuffle(const uint8_t *in, uint8_t *out, uint64_t n, unsigned s)
 {
@@ -429,11 +439,13 @@ static void mx_wrn(uint8_t *p, unsigned s, uint64_t v)
     for (k = 0; k < s; k++) p[k] = (uint8_t)(v >> (8 * k));
 }
 
+#ifndef MOXI_NO_WRITER
 static void mx_delta_encode(uint8_t *buf, uint64_t n, unsigned s)
 {
     uint64_t i;
     for (i = n; i-- > 1;) mx_wrn(buf + i * s, s, mx_rdn(buf + i * s, s) - mx_rdn(buf + (i - 1) * s, s));
 }
+#endif
 
 static void mx_delta_decode(uint8_t *buf, uint64_t n, unsigned s)
 {
@@ -1073,6 +1085,7 @@ static int mx_check_run_date(const mx_model *m, mx_err *e)
     return MOXI_OK;
 }
 
+#ifndef MOXI_NO_WRITER
 /* Registered keys, by the kind of owner they apply to (spec 15). */
 static int mx_key_registered(uint8_t owner_type, const char *key, uint32_t len)
 {
@@ -1093,6 +1106,7 @@ static int mx_key_registered(uint8_t owner_type, const char *key, uint32_t len)
         if (strlen(*t) == len && memcmp(*t, key, len) == 0) return 1;
     return 0;
 }
+#endif
 
 /* Every rule that can be checked from the directory alone. */
 static int mx_check_model(const mx_model *m, const moxi_allocator *al, mx_err *e)
@@ -2495,6 +2509,8 @@ int moxi_validate(moxi_file *f)
     if (rc == MOXI_OK) rc = moxi_verify_sha256(f);
     return rc;
 }
+
+#ifndef MOXI_NO_WRITER
 
 /* ======================================================================== */
 /*  Writer                                                                   */
@@ -4023,3 +4039,5 @@ int moxi_writer_finish(moxi_writer *w)
     w->err.msg[0] = '\0';
     return MOXI_OK;
 }
+
+#endif /* MOXI_NO_WRITER */
