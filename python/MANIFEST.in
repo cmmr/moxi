@@ -1,0 +1,3 @@
+include LICENSE README.md
+recursive-include c *.c *.h LICENSE
+recursive-include tests *.py

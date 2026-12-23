@@ -1,0 +1,193 @@
+# moxi for Python
+
+Reads and writes [moxi](https://github.com/cmmr/moxi) files: one multi-omics
+dataset - matrices, sample and feature metadata, trees, taxonomies, attributes -
+in one compressed binary file. NumPy is the only package it needs. With pandas,
+metadata comes as DataFrames; with SciPy, sparse matrices as `csr_array`.
+
+> The file format is a draft (version 0.1). It may still change in ways that
+> break files.
+
+## Installation
+
+The package is in the `python` directory of the repository. It is not on PyPI; the
+package named moxi there is something else.
+
+```sh
+pip install "moxi @ git+https://github.com/cmmr/moxi#subdirectory=python"
+```
+
+It needs Python 3.9 or later and a C compiler, and compiles the Zstandard
+library.
+
+## Reading
+
+```python
+import moxi
+
+moxi.info("hmp50.moxi")
+# <moxi> hmp50.moxi, 45,536 bytes, format version 0.1
+# title: Human Microbiome Project - 50 Sample Demo
+# identifier: hmp50
+# file_written: 2023-09-22 00:39:26 UTC
+# file_writer: moxiref build_fixtures 0.1
+# (8 more attributes)
+# axes:
+#   sample  sample   50 entries, 4 fields
+#   16s     feature  490 entries, 7 fields
+# matrices:
+#   16s  50 x 490  (sample x 16s), uint16, sparse
+# trees:
+#   phylogeny  on 16s, 489 internal nodes
+# hierarchies:
+#   taxonomy  on 16s: Kingdom > Phylum > Class > Order > Family > Genus
+
+ds = moxi.read("hmp50.moxi")
+
+ds.matrix().values[:3, :4]       # samples in rows
+ds.matrix().row_ids              # and which samples they are
+ds.matrix().to_dataframe()
+ds.samples.fields                # sample metadata
+ds.axes["16s"].fields            # feature metadata
+ds.hierarchy()                   # taxonomy of the features
+ds.newick()                      # tree, as Newick text
+ds.attributes["title"]
+
+moxi.read_matrix("hmp50.moxi", sparse=True)   # one matrix and nothing else
+moxi.validate("hmp50.moxi")                   # raises moxi.MoxiError if damaged
+```
+
+`read()` checks every rule of the format and the hash of the file first;
+`verify=False` skips that.
+
+## Writing
+
+```python
+import pandas as pd
+
+counts = pd.DataFrame([[5, 0, 3], [0, 9, 1]], index=["s1", "s2"], columns=["asv1", "asv2", "asv3"])
+
+ds = moxi.Dataset(
+    {"16s": counts},
+    samples=pd.DataFrame({"age": [31, None]}, index=["s1", "s2"]),
+    features=pd.DataFrame({"Phylum": ["Bacillota", "Bacillota", None], "Genus": ["Blautia", None, None]},
+                          index=counts.columns),
+    taxonomy=["Phylum", "Genus"],
+    attributes={"title": "An example", "data_license": "CC-BY-4.0"})
+
+ds.samples.field_info["age"] = moxi.FieldInfo(attributes={"unit": "years"})
+
+moxi.write(ds, "example.moxi")
+```
+
+The same without pandas:
+
+```python
+import numpy as np
+
+ds = moxi.Dataset(samples=moxi.Axis(["s1", "s2"], {"age": [31, None]}))
+ds.add_axis("16s", ["asv1", "asv2", "asv3"], fields={"Genus": ["Blautia", None, None]})
+ds.add_matrix("16s", np.array([[5, 0, 3], [0, 9, 1]]), "16s", attributes={"value_type": "count"})
+ds.add_hierarchy(["Genus"])
+ds.add_tree([3, 3, 4, 4, 5], length=[0.1, 0.2, 0.5, 0.3, 0])   # see help(moxi.Tree)
+```
+
+After changing a dataset that was read from a file, `ds.derive()` records the
+hash of the original in the attribute `derived_from`.
+
+## The dataset
+
+| Part | Content |
+|---|---|
+| `version`, `sha256` | version of the format; hash of the file it was read from |
+| `attributes` | dict |
+| `axes` | dict of `Axis`: `ids`, `role`, `fields`, `field_info`, `attributes`. The first one holds the samples |
+| `matrices` | dict of `Matrix`: `values`, `row_axis`, `col_axis`, `row_ids`, `col_ids`, `type`, `symmetric`, `row_fields`, `col_fields`, `row_field_info`, `col_field_info`, `attributes` |
+| `trees` | list of `Tree`: `parent`, `axis`, `name`, `rooted`, `length`, `label`, `support`, `attributes` |
+| `hierarchies` | list of `Hierarchy`: `levels`, `axis`, `name`, `confidence`, `attributes` |
+| `history`, `history_info` | table of processing steps, or `None` |
+
+These are plain objects. Change them as you like; `write()` checks the result.
+A matrix may cover a part of an axis, in any order: `row_ids` and `col_ids` say
+what its rows and columns are.
+
+`field_info` holds what a column cannot say itself, as a `FieldInfo` by the name
+of the field: its `attributes`, the `reason` why values are missing, and, where
+the column does not show it, the stored `type` or the axis of a `ref`.
+
+## Types
+
+| moxi | `pandas=False` | DataFrame |
+|---|---|---|
+| bool | `bool` | `bool`, or `boolean` if values are missing |
+| int8 ... uint64 | the same dtype | the same dtype, or `Int8` ... `UInt64` if values are missing |
+| float32, float64 | the same dtype | the same dtype with NaN for missing; `Float32`, `Float64` if NaN is also a value |
+| string | object array of `str` | the string type of pandas |
+| enum | `moxi.Enum` | `Categorical` |
+| date | `datetime64[D]` | `datetime64[s]`, and `FieldInfo.type` is `"date"` |
+| datetime | `datetime64[us]`, in UTC | `datetime64[us]`, in UTC |
+| ref (entry of an axis) | `moxi.Ref`, counted from 0 | unsigned integers, and `FieldInfo.ref` is the name of the axis |
+| list | object array of arrays | object column of arrays |
+
+**Missing values.** An array of numbers or booleans is a NumPy masked array if
+something is missing, and an ordinary one otherwise. A missing string or list is
+`None`, a missing date `NaT`. NaN is a value of its own. pandas uses NaN for
+missing values, so NaN in a float column of a DataFrame that is written (also as
+a matrix) becomes missing, while NaN in a NumPy array stays NaN.
+
+Strings are object arrays and not NumPy's `StringDType`, since that needs NumPy
+2, and object arrays with `None` are what pandas and most other packages take.
+`StringDType` arrays can be written.
+
+**Which type is stored.** Metadata and attributes keep the type they have in
+memory: to store float32 or uint8, make the array one. A list of Python numbers
+is int64 or float64. The cells of a matrix are different: whole numbers are
+stored in the narrowest integer type, as the format recommends, also when they
+are floats. `add_matrix(..., type="float64")`, or `Matrix.type` later on, asks
+for a certain type. After reading, `type` is the stored one, and it is used again
+as long as it can hold the values. Mind that narrow integers overflow in
+arithmetic: `ds.matrix().values * 10` may need `.astype(int)` first.
+
+**Attributes.** A single value is stored as one, and a list, tuple or array as a
+sequence. Values of type int64, float64, bool and string come back as Python's
+own types, other numbers as NumPy scalars, dates as `datetime64`. An array
+without dimensions stands for a single value that has no other form: a missing
+number, or a list.
+
+**Sparse matrices.** `read(path, sparse=True)` returns matrices that are stored
+as sparse in compressed rows. SciPy has no missing cells, so a matrix with
+missing cells, and every one if SciPy is not installed, is a `moxi.CSR`. It has
+the attributes `data`, `indices`, `indptr` and `shape` too, but `data` can be a
+masked array.
+
+### Limits
+
+- A list field without a single element, and an attribute that is one missing
+  list, lose the logical type of the elements, such as enum. `FieldInfo.type`
+  keeps the rest.
+- Digits below a microsecond are cut off. A time without a time zone is taken as
+  UTC; the time zone of others is not stored, only the moment. The format has the
+  field attribute `tz` for it.
+- The datetime -2^63, some 292,000 years ago, is read as `NaT`.
+- The sign of a negative zero is lost in a matrix that is stored as sparse.
+- The categories of a `Categorical` must be strings.
+- Newick text can be written but not read.
+
+## Development
+
+`c/moxi.c`, `c/moxi.h` and `c/zstd/` are copies of files in `../c`. Do not edit
+them here: run `tools/sync-python.sh` in the repository after changing the
+originals. `c/core.c` is the extension module; it needs no NumPy headers, and from
+Python 3.11 on one binary serves all later versions.
+
+```sh
+pip install ./python pytest
+pytest python/tests
+```
+
+Tests that need pandas, SciPy, the test data of the repository or `zstandard` (for
+the independent implementation in `tools/pyref`) are skipped without them.
+
+## License
+
+MIT. The bundled Zstandard library has a BSD license, see `c/zstd/LICENSE`.

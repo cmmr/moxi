@@ -1,0 +1,289 @@
+"""Writing files."""
+
+from __future__ import annotations
+
+import datetime
+import errno
+import os
+import uuid
+from typing import Any, Dict, List, Optional
+
+import numpy as np
+
+from . import _core
+from ._attributes import attribute_column
+from ._cells import choose_type, is_symmetric, to_cells, write_cells
+from ._columns import add_array, add_column, add_strings, fits, pandas_or_none, table_columns, to_column, to_datetime64
+from ._core import MoxiError
+from ._dataset import Axis, Dataset, FieldInfo, Matrix, entry_map, to_ids
+from ._tree import parent_array
+from ._types import (
+    CELL_TYPES, FLOAT_TYPES, INTEGER_TYPES, NONE, OWNER_CODES, ROLE_CODES, TYPE_CODES, Ref, quoted, with_mask)
+from ._version import __version__
+
+
+def write(dataset: Dataset, path: Any, *, level: Optional[int] = 9, file_written: Any = None,
+          file_writer: Optional[str] = None, validate: bool = True, chunk_entries: int = 2 ** 22,
+          allow_unregistered: bool = False) -> str:
+    """Writes a dataset to a file and returns the hash of the file.
+
+    path:          name of the file. An existing file is replaced, but only
+                   once the new one is complete.
+    level:         compression level of Zstandard, from 1 (fast) to 22 (small),
+                   or None for no compression.
+    file_written:  time to record as the time of writing, a datetime or
+                   datetime64. The default is the current time. Give a fixed
+                   time to get the same bytes, and so the same hash, on every
+                   run.
+    file_writer:   name and version of the program to record as the writer. The
+                   default names this package. A package that calls this
+                   function should give its own.
+    validate:      check the new file with validate() before it is moved into
+                   place.
+    chunk_entries: matrices are stored in chunks of whole rows with at most
+                   this many cells each.
+    allow_unregistered: accept attribute keys that have no namespace and that
+                   the format does not define. Only for copying files.
+
+    The attributes ``file_written`` and ``file_writer`` of the dataset say how
+    the file it came from was written. They are not copied; the arguments of the
+    same names take their place. If the content was changed after reading, call
+    ``dataset.derive()`` first.
+
+    The hash is the one that the format defines and that read() reports, not the
+    one that ``sha256sum`` prints for the file.
+    """
+    if not isinstance(dataset, Dataset):
+        raise MoxiError("the first argument must be a Dataset")
+    if level is not None and not (isinstance(level, int) and 1 <= level <= 22):
+        raise MoxiError("`level` must be a number from 1 to 22, or None")
+    if not isinstance(chunk_entries, (int, np.integer)) or chunk_entries < 1:
+        raise MoxiError("`chunk_entries` must be a positive number")
+    if file_written is None:
+        file_written = datetime.datetime.now(datetime.timezone.utc)
+    if not isinstance(file_written, (datetime.datetime, np.datetime64)) or file_written != file_written:
+        raise MoxiError("`file_written` must be a datetime")
+    if file_writer is None:
+        file_writer = f"moxi-python {__version__} (moxi-c {_core.LIBRARY_VERSION})"
+    if not isinstance(file_writer, str) or not file_writer or "\0" in file_writer:
+        raise MoxiError("`file_writer` must be a string and not empty")
+
+    path = os.fsdecode(path)
+    folder = os.path.dirname(path)
+    if folder and not os.path.isdir(folder):
+        raise FileNotFoundError(errno.ENOENT, "there is no such folder", folder)
+    # A new file next to the target, so that moving it into place is one step.
+    temp = os.path.join(folder, f".moxi-{uuid.uuid4().hex}.tmp")
+    writer = None
+    try:
+        writer = _core.open_writer(temp, level or 0, allow_unregistered)
+        _Writing(writer, dataset, int(chunk_entries)).run()
+        written = int(to_datetime64(file_written, "`file_written`").astype(np.int64))
+        try:
+            sha256 = writer.finish(written, file_writer)
+        except UnicodeEncodeError:
+            raise MoxiError("`file_writer` is not valid text") from None
+        if validate:
+            file = _core.open_file(temp)
+            try:
+                file.validate()
+            except MoxiError as e:
+                raise MoxiError(f"the content does not make a valid moxi file: {e}") from None
+            finally:
+                file.close()
+        os.replace(temp, path)
+    finally:
+        if writer is not None:
+            writer.close()
+            if os.path.exists(temp):
+                os.remove(temp)
+    return sha256
+
+
+class _Writing:
+    def __init__(self, writer, ds: Dataset, chunk_entries: int):
+        self.w = writer
+        self.ds = ds
+        self.chunk_entries = chunk_entries
+        self.axes: List[str] = list(ds.axes)
+
+    def run(self) -> None:
+        ds = self.ds
+        for names, what in ((ds.axes, "an axis"), (ds.matrices, "a matrix")):
+            for name in names:
+                _check_name(name, what)
+        if not ds.axes:
+            raise MoxiError("there is no sample axis")
+        default = ds.attributes.get("default")
+        if "default" in ds.attributes and not (isinstance(default, str) and default in ds.matrices):
+            raise MoxiError("the attribute 'default' must be the name of a matrix")
+
+        # Axes first: everything else refers to them.
+        self.ids = {}
+        for i, (name, a) in enumerate(ds.axes.items()):
+            what = f"axis '{name}'"
+            if not isinstance(a, Axis):
+                raise MoxiError(f"{what}: it must be an Axis")
+            self.ids[name] = to_ids(a.ids, what)
+            if a.role not in ROLE_CODES:
+                raise MoxiError(f"{what}: the role must be 'sample', 'feature' or 'other'")
+            if (i == 0) != (a.role == "sample"):
+                raise MoxiError("the first axis, and only the first, must have the role 'sample'")
+            self.w.add_axis(name, ROLE_CODES[a.role], add_strings(self.w, list(self.ids[name]), what))
+        numbers = {}  # of the fields on each axis, for the hierarchies
+        for i, (name, a) in enumerate(ds.axes.items()):
+            what = f"axis '{name}'"
+            self.check_index(a.fields, self.ids[name], what, False)
+            numbers[name] = self.table("axis", i, a.fields, a.field_info, len(self.ids[name]), what)
+            self.attributes("axis", i, a.attributes, what)
+
+        for i, (name, m) in enumerate(ds.matrices.items()):
+            self.matrix(i, name, m)
+        for i, t in enumerate(ds.trees):
+            self.tree(i, t)
+        for i, h in enumerate(ds.hierarchies):
+            self.hierarchy(i, h, numbers)
+        if ds.history is not None and len(list(ds.history)) > 0:
+            n = len(next(iter(ds.history.values()))) if isinstance(ds.history, dict) else len(ds.history)
+            self.table("history", 0, ds.history, ds.history_info, n, "history")
+        self.attributes("file", 0, {k: v for k, v in ds.attributes.items() if k not in ("file_written", "file_writer")}, "file")
+
+    def axis(self, name: str, what: str) -> int:
+        if name not in self.axes:
+            raise MoxiError(f"{what}: there is no axis '{name}'")
+        return self.axes.index(name)
+
+    def check_index(self, fields: Any, ids: np.ndarray, what: str, may_be_default: bool) -> None:
+        """The index of a DataFrame must be the identifiers."""
+        pd = pandas_or_none()
+        if pd is None or not isinstance(fields, pd.DataFrame) or len(fields) != len(ids):
+            return  # table() finds a wrong length
+        if may_be_default and isinstance(fields.index, pd.RangeIndex):
+            return
+        if list(fields.index) != list(ids):
+            raise MoxiError(f"{what}: the index of the DataFrame must be the identifiers, in the same order")
+
+    def table(self, owner_type: str, owner: int, fields: Any, infos: Dict[str, FieldInfo], n: int, what: str) -> Dict[str, int]:
+        """Writes fields and returns their numbers by name."""
+        numbers = {}
+        for name, v in table_columns(fields, n, what):
+            where = f"{what}, field '{name}'"
+            info = (infos or {}).get(name) or FieldInfo()
+            if not isinstance(info, FieldInfo):
+                raise MoxiError(f"{where}: its entry in the field info must be a FieldInfo")
+            c = to_column(v, where, info.type)
+            if info.ref is not None and c.logical == "none" and c.type in INTEGER_TYPES:
+                c = to_column(Ref(with_mask(c.data, c.missing), info.ref), where, info.type)
+            array = add_column(self.w, c, self.axes, where)
+            reason = NONE
+            if info.reason is not None:
+                r = to_column(info.reason, f"{where}, reason")
+                if r.logical != "enum" or len(r) != n:
+                    raise MoxiError(f"{where}: `reason` must be an Enum with one element per row")
+                if np.any(~r.is_missing() & ~c.is_missing()):
+                    raise MoxiError(f"{where}: there is a reason for a value that is not missing")
+                reason = add_column(self.w, r, self.axes, where)
+            numbers[name] = self.w.add_field(OWNER_CODES[owner_type], owner, name, array, reason)
+            self.attributes("field", numbers[name], info.attributes, where)
+        return numbers
+
+    def attributes(self, owner_type: str, owner: int, attributes: Any, what: str) -> None:
+        if not attributes:
+            return
+        if not isinstance(attributes, dict):
+            raise MoxiError(f"{what}: attributes must be a dict")
+        for key in attributes:
+            _check_name(key, f"{what}: an attribute")
+        for key, value in sorted(attributes.items(), key=lambda item: item[0]):  # the order in the file
+            where = f"{what}, attribute '{key}'"
+            c, scalar = attribute_column(owner_type, key, value, where)
+            self.w.add_attr(OWNER_CODES[owner_type], owner, key, add_column(self.w, c, self.axes, where), scalar)
+
+    def matrix(self, number: int, name: str, m: Matrix) -> None:
+        what = f"matrix '{name}'"
+        if not isinstance(m, Matrix):
+            raise MoxiError(f"{what}: it must be a Matrix")
+        axes = [self.axis(m.row_axis, what), self.axis(m.col_axis, what)]
+        cells = to_cells(m.values, what)
+        sides = []
+        for ids, axis, n, side in ((m.row_ids, m.row_axis, cells.shape[0], "rows"), (m.col_ids, m.col_axis, cells.shape[1], "columns")):
+            where = f"{what}, {side}"
+            if ids is not self.ds.axes[axis].ids:
+                ids = to_ids(ids, where)
+            if len(ids) != n:
+                raise MoxiError(f"{where}: there are {n}, but {len(ids)} identifiers")
+            sides.append(entry_map(ids, self.ids[axis], where))
+        rows, cols = sides
+        same = (rows is None and cols is None) or (rows is not None and cols is not None and np.array_equal(rows, cols))
+        if m.symmetric and not (axes[0] == axes[1] and same and is_symmetric(cells)):
+            raise MoxiError(f"{what}: it is marked as symmetric but is not")
+        if m.type is not None and m.type not in CELL_TYPES:
+            raise MoxiError(f"{what}: unknown type {m.type!r}")
+        type = m.type if m.type is not None and fits(cells.present(), m.type) else choose_type(cells)
+
+        def add_map(entries, axis):
+            if entries is None:
+                return NONE
+            return add_array(self.w, "uint32" if len(self.ids[axis]) <= 0xFFFFFFFF else "uint64", entries)
+
+        row_map = add_map(rows, m.row_axis)
+        col_map = row_map if m.symmetric else add_map(cols, m.col_axis)
+
+        def begin(layout: int) -> int:
+            return self.w.begin_matrix(name, axes[0], axes[1], row_map, col_map, cells.shape[0], cells.shape[1],
+                                       m.symmetric, TYPE_CODES[type], layout)
+
+        write_cells(self.w, cells, type, bool(m.symmetric), self.chunk_entries, begin)
+        for owner_type, fields, infos, ids, side in (("matrix_rows", m.row_fields, m.row_field_info, m.row_ids, "rows"),
+                                                     ("matrix_cols", m.col_fields, m.col_field_info, m.col_ids, "columns")):
+            if fields is not None:
+                self.check_index(fields, ids, f"{what}, {side}", True)
+                self.table(owner_type, number, fields, infos, len(ids), f"{what}, {side}")
+        self.attributes("matrix", number, m.attributes, what)
+
+    def tree(self, number: int, t: Any) -> None:
+        what = f"tree '{t.name}'"
+        _check_name(t.name, "a tree")
+        axis = self.axis(t.axis, what)
+        parent = parent_array(t.parent, what)
+        n_nodes, n = len(parent), len(self.ids[t.axis])
+        if n_nodes < n:
+            raise MoxiError(f"{what}: `parent` must have at least one node per entry of the axis")
+
+        def node_data(v, count, field):
+            if v is None:
+                return NONE
+            where = f"{what}, `{field}`"
+            c = to_column(v, where)
+            if field != "label" and (c.type in INTEGER_TYPES or c.is_missing().all()):
+                c = to_column(v, where, "float64")
+            if c.type not in (("string",) if field == "label" else FLOAT_TYPES) or c.logical != "none" or len(c) != count:
+                raise MoxiError(f"{where}: it must hold {count} {'strings' if field == 'label' else 'numbers'}")
+            return add_column(self.w, c, self.axes, where)
+
+        self.w.add_tree(t.name, axis, bool(t.rooted), n_nodes, add_array(self.w, parent.dtype.name, parent),
+                        node_data(t.length, n_nodes, "length"), node_data(t.label, n_nodes - n, "label"),
+                        node_data(t.support, n_nodes - n, "support"))
+        self.attributes("tree", number, t.attributes, what)
+
+    def hierarchy(self, number: int, h: Any, numbers: Dict[str, Dict[str, int]]) -> None:
+        what = f"hierarchy '{h.name}'"
+        _check_name(h.name, "a hierarchy")
+        axis = self.axis(h.axis, what)
+        confidence = h.confidence if h.confidence is not None else [None] * len(h.levels)
+        if len(h.levels) == 0:
+            raise MoxiError(f"{what}: it has no levels")
+        if len(confidence) != len(h.levels):
+            raise MoxiError(f"{what}: `confidence` must have one element per level")
+        here = numbers[h.axis]
+        absent = [f for f in list(h.levels) + [c for c in confidence if c is not None] if f not in here]
+        if absent:
+            raise MoxiError(f"{what}: axis '{h.axis}' has no field {quoted(absent)}")
+        self.w.add_hierarchy(h.name, axis, np.array([here[f] for f in h.levels], dtype=np.uint32),
+                             np.array([NONE if c is None else here[c] for c in confidence], dtype=np.uint32))
+        self.attributes("hierarchy", number, h.attributes, what)
+
+
+def _check_name(name: Any, what: str) -> None:
+    if not isinstance(name, str) or not name:
+        raise MoxiError(f"{what} has no name, or one that is not a string")

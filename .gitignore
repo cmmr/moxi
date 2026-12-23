@@ -7,6 +7,9 @@ build/
 *.so
 *.dll
 __pycache__/
+*.pyd
+*.egg-info/
+dist/
 *.pyc
 r/src/vendor/zstd*.[ch]
 .Rhistory

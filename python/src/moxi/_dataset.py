@@ -1,0 +1,546 @@
+"""The objects of a dataset in memory."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Dict, Iterable, List, Optional, Sequence
+
+import numpy as np
+
+from ._attributes import is_hash
+from ._cells import is_scipy, is_symmetric, to_cells, to_float32, to_values, with_type
+from ._columns import Type, fits, pandas_or_none, table_columns
+from ._core import MoxiError
+from ._tree import check_parents, parent_array, to_newick
+from ._types import CELL_TYPES, CSR, object_array, quoted
+
+
+@dataclass
+class FieldInfo:
+    """What a column of metadata cannot say itself.
+
+    type:       the stored type, such as ``"uint8"`` or ``("list", "int32")``,
+                where the column does not show it. The writer uses it if it
+                can hold the values, and otherwise ignores it.
+    ref:        name of the axis whose entries the column holds, for a column
+                of a DataFrame. (Outside of pandas such a column is a ``Ref``.)
+    reason:     an ``Enum`` with one element per row that says why a value is
+                missing, itself missing where the value is present.
+    attributes: a dict, for example ``{"unit": "years"}``.
+    """
+
+    type: Optional[Type] = None
+    ref: Optional[str] = None
+    reason: Any = None
+    attributes: Dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(repr=False)
+class Axis:
+    """An ordered set of identifiers with metadata.
+
+    ids:        the identifiers, an object array of str.
+    fields:     the metadata: a DataFrame with the identifiers as its index,
+                or a dict of vectors.
+    role:       ``"sample"`` for the first axis, else ``"feature"`` or ``"other"``.
+    field_info: a dict of FieldInfo by the name of the field. Entries for
+                fields that do not exist are ignored.
+    attributes: a dict.
+    """
+
+    ids: Any
+    fields: Any = field(default_factory=dict)
+    role: str = "feature"
+    field_info: Dict[str, FieldInfo] = field(default_factory=dict)
+    attributes: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self):
+        self.ids = to_ids(self.ids, "an axis")
+
+    def __len__(self) -> int:
+        return len(self.ids)
+
+    def __repr__(self) -> str:
+        return f"<Axis: {self.role}, {len(self.ids)} entries, fields: {', '.join(map(str, self.fields)) or 'none'}>"
+
+
+@dataclass(repr=False)
+class Matrix:
+    """A table of numbers over two axes.
+
+    values:     a 2-D array (a masked one if cells are missing), a SciPy
+                ``csr_array`` or a ``CSR``.
+    row_axis, col_axis: names of the axes; samples are in the rows as a rule.
+    row_ids, col_ids:   identifiers of the rows and columns. They say which
+                entries of the axes the matrix covers, and in which order.
+    type:       the stored type, such as ``"uint16"``. The writer uses it if it
+                can hold the values. With None the writer chooses.
+    symmetric:  store one triangle only.
+    row_fields, col_fields: metadata that belongs to this matrix only: like
+                ``Axis.fields``, or None.
+    """
+
+    values: Any
+    row_axis: str
+    col_axis: str
+    row_ids: Any
+    col_ids: Any
+    type: Optional[str] = None
+    symmetric: bool = False
+    row_fields: Any = None
+    col_fields: Any = None
+    row_field_info: Dict[str, FieldInfo] = field(default_factory=dict)
+    col_field_info: Dict[str, FieldInfo] = field(default_factory=dict)
+    attributes: Dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def shape(self):
+        return self.values.shape
+
+    def to_dataframe(self):
+        """The values as a DataFrame with the identifiers as index and
+        columns. Missing cells become NaN."""
+        import pandas as pd
+
+        v = self.values
+        if isinstance(v, CSR) or is_scipy(v):
+            v = v.toarray()
+        if isinstance(v, np.ma.MaskedArray):
+            v = v.astype(np.result_type(v.dtype, np.float32) if v.dtype.kind != "b" else object).filled(np.nan)
+        return pd.DataFrame(v, index=self.row_ids, columns=self.col_ids)
+
+    def __repr__(self) -> str:
+        n_rows, n_cols = self.shape
+        kind = "" if isinstance(self.values, np.ndarray) else ", in compressed rows"
+        return (f"<Matrix {n_rows} x {n_cols} ({self.row_axis} x {self.col_axis}), "
+                f"{self.type or self.values.dtype}{', symmetric' if self.symmetric else ''}{kind}>")
+
+
+@dataclass(repr=False)
+class Tree:
+    """A tree whose tips are the entries of an axis.
+
+    With ``n`` entries and ``m`` internal nodes, nodes ``0 .. n-1`` are the
+    entries of the axis in order, nodes ``n .. n+m-1`` are the internal ones,
+    and the last node is the root. A parent comes after its children.
+
+    parent:     the parent of every node, ``n+m`` numbers. The value ``n+m``
+                (``len(parent)``) means none: it marks the root, and entries
+                that are not in the tree.
+    length:     length of the branch above every node, or None.
+    label:      label of every internal node (``m`` str or None), or None.
+    support:    support of every internal node (``m`` numbers), or None.
+    """
+
+    parent: np.ndarray
+    axis: str
+    name: str = "phylogeny"
+    rooted: bool = True
+    length: Optional[np.ndarray] = None
+    label: Optional[np.ndarray] = None
+    support: Optional[np.ndarray] = None
+    attributes: Dict[str, Any] = field(default_factory=dict)
+
+    def __repr__(self) -> str:
+        return f"<Tree '{self.name}' on axis '{self.axis}', {len(self.parent)} nodes{'' if self.rooted else ', unrooted'}>"
+
+
+@dataclass(repr=False)
+class Hierarchy:
+    """A classification of the entries of an axis, such as a taxonomy.
+
+    levels:     names of fields of the axis, from the broadest to the narrowest.
+    confidence: for each level the name of a numeric field with the confidence
+                of the assignments, or None.
+    """
+
+    levels: List[str]
+    axis: str
+    name: str = "taxonomy"
+    confidence: Optional[List[Optional[str]]] = None
+    attributes: Dict[str, Any] = field(default_factory=dict)
+
+    def __repr__(self) -> str:
+        return f"<Hierarchy '{self.name}' on axis '{self.axis}': {' > '.join(self.levels)}>"
+
+
+class Dataset:
+    """A multi-omics dataset: what one moxi file holds.
+
+    Its parts can be read and changed directly; ``moxi.write()`` checks the
+    result.
+
+    version:      version of the file format, such as ``"0.1"``.
+    sha256:       hash of the file it was read from, or None. Changing the
+                  dataset does not change it.
+    attributes:   a dict with the attributes of the file.
+    axes:         a dict of Axis by name. The first one holds the samples.
+    matrices:     a dict of Matrix by name.
+    trees:        a list of Tree. Names are unique on one axis only.
+    hierarchies:  a list of Hierarchy, likewise.
+    history:      a DataFrame or a dict of vectors with one row per processing
+                  step, or None.
+    history_info: a dict of FieldInfo.
+
+    The constructor puts a dataset together from matrices of samples by
+    features:
+
+    matrices:     a dict of matrices by name, or one matrix. Each gets a
+                  feature axis with its own name (``"matrix"`` and ``"feature"``
+                  for one without a name). See add_matrix() for what can be a
+                  matrix.
+    samples:      a DataFrame with metadata and the identifiers as index, an
+                  Axis, or a sequence of identifiers. It can be left out when
+                  the matrices are DataFrames.
+    features:     the same for the features; with several matrices, a dict by
+                  the name of the matrix.
+    taxonomy:     names of the fields of ``features`` that hold the ranks,
+                  broadest first; or a dict of such lists.
+    """
+
+    def __init__(self, matrices: Any = None, *, samples: Any = None, features: Any = None, taxonomy: Any = None,
+                 attributes: Optional[Dict[str, Any]] = None, history: Any = None):
+        self.version = "0.1"
+        self.sha256: Optional[str] = None
+        self.attributes: Dict[str, Any] = dict(attributes or {})
+        self.axes: Dict[str, Axis] = {}
+        self.matrices: Dict[str, Matrix] = {}
+        self.trees: List[Tree] = []
+        self.hierarchies: List[Hierarchy] = []
+        self.history = history
+        self.history_info: Dict[str, FieldInfo] = {}
+
+        if matrices is None:
+            matrices = {}
+        if isinstance(matrices, dict):
+            axis_of = {name: name for name in matrices}
+        else:
+            matrices, axis_of = {"matrix": matrices}, {"matrix": "feature"}
+
+        def by_matrix(v, what):
+            if v is None:
+                return {}
+            if isinstance(v, dict):
+                unknown = [k for k in v if k not in matrices]
+                if unknown:
+                    raise MoxiError(f"{what}: there is no matrix {quoted(unknown)}")
+                return v
+            if len(matrices) != 1:
+                raise MoxiError(f"there are {len(matrices)} matrices, so {what} must be a dict by their names")
+            return {next(iter(matrices)): v}
+
+        features, taxonomy = by_matrix(features, "features"), by_matrix(taxonomy, "taxonomy")
+        if samples is None:
+            samples = {}
+            for name, values in matrices.items():
+                ids = frame_ids(values, 0)
+                if ids is None:
+                    raise MoxiError(f"matrix '{name}': without row names, `samples` must give the identifiers")
+                samples.update(dict.fromkeys(ids))
+            samples = list(samples)
+        self.add_axis("sample", samples, role="sample")
+        for name, values in matrices.items():
+            axis = axis_of[name]
+            entries = features.get(name)
+            if entries is None:
+                entries = frame_ids(values, 1)
+                if entries is None:
+                    raise MoxiError(f"matrix '{name}': without column names, `features` must give the identifiers")
+            self.add_axis(axis, entries)
+            self.add_matrix(name, values, axis)
+        for name, levels in taxonomy.items():
+            self.add_hierarchy(levels, axis=axis_of[name])
+
+    # ---- building ----
+
+    def add_axis(self, name: str, entries: Any, *, fields: Any = None, role: str = "feature",
+                 attributes: Optional[Dict[str, Any]] = None,
+                 field_info: Optional[Dict[str, FieldInfo]] = None) -> Axis:
+        """Adds an axis and returns it.
+
+        ``entries`` is a sequence of identifiers, a DataFrame with metadata and
+        the identifiers as index, or an Axis. ``fields`` is a dict of vectors
+        with metadata, for use with a sequence. The first axis, and only that
+        one, has the role ``"sample"``.
+        """
+        self._new_name(name, self.axes, "an axis")
+        what = f"axis '{name}'"
+        pd = pandas_or_none()
+        if isinstance(entries, Axis):
+            if fields is not None:
+                raise MoxiError(f"{what}: an Axis has its own fields")
+            axis = Axis(entries.ids, entries.fields, role, field_info or entries.field_info, attributes or entries.attributes)
+        elif pd is not None and isinstance(entries, pd.DataFrame):
+            if fields is not None:
+                raise MoxiError(f"{what}: a DataFrame has its own fields")
+            axis = Axis(to_ids(entries.index, what), entries, role, field_info or {}, attributes or {})
+        else:
+            axis = Axis(to_ids(entries, what), {} if fields is None else fields, role, field_info or {}, attributes or {})
+        if role not in ("sample", "feature", "other"):
+            raise MoxiError(f"{what}: the role must be 'sample', 'feature' or 'other'")
+        if (not self.axes) != (role == "sample"):
+            raise MoxiError(f"{what}: the first axis, and only the first, has the role 'sample'")
+        table_columns(axis.fields, len(axis), what)
+        self.axes[name] = axis
+        return axis
+
+    def add_matrix(self, name: str, values: Any, col_axis: Optional[str] = None, *, row_axis: Optional[str] = None,
+                   row_ids: Optional[Iterable[str]] = None, col_ids: Optional[Iterable[str]] = None,
+                   type: Optional[str] = None, symmetric: Optional[bool] = None,
+                   attributes: Optional[Dict[str, Any]] = None, row_fields: Any = None, col_fields: Any = None,
+                   row_field_info: Optional[Dict[str, FieldInfo]] = None,
+                   col_field_info: Optional[Dict[str, FieldInfo]] = None) -> Matrix:
+        """Adds a matrix and returns it.
+
+        values:     a 2-D array, a masked array, a DataFrame of numbers, a
+                    SciPy sparse matrix or a ``CSR``.
+        col_axis:   the axis of the columns. The default is an axis with the
+                    name of the matrix, which is made from ``col_ids`` if there
+                    is none.
+        row_axis:   the axis of the rows; the default is the sample axis.
+        row_ids, col_ids: the identifiers of the rows and columns, in any order
+                    and not necessarily all of the axis. The default is the
+                    index and columns of a DataFrame, and otherwise all entries
+                    of the axis in order.
+        type:       the stored type. The default is the narrowest integer type
+                    for whole numbers, and else the type of the values.
+                    ``"float32"`` rounds the values.
+        symmetric:  store one triangle only. The default finds out.
+        """
+        self._new_name(name, self.matrices, "a matrix")
+        what = f"matrix '{name}'"
+        if not self.axes:
+            raise MoxiError(f"{what}: there is no axis yet")
+        row_axis = next(iter(self.axes)) if row_axis is None else self._axis(row_axis)
+        if col_axis is None:
+            col_axis = name
+        cells = to_cells(values, what)
+        row_ids = frame_ids(values, 0) if row_ids is None else row_ids
+        col_ids = frame_ids(values, 1) if col_ids is None else col_ids
+        if col_axis not in self.axes and col_ids is None:
+            raise MoxiError(f"{what}: there is no axis '{col_axis}', and no `col_ids` to make one")
+
+        if type is not None:
+            if type not in CELL_TYPES:
+                raise MoxiError(f"{what}: unknown type {type!r}")
+            if type == "float32" and cells.data.dtype.kind != "b":
+                cells = to_float32(cells, what)
+            if not fits(cells.present(), type):
+                raise MoxiError(f"{what}: the type {type} cannot hold these values")
+            cells = with_type(cells, type)
+        values = to_values(cells)
+
+        new_axis = None
+        if col_axis not in self.axes:
+            new_axis = Axis(to_ids(col_ids, f"axis '{col_axis}'"))
+        rows = self._side(row_ids, self.axes[row_axis], cells.shape[0], f"{what}, rows")
+        cols = self._side(col_ids, self.axes[col_axis] if new_axis is None else new_axis, cells.shape[1], f"{what}, columns")
+
+        if symmetric is None or symmetric:
+            can = row_axis == col_axis and np.array_equal(rows, cols) and is_symmetric(cells)
+            if symmetric and not can:
+                raise MoxiError(f"{what}: it is not symmetric")
+            symmetric = can and cells.shape[0] > 0
+        m = Matrix(values, row_axis, col_axis, rows, cols, type, bool(symmetric), row_fields, col_fields,
+                   row_field_info or {}, col_field_info or {}, dict(attributes or {}))
+        for f, n, side in ((row_fields, len(rows), "rows"), (col_fields, len(cols), "columns")):
+            if f is not None:
+                table_columns(f, n, f"{what}, {side}")
+        if new_axis is not None:
+            self.axes[col_axis] = new_axis
+        self.matrices[name] = m
+        return m
+
+    def add_tree(self, parent: Any, *, name: str = "phylogeny", axis: Optional[str] = None, rooted: bool = True,
+                 length: Any = None, label: Any = None, support: Any = None,
+                 attributes: Optional[Dict[str, Any]] = None) -> Tree:
+        """Adds a tree and returns it. See Tree for the numbering of nodes; in
+        ``parent``, negative numbers mean "no parent" too."""
+        axis = self._feature_axis(axis)
+        self._new_name(name, [t.name for t in self.trees if t.axis == axis], f"a tree on axis '{axis}'")
+        what = f"tree '{name}'"
+        parent = parent_array(parent, what)
+        check_parents(parent, len(self.axes[axis]), what)
+        tree = Tree(parent, axis, name, bool(rooted), length, label, support, dict(attributes or {}))
+        self.trees.append(tree)
+        return tree
+
+    def add_hierarchy(self, levels: Sequence[str], *, name: str = "taxonomy", axis: Optional[str] = None,
+                      confidence: Optional[Sequence[Optional[str]]] = None,
+                      attributes: Optional[Dict[str, Any]] = None) -> Hierarchy:
+        """Says that fields of an axis are the levels of a classification, and
+        returns it. Levels hold strings; an entry that is not assigned at a
+        level has a missing value there, not text such as "unclassified"."""
+        axis = self._feature_axis(axis)
+        self._new_name(name, [h.name for h in self.hierarchies if h.axis == axis], f"a hierarchy on axis '{axis}'")
+        what = f"hierarchy '{name}'"
+        if isinstance(levels, str) or not len(levels):
+            raise MoxiError(f"{what}: `levels` must be the names of at least one field")
+        levels = list(levels)
+        if confidence is not None:
+            confidence = list(confidence)
+            if len(confidence) != len(levels):
+                raise MoxiError(f"{what}: `confidence` must have one element per level")
+        present = list(self.axes[axis].fields)
+        absent = [f for f in levels + [c for c in confidence or [] if c is not None] if f not in present]
+        if absent:
+            raise MoxiError(f"{what}: axis '{axis}' has no field {quoted(absent)}")
+        h = Hierarchy(levels, axis, name, confidence, dict(attributes or {}))
+        self.hierarchies.append(h)
+        return h
+
+    def derive(self, parents: Any = None) -> None:
+        """Records that the content was changed after it was read.
+
+        Call it before writing a dataset that was read from a file and changed.
+        It lists the hash of the original as the attribute ``derived_from``, and
+        removes ``sha256`` and the attributes that describe the original file:
+        ``file_written``, ``file_writer`` and ``file_author``.
+
+        ``parents`` is needed when the content comes from elsewhere: a Dataset
+        that was read from a file, a hash, or a list of these.
+        """
+        if parents is None:
+            parents = [self]
+        elif isinstance(parents, (Dataset, str)):
+            parents = [parents]
+        hashes = [p.sha256 if isinstance(p, Dataset) else p for p in parents]
+        if any(h is None for h in hashes):
+            raise MoxiError("a dataset that was not read from a file has no hash")
+        if not hashes or not all(map(is_hash, hashes)):
+            raise MoxiError("a hash must be 64 lower-case hexadecimal digits")
+        for key in ("file_written", "file_writer", "file_author"):
+            self.attributes.pop(key, None)
+        self.attributes["derived_from"] = object_array(list(dict.fromkeys(hashes)))
+        self.sha256 = None
+
+    # ---- access ----
+
+    @property
+    def samples(self) -> Axis:
+        """The first axis."""
+        if not self.axes:
+            raise MoxiError("there are no axes")
+        return next(iter(self.axes.values()))
+
+    def matrix(self, name: Optional[str] = None) -> Matrix:
+        """One matrix. Without a name, it is the one that the attribute
+        ``default`` names, or else the only one there is."""
+        return self.matrices[pick_matrix(list(self.matrices), name, self.attributes.get("default"))]
+
+    def tree(self, name: Optional[str] = None, axis: Optional[str] = None) -> Tree:
+        """One tree. The arguments are needed only as far as there are several."""
+        return self._pick(self.trees, name, axis, "tree")
+
+    def hierarchy(self, name: Optional[str] = None, axis: Optional[str] = None) -> Any:
+        """The levels of one hierarchy, broadest first: the fields themselves,
+        as a DataFrame or a dict."""
+        h = self._pick(self.hierarchies, name, axis, "hierarchy")
+        fields = self.axes[h.axis].fields
+        return {n: fields[n] for n in h.levels} if isinstance(fields, dict) else fields[list(h.levels)]
+
+    def newick(self, name: Optional[str] = None, axis: Optional[str] = None) -> str:
+        """One tree as Newick text; see tree() for the arguments.
+
+        An internal node is named by its label, or its support, or by both as
+        ``'support:label'``. Names are quoted where a reader could take them for
+        something else. The text begins with ``[&R]`` or ``[&U]`` if the shape
+        of the tree does not show that it is rooted or unrooted.
+        """
+        t = self.tree(name, axis)
+        return to_newick(t, self.axes[t.axis].ids)
+
+    def __repr__(self) -> str:
+        from ._info import summary
+
+        return str(summary(self))
+
+    # ---- helpers ----
+
+    @staticmethod
+    def _new_name(name: str, taken: Any, what: str) -> None:
+        if not isinstance(name, str) or not name:
+            raise MoxiError(f"the name of {what} must be a string and not empty")
+        if name in taken:
+            raise MoxiError(f"there already is {what} named '{name}'")
+
+    def _axis(self, name: str) -> str:
+        if name not in self.axes:
+            raise MoxiError(f"there is no axis '{name}'; there is {quoted(self.axes)}")
+        return name
+
+    def _feature_axis(self, name: Optional[str]) -> str:
+        if name is not None:
+            return self._axis(name)
+        found = [n for n, a in self.axes.items() if a.role == "feature"]
+        if len(found) != 1:
+            raise MoxiError(f"there are {len(found)} feature axes; name the `axis`")
+        return found[0]
+
+    @staticmethod
+    def _side(ids: Any, axis: Axis, n: int, what: str) -> np.ndarray:
+        if ids is None:
+            if n != len(axis):
+                raise MoxiError(f"{what}: there are {n}, but {len(axis)} entries on the axis, and no identifiers")
+            return axis.ids
+        ids = to_ids(ids, what)
+        if len(ids) != n:
+            raise MoxiError(f"{what}: there are {n}, but {len(ids)} identifiers")
+        entry_map(ids, axis.ids, what)
+        return ids
+
+    def _pick(self, objects: list, name: Optional[str], axis: Optional[str], what: str) -> Any:
+        if axis is not None:
+            self._axis(axis)
+        hits = [x for x in objects if (name is None or x.name == name) and (axis is None or x.axis == axis)]
+        if len(hits) == 1:
+            return hits[0]
+        if not objects:
+            raise MoxiError(f"there is no {what}")
+        there = ", ".join(f"'{x.name}' on axis '{x.axis}'" for x in objects)
+        raise MoxiError(f"{'more than one' if hits else 'no'} {what} matches; there is {there}")
+
+
+def frame_ids(values: Any, side: int) -> Any:
+    """The index or columns of a DataFrame; None for anything else."""
+    pd = pandas_or_none()
+    return values.axes[side] if pd is not None and isinstance(values, pd.DataFrame) else None
+
+
+def to_ids(values: Any, what: str) -> np.ndarray:
+    """Identifiers as an object array of str: unique and not empty."""
+    if isinstance(values, str) or not hasattr(values, "__iter__"):
+        raise MoxiError(f"{what}: the identifiers must be a sequence of strings")
+    items = list(values)
+    if not all(isinstance(v, str) for v in items):
+        raise MoxiError(f"{what}: the identifiers must be strings")
+    if len(set(items)) != len(items) or "" in items:
+        raise MoxiError(f"{what}: the identifiers must be unique and not empty")
+    return object_array([str(v) for v in items])
+
+
+def entry_map(ids: np.ndarray, axis_ids: np.ndarray, what: str) -> Optional[np.ndarray]:
+    """The entry of the axis that each row (or column) describes. None if they
+    are all entries in order."""
+    if ids is axis_ids or np.array_equal(ids, axis_ids):
+        return None
+    position = {v: i for i, v in enumerate(axis_ids)}
+    try:
+        return np.array([position[v] for v in ids], dtype=np.uint64)
+    except KeyError as e:
+        raise MoxiError(f"{what}: '{e.args[0]}' is not on the axis") from None
+
+
+def pick_matrix(names: List[str], name: Optional[str], default: Optional[str]) -> str:
+    """The name of the matrix to use, by the rule of spec 15.1."""
+    if name is None:
+        name = default
+    if name is None:
+        if len(names) == 1:
+            return names[0]
+        if not names:
+            raise MoxiError("there are no matrices")
+        raise MoxiError(f"there are {len(names)} matrices and no default; name one of {quoted(names)}")
+    if name not in names:
+        raise MoxiError(f"there is no matrix '{name}'" + (f"; there is {quoted(names)}" if names else ""))
+    return name
