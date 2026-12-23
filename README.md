@@ -8,8 +8,9 @@ metabolites, and similar), with a reference reader and writer in plain C.
 > break files. The specification is [spec/moxi-format.md](spec/moxi-format.md);
 > the reasoning behind it is in [docs/design.md](docs/design.md). A C reader
 > and writer and an independent Python implementation exist and agree with
-> each other on the test files. An R package is in `r/`; there is no Python
-> package yet.
+> each other on the test files. On top of the C library there are a
+> command-line program (`c/cli/`), an R package (`r/`) and a Python package
+> (`python/`).
 
 ## Why another format
 
@@ -38,6 +39,8 @@ leave something out, and the binary ones need HDF5 to read. moxi aims for:
 | `c/vendor/zstd/` | Zstandard 1.6.0 as one source file (BSD-3-Clause) |
 | `c/tests/` | Unit tests, including damaged-file tests |
 | `c/tools/` | `moxi_dump` (file to JSON), `moxi_recode` (read and rewrite), `moxi_example` |
+| `c/cli/` | `moxi`, the command-line program: `create` (from delimited tables, classic tabular BIOM, metadata, taxonomy and Newick trees), `export`, `info`, `validate`, `dump` |
+| `python/` | The `moxi` Python package: `moxi.read()`, `moxi.write()` and `Dataset`, with NumPy and optionally pandas and SciPy. `tools/sync-python.sh` keeps its copies of the C core in step |
 | `r/` | The `moxi` R package: `moxi_read()`, `moxi_write()` and helpers. Its `src/` holds copies of the C core, kept in step by `tools/sync-r.sh` |
 | `tools/pyref/` | A second implementation in pure Python, written from the specification alone, with the builder and checker for the test files |
 | `tools/fixtures/` | R scripts that export BIOM files to a neutral text dump |
@@ -52,6 +55,7 @@ leave something out, and the binary ones need HDF5 to read. moxi aims for:
 cd c
 make            # library object, tests and tools, into ../build
 make test       # unit tests
+make test-cli   # tests of the command-line program
 cd ..
 bash tools/crosscheck.sh
 ```
@@ -60,6 +64,15 @@ The cross-check needs Python with zstd support; see
 [tools/pyref/README.md](tools/pyref/README.md). To use the library elsewhere,
 copy `c/moxi.h`, `c/moxi.c` and `c/vendor/zstd/` and compile the two `.c`
 files with `-Ivendor/zstd`.
+
+```sh
+build/moxi create -o study.moxi counts.tsv -s samples.tsv -t tree.nwk
+build/moxi info study.moxi
+pip install ./python        # then: import moxi; moxi.read("study.moxi")
+```
+
+[c/cli/README.md](c/cli/README.md) and [python/README.md](python/README.md)
+describe the two.
 
 ## License
 
