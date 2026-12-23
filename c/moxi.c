@@ -1076,7 +1076,7 @@ static int mx_check_run_date(const mx_model *m, mx_err *e)
 /* Registered keys, by the kind of owner they apply to (spec 15). */
 static int mx_key_registered(uint8_t owner_type, const char *key, uint32_t len)
 {
-    static const char *const file_keys[] = {"title", "description", "comment", "dataset_id", "data_owner", "data_license",
+    static const char *const file_keys[] = {"title", "description", "comment", "identifier", "data_owner", "data_license",
                                             "data_citation", "file_written", "file_writer", "file_author",
                                             "derived_from", "default", NULL};
     static const char *const axis_keys[] = {"description", "feature_type", "seq_meth", "target_gene",
@@ -2464,13 +2464,13 @@ int moxi_validate(moxi_file *f)
             rc = mx_fail(&f->err, MOXI_E_FORMAT, "`file_writer` is empty (15.1)");
         moxi_free_array(f, &a);
         if (rc == MOXI_OK) {
-            /* dataset_id, when it is a present string, is not empty (15.1) */
-            uint32_t no = moxi_find_attr(f, MOXI_OWNER_FILE, 0, "dataset_id", 10);
+            /* identifier, when it is a present string, is not empty (15.1) */
+            uint32_t no = moxi_find_attr(f, MOXI_OWNER_FILE, 0, "identifier", 10);
             if (no != MOXI_NONE) {
                 rc = moxi_read_array(f, m->attrs[no].array, &a);
                 if (rc == MOXI_OK && a.type == MOXI_STRING && a.length == 1 && MOXI_IS_VALID(&a, 0) &&
                     ((const uint64_t *)a.data)[1] == 0)
-                    rc = mx_fail(&f->err, MOXI_E_FORMAT, "`dataset_id` is empty (15.1)");
+                    rc = mx_fail(&f->err, MOXI_E_FORMAT, "`identifier` is empty (15.1)");
                 moxi_free_array(f, &a);
             }
         }

@@ -14,7 +14,6 @@ import json
 import os
 import re
 import sys
-import uuid
 from collections import Counter
 from datetime import datetime, timezone
 
@@ -29,19 +28,12 @@ WIDTHS = {"uint8": (0, 2**8), "uint16": (0, 2**16), "uint32": (0, 2**32),
 FILE_KEY = {"id": "title", "comment": "comment"}
 
 
-NAMESPACE = uuid.UUID("5b0f3c1e-6d0a-4c52-9a43-1f7f6b1d2e91")
-
-
-def expected_uuid(top):
-    """See "Fixtures" in README.md."""
-    files = [os.path.relpath(os.path.join(d, x), top).replace("\\", "/")
-             for d, _, names in os.walk(top) for x in names]
-    listing = hashlib.sha256()
-    for name in sorted(files):
-        with open(os.path.join(top, name), "rb") as f:
-            digest = hashlib.sha256(f.read()).hexdigest()
-        listing.update((digest + "  " + name + "\n").encode("utf-8"))
-    return str(uuid.uuid5(NAMESPACE, listing.hexdigest()))
+def expected_hash(path):
+    """Section 4.1 of the specification."""
+    with open(path, "rb") as f:
+        data = bytearray(f.read())
+    data[-40:-8] = bytes(32)
+    return hashlib.sha256(data).hexdigest()
 
 
 class Checker:
@@ -312,9 +304,10 @@ def check_attributes(c, model, info):
     dates = [t["attributes"]["creation-date"] for t in tables]
     # All have the form 2026-12-18T19:13:21Z: text order is time order.
     c.same(take("file", 0, "file_written"), max(dates), "file_written")
+    c.same(take("file", 0, "identifier"), c.study, "identifier")
+    c.same(info["study"], c.study, "study name")
     c.same(take("file", 0, "file_writer"), "moxiref build_fixtures 0.1",
            "file_writer")
-    c.same(take("file", 0, "uuid"), expected_uuid(c.path()), "uuid")
     c.same(sorted(found), [], "unexpected attributes")
 
 
@@ -326,6 +319,7 @@ def check_study(study):
     with open(c.path("study.json"), encoding="utf-8") as f:
         info = json.load(f)
     tables = info["tables"]
+    c.same(model["sha256"], expected_hash(path), "sha256")
     c.same(len(model["axes"]), 1 + len(tables), "number of axes")
     c.same(len(model["matrices"]), len(tables), "number of matrices")
     c.same({f["owner_type"] for f in model["fields"]}, {"axis"},
@@ -344,6 +338,7 @@ def check_study(study):
     size = os.path.getsize(path)
     print("%-18s %8d values compared, %d differ; %8d bytes, BIOM %8d (%.0f%%)"
           % (study, c.checks, len(c.errors), size, biom, 100 * size / biom))
+    print("    sha256: " + model["sha256"])
     print("    matrices: " + ", ".join(layouts))
     for text in warnings:
         print("    warning: " + text)

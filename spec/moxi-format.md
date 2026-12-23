@@ -771,7 +771,7 @@ with owner code 8. Each row is one processing step, oldest first.
 
 All are optional and others may be added. A field with one of these names
 SHOULD have the type given. The hash of a file (section 4.1) and the file
-attributes `derived_from` and `dataset_id` (section 15.1) link a file to the
+attributes `derived_from` and `identifier` (section 15.1) link a file to the
 files it came from.
 
 ## 15. Registered keys and preferred names
@@ -790,7 +790,7 @@ another type treats the attribute as one it does not know, except for
 | `description` | string | longer description |
 | `comment` | string | free text |
 | `data_owner` | string, sequence | people or organisations the data belong to |
-| `dataset_id` | string | identifier of the dataset, chosen by its owner |
+| `identifier` | string | any identifier the user gives the dataset |
 | `data_license` | string | license the data are released under, as an SPDX identifier |
 | `data_citation` | string, sequence | how to cite the data, including persistent identifiers such as a DOI |
 | `file_written` | datetime | when this file was written; required |
@@ -818,19 +818,22 @@ what.
 - The hash is not an attribute. A writer MUST NOT write a file attribute
   with the key `sha256`; a reader that meets one treats it as a key it does
   not know.
-- `dataset_id` is optional and is never generated: it is whatever its owner
-  chooses to call the dataset, for example a project code or an accession.
-  It MUST NOT be empty. It names the dataset and not the file, so files made
-  from one another, and re-encoded copies, normally carry the same
-  `dataset_id` while each has its own hash.
+- `identifier` is optional and is never generated. It is any identifier the
+  user wants to give the dataset: a project code, an accession, a name of
+  their own. The format puts no rule on its content, except that it MUST NOT
+  be empty. It names the dataset and not the file, so files made from one
+  another, and re-encoded copies, normally carry the same `identifier` while
+  each has its own hash.
 - A program that writes a new file from existing ones SHOULD list their
   hashes in `derived_from`. `derived_from` lists direct parents only;
   earlier ancestors are found by following it from file to file. Each entry
-  is a hash in text form, and none is missing.
+  is a hash in text form, and none is missing. This binds writers: a reader
+  does not reject a file over a malformed entry, whereas an empty
+  `identifier` does make a file invalid.
 - `file_author` is optional and is never generated: a writer records it only
   when its caller supplies it. Keys that begin with `file_` describe this
   file and are not carried over to a file made from it; keys that begin with
-  `data_`, and `dataset_id`, describe the data and normally are.
+  `data_`, and `identifier`, describe the data and normally are.
 - A program that only re-encodes a file, leaving its logical content as it
   was, MAY keep `file_written` and `file_writer` as they were, and MAY list
   the original in `derived_from`.

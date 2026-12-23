@@ -191,7 +191,7 @@ case.
 
 | Scope | Source | Examples |
 |---|---|---|
-| File | DataCite, Dublin Core, SPDX | `title`, `dataset_id`, `comment`, `data_owner`, `data_license`, `data_citation`, `file_written`, `file_writer`, `file_author` |
+| File | DataCite, Dublin Core, SPDX | `title`, `identifier`, `comment`, `data_owner`, `data_license`, `data_citation`, `file_written`, `file_writer`, `file_author` |
 | Sample fields | MIxS | `collection_date`, `lat_lon`, `env_broad_scale` |
 | Sequencing | MIxS | `target_gene`, `pcr_primers`, `seq_meth` |
 | Anything else | Namespace prefix | `mieco:rarefied_depth` |
@@ -356,10 +356,12 @@ have not been reviewed by the owner, except where noted.
   (`file_written`, `file_writer`, `file_author`); those that describe the
   data begin with `data_` (`data_owner`, `data_license`, `data_citation`,
   formerly `creator`, `license` and `citation`). The names are the owner's.
-- **Dataset identifier.** `dataset_id` is an optional name the owner of the
-  data chooses; it stays the same across the files of one dataset while each
-  file has its own hash. `identifier` was removed: persistent identifiers
-  such as a DOI go in `data_citation`. Requested by the owner.
+- **Dataset identifier.** `identifier` is an optional file attribute that
+  holds any identifier the user wants to give the dataset; the format puts
+  no rule on it. It stays the same across the files of one dataset while
+  each file has its own hash. Persistent identifiers such as a DOI can also
+  go in `data_citation`. Requested by the owner, who briefly named it
+  `dataset_id`.
 - **Versions.** A reader rejects every 0.x version it was not written for.
 - **Flags and codes.** Every flag bit is critical: a reader that meets an
   unknown one reports the file as unsupported and does not guess.

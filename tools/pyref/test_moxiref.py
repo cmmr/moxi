@@ -2,6 +2,7 @@
 directory) or python tools/pyref/test_moxiref.py."""
 
 import copy
+import hashlib
 import json
 import math
 import os
@@ -12,7 +13,6 @@ import sys
 import tempfile
 import time
 import unittest
-import uuid
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -36,17 +36,23 @@ INT_RANGE = {
     "uint32": (0, 2**32 - 1), "uint64": (0, 2**64 - 1)}
 
 
-UUID = "0f8fad5b-d9cb-469f-a165-70867728950e"
+HASH = "0123456789abcdef" * 4
+
+
+def stamped(data):
+    """A file with the hash that section 4.1 asks for. It shares nothing with
+    moxiref."""
+    data = bytes(data)
+    head, tail = data[:-40], data[-8:]
+    return head + hashlib.sha256(head + b"\0" * 32 + tail).digest() + tail
 
 
 def identity():
-    """The three required attributes, in the order of the ATTR table."""
+    """The two required attributes, in the order of the ATTR table."""
     return [{"key": "file_writer", "owner_type": "file", "owner": 0,
              "scalar": True, "value": array("string", ["test 1.0"])},
             {"key": "file_written", "owner_type": "file", "owner": 0,
-             "scalar": True, "value": array("int64", [10**15], "datetime")},
-            {"key": "uuid", "owner_type": "file", "owner": 0, "scalar": True,
-             "value": array("string", [UUID])}]
+             "scalar": True, "value": array("int64", [10**15], "datetime")}]
 
 
 def identified(model):
@@ -147,7 +153,7 @@ class Patch:
 
     def __init__(self, model):
         self.buf = bytearray(mx.dumps(identified(model), codec="none"))
-        self.trailer = len(self.buf) - 48
+        self.trailer = len(self.buf) - 80
         self.dir, _, self.dir_size = struct.unpack_from("<QQQ", self.buf,
                                                         self.trailer)
         n, = struct.unpack_from("<I", self.buf, self.dir)
@@ -200,7 +206,7 @@ class Patch:
         if dir_crc:
             d = self.buf[self.dir:self.dir + self.dir_size]
             struct.pack_into("<I", self.buf, self.trailer + 24, zlib.crc32(d))
-        return bytes(self.buf)
+        return stamped(self.buf)
 
 
 class Base(unittest.TestCase):
@@ -211,12 +217,22 @@ class Base(unittest.TestCase):
             path = os.path.join(d, "x.moxi")
             for codec in ("zstd", "none"):
                 warnings = []
-                self.assertEqual(mx.write(model, path, codec=codec), model)
+                written = mx.write(model, path, codec=codec)
                 back = mx.read(path, canonical=True, warnings=warnings)
-                self.assertEqual(back, model)
+                self.assertEqual(back, written)
+                json.loads(mx.to_json(back))
+                with open(path, "rb") as f:
+                    self.assertEqual(self.load(f.read()), model)
+                del back["sha256"]
                 self.assertTrue(mx._same(back, model))
-        json.loads(mx.to_json(model))
         return back
+
+    def load(self, data, **options):
+        """The content of a file, after a look at its hash."""
+        self.assertEqual(data, stamped(data))
+        model = mx.loads(data, **options)
+        self.assertEqual(model.pop("sha256"), data[-40:-8].hex())
+        return model
 
     def bad(self, data, section, text="", kind=MoxiError):
         with self.assertRaises(kind) as e:
@@ -252,43 +268,47 @@ class TestBytes(Base):
                                zlib.crc32(data), 0, 0, 1, 0)
         offsets = struct.pack("<3Q", 0, 1, 3)
         text = b"abc"
-        when, ident = struct.pack("<q", 10**15), UUID.encode()
-        eight, one = struct.pack("<2Q", 0, 8), struct.pack("<2Q", 0, 36)
+        when, eight = struct.pack("<q", 10**15), struct.pack("<2Q", 0, 8)
         out = bytes.fromhex("894d4f58490d0a1a0a") + b"\0\1" + bytes(5)
-        out += offsets + text + bytes(5) + eight + b"test 1.0" + when + one
-        out += ident + bytes(4)
+        out += offsets + text + bytes(5) + eight + b"test 1.0" + when
         tables = {
-            1: (1, 28, b"sfile_writerfile_writtenuuid"),
-            2: (32, 7, desc(16, offsets) + desc(40, text) + desc(48, eight) +
-                desc(64, b"test 1.0") + desc(72, when) + desc(80, one) +
-                desc(96, ident)),
-            3: (40, 4,
+            1: (1, 24, b"sfile_writerfile_written"),
+            2: (32, 5, desc(16, offsets) + desc(40, text) + desc(48, eight) +
+                desc(64, b"test 1.0") + desc(72, when)),
+            3: (40, 3,
                 struct.pack("<BBHIIIIIQQ", 12, 0, 0, NONE, 0, 1, NONE, 0, 2,
                             0) +
                 struct.pack("<BBHIIIIIQQ", 12, 0, 0, NONE, 2, 3, NONE, 0, 1,
                             0) +
                 struct.pack("<BBHIIIIIQQ", 5, 3, 0, NONE, 4, NONE, NONE, 0, 1,
-                            0) +
-                struct.pack("<BBHIIIIIQQ", 12, 0, 0, NONE, 5, 6, NONE, 0, 1,
                             0)),
             4: (24, 1, struct.pack("<IIB3xIQ", 0, 1, 1, 0, 2)),
             5: (24, 0, b""), 6: (64, 0, b""), 7: (32, 0, b""),
             8: (40, 0, b""), 9: (24, 0, b""), 10: (8, 0, b""),
-            11: (24, 3,
+            11: (24, 2,
                  struct.pack("<IIBB2xIIxxxx", 1, 11, 0, 1, 0, 1) +
-                 struct.pack("<IIBB2xIIxxxx", 12, 12, 0, 1, 0, 2) +
-                 struct.pack("<IIBB2xIIxxxx", 24, 4, 0, 1, 0, 3))}
+                 struct.pack("<IIBB2xIIxxxx", 12, 12, 0, 1, 0, 2))}
         head, body, at = struct.pack("<II", 11, 0), b"", 8 + 24 * 11
         for tid, (size, count, data) in tables.items():
             head += struct.pack("<HHIQQ", tid, 1, size, count, at + len(body))
             body += data + bytes(-len(data) % 8)
-        self.assertEqual(len(out), 136)
-        out += head + body + desc(136, head + body)
-        out += struct.pack("<Q", len(out) + 16) + b"\x89MOXIEND"
+        self.assertEqual(len(out), 80)
+        out += head + body + desc(80, head + body)
+        out += struct.pack("<Q", len(out) + 48)
+        # Section 4.1, step by step
+        digest = hashlib.sha256(out + bytes(32) + b"\x89MOXIEND")
+        out += digest.digest() + b"\x89MOXIEND"
+        self.assertEqual(len(out), 80 + len(head + body) + 80)
         model = base()
         model["axes"][0].update(name="s", ids=["a", "bc"])
-        self.assertEqual(mx.loads(out, canonical=True), model)
+        self.assertEqual(self.load(out, canonical=True), model)
         self.assertEqual(mx.dumps(model, codec="none"), out)
+        text = mx.loads(out)["sha256"]
+        self.assertEqual(text, digest.hexdigest())
+        self.assertRegex(text, "^[0-9a-f]{64}$")
+        self.assertEqual(mx.file_sha256(out), text)
+        # It is not the hash of the file as stored.
+        self.assertNotEqual(hashlib.sha256(out).hexdigest(), text)
 
     def test_bitmap_bit_order(self):
         p = Patch(base(10, fields=[field("b", array(
@@ -322,7 +342,7 @@ class TestBytes(Base):
             p.poke(p.array_block(1), 0, enc)
             b = p.get(ARRAY, 1, 8, "I")
             p.set(BLOCK, b, 29, "B", filt).set(BLOCK, b, 30, "B", 4)
-            self.assertEqual(mx.loads(p.done())["fields"][0]["values"]["data"],
+            self.assertEqual(self.load(p.done())["fields"][0]["values"]["data"],
                              vals)
 
     def test_deterministic(self):
@@ -612,7 +632,7 @@ class TestRoundTrip(Base):
     def test_version_is_optional_when_writing(self):
         m = base(1)
         del m["version"]
-        self.assertEqual(mx.loads(mx.dumps(m)), base(1))
+        self.assertEqual(self.load(mx.dumps(m)), base(1))
 
     def test_shared_blocks_and_full_bitmap(self):
         """Files this writer does not make but the format allows."""
@@ -621,17 +641,17 @@ class TestRoundTrip(Base):
         p = Patch(m)
         # b uses the data block of a, whose third element is zero.
         p.set(ARRAY, 2, 8, "I", p.get(ARRAY, 1, 8, "I"))
-        self.assertEqual(mx.loads(p.done()), m)
+        self.assertEqual(self.load(p.done()), m)
         # A validity bitmap with nothing missing
         p.poke(p.array_block(2, "validity"), 0, b"\x0f")
         p.set(ARRAY, 2, 32, "Q", 0)
         m["fields"][1]["values"]["data"][2] = 0
-        self.assertEqual(mx.loads(p.done()), m)
+        self.assertEqual(self.load(p.done()), m)
 
     def test_unknown_table_and_longer_records(self):
         """Section 6.1: skip unknown tables, step by record_size."""
         data = mx.dumps(base(2), codec="none")
-        t = len(data) - 48
+        t = len(data) - 80
         off, size = struct.unpack_from("<QQ", data, t)
         d = data[off:off + size]
         entries = [list(struct.unpack_from("<HHIQQ", d, 8 + 24 * i))
@@ -651,18 +671,19 @@ class TestRoundTrip(Base):
             out = data[:off] + nd
             out += struct.pack("<QQQIBBBB", off, len(nd), len(nd),
                                zlib.crc32(nd), 0, 0, 1, 0)
-            out += struct.pack("<Q", len(out) + 16) + b"\x89MOXIEND"
+            out += struct.pack("<Q", len(out) + 48) + bytes(32)
+            out = stamped(out + b"\x89MOXIEND")
             if critical:
                 self.bad(out, "6.1", "unknown critical", MoxiUnsupported)
             else:
-                self.assertEqual(mx.loads(out), base(2))
+                self.assertEqual(self.load(out), base(2))
 
     def test_reserved_bytes_are_ignored_with_a_warning(self):
         p = Patch(base(1))
         p.buf[12] = 7
         p.set(AXIS, 0, 10, "B", 1)
         warnings = []
-        self.assertEqual(mx.loads(p.done(), warnings=warnings), base(1))
+        self.assertEqual(self.load(p.done(), warnings=warnings), base(1))
         self.assertEqual(len(warnings), 2, warnings)
 
     def test_auto_layout(self):
@@ -683,7 +704,7 @@ class TestCorruptFrame(Base):
         self.p = Patch(self.model)
 
     def test_patch_is_neutral(self):
-        self.assertEqual(mx.loads(self.p.done()), self.model)
+        self.assertEqual(self.load(self.p.done()), self.model)
 
     def test_magic(self):
         for i in range(9):
@@ -718,12 +739,10 @@ class TestCorruptFrame(Base):
         self.bad(q.done(dir_crc=False), "5.1", "directory block: CRC")
 
     def test_every_byte_of_a_compressed_file(self):
-        """Any single corrupted byte is found, reserved bytes aside."""
+        """Any single corrupted byte is found, reserved bytes included."""
         m = base(2, fields=[field("x", array("int32", [1, None]))])
         data = mx.dumps(m)
         for i in range(len(data)):
-            if 11 <= i < 16 or i == len(data) - 17:
-                continue
             b = bytearray(data)
             b[i] ^= 0x55
             with self.subTest(i=i):
@@ -776,9 +795,9 @@ class TestCorruptFrame(Base):
     def test_trailer_padding(self):
         data = mx.dumps(base(1), codec="none")
         def longer(n):
-            t = len(data) - 48
-            return data[:t] + bytes(n) + data[t:t + 32] + struct.pack(
-                "<Q", len(data) + n) + data[-8:]
+            t = len(data) - 80
+            return stamped(data[:t] + bytes(n) + data[t:t + 32] + struct.pack(
+                "<Q", len(data) + n) + data[t + 40:])
         self.assertEqual(longer(0), data)
         self.bad(longer(4), "4", "multiple of 8")
         self.bad(longer(8), "4", "8 bytes between")
@@ -801,6 +820,39 @@ class TestCorruptFrame(Base):
         p.set(BLOCK, i, 0, "Q", p.block(i)[0] + 8)
         p.set(BLOCK, i, 8, "Q", 8).set(BLOCK, i, 16, "Q", 8)
         self.bad(p.done(), "5.1", "is 8 bytes")
+
+    def test_verification(self):
+        """Damage that no other rule finds, and the option to ignore it."""
+        data = mx.dumps(self.model, codec="none")
+        t = len(data) - 80
+        off, size = self.p.block(1)
+        reserved = self.p.rec(MATRIX, 0) + 60
+        for at in (11, 15, t + 31, *range(t + 40, t + 72)):
+            for bit in (0x01, 0x80):
+                b = bytearray(data)
+                b[at] ^= bit
+                with self.subTest(at=at, bit=bit):
+                    self.bad(bytes(b), "4.1", "changed or damaged")
+                    got = mx.loads(bytes(b), verify=False)
+                    if at < t + 40:
+                        self.assertEqual(got["sha256"], mx.file_sha256(data))
+                    else:
+                        self.assertNotEqual(got["sha256"], mx.file_sha256(data))
+                    del got["sha256"]
+                    self.assertEqual(got, self.model)
+        # In padding, the rule on zeros speaks first.
+        b = bytearray(data)
+        b[off + size] ^= 1
+        self.bad(bytes(b), "5.1", "is not zero")
+        # A reserved byte in a record, with the CRC of the directory made good
+        self.p.buf[reserved] ^= 1
+        good = self.p.done()
+        self.assertEqual(self.load(good), self.model)
+        self.bad(good[:-40] + data[-40:], "4.1", "changed or damaged")
+        # The same content in other bytes is another file.
+        self.assertNotEqual(mx.file_sha256(good), mx.file_sha256(data))
+        self.assertNotEqual(mx.file_sha256(mx.dumps(self.model)),
+                            mx.file_sha256(data))
 
     def test_limit(self):
         data = mx.dumps(self.model)
@@ -833,7 +885,7 @@ class TestCorruptFrame(Base):
 
     def test_zstd(self):
         good = mx._zstd_compress(bytes(4000), 3)
-        self.assertEqual(mx.loads(self.frame(good, 4000))["attributes"][-1]
+        self.assertEqual(self.load(self.frame(good, 4000))["attributes"][-1]
                          ["value"]["data"], [0] * 4000)
         self.bad(self.frame(good + good, 4000), "5.2", "bytes follow")
         self.bad(self.frame(good + b"\0", 4000), "5.2", "bytes follow")
@@ -1335,9 +1387,14 @@ class TestInvalidModels(Base):
                 (attr("unit", text), "13"),
                 (attr("title", text, "axis"), "13"),
                 (attr("no_such_key", num), "13"),
+                (attr("sha256", array("string", [HASH])), "13"),
+                (attr("uuid", text), "13"),
                 (attr("created", when), "13"),
                 (attr("modified", when), "13"),
                 (attr("generator", text), "13"),
+                (attr("created", text), "13"),
+                (attr("identifier", num), "15"),
+                (attr("identifier", text, scalar=False), "15"),
                 (attr("generated", when, "matrix"), "13"),
                 (attr("title", num), "15"),
                 (attr("title", two, scalar=False), "15"),
@@ -1349,7 +1406,7 @@ class TestInvalidModels(Base):
             with self.subTest(key=t["key"]):
                 self.refuse_build(m, section)
                 warnings = []
-                self.assertEqual(mx.loads(mx._build(m), warnings=warnings), m)
+                self.assertEqual(self.load(mx._build(m), warnings=warnings), m)
                 self.assertEqual(len(warnings), 1, warnings)
         m = base(1, attributes=[attr("data_owner", text, scalar=False)])
         m = identified(m)
@@ -1367,6 +1424,56 @@ class TestInvalidModels(Base):
                           (array("int64", [0]), True)):
             m["attributes"][-4] = attr("run_date", v, "matrix", scalar=scalar)
             self.refuse_build(m, "15", "date or datetime")
+            warnings = []
+            mx.loads(mx._build(m), warnings=warnings)
+            self.assertEqual(len(warnings), 1, warnings)
+
+    def test_run_date_field(self):
+        day = array("int32", [5, None], "date")
+        when = array("int64", [5, None], "datetime")
+        for owner in ("matrix_rows", "matrix_cols"):
+            m = base(2, fields=[field("run_date", day, owner, 1)])
+            m["matrices"] = [mx.make_matrix(n, 0, 0, [[1, 2], [3, 4]], "int8")
+                             for n in "ab"]
+            one = array("int32", [1], "date")
+            m["attributes"].append(attr("run_date", one, "matrix", 0))
+            self.rt(m)
+            m["fields"][0]["values"] = when
+            self.rt(m)
+            m["attributes"][-1]["owner"] = 1
+            self.refuse(m, "15.4", "both")
+            # A missing value is the same as no attribute.
+            m["attributes"][-1]["value"] = array("int32", [None], "date")
+            self.rt(m)
+            m["fields"][0]["values"] = array("string", ["2026-12-01", None])
+            self.refuse(m, "15.4", "date or datetime")
+        # On an axis the name has no special meaning.
+        self.rt(base(1, fields=[field("run_date", array("int8", [1]))]))
+
+    def test_identifier(self):
+        for text in ("P-1 " + KANJI, None):
+            m = base(1)
+            m["attributes"].append(attr("identifier", array("string",
+                                                            [text])))
+            self.rt(m)
+        m["attributes"][-1]["value"]["data"] = [""]
+        self.refuse(m, "15.1", "'identifier' is empty")
+        # It is never generated.
+        self.assertNotIn("identifier", [
+            a["key"] for a in mx.loads(mx.dumps(base(1)))["attributes"]])
+
+    def test_derived_from(self):
+        m = base(1)
+        m["attributes"].insert(0, attr("derived_from", array(
+            "string", [HASH, "0" * 64]), scalar=False))
+        self.rt(m)
+        for bad in (["x"], [None], [HASH, HASH.upper()], [HASH[:-1]],
+                    [HASH + "0"], [HASH + "\n"],
+                    ["0f8fad5b-d9cb-469f-a165-70867728950e"]):
+            m = base(1)
+            m["attributes"].insert(0, attr("derived_from", array(
+                "string", bad), scalar=False))
+            self.refuse_build(m, "15.1", "derived_from")
             warnings = []
             mx.loads(mx._build(m), warnings=warnings)
             self.assertEqual(len(warnings), 1, warnings)
@@ -1413,51 +1520,66 @@ class TestInvalidModels(Base):
                 self.assertEqual(m, before)
                 self.assertEqual(mx.read(path, canonical=True), full)
                 self.assertEqual([a["key"] for a in full["attributes"]], [
-                    "comment", "file_writer", "file_written", "title", "uuid",
-                    "x:y", "description"])
-                writer, written, ident = (
-                    full["attributes"][i]["value"]["data"][0]
-                    for i in (1, 2, 4))
+                    "comment", "file_writer", "file_written", "title", "x:y",
+                    "description"])
+                writer, written = (
+                    full["attributes"][i]["value"]["data"][0] for i in (1, 2))
                 self.assertTrue(start <= written <= end)
                 self.assertRegex(writer, r"^moxiref \d+\.\d+$")
-                self.assertEqual(str(uuid.UUID(ident)), ident)
-                self.assertEqual(uuid.UUID(ident).version, 4)
-                self.assertEqual(uuid.UUID(ident).variant, uuid.RFC_4122)
-                seen.add(ident)
-                # A completed model is written as it is, byte for byte.
-                self.assertEqual(mx.dumps(full), mx.dumps(full))
-                self.assertEqual(mx.complete(full), full)
+                self.assertEqual(list(full)[:2], ["version", "sha256"])
+                with open(path, "rb") as f:
+                    data = f.read()
+                self.assertEqual(mx.file_sha256(data), full["sha256"])
+                seen.add(full["sha256"])
+                # A model as written gives the same bytes, and so does one
+                # with another hash, which is ignored.
+                self.assertEqual(mx.dumps(full), data)
+                self.assertEqual(mx.dumps({**full, "sha256": HASH}), data)
+                self.assertNotEqual(mx.loads(mx.dumps(full, codec="none"))
+                                    ["sha256"], full["sha256"])
+                time.sleep(0.02)
         self.assertEqual(len(seen), 3)
 
     def test_supplied_identity_is_kept(self):
         fixed = identity()
-        for bits in range(8):
+        for bits in range(4):
             kept = [a for i, a in enumerate(fixed) if bits >> i & 1]
             back = mx.loads(mx.dumps(base(1, attributes=kept)))
             self.assertEqual([a["key"] for a in back["attributes"]],
-                             ["file_writer", "file_written", "uuid"])
+                             ["file_writer", "file_written"])
             for i, a in enumerate(fixed):
                 self.assertEqual(back["attributes"][i] == a,
                                  bool(bits >> i & 1), (bits, a["key"]))
         # The same key on another object does not count.
-        m = base(1, attributes=[*identity()[:2], attr("uuid", array(
-            "string", ["x"]), "axis")])
-        self.bad(mx._build(m), "15.1", "no attribute 'uuid'")
+        m = base(1, attributes=[identity()[0], attr("file_written", array(
+            "int64", [1], "datetime"), "axis")])
+        self.bad(mx._build(m), "15.1", "no attribute 'file_written'")
 
     def test_derive(self):
         def found(model):
-            return {a["key"]: a["value"]["data"] for a in model["attributes"]}
-        parent = base(1)
-        child = base(2)
-        child["attributes"].insert(2, attr("title", array("string", ["t"])))
+            return {a["key"]: a["value"]["data"] for a in model["attributes"]
+                    if a["owner_type"] == "file"}
+        author = attr("file_author", array("string", ["A"]), scalar=False)
+        owner = attr("data_owner", array("string", ["O"]), scalar=False)
+        start = base(1)
+        ident = attr("identifier", array("string", ["D"]))
+        start["attributes"][:0] = [owner, author]
+        start["attributes"].append(ident)
+        parent = mx.loads(mx.dumps(start))
+        child = copy.deepcopy(parent)
+        child["axes"][0]["ids"] = ["other"]
         # An attribute of another object with one of the keys stays.
-        extra = attr("uuid", array("string", ["x"]), "axis")
+        extra = attr("file_writer", array("string", ["x"]), "axis")
         child["attributes"].append(extra)
         before = copy.deepcopy((parent, child))
         made = mx.derive(parent, child)
         self.assertEqual((parent, child), before)
+        self.assertNotIn("sha256", made)
         self.assertEqual([a["key"] for a in made["attributes"]],
-                         ["derived_from", "title", "uuid"])
+                         ["data_owner", "derived_from", "identifier",
+                          "file_writer"])
+        self.assertEqual(made["attributes"][0], owner)
+        self.assertEqual(made["attributes"][2], ident)
         self.assertEqual(made["attributes"][-1], extra)
         self.assertEqual(made["axes"], child["axes"])
         child["attributes"].pop()
@@ -1466,27 +1588,27 @@ class TestInvalidModels(Base):
             first = mx.write(mx.derive(parent, child), path)
             self.assertEqual(mx.read(path), first)
         got = found(first)
-        self.assertFalse(first["attributes"][0]["scalar"])
-        self.assertEqual(got["derived_from"], [UUID])
+        self.assertEqual(got["derived_from"], [parent["sha256"]])
         self.assertEqual(got["file_writer"], [mx.WRITER])
         self.assertNotEqual(got["file_written"], [10**15])
-        own = got["uuid"][0]
-        self.assertNotEqual(own, UUID)
+        self.assertNotEqual(first["sha256"], parent["sha256"])
+        # An author that differs from the parent's is new.
+        child["attributes"][1]["value"]["data"] = ["B"]
+        self.assertEqual(found(mx.derive(parent, child))["file_author"], ["B"])
         # The next generation lists its direct parent only.
-        second = mx.complete(mx.derive(first, first))
-        self.assertEqual(found(second)["derived_from"], [own])
-        self.assertNotIn(found(second)["uuid"][0], (UUID, own))
-        mx.dumps(second)
+        second = mx.loads(mx.dumps(mx.derive(first, first)))
+        self.assertEqual(found(second)["derived_from"], [first["sha256"]])
         # Several parents, each once
         merged = mx.derive([second, parent, second], first)
         self.assertEqual(found(merged)["derived_from"],
-                         [found(second)["uuid"][0], UUID])
+                         [second["sha256"], parent["sha256"]])
         mx.dumps(merged)
-        for bad in ([], base(1, attributes=[]),
-                    [parent, base(1, attributes=identity()[:2])]):
+        for bad, section in (([], "15.1"), (base(1), "4.1"),
+                             ([parent, base(1)], "4.1"),
+                             ({**parent, "sha256": "x"}, "4.1")):
             with self.assertRaises(MoxiError) as e:
                 mx.derive(bad, child)
-            self.assertEqual(e.exception.section, "15.1")
+            self.assertEqual(e.exception.section, section)
 
     def test_bad_identity(self):
         for i, a in enumerate(identity()):
@@ -1503,15 +1625,6 @@ class TestInvalidModels(Base):
                     a.update(value=value, scalar=scalar)
             with self.subTest(key=key, value=value, scalar=scalar):
                 self.refuse(m, "15.1", repr(key))
-        for text in ("", None, UUID.upper(), UUID.replace("-", ""),
-                     UUID[:-1], UUID + "0", UUID + "\n", "{%s}" % UUID,
-                     "g" + UUID[1:], "urn:uuid:" + UUID,
-                     UUID[:7] + "-" + UUID[7] + UUID[9:]):
-            go("uuid", array("string", [text]))
-        go("uuid", array("string", [UUID]), scalar=False)
-        go("uuid", array("string", []), scalar=False)
-        go("uuid", array("int8", [1]))
-        go("uuid", array("uint8", [0], "enum", levels=[UUID]))
         for text in ("", None):
             go("file_writer", array("string", [text]))
         go("file_writer", array("string", ["a"]), scalar=False)
@@ -1639,14 +1752,25 @@ class TestCommandLine(Base):
     def test_check_and_dump(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "x.moxi")
-            mx.write(full_model(), path)
+            full = mx.write(full_model(), path)
             r = self.run_cli("check", "--canonical", path)
             self.assertEqual((r.returncode, r.stderr), (0, b""))
             r = self.run_cli("dump", path)
             self.assertEqual(r.returncode, 0)
             self.assertEqual(r.stdout.decode("utf-8"),
-                             mx.to_json(full_model()))
+                             mx.to_json(full))
             self.assertNotIn(b"\r", r.stdout)
+            self.assertIn(b'\n  "sha256": "%s",\n' % full["sha256"].encode(),
+                          r.stdout)
+            with open(path, "r+b") as f:
+                f.seek(12)
+                f.write(b"x")
+            for command in ("check", "dump"):
+                r = self.run_cli(command, path)
+                self.assertEqual((r.returncode, r.stdout), (1, b""))
+                self.assertIn(b"section 4.1", r.stderr)
+                r = self.run_cli(command, "--no-verify", path)
+                self.assertEqual(r.returncode, 0)
             with open(path, "r+b") as f:
                 f.write(b"x")
             for command in ("check", "dump"):
@@ -1660,9 +1784,12 @@ class TestCommandLine(Base):
             field("x", array("float64", [math.nan, -math.inf])),
             field("y", array("list", [None, 1], child=array(
                 "uint8", [0], "enum", levels=['a"\n'])))])
+        m["sha256"] = HASH      # the order of the keys comes from the layout
         self.assertEqual(mx.to_json(m), """\
 {
   "version": [0,1],
+  "sha256": \
+"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   "axes": [
     {
       "name": "samples",

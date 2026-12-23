@@ -808,18 +808,11 @@ static void test_writer_refusals(void)
     const char *const two[2] = {"x", "y"};
     const char *const three[3] = {"x", "y", "z"};
 
-    /* `identifier` is no longer a registered key; `dataset_id` is */
+    /* `identifier` takes any text the user likes */
     w = open_writer(&m, -1, 0);
     CHECK_OK(moxi_add_strings(w, two, NULL, 2, &ids));
     CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
-    add_str_attr(w, MOXI_OWNER_FILE, 0, "identifier", "doi:10.0/x");
-    CHECK(moxi_writer_finish(w) == MOXI_E_ARG);
-    moxi_writer_close(w);
-    free(m.p);
-    w = open_writer(&m, -1, 0);
-    CHECK_OK(moxi_add_strings(w, two, NULL, 2, &ids));
-    CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
-    add_str_attr(w, MOXI_OWNER_FILE, 0, "dataset_id", "PRJ-42");
+    add_str_attr(w, MOXI_OWNER_FILE, 0, "identifier", "PRJ-42 / anything at all");
     CHECK_OK(moxi_writer_finish(w));
     moxi_writer_close(w);
     {
@@ -827,7 +820,7 @@ static void test_writer_refusals(void)
         CHECK_OK(moxi_open_memory(m.p, m.n, NULL, &f));
         if (f != NULL) {
             CHECK_OK(moxi_validate(f));
-            CHECK(moxi_find_attr(f, MOXI_OWNER_FILE, 0, "dataset_id", 10) != MOXI_NONE);
+            CHECK(moxi_find_attr(f, MOXI_OWNER_FILE, 0, "identifier", 10) != MOXI_NONE);
             moxi_close(f);
         }
     }

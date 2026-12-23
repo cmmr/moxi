@@ -5,23 +5,24 @@ See README.md for the model schema and the JSON layout printed by "dump", and
 SPEC-ISSUES.md for the places where the specification still leaves room for
 interpretation.
 
-    python moxiref.py check [--canonical] FILE
-    python moxiref.py dump FILE
+    python moxiref.py check [--canonical] [--no-verify] FILE
+    python moxiref.py dump [--no-verify] FILE
 """
 
+import hashlib
 import math
 import re
 import struct
 import sys
 import time
 import unicodedata
-import uuid
 import zlib
 from itertools import accumulate
 
 __all__ = ["MoxiError", "MoxiUnsupported", "read", "write", "loads", "dumps",
            "to_json", "array", "make_matrix", "matrix_cells",
-           "default_matrix", "complete", "derive"]
+           "default_matrix", "complete", "derive",
+           "file_sha256"]
 
 VERSION = (0, 1)
 WRITER = "moxiref 0.1"          # the default `file_writer`
@@ -29,7 +30,8 @@ MAGIC = b"\x89MOXI\r\n\x1a\n"
 END_MAGIC = b"\x89MOXIEND"
 NONE = 0xFFFFFFFF
 HEADER_SIZE = 16
-TRAILER_SIZE = 48
+TRAILER_SIZE = 80
+HASH_AT, HASH_SIZE = 40, 32    # the field `sha256` of the trailer
 MAX_WINDOW = 1 << 27
 DEFAULT_LIMIT = 1 << 31        # default for max_decoded_size (section 5.3)
 MAX_CHILDREN = 64              # longest chain of children (section 7.1)
@@ -93,15 +95,15 @@ S_RECORD = {
 S_TABLE = struct.Struct("<HHIQQ")
 
 # Section 15. "string*" means "string, sequence".
-IDENTITY = ("uuid", "file_written", "file_writer")      # required
+REQUIRED = ("file_written", "file_writer")
 REGISTERED = {
     "file": {
         "title": "string", "description": "string", "comment": "string",
-        "data_owner": "string*", "identifier": "string", "data_license": "string",
-        "file_author": "string*",
-        "data_citation": "string*", "file_written": "datetime",
-        "file_writer": "string",
-        "uuid": "string", "derived_from": "string*", "default": "string"},
+        "data_owner": "string*", "identifier": "string",
+        "data_license": "string", "data_citation": "string*",
+        "file_written": "datetime", "file_writer": "string",
+        "file_author": "string*", "derived_from": "string*",
+        "default": "string"},
     "axis": {
         "description": "string", "feature_type": "string",
         "seq_meth": "string", "target_gene": "string",
@@ -123,7 +125,7 @@ REGISTERED = {
 }
 HISTORY_TYPES = {"time": "datetime", "tool": "string", "version": "string",
                  "action": "string", "parameters": "string"}
-_UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+_HASH = re.compile(r"[0-9a-f]{64}")          # text form, section 4.1
 _KEY_PLAIN = re.compile(r"[a-z][a-z0-9_]*")
 _KEY_SPACED = re.compile(r"[a-z][a-z0-9_]*:[a-z][a-z0-9_]*")
 
@@ -172,6 +174,17 @@ def _wrong_type(want, a, scalar):
     else:
         ok = a["logical"] in base.split(" or ")
     return not ok or scalar == want.endswith("*")
+
+
+def _compute_hash(buf):
+    """Section 4.1: the digest that belongs in this complete file. What the
+    field holds now does not matter."""
+    at = len(buf) - TRAILER_SIZE + HASH_AT
+    view = memoryview(buf)
+    h = hashlib.sha256(view[:at])
+    h.update(bytes(HASH_SIZE))
+    h.update(view[at + HASH_SIZE:])
+    return h.digest()
 
 
 def _align8(n):
@@ -386,7 +399,7 @@ class _Reader:
         if any(buf[11:16]):
             self.warn("3", "reserved header bytes are not zero")
         t = size - TRAILER_SIZE
-        _need(buf[t + 40:] == END_MAGIC, "4", "bad end magic: the file is "
+        _need(buf[t + 72:] == END_MAGIC, "4", "bad end magic: the file is "
               "truncated or has trailing data")
         file_size, = struct.unpack_from("<Q", buf, t + 32)
         _need(file_size == size, "4", "file_size is %d but the file has %d "
@@ -394,9 +407,18 @@ class _Reader:
         _need(size % 8 == 0, "4", "the length of the file, %d, is not a "
               "multiple of 8", size)
         self.trailer = t
+        self.sha256 = buf[t + HASH_AT:t + HASH_AT + HASH_SIZE]
         self.dir_desc = S_BLOCK.unpack_from(buf, t)
         self.check_descriptor(self.dir_desc, "directory block")
         self.directory = self.decode_block(self.dir_desc, "directory block")
+
+    def verify(self):
+        """Section 4.1. This runs last, so that a damaged file is reported by
+        the most telling rule that it breaks."""
+        want = _compute_hash(self.buf)
+        _need(self.sha256 == want, "4.1", "sha256 is %s, but the bytes of the "
+              "file give %s: the file was changed or damaged",
+              self.sha256.hex(), want.hex())
 
     def check_descriptor(self, d, what):
         offset, stored, decoded, _, codec, filt, item, reserved = d
@@ -1045,7 +1067,7 @@ class _Reader:
         return out
 
     def read_attributes(self, matrices):
-        out, last, identity = [], None, set()
+        out, last, required = [], None, set()
         table = {"axis": T_AXIS, "field": T_FIELD, "matrix": T_MATRIX,
                  "tree": T_TREE, "hierarchy": T_HIERARCHY}
         for i, r in enumerate(self.tables[T_ATTR]):
@@ -1088,25 +1110,47 @@ class _Reader:
                       "the attribute 'default' is not a scalar string")
                 _need(any(m["name"] == a.data[0] for m in matrices), "15.1",
                       "the attribute 'default' names no matrix of the file")
-            elif kind == "file" and key in IDENTITY:
-                identity.add(key)
+            elif kind == "file" and key in REQUIRED:
+                required.add(key)
                 _need(not _wrong_type(want, value, scalar), "15.1",
                       "the attribute %r is not a scalar %s", key, want)
                 _need(a.data[0] is not None, "15.1", "the attribute %r is "
                       "missing its value", key)
-                _need(key != "uuid" or _UUID.fullmatch(a.data[0]), "15.1",
-                      "the attribute 'uuid' is not a UUID in lower case: %r",
-                      a.data[0])
                 _need(a.data[0] != "", "15.1", "the attribute %r is empty",
                       key)
             elif want and _wrong_type(want, value, scalar):
                 self.warn("15", "%s: %r is not a %s" % (
                     what, key, want.replace("*", ", sequence")))
+            elif want and key == "derived_from" and \
+                    not _all_hashes(a.data):
+                self.warn("15.1", "'derived_from' holds something other than "
+                          "hashes in text form")
+            elif want and key == "identifier":
+                _need(a.data[0] != "", "15.1", "the attribute 'identifier' is "
+                      "empty")
             out.append({"key": key, "owner_type": kind, "owner": owner,
                         "scalar": scalar, "value": value})
-        for key in IDENTITY:
-            _need(key in identity, "15.1", "the file has no attribute %r", key)
+        for key in REQUIRED:
+            _need(key in required, "15.1", "the file has no attribute %r", key)
         return out
+
+    def check_run_dates(self, fields, attributes):
+        """Section 15.4: `run_date` is a field or an attribute, not both."""
+        found = set()
+        for i, f in enumerate(fields):
+            if f["name"] == "run_date" and f["owner_type"] != "axis" and \
+                    f["owner_type"] != "history":
+                _need(f["values"]["logical"] in ("date", "datetime"), "15.4",
+                      "field %d: 'run_date' is not a date or datetime", i)
+                found.add(f["owner"])
+        for t in attributes:
+            if t["owner_type"] == "matrix" and t["key"] == "run_date" and \
+                    not _wrong_type(REGISTERED["matrix"]["run_date"],
+                                    t["value"], t["scalar"]) and \
+                    t["value"]["data"][0] is not None:
+                _need(t["owner"] not in found, "15.4", "matrix %d has "
+                      "'run_date' both as an attribute and as a field",
+                      t["owner"])
 
     def read_model(self):
         self.read_frame()
@@ -1116,11 +1160,13 @@ class _Reader:
         # checked themselves, but only for lengths that are checked later.
         axes, fields = self.read_axes(), self.read_fields()
         matrices = self.read_matrices()
-        return {"version": list(VERSION),
+        trees, hierarchies = self.read_trees(), self.read_hierarchies()
+        attributes = self.read_attributes(matrices)
+        self.check_run_dates(fields, attributes)
+        return {"version": list(VERSION), "sha256": self.sha256.hex(),
                 "axes": axes, "fields": fields, "matrices": matrices,
-                "trees": self.read_trees(),
-                "hierarchies": self.read_hierarchies(),
-                "attributes": self.read_attributes(matrices)}
+                "trees": trees, "hierarchies": hierarchies,
+                "attributes": attributes}
 
     def check_canonical(self):
         """The parts of section 16 that show in the file. Not following them
@@ -1156,20 +1202,32 @@ class _Reader:
             _need(i in used, "16", "nothing refers to block %d", i)
 
 
-def loads(data, *, max_decoded_size=DEFAULT_LIMIT, canonical=False,
-          warnings=None):
+def file_sha256(data):
+    """The hash, in text form, that the bytes of a complete file ought to have
+    in their trailer (section 4.1)."""
+    _need(len(data) >= HEADER_SIZE + TRAILER_SIZE, "4", "the file is truncated")
+    return _compute_hash(data).hex()
+
+
+def loads(data, *, verify=True, max_decoded_size=DEFAULT_LIMIT,
+          canonical=False, warnings=None):
     """Parse the bytes of a moxi file. See read()."""
     r = _Reader(bytes(data), max_decoded_size, warnings)
     model = r.read_model()
+    if verify:
+        r.verify()
     if canonical:
         r.check_canonical()
     return model
 
 
-def read(path, *, max_decoded_size=DEFAULT_LIMIT, canonical=False,
-         warnings=None):
+def read(path, *, verify=True, max_decoded_size=DEFAULT_LIMIT,
+         canonical=False, warnings=None):
     """Read and validate a file and return its model.
 
+    verify            recompute the hash and compare it with the one in the
+                      trailer (4.1); without this, the model has the stored
+                      hash unchecked
     max_decoded_size  largest block, in bytes, that will be decoded (5.3)
     canonical         also check the parts of section 16 that a reader can
                       see; a file may be valid without following them
@@ -1178,7 +1236,7 @@ def read(path, *, max_decoded_size=DEFAULT_LIMIT, canonical=False,
     """
     with open(path, "rb") as f:
         data = f.read()
-    return loads(data, max_decoded_size=max_decoded_size,
+    return loads(data, verify=verify, max_decoded_size=max_decoded_size,
                  canonical=canonical, warnings=warnings)
 
 
@@ -1378,8 +1436,7 @@ class _Writer:
                               param, child, sorted_ints)
 
     def build(self, model):
-        _shape(model, ("version", "axes", "fields", "matrices", "trees",
-                       "hierarchies", "attributes"), "the model")
+        _shape(model, _ORDER["model"], "the model", ("sha256",))
         if list(_list(model["version"], "version")) != list(VERSION):
             raise MoxiUnsupported("3", "cannot write version %r"
                                   % (model["version"],))
@@ -1508,7 +1565,10 @@ class _Writer:
         desc = self.block_descriptor(bytes(d + tail))
         self.out += bytes(_align8(len(self.out)) - len(self.out))
         self.out += S_BLOCK.pack(*desc)
-        self.out += struct.pack("<Q", len(self.out) + 16) + END_MAGIC
+        self.out += struct.pack("<Q", len(self.out) + 8 + HASH_SIZE + 8)
+        at = len(self.out)
+        self.out += bytes(HASH_SIZE) + END_MAGIC
+        self.out[at:at + HASH_SIZE] = _compute_hash(bytes(self.out))
         return bytes(self.out)
 
 
@@ -1548,6 +1608,13 @@ def _check_keys(model):
             _need(not _wrong_type(want, t["value"], t["scalar"]), "15",
                   "%s: %r is not a %s", what, t["key"],
                   want.replace("*", ", sequence"))
+            _need(t["key"] != "derived_from" or
+                  _all_hashes(t["value"]["data"]), "15.1", "%s: 'derived_from' "
+                  "holds something other than hashes in text form", what)
+
+
+def _all_hashes(values):
+    return all(isinstance(v, str) and _HASH.fullmatch(v) for v in values)
 
 
 def _file_attribute(attributes, key):
@@ -1571,8 +1638,7 @@ def _set_file_attribute(attributes, key, value, scalar=True):
 
 def _open_model(model):
     """Check the outer shape of a model; return a copy of its attributes."""
-    _shape(model, ("version", "axes", "fields", "matrices", "trees",
-                   "hierarchies", "attributes"), "the model", ("version",))
+    _shape(model, _ORDER["model"], "the model", ("version", "sha256"))
     attributes = list(_list(model["attributes"], "attributes"))
     for i, t in enumerate(attributes):
         _shape(t, ("key", "owner_type", "owner", "scalar", "value"),
@@ -1582,20 +1648,22 @@ def _open_model(model):
 
 def complete(model):
     """Return the model with what a writer has to supply (section 15.1): the
-    version, a random version 4 `uuid`, the current time as `file_written`,
-    and the name of this program as `file_writer`.
+    version, the current time as `file_written`, and the name of this program
+    as `file_writer`. The result has no `sha256`, because that follows from the
+    bytes of the file.
 
     Values that are present are kept, right or wrong; a wrong one is refused
     later. The argument is not modified, but the result shares its parts."""
     attributes = _open_model(model)
     for key, make in (
-            ("uuid", lambda: array("string", [str(uuid.uuid4())])),
             ("file_written", lambda: array(
                 "int64", [time.time_ns() // 1000], "datetime")),
             ("file_writer", lambda: array("string", [WRITER]))):
         if not _file_attribute(attributes, key):
             _set_file_attribute(attributes, key, make())
-    return {"version": list(VERSION), **model, "attributes": attributes}
+    model = {"version": list(VERSION), **model, "attributes": attributes}
+    model.pop("sha256", None)
+    return model
 
 
 def derive(parents, model):
@@ -1604,61 +1672,70 @@ def derive(parents, model):
     old file, or a list of them when several were merged. `model` is the new
     content, often a changed copy of a parent.
 
-    The result has the content of `model` without `uuid`, `file_written` and
-    `file_writer`, so that the writer supplies new ones. Its `derived_from`
-    lists the `uuid` of each parent, in the order given, and replaces the one
-    that `model` may have copied from a parent. No argument is modified. To
-    set one of the three yourself, add it to the result."""
+    In the result, `derived_from` lists the hash of each parent, in the order
+    given. It replaces the one that `model` may have copied from a parent. The
+    attributes `file_written` and `file_writer` are gone, so that the writer
+    supplies new ones, and so is a `file_author` that is the same as that of a
+    parent, since it describes the parent's file. All other attributes stay as
+    `model` has them, `identifier` and the `data_` keys included. No argument is
+    modified. To set any of the removed ones yourself, add them to the result.
+    """
     if isinstance(parents, dict):
         parents = [parents]
     _need(parents, "15.1", "no parent is given")
-    line = []
+    line, authors = [], []
     for parent in parents:
-        t = _file_attribute(_open_model(parent), "uuid")
-        _need(t, "15.1", "a parent has no attribute 'uuid'")
-        v = t["value"]["data"][0]
+        old = _file_attribute(_open_model(parent), "file_author")
+        if old:
+            authors.append(old)
+        v = parent.get("sha256")
+        _need(isinstance(v, str) and _HASH.fullmatch(v), "4.1", "a parent has "
+              "no hash: it is not a model that read() or write() returned")
         if v not in line:
             line.append(v)
     attributes = [t for t in _open_model(model)
-                  if t["owner_type"] != "file" or t["key"] not in IDENTITY]
+                  if t["owner_type"] != "file" or
+                  (t["key"] not in REQUIRED and t not in authors)]
     _set_file_attribute(attributes, "derived_from", array("string", line),
                         scalar=False)
-    return {**model, "attributes": attributes}
+    model = {**model, "attributes": attributes}
+    model.pop("sha256", None)
+    return model
 
 
-def _dump_complete(model, codec, level):
+def _finish(model, codec, level):
+    """Complete a model, write it, and read it back. Returns both."""
+    model = complete(model)
     data = _build(model, codec=codec, level=level)
-    if not _same(loads(data, max_decoded_size=1 << 64, canonical=True),
-                 model):
+    back = loads(data, max_decoded_size=1 << 64, canonical=True)
+    ident = back.pop("sha256")
+    if not _same(back, model):
         raise MoxiError("model", "the model does not survive a round trip")
     _check_keys(model)
-    return data
+    return {"version": model["version"], "sha256": ident, **model}, data
 
 
 def dumps(model, *, codec="zstd", level=9):
-    """Return the bytes of a file holding the model. See write(). To know the
-    values that are filled in, pass the result of complete()."""
-    return _dump_complete(complete(model), codec, level)
+    """Return the bytes of a file holding the model. See write()."""
+    return _finish(model, codec, level)[1]
 
 
 def write(model, path, *, codec="zstd", level=9):
     """Write a model to a file and return the model as it was written.
 
-    That is complete(model): `uuid`, `file_written` and `file_writer` are
-    added when the model has none. The argument is not modified.
-    read(path) == write(model, path) holds for every valid model, and
-    read(path) == model when the model has all three and a version.
+    That is complete(model) with the hash of the new file as `sha256`. One
+    in the argument is ignored: it cannot be chosen (section 4.1). The
+    argument is not modified. read(path) == write(model, path) holds for every
+    valid model.
 
-    Writing a model that read() returned keeps its identity, which is right
-    for the same content in another encoding. For changed content, pass the
-    model through derive() first.
+    For content that was changed after reading, pass the model through
+    derive() first.
 
     The bytes are built in memory and read back with the validating reader
     before anything is written, so a model that would make an invalid file
     raises MoxiError and leaves the path untouched.
     """
-    model = complete(model)
-    data = _dump_complete(model, codec, level)
+    model, data = _finish(model, codec, level)
     with open(path, "wb") as f:
         f.write(data)
     return model
@@ -1772,8 +1849,8 @@ _ESCAPES.update({ord('"'): '\\"', ord("\\"): "\\\\"})
 
 # Key order. Keys absent from a model (levels, axis, child) are not printed.
 _ORDER = {
-    "model": ("version", "axes", "fields", "matrices", "trees", "hierarchies",
-              "attributes"),
+    "model": ("version", "sha256", "axes", "fields", "matrices", "trees",
+              "hierarchies", "attributes"),
     "axes": ("name", "role", "ids"),
     "fields": ("name", "owner_type", "owner", "values", "reason"),
     "matrices": ("name", "row_axis", "col_axis", "row_map", "col_map",
@@ -1856,11 +1933,14 @@ def main(argv=None):
     for s in (c, d):
         s.add_argument("--max-decoded-size", type=int, default=DEFAULT_LIMIT,
                        help="refuse blocks that decode to more bytes")
+        s.add_argument("--no-verify", action="store_true",
+                       help="do not recompute the hash of the file")
         s.add_argument("file")
     args = p.parse_args(argv)
     warnings = []
     try:
-        model = read(args.file, max_decoded_size=args.max_decoded_size,
+        model = read(args.file, verify=not args.no_verify,
+                     max_decoded_size=args.max_decoded_size,
                      canonical=getattr(args, "canonical", False),
                      warnings=warnings)
     except (MoxiError, OSError) as e:

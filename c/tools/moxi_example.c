@@ -251,7 +251,7 @@ int main(int argc, char **argv)
     }
 
     OK(str_attr(MOXI_OWNER_FILE, 0, "title", "moxi example"));
-    OK(str_attr(MOXI_OWNER_FILE, 0, "dataset_id", "EXAMPLE-0001"));
+    OK(str_attr(MOXI_OWNER_FILE, 0, "identifier", "EXAMPLE-0001"));
     OK(str_attr(MOXI_OWNER_FILE, 0, "default", "counts"));
     OK(str_attr(MOXI_OWNER_FILE, 0, "data_license", "CC0-1.0"));
     {

@@ -43,7 +43,10 @@ for f in "$@"; do
     "$B/moxi_recode$EXE" --raw "$f" "$T/$n.raw.moxi" > /dev/null || { bad "$n: recode --raw"; continue; }
     "$PY" "$REF" check "$T/$n.raw.moxi" > /dev/null 2>&1 || bad "$n: Python rejects the raw recode"
     "$B/moxi_dump$EXE" "$T/$n.raw.moxi" > "$T/$n.raw.json" || bad "$n: dump of the raw recode"
-    cmp -s "$T/$n.c.json" "$T/$n.raw.json" || bad "$n: the raw recode changed the model"
+    # a rewritten file has its own hash, so that one line is left out
+    grep -v '^  "sha256": ' "$T/$n.c.json" > "$T/$n.a.txt"
+    grep -v '^  "sha256": ' "$T/$n.raw.json" > "$T/$n.b.txt"
+    cmp -s "$T/$n.a.txt" "$T/$n.b.txt" || bad "$n: the raw recode changed the model"
 
     "$B/moxi_recode$EXE" "$f" "$T/$n.re.moxi" > "$T/$n.re.log" || { bad "$n: recode: $(tail -1 "$T/$n.re.log")"; continue; }
     "$PY" "$REF" check "$T/$n.re.moxi" > /dev/null 2>&1 || bad "$n: Python rejects the recode"

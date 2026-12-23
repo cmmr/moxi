@@ -41,6 +41,9 @@ python -m venv .venv
 - `check --canonical` also checks what a reader can see of section 16: the
   position of every block, the order of STRINGS, and that no array, block or
   string is unused. A valid file need not pass.
+- Both commands recompute the hash of the file (section 4.1) and treat a
+  mismatch as an error. This finds damage that no other rule finds, such as a
+  changed reserved byte. `--no-verify` leaves it out.
 - `dump` validates a file and prints its content as JSON (below). On an invalid
   file it prints nothing to stdout and exits with 1.
 - `--max-decoded-size N` sets the limit of section 5.3 (default 2^31 bytes per
@@ -57,30 +60,33 @@ data = mx.dumps(model, codec="none")       # bytes instead of files
 model = mx.loads(data)
 ```
 
-- `read(path, *, max_decoded_size, canonical, warnings)`: `warnings` may be a
-  list, to which the messages are appended.
+- `read(path, *, verify, max_decoded_size, canonical, warnings)`: `warnings` may
+  be a list, to which the messages are appended. `verify=False` skips the check
+  of the hash; the model then has the stored one, right or wrong.
 - `write(model, path, *, codec, level)` returns the model as it was written, and
   leaves its argument alone. The writer adds the file attributes of section 15.1
-  that the model does not have: a random version 4 UUID as `uuid`, the current
-  time as `file_written`, and `moxiref 0.1` as `file_writer`. The returned model
-  shows them. Values that the model does
-  have are kept, or refused when they are malformed. `write()` builds the file in
-  memory, reads it back with the validating reader and compares the result with
-  the model. A model that would give an invalid file raises `MoxiError`, and
-  nothing is written. So does an attribute that only a writer must refuse: a key
-  without a namespace that section 15 does not register for that kind of owner,
-  or a registered key with another type.
-- `complete(model)` returns the model with those attributes and the version
-  filled in, without writing it. `dumps(model)` adds them too, but returns only
-  bytes, so pass it `complete(model)` when the values matter.
-- `write(read(path), other)` keeps all three attributes, which is right for the
-  same content in another encoding. For **changed content**, use
-  `derive(parents, model)`: `parents` is the model read from the old file, or a
-  list of models when several files were merged, and `model` is the new content.
-  It returns the new content without the three attributes, so that the writer
-  supplies new ones, and with a `derived_from` that lists the `uuid` of each
-  parent. A `derived_from` that was copied from a parent is replaced, since the
-  key lists direct parents only. For example:
+  that the model does not have: the current time as `file_written`, and
+  `moxiref 0.1` as `file_writer`. Values that the model does have are kept, or
+  refused when they are malformed. The writer then computes the hash from the
+  bytes of the file, and the returned model has it as `sha256`. It cannot be
+  chosen: a `sha256` in the argument is ignored.
+- Before `write()` writes anything, it reads the bytes back with the validating
+  reader and compares the result with the model. A model that would give an
+  invalid file raises `MoxiError`. So does an attribute that only a writer must
+  refuse: a key without a namespace that section 15 does not register for that
+  kind of owner, or a registered key with another type.
+- `complete(model)` returns the model with the version and those two attributes
+  filled in, without writing it and without a `sha256`. `dumps(model)` returns the
+  bytes of the file, and `file_sha256(data)` the hash that such bytes ought to
+  have in their trailer.
+- For content that was **changed after reading**, use `derive(parents, model)`:
+  `parents` is the model read from the old file, or a list of models when several
+  files were merged, and `model` is the new content. In the result, `derived_from`
+  lists the `sha256` of each parent and nothing else, since the key lists direct
+  parents only. `file_written` and `file_writer` are gone, so that the writer
+  supplies new ones, and so is a `file_author` that is the same as a parent's.
+  Everything else stays as `model` has it, `identifier` and the `data_` keys too.
+  For example:
 
   ```python
   old = mx.read("x.moxi")
@@ -113,21 +119,22 @@ offsets, compression, array numbers or shared arrays. Objects refer to each
 other by record number, as in the file.
 
 After `written = write(model, path)`, `read(path) == written` holds for every
-valid model, and `read(path) == model` for every valid model that has a version
-and the file attributes `uuid`, `file_written` and `file_writer`. Two notes on
+valid model. `written` is equal to `model` but for `sha256`, when `model` has a
+version and the file attributes `file_written` and `file_writer`. Two notes on
 floats: NaN must be the object `math.nan` for `==` to work, because Python lists
 compare identical objects as equal (`read` always returns that object), and the
 sign and payload of NaNs are not kept.
 
-All keys are required, and no others are allowed. The exception is `version`,
-which may be left out when writing. So may those three attributes. Keys marked
-"or None" take `None` when the file has `NONE`.
+All keys are required, and no others are allowed. When writing, `version` and
+`sha256` may be left out, and so may those two attributes. Keys marked "or None"
+take `None` when the file has `NONE`.
 
 **File**
 
 | Key | Value |
 |---|---|
 | `version` | `[0, 1]` |
+| `sha256` | the hash of the file (section 4.1) in text form, 64 hexadecimal digits; ignored when writing |
 | `axes`, `fields`, `matrices`, `trees`, `hierarchies`, `attributes` | lists of the objects below, in the order of their tables |
 
 **Axis**
@@ -227,7 +234,7 @@ None for a missing list. So `[[7, 8], missing, []]` is
 
 ## JSON layout of `dump`
 
-The output is the model, printed by fixed rules, so that a second program can
+The output is the model as `read()` returns it, printed by fixed rules, so that a second program can
 produce the same bytes from the same file. `test_json_layout` in the tests has a
 complete example.
 
@@ -237,10 +244,13 @@ complete example.
    the indentation of the line on which the object began. Every member is on a
    new line, indented by two more spaces: the key in quotes, a colon, one space,
    the value. A comma directly follows every member but the last.
-3. Members come in the order of the tables above, for example `type`,
-   `logical`, `ordered`, `levels`, `axis`, `data`, `child` for an array. An
-   array has only the members marked present for it. All other objects always
-   have all their members, with `null` for None.
+3. Members come in the order of the tables above. At the top level that is
+   `version`, `sha256`, `axes`, `fields`, `matrices`, `trees`, `hierarchies`,
+   `attributes`. In an array it is `type`, `logical`, `ordered`, `levels`,
+   `axis`, `data`, `child`, and only the members marked present for that array
+   are printed. All other objects always have all their members, with `null` for
+   None. `sha256` is a string: the 32 bytes of the field in the trailer as 64
+   hexadecimal digits in lower case.
 4. **Lists of objects** (`axes`, `fields`, `matrices`, `chunks`, `trees`,
    `hierarchies`, `attributes`, and `levels` of a hierarchy) are printed over
    several lines: `[`, LF, the objects, each beginning on a new line indented by
@@ -269,8 +279,9 @@ A reader in C can print this in one pass over the tables: AXIS, FIELD, MATRIX
 (with the chunks of each matrix), TREE, HIERARCHY (with its levels) and ATTR. A
 list's `data` is the differences of its offsets.
 
-Two files with equal dumps have the same logical content. The dump does not show
-array and block numbers, sharing, compression, unused records, reserved bytes or
+Two files whose dumps differ only in `sha256` have the same logical content.
+Their hashes differ when their bytes do, for example with other compression. The
+dump does not show array and block numbers, sharing, compression, unused records, reserved bytes or
 unknown tables.
 
 ## Fixtures
@@ -290,27 +301,23 @@ level 19. Running it again gives the same bytes, given the same version of zstd.
 | BIOM attributes on which all tables of the study agree | file attributes: `id` as `title`, `comment`, all others as `biom:<name>` |
 | BIOM attributes that differ between tables | attributes of each matrix: `id` as `description`, all others as `biom:<name>` |
 | first table, when there are several | file attribute `default` |
+| name of the study | file attribute `identifier` |
 | latest BIOM `creation-date` of the study | file attribute `file_written` |
 | nothing | file attribute `file_writer` = `moxiref build_fixtures 0.1` |
-| all files of the study | file attribute `uuid` |
 
-The writer would supply a new `uuid` and `file_written` each time. To keep the
-output reproducible, the builder sets both:
-
-- `uuid` is a version 5 UUID, in a namespace fixed in the code, of a SHA-256 in
-  hexadecimal: that of the text that `sha256sum` would print for all files of the
-  study's dump, with paths relative to the study and sorted. It changes when the
-  data changes, and not when only the builder does.
-- `file_written` is the time of the study's last BIOM file. It should be the time
-  when the `.moxi` file was written, so this is a stand-in for the sake of the
-  tests.
+The writer would supply a new `file_written` each time. To keep the output
+reproducible, the builder sets it to the time of the study's last BIOM file. It
+should be the time when the `.moxi` file was written, so this is a stand-in for
+the sake of the tests. The hash then follows from the bytes: it stays the same
+until the data, the builder or the version of zstd changes.
 
 The matrices have no `run_date`, because BIOM records when its file was made
 (kept as `biom:creation_date`) and not when the sequencing was done.
 
 `check_fixtures.py` shares no code with the builder. It reads each file with
 `read()` and compares every identifier, metadata value, factor level, taxon,
-sequence, count and attribute with the dump. Trees are compared without node
+sequence, count and attribute with the dump, and the hash with its own
+computation. Trees are compared without node
 numbers, as sets of (parent clade, child clade, length) and (clade, label).
 
 ## Specification issues
@@ -319,8 +326,8 @@ numbers, as sets of (parent clade, child clade, length) and (clade, label).
 and what this module does there. These choices affect which files `check`
 accepts:
 
-- the element of a scalar attribute may be missing, except for `uuid`,
-  `file_written`, `file_writer` and `default`;
+- an empty `identifier` is an error, while entries of `derived_from` that are not
+  hashes give a warning;
 - other registered keys with the wrong type or shape, and unregistered keys
   without a namespace, give a warning;
 - padding that is not zero is an error, though readers need not check it.

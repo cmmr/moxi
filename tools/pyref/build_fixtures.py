@@ -4,14 +4,12 @@
 
 The mapping is described in README.md. The output depends only on the dump,
 on this code and on the version of zstd: running it again gives the same bytes.
-For this, `uuid` and `file_written` are derived from the dump.
+For this, `file_written` is taken from the dump.
 """
 
-import hashlib
 import json
 import os
 import sys
-import uuid
 from datetime import date, datetime, timedelta, timezone
 
 import moxiref as mx
@@ -23,11 +21,10 @@ SOURCE = os.path.join(ROOT, "testdata", "source")
 TARGET = os.path.join(ROOT, "testdata", "moxi")
 LEVEL = 19
 FILE_WRITER = "moxiref build_fixtures 0.1"
-NAMESPACE = uuid.UUID("5b0f3c1e-6d0a-4c52-9a43-1f7f6b1d2e91")   # arbitrary
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
-# BIOM root attribute: registered file key. An `id` is a short name and not a
-# persistent identifier, so it becomes `title` and not `identifier`.
+# BIOM root attribute: registered file key. An `id` is a short name for people,
+# so it becomes `title`.
 FILE_KEYS = {"id": "title", "comment": "comment"}
 # The same for a matrix, when the tables of a study differ.
 MATRIX_KEYS = {"id": "description"}
@@ -143,22 +140,6 @@ def attribute(owner_type, owner, key, value):
             "scalar": scalar, "value": value}
 
 
-def study_uuid(study):
-    """A version 5 UUID of the SHA-256 of what `sha256sum` would print for
-    the study's dump files, sorted by path."""
-    top, listing = os.path.join(SOURCE, study), []
-    for folder, _, names in os.walk(top):
-        for name in names:
-            path = os.path.join(folder, name)
-            with open(path, "rb") as f:
-                digest = hashlib.sha256(f.read()).hexdigest()
-            relative = os.path.relpath(path, top).replace(os.sep, "/")
-            listing.append((relative, digest))
-    text = "".join("%s  %s\n" % (d, r) for r, d in sorted(listing))
-    return str(uuid.uuid5(NAMESPACE,
-                          hashlib.sha256(text.encode()).hexdigest()))
-
-
 def biom_key(name):
     return "biom:" + name.lower().replace("-", "_")
 
@@ -265,11 +246,11 @@ def build_study(study):
                 if v is not None:
                     attributes.append(attribute("matrix", i, MATRIX_KEYS.get(
                         name, biom_key(name)), v))
+    attributes.append(attribute("file", 0, "identifier", study))
     attributes.append(attribute("file", 0, "file_writer", FILE_WRITER))
     attributes.append(attribute("file", 0, "file_written", max(
         (t["attributes"]["creation-date"] for t in tables),
         key=microseconds)))
-    attributes.append(attribute("file", 0, "uuid", study_uuid(study)))
     if len(tables) > 1:
         attributes.append(attribute("file", 0, "default", tables[0]["name"]))
     attributes.sort(key=lambda a: (mx.OWNER_CODES[a["owner_type"]],
@@ -288,8 +269,9 @@ def main():
         path = os.path.join(TARGET, study + ".moxi")
         model = build_study(study)
         written = mx.write(model, path, level=LEVEL)
-        assert written == model         # nothing was filled in
-        print("%s.moxi: %d bytes" % (study, os.path.getsize(path)))
+        digest = written.pop("sha256")
+        assert written == model         # nothing else was filled in
+        print("%s.moxi: %d bytes, %s" % (study, os.path.getsize(path), digest))
 
 
 if __name__ == "__main__":
