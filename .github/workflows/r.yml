@@ -28,7 +28,6 @@ jobs:
           - {os: ubuntu-latest,  r: release}
           - {os: ubuntu-latest,  r: devel}
           - {os: ubuntu-latest,  r: oldrel-1}
-          - {os: ubuntu-latest,  r: '3.6'}
           - {os: windows-latest, r: release}
           - {os: macos-latest,   r: release}
     env:
@@ -49,3 +48,22 @@ jobs:
           working-directory: r
           args: 'c("--no-manual", "--as-cran")'
           error-on: '"warning"'
+
+  # The oldest R the package supports, which setup-r no longer installs on
+  # current runners.
+  r-3-6:
+    name: R 3.6.3 (container)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: rocker/r-ver:3.6.3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tinytest
+        run: Rscript -e 'install.packages("tinytest", repos = "https://cloud.r-project.org")'
+      - name: Build and check
+        run: |
+          R CMD build r
+          R CMD check --no-manual moxi_*.tar.gz
+      - name: Show the log on failure
+        if: failure()
+        run: cat moxi.Rcheck/00check.log moxi.Rcheck/00install.out moxi.Rcheck/tests/*.Rout* || true

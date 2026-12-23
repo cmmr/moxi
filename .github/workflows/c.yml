@@ -47,7 +47,7 @@ jobs:
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
-          install: make mingw-w64-ucrt-x86_64-gcc
+          install: make diffutils mingw-w64-ucrt-x86_64-gcc
       - name: Build and test
         run: make -C c test test-cli CC=gcc CFLAGS="-O2 -Werror"
 
@@ -71,13 +71,22 @@ jobs:
     name: ASan and UBSan
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      SAN: -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
     steps:
       - uses: actions/checkout@v4
-      - name: Build and test
+      - name: Library
         env:
           ASAN_OPTIONS: detect_leaks=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
-        run: make -C c test test-cli CC=clang CFLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
+        run: make -C c test CC=clang CFLAGS="$SAN"
+      # The program ends at the first error in its input without freeing what
+      # it holds, so leaks are not looked for here.
+      - name: Command-line program
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: make -C c test-cli CC=clang CFLAGS="$SAN"
 
   read-only:
     name: reader alone (MOXI_NO_WRITER, decoder-only zstd)
