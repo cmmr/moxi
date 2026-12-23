@@ -438,8 +438,14 @@ Fortran hold it.
 
 **Sparse (2).** Only some cells are stored, row by row, as column numbers and
 values. A cell that is not stored is zero, except for the mirrored cells of a
-symmetric matrix (below). A stored value MUST NOT be zero unless it is
-missing.
+symmetric matrix (below). Every stored entry MUST be either a non-zero value
+or a missing value; a zero cell is never stored.
+
+A missing cell is a stored entry whose bit in the validity bitmap of
+`values_array` is clear (section 7.3). It has a column number and a slot in
+`values_array` like any other entry, and the bytes in that slot are zero
+filler that readers ignore. A row holding `0, 5, missing, 0, 2` is stored as
+column numbers `1, 2, 4`, values `5, 0, 2` and validity bits `1, 0, 1`.
 
 **Symmetric flag.** With either layout, the flag restricts storage to the
 cells whose column number is at most their row number: the lower triangle
