@@ -307,6 +307,17 @@ year is stored as a string field, not as a date.
 **ref.** `logical_param` is the AXIS number the values point into. Every
 present value MUST be less than that axis's `length`.
 
+### 7.5 Floating-point width
+
+These rules apply wherever a float32 or float64 array is allowed: matrix
+values, fields, attributes, and the branch lengths and support values of a
+tree. The array's `type` tells a reader which width was written.
+
+- A writer stores floating-point data at the width its caller supplied.
+- A writer MUST NOT convert float64 data to float32 unless every present
+  value converts back to exactly the same float64 value, or the caller asks
+  for float32 explicitly. A NaN counts as converting exactly.
+
 ## 8. Axes
 
 ### 8.1 AXIS record
@@ -471,9 +482,10 @@ where `n_sparse` and `n_dense` are what `n_stored` would be under each
 layout, and `elem_size` is the width of `elem_type` in bytes (1 for bool).
 Readers MUST support both layouts, with and without the symmetric flag.
 
-Writers SHOULD choose the narrowest `elem_type` that holds every value, and
-SHOULD store floating-point input as an integer type when every value is a
-whole number in range.
+For integer data, writers SHOULD choose the narrowest integer `elem_type`
+that holds every value. Writers SHOULD store floating-point input as an
+integer type when every value is a whole number in range. Floating-point
+data that stays floating-point follows section 7.5.
 
 ### 10.3 Chunks
 
@@ -574,6 +586,8 @@ nodes.
   `n + j`. It MAY be missing.
 - `support_array`: float32 or float64, `m` elements. Element `j` is the
   support value of internal node `n + j`. It MAY be missing.
+
+The width of `length_array` and `support_array` follows section 7.5.
 
 The same structure stores a dendrogram over the sample axis.
 
