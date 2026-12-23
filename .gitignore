@@ -1,0 +1,11 @@
+.venv/
+build/
+*.o
+*.obj
+*.exe
+*.a
+*.so
+*.dll
+__pycache__/
+*.pyc
+.Rhistory
