@@ -29,15 +29,13 @@ for f in moxi.c moxi.h; do
   sync "c/$f" "r/src/$f"
 done
 
-# Zstandard goes in as an archive, which r/src/Makevars unpacks when the
-# package is built. tools/pack-zstd.sh makes it.
-if [ $check -eq 1 ]; then
-  tools/pack-zstd.sh --check || status=1
-else
-  tools/pack-zstd.sh
-fi
-mkdir -p r/src/vendor
-sync c/vendor/zstd/zstd.tar.gz r/src/vendor/zstd.tar.gz
+# zstd.c is in a folder of its own because r/src/moxi_zstd.c includes it; R
+# would compile it a second time next to that.
+mkdir -p r/src/zstd
+sync c/vendor/zstd/zstd.c r/src/zstd/zstd.c
+for f in zstd.h zstd_errors.h; do
+  sync "c/vendor/zstd/$f" "r/src/$f"
+done
 sync c/vendor/zstd/LICENSE r/inst/zstd-LICENSE
 sync testdata/moxi/hmp50.moxi r/inst/extdata/hmp50.moxi
 exit $status

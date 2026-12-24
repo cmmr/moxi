@@ -5,7 +5,7 @@
 #   zstd.c         compressor and decompressor
 #   zstddeclib.c   decompressor only
 #
-# and, with tools/pack-zstd.sh, the two archives of them.
+# and, with tools/pack-zstd.sh, an archive of the decompressor.
 #
 #   tools/vendor-zstd.sh 1.6.0
 #
@@ -14,9 +14,11 @@
 # templates. zstd.c differs from upstream's in two ways: ZSTD_MULTITHREAD is
 # not defined, so it needs no thread library, and the dictionary builder is
 # left out, so it does not use stderr, assert, clock or qsort. zstddeclib.c
-# differs in one: it keeps the error messages, which upstream's strips. README.md in
-# the output directory is written by hand: update its version and sha256 after
-# running this.
+# differs in one: it keeps the error messages, which upstream's strips. From
+# these and from the headers, the pragmas that only silence warnings are
+# removed, which `R CMD check` objects to. README.md in the output directory is
+# written by hand: update its version and sha256 after running this, and follow
+# its list of what else to do.
 #
 # Needs: bash, curl, tar, sha256sum (or shasum), Python 3.8 or later.
 # Set PYTHON to choose the interpreter.
@@ -59,6 +61,9 @@ tar -xzf "$name.tar.gz" "$name/LICENSE" "$name/lib" "$name/build/single_file_lib
 # strips the error messages, which only the decoder's has. "-X utf8" and "tr"
 # make the output the same on every platform.
 libs=$name/build/single_file_libs
+# Removes the pragmas that silence warnings of MSVC, clang and gcc. The others
+# (optimize, unroll, vectorize, intrinsic, push_macro) stay: they do something.
+quiet() { sed -E '/^[[:blank:]]*#[[:blank:]]*pragma[[:blank:]]+(warning|(clang|GCC)[[:blank:]]+diagnostic)/d'; }
 amalgamate() {
   sed -e '/^#ifndef __EMSCRIPTEN__/,/^#endif/d' \
       -e '/^#include "dictBuilder\//d' \
@@ -70,7 +75,7 @@ amalgamate() {
   if grep -E 'Error|Warning' combine.log; then
     exit 1
   fi
-  tr -d '\r' < "$1.crlf" > "$1.c"
+  tr -d '\r' < "$1.crlf" | quiet > "$1.c"
   if grep -E '^ *# *define (ZSTD_MULTITHREAD|ZSTD_STRIP_ERROR_STRINGS)|start inlining dictBuilder' "$1.c"; then
     echo "$1-in.c changed upstream: update the sed command" >&2
     exit 1
@@ -81,6 +86,7 @@ amalgamate zstddeclib
 
 # Copy.
 mkdir -p "$dest"
-cp zstd.c zstddeclib.c "$name/lib/zstd.h" "$name/lib/zstd_errors.h" "$name/LICENSE" "$dest/"
+for f in zstd.h zstd_errors.h; do quiet < "$name/lib/$f" > "$f"; done
+cp zstd.c zstddeclib.c zstd.h zstd_errors.h "$name/LICENSE" "$dest/"
 "$(dirname "$dest")/../../tools/pack-zstd.sh"
 echo "Vendored zstd $version into $dest"

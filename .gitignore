@@ -9,7 +9,7 @@ build/
 __pycache__/
 *.pyd
 *.egg-info/
+fuzz-crash.moxi
 dist/
 *.pyc
-r/src/vendor/zstd*.[ch]
 .Rhistory

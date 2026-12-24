@@ -1,4 +1,3 @@
 ^tools$
-^src/vendor/zstd.*\.[ch]$
 ^.*\.o$
 ^src/.*\.(o|so|dll)$
