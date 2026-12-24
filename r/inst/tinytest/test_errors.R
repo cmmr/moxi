@@ -74,7 +74,7 @@ if (isTRUE(l10n_info()$`UTF-8`)) {
 f <- file.path(folder, "x.moxi")
 hash <- moxi_write(x, f)
 bad <- moxi_new(matrix(1:2, 1, dimnames = list("a", c("c", "d"))), taxonomy = "Phylum",
-                features = data.frame(Phylum = c("A", NA), row.names = c("c", "d")))
+                features = data.frame(Phylum = c("A", NA), row.names = c("c", "d"), stringsAsFactors = FALSE))
 bad$axes[[2]]$fields$Phylum[1] <- ""
 expect_error(moxi_write(bad, f), "does not make a valid moxi file")
 expect_equal(moxi_info(f)$sha256, hash)
