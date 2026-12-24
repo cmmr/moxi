@@ -224,7 +224,7 @@ def test_python_values(tmp_path):
         "times": [datetime.datetime(2020, 1, 1, 12, tzinfo=east), datetime.datetime(2020, 1, 1, 12), None],
         "lists": [[1, 2], [], None], "deep": [[["x"], []], None, []], "huge": [2 ** 63, 0, 1],
         "fixed": np.array(["ab", "c", ""]), "nano": np.array([1500, -1, 0], "M8[ns]"), "half": np.array([0.5, 1, 2], np.float16),
-        "text_nan": np.array(["x", float("nan"), "y"], dtype=object), "swapped": np.array([1, 2, 3], ">i4")}))
+        "text_nan": np.array(["x", float("nan"), "y"], dtype=object), "swapped": np.array([1, 2, 3], np.dtype("i4").newbyteorder())}))
     f = round_trip(ds, tmp_path).samples.fields
     assert f["ints"].dtype == np.int64 and f["ints"].tolist() == [31, None, 5]
     assert f["floats"].dtype == np.float64 and not isinstance(f["floats"], np.ma.MaskedArray) and np.isnan(f["floats"][2])
