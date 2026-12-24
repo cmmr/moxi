@@ -12,85 +12,83 @@ owner_codes   <- c(
 fail <- function(...) stop(paste0(...), call. = FALSE)
 
 
-#' Choose the stored type of a vector
+#' Say what kind of numbers a vector holds
 #'
-#' The writer picks a type for every vector (see *Types* in [moxi-package]).
-#' Use this function to ask for another one, for example to store
-#' measurements as float32 or to give a column a fixed integer width.
+#' The writer stores an integer vector as integers and a double vector as
+#' float64, whatever the values are (see *Types* in [moxi-package]). Use this
+#' function where the R type does not say what is meant: for integers that are
+#' in a double vector, and for numbers with the precision of float32.
 #'
-#' @param x      A vector: a column of metadata, the value of an attribute, or
-#'               the `length` or `support` of a tree. For the cells of a
-#'               matrix, use the `type` argument of [moxi_add_matrix()].
-#' @param type   `"bool"`, `"int8"`, `"int16"`, `"int32"`, `"int64"`,
-#'               `"uint8"`, `"uint16"`, `"uint32"`, `"uint64"`, `"float32"`,
-#'               `"float64"` or `"string"`. For a list, `"list"` followed by
-#'               the type of its elements, such as `c("list", "uint8")`.
+#' @param x      A numeric vector: a column of metadata or the value of an
+#'               attribute. Or a list of such vectors. For the cells of a matrix,
+#'               use the `type` argument of [moxi_add_matrix()].
+#' @param type   `"integer"`: the values are integers, though they are stored as
+#'               doubles, for example because they are larger than an R integer
+#'               can be. `"float32"`: store the values in 4 bytes each.
 #'
 #' @return `x` with the attribute `moxi_type`. With `"float32"` the values are
 #'   rounded to float32 precision, which is what a reader of the file will see.
-#'   It is an error when `type` cannot hold a value of `x`.
+#'   With `"integer"` it is an error when a value is not whole. An integer vector
+#'   stays as it is then.
+#'
+#' R drops the attribute when a vector is subset.
 #' @export
 #' @examples
+#' moxi_type(c(3e9, 5), "integer")
 #' moxi_type(c(0.1, 0.2), "float32")
-#' moxi_type(1:3, "int32")
 moxi_type <- function (x, type) {
-  if (!is.character(type) || length(type) == 0L || anyNA(match(type, names(type_codes))))
-    fail("unknown type: ", paste(type, collapse = ", "))
-  if (length(type) == 1L && !is.object(x)) {
-    if (is.integer(x) && type %in% c("float32", "float64")) x[] <- as.double(x)
-    if (is.double(x) && type == "float32") x <- .Call(C_moxi_r_as_float32, x)
+  check_type(type, "`type`")
+  if (is.list(x) && !is.object(x)) {
+    x[] <- lapply(x, function (e) if (is.null(e)) e else structure(moxi_type(e, type), moxi_type = NULL))
+  } else {
+    if (is.object(x) || !is.numeric(x)) fail("only numbers can have a type")
+    if (type == "integer") {
+      if (is.integer(x)) return(x)
+      if (number_type(x, type) == "float64") fail("the values are not all integers, or no integer type holds them all")
+    } else {
+      if (is.integer(x)) x[] <- as.double(x)
+      x <- .Call(C_moxi_r_as_float32, x)
+    }
   }
-  if (!holds_type(x, type))
-    fail("the type ", paste(type, collapse = " of "), " cannot hold these values")
   attr(x, "moxi_type") <- type
   x
 }
 
+check_type <- function (type, what) {
+  if (!(identical(type, "integer") || identical(type, "float32"))) fail(what, " must be \"integer\" or \"float32\"")
+}
 
-# The type the writer uses when a vector does not ask for one.
-default_type <- function (x) {
-  if (is.factor(x)) return(enum_type(nlevels(x)))
-  if (inherits(x, "Date")) return("int32")
-  if (inherits(x, "POSIXct")) return("int64")
-  if (!is.null(attr(x, "moxi_ref", exact = TRUE))) return("uint32")
-  if (is.list(x)) return(c("list", default_type(list_child(x))))
-  names(type_codes)[.Call(C_moxi_r_auto_type, x, FALSE)]
+
+# The physical type for a vector without a class. `type` is what moxi_type()
+# takes, or NULL. It is ignored when the values do not fit it any more.
+number_type <- function (x, type = NULL) {
+  code <- type_codes[["float64"]]
+  if (identical(type, "integer") && is.double(x)) code <- .Call(C_moxi_r_auto_type, x, TRUE)
+  if (identical(type, "float32") && .Call(C_moxi_r_is_float32, x)) return("float32")
+  if (code == type_codes[["float64"]]) code <- .Call(C_moxi_r_auto_type, x, FALSE)
+  names(type_codes)[[code]]
 }
 
 enum_type <- function (n_levels) if (n_levels <= 256L) "uint8" else if (n_levels <= 65536L) "uint16" else "uint32"
 
-
-# Can `type` hold x, with nothing lost?
-holds_type <- function (x, type) {
-  if (is.list(x) && !is.object(x))
-    return(type[[1L]] == "list" && length(type) > 1L && holds_type(list_child(x, type[-1L]), type[-1L]))
-  if (length(type) != 1L) return(FALSE)
-  if (is.factor(x)) return(type %in% c("uint8", "uint16", "uint32") && match(type, c("uint8", "uint16", "uint32")) >=
-                             match(enum_type(nlevels(x)), c("uint8", "uint16", "uint32")))
-  if (inherits(x, "Date")) return(type == "int32")
-  if (inherits(x, "POSIXct")) return(type == "int64")
-  if (!is.null(attr(x, "moxi_ref", exact = TRUE))) return(type %in% c("uint32", "uint64"))
-  if (is.complex(x) || is.raw(x)) return(FALSE)
-  .Call(C_moxi_r_fits, x, type_codes[[type]])
-}
+integer_types <- names(type_codes)[2:9]
 
 
-# Records the stored type on a vector that was read, when the writer would
-# have picked another.
-mark_type <- function (x, type) {
-  if (!identical(default_type(x), type)) attr(x, "moxi_type") <- type
+# Says of a vector that was read that it holds integers, when it is a double
+# vector only because an R integer cannot hold them. `type` and `logical` are as
+# moxi_r_directory() gives them.
+keep_kind <- function (x, type, logical) {
+  n <- length(type)
+  if (logical[[n]] == "none" && type[[n]] %in% integer_types && (if (n == 1L) is.double(x) else any(vapply(x, is.double, NA))))
+    attr(x, "moxi_type") <- "integer"
   x
 }
 
 
 # The elements of a list column, end to end.
-list_child <- function (x, type = NULL, what = "a list") {
+list_child <- function (x, what) {
   x <- unname(x[!vapply(x, is.null, NA)])
-  if (length(x) == 0L) {
-    type <- if (is.null(type)) "string" else type[[1L]]
-    return(switch(type, bool = logical(), string = character(), list = list(),
-                  float32 = , float64 = , uint32 = , int64 = , uint64 = double(), integer()))
-  }
+  if (length(x) == 0L) return(character())
   first <- x[[1L]]
   same  <- function (f) all(vapply(x, f, NA))
   mixed <- function () fail(what, ": the elements of a list must all have the same type")
@@ -107,10 +105,7 @@ list_child <- function (x, type = NULL, what = "a list") {
     return(if (cls == "Date") structure(out, class = "Date") else .POSIXct(out, "UTC"))
   }
   if (!same(function (e) !is.object(e))) fail(what, ": it holds elements of an unsupported class")
-  if (is.list(first)) {
-    if (!same(is.list)) mixed()
-    return(do.call(c, x))
-  }
+  if (is.list(first)) fail(what, ": the format has no lists of lists")
   if (!(same(is.character) || same(is.logical) || same(is.numeric))) mixed()
   out <- unlist(x, use.names = FALSE)
   ref <- unique(lapply(x, attr, "moxi_ref", exact = TRUE))
@@ -129,7 +124,8 @@ to_microseconds <- function (x) {
 }
 
 
-# Describes how to store a vector: what moxi_r_add_array() needs.
+# Describes how to store a vector: what moxi_r_add_array() needs. `type` is a
+# wish, see number_type().
 #   values, type, logical, ordered, axis (name), child (another description)
 describe <- function (x, what, type = attr(x, "moxi_type", exact = TRUE)) {
   if (inherits(x, "AsIs")) {
@@ -151,41 +147,40 @@ describe <- function (x, what, type = attr(x, "moxi_type", exact = TRUE)) {
     x <- structure(as.integer(codes)[unclass(x)], levels = lv[!is.na(lv)], class = oldClass(x))
   }
 
-  if (!is.null(type)) {
-    if (!is.character(type) || anyNA(match(type, names(type_codes))))
-      fail(what, ": unknown type ", paste(type, collapse = ", "))
-    if (!holds_type(x, type)) type <- NULL
-  }
-
+  if (!is.null(type)) check_type(type, paste0(what, ": `moxi_type`"))
   out <- list(values = x, type = NULL, logical = "none", ordered = FALSE, axis = NULL, child = NULL)
   ref <- attr(x, "moxi_ref", exact = TRUE)
   if (is.factor(x)) {
+    out$type    <- enum_type(nlevels(x))
     out$logical <- "enum"
     out$ordered <- is.ordered(x)
     out$values  <- as.integer(x) - 1L
     out$child   <- describe(as.character(levels(x)), what)
   } else if (inherits(x, "Date")) {
+    out$type    <- "int32"
     out$logical <- "date"
     out$values  <- floor(as.double(unclass(x)))
   } else if (inherits(x, "POSIXct")) {
+    out$type    <- "int64"
     out$logical <- "datetime"
     out$values  <- to_microseconds(x)
   } else if (is.list(x)) {
-    if (!is.null(type)) type <- type[-1L]
-    out$child  <- describe(list_child(x, type, what), what, type)
+    out$type   <- "list"
+    out$child  <- describe(list_child(x, what), what, type)
     out$values <- vapply(x, function (e) if (is.null(e)) NA_real_ else as.double(length(e)), 0)
-    type <- "list"
   } else if (!is.null(ref)) {
     if (!is.numeric(x)) fail(what, ": numbers of axis entries must be numeric")
+    out$type    <- "uint32"
     out$logical <- "ref"
     out$axis    <- ref
     out$values  <- x - 1
+  } else {
+    out$type <- number_type(x, type)
   }
   if (out$logical %in% c("date", "datetime")) {
     out$values[is.nan(out$values)] <- NA
     if (any(is.infinite(out$values))) fail(what, ": an infinite date or time cannot be stored")
   }
-  out$type <- if (is.null(type)) default_type(x) else type
   out
 }
 

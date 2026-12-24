@@ -5,10 +5,14 @@ y <- round_trip(x)
 s <- x$axes$sample$fields
 r <- y$axes$sample$fields
 
-# every column comes back as it was, with its type
+# every column comes back as it was, with its type; but float32 as plain doubles
 expect_identical(names(r), names(s))
 expect_identical(row.names(r), row.names(s))
-for (n in names(s)) expect_identical(r[[n]], s[[n]], info = n)
+for (n in names(s)) {
+  v <- s[[n]]
+  if (identical(attr(v, "moxi_type"), "float32")) attr(v, "moxi_type") <- NULL
+  expect_identical(r[[n]], v, info = n)
+}
 expect_true(same(y, round_trip(y)))
 expect_true(same(y, round_trip(y, level = NA)))
 expect_true(same(y, round_trip(y, chunk_entries = 1)))
@@ -26,30 +30,51 @@ expect_identical(r$na_text[[1L]], "NA")
 expect_equal(Encoding(r$text[[3L]]), "UTF-8")
 expect_identical(is.na(r$tags[[1L]]), c(FALSE, TRUE))
 
-# the stored type is kept only where the writer would pick another
+# integers that do not fit in an R integer say that they are integers
 hints <- vapply(r, function (v) paste(attr(v, "moxi_type"), collapse = " "), "")
-expect_equal(names(hints)[hints != ""], c("int64", "uint32", "uint64", "wide", "low", "float32", "coded", "best", "singles"))
+expect_equal(hints[hints != ""], c(int64 = "integer", uint32 = "integer", uint64 = "integer", low = "integer", large = "integer"))
 
-# a hint that does not fit any more is dropped
+# the kind of numbers is that of the vector and not of its values
+kinds <- list(
+  small = 1:3, above_16_bit = c(1L, 70000L, NA), largest = c(0L, .Machine$integer.max, 1L), negative = c(-.Machine$integer.max, NA, 1L),
+  all_missing = rep(NA_integer_, 3L), whole = c(1, 2, 3), whole_large = c(1, 2^31, 2^40), whole_negative = c(-1, NA, 0),
+  fractions = c(0.5, 1, 2), all_missing_double = rep(NA_real_, 3L), beyond = moxi_type(c(2^31, 1, NA), "integer"))
+z <- moxi_new(samples = c("a", "b", "c"))
+for (n in names(kinds)) z$axes$sample$fields[[n]] <- kinds[[n]]
+file <- temp_moxi()
+moxi_write(z, file)
+back <- moxi_fields(moxi_read(file))
+for (n in names(kinds)) expect_identical(back[[n]], kinds[[n]], info = n)
+stored <- vapply(.Call(moxi:::C_moxi_r_directory, file, FALSE, 0L)$fields, `[[`, "", "type")
+expect_equal(stored, c("uint8", "uint32", "uint32", "int32", "uint8", "float64", "float64", "float64", "float64", "float64", "uint32"))
+z$attributes <- c(list(title = "x"), stats::setNames(kinds, paste0("test:", names(kinds))))
+expect_identical(round_trip(z)$attributes[paste0("test:", names(kinds))], z$attributes[-1L])
+
+# a wish that does not fit any more is dropped
 z <- moxi_new(samples = c("a", "b"))
-z$axes$sample$fields$n <- moxi_type(1:2, "uint8")
-z$axes$sample$fields$n[2] <- 300L
+z$axes$sample$fields$n <- moxi_type(c(1, 2), "integer")
+z$axes$sample$fields$n[2] <- 0.5
 z$axes$sample$fields$f <- moxi_type(c(0.5, 1), "float32")
 z$axes$sample$fields$f[2] <- 0.1
 back <- moxi_fields(round_trip(z))
-expect_identical(back$n, c(1L, 300L))
+expect_identical(back$n, c(1, 0.5))
 expect_identical(back$f, c(0.5, 0.1))
 
 # moxi_type()
-expect_identical(attr(moxi_type(1:2, "float64"), "moxi_type"), "float64")
-expect_true(is.double(moxi_type(1:2, "float64")))
-expect_error(moxi_type(c(1, 300), "uint8"), "cannot hold")
-expect_error(moxi_type(-1L, "uint64"), "cannot hold")
-expect_error(moxi_type(0.5, "int32"), "cannot hold")
+expect_identical(moxi_type(1:2, "integer"), 1:2)
+expect_identical(attr(moxi_type(c(1, 2), "integer"), "moxi_type"), "integer")
+expect_true(is.double(moxi_type(1:2, "float32")))
+expect_identical(attr(moxi_type(list(1, NULL), "integer"), "moxi_type"), "integer")
+expect_error(moxi_type(c(1, 0.5), "integer"), "not all integers")
+expect_error(moxi_type(c(1, NaN), "integer"), "not all integers")
+expect_error(moxi_type(c(-1, 2^63), "integer"), "not all integers")
 expect_error(moxi_type(1e300, "float32"), "too large")
-expect_error(moxi_type(1, "int128"), "unknown type")
-expect_error(moxi_type("a", "int8"), "cannot hold")
-expect_error(moxi_type(factor(seq_len(300)), "uint8"), "cannot hold")
+expect_error(moxi_type(1, "int8"), "must be")
+expect_error(moxi_type("a", "integer"), "only numbers")
+expect_error(moxi_type(factor("a"), "integer"), "only numbers")
+z$axes$sample$fields$n <- structure(c(1, 2), moxi_type = "uint8")
+expect_error(moxi_write(z, temp_moxi()), "`moxi_type` must be")
+z$axes$sample$fields$n <- NULL
 
 # a type that only the attributes of a vector show survives in a list
 expect_identical(attributes(r$kinds[[1L]]), attributes(s$kinds[[1L]]))
@@ -72,7 +97,7 @@ expect_equal(Encoding(back$l[[1L]]), "UTF-8")
 expect_identical(back$f, factor(c("u", NA)))
 
 # integers of 2^53 and more: a warning
-z$axes$sample$fields <- data.frame(n = moxi_type(c(2^60, 1), "int64"), row.names = c("a", "b"))
+z$axes$sample$fields <- data.frame(n = moxi_type(c(2^60, 1), "integer"), row.names = c("a", "b"))
 expect_warning(back <- round_trip(z), "2\\^53")
 expect_identical(as.vector(moxi_fields(back)$n), c(2^60, 1))
 
@@ -96,6 +121,7 @@ refuse(c(1i, 2i), "complex")
 refuse(as.raw(1:2), "raw")
 refuse(as.difftime(c(1, 2), units = "mins"), "difftime")
 refuse(list(1L, "a"), "same type")
+refuse(list(list(1L), NULL), "lists of lists")
 refuse(list(factor("a"), factor("b")), "same levels")
 refuse(as.Date(c(Inf, 1), origin = "1970-01-01"), "infinite")
 refuse(I(matrix(1:4, 2)), "matrix")

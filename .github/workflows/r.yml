@@ -4,9 +4,9 @@ name: R
 on:
   push:
     branches: [main]
-    paths: ['r/**', '.github/workflows/r.yml']
+    paths: ['r/**', 'testdata/**', '.github/workflows/r.yml']
   pull_request:
-    paths: ['r/**', '.github/workflows/r.yml']
+    paths: ['r/**', 'testdata/**', '.github/workflows/r.yml']
   workflow_dispatch:
 
 concurrency:
@@ -32,6 +32,7 @@ jobs:
           - {os: macos-latest,   r: release}
     env:
       R_KEEP_PKG_SOURCE: yes
+      MOXI_TESTDATA: ${{ github.workspace }}/testdata
     steps:
       - uses: actions/checkout@v4
       - uses: r-lib/actions/setup-r@v2
@@ -62,6 +63,7 @@ jobs:
         run: Rscript -e 'install.packages("tinytest", repos = "https://cloud.r-project.org")'
       - name: Build and check
         run: |
+          export MOXI_TESTDATA="$PWD/testdata"
           R CMD build r
           R CMD check --no-manual moxi_*.tar.gz
       - name: Show the log on failure
@@ -80,7 +82,7 @@ jobs:
           platforms: s390x
       - name: Build and check on s390x
         run: |
-          docker run --rm --platform linux/s390x -e LC_ALL=C.UTF-8 -v "$PWD:/moxi:ro" -w /tmp s390x/debian:trixie bash -euc '
+          docker run --rm --platform linux/s390x -e LC_ALL=C.UTF-8 -e MOXI_TESTDATA=/moxi/testdata -v "$PWD:/moxi:ro" -w /tmp s390x/debian:trixie bash -euc '
             apt-get update -q
             apt-get install -yq --no-install-recommends gcc libc6-dev make r-base-core r-cran-matrix r-cran-tinytest
             Rscript -e "stopifnot(.Platform[[\"endian\"]] == \"big\")"

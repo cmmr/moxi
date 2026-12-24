@@ -25,9 +25,7 @@ cases <- list(
   int32   = few(c(0L, -32769L, 127L, NA, 1L, .Machine$integer.max)),
   uint8   = few(c(0L, 255L, 1L, NA, 1L, 2L)),
   uint16  = few(c(0L, 65535L, 1L, NA, 1L, 2L)),
-  uint32  = few(c(0, 4294967295, 1, NA, 1, 2)),
-  int64   = few(c(0, -4294967296, 1, NA, 1, 2)),
-  uint64  = few(c(0, 4294967296, 1, NA, 1, 2)),
+  uint32  = few(c(0L, 70000L, 1L, NA, 1L, 2L)),
   float64 = few(c(0, 0.1, NaN, NA, Inf, -1e300)))
 for (type in names(cases)) for (dense in c(FALSE, TRUE)) for (chunk in list(NULL, 1, 10)) {
   v <- cases[[type]]
@@ -40,23 +38,41 @@ for (type in names(cases)) for (dense in c(FALSE, TRUE)) for (chunk in list(NULL
   if (type != "bool" && type != "int8" && type != "uint8") expect_equal(got$layout, if (dense) "dense" else "sparse", info = tag)
 }
 
-# explicit types
-expect_identical(trip(fill(few(c(0, 1, 2, NA, 4, 5))))$type, "uint8")
-got <- trip(fill(few(c(0, 1, 2, NA, 4, 5))), type = "float64")
-expect_identical(got$values, fill(few(c(0, 1, 2, NA, 4, 5))))
+# whole numbers in a matrix of doubles stay doubles, unless it says otherwise
+whole <- fill(few(c(0, 1, 2, NA, 4, 5)))
+got   <- trip(whole)
 expect_equal(got$type, "float64")
+expect_identical(got$values, whole)
+got   <- trip(whole, type = "integer")
+expect_equal(got$type, "uint8")
+expect_identical(got$values, fill(few(c(0L, 1L, 2L, NA, 4L, 5L))))
+# integers beyond those of R: doubles that know what they are, sparse and dense
+for (v in list(few(c(0, 4294967295, 1, NA, 1, 2)), few(c(0, -4294967296, 1, NA, 1, 2)), few(c(1, 2^40, 1, NA, 1, 2)))) {
+  for (chunk in list(NULL, 10)) {
+    got <- trip(fill(v), type = "integer", chunk_entries = chunk)
+    expect_equal(got$type, if (max(v, na.rm = TRUE) == 2^40) "uint64" else if (min(v, na.rm = TRUE) < 0) "int64" else "uint32")
+    expect_identical(got$values, fill(v))
+    y <- moxi_read(got$file)
+    expect_identical(y$matrices$m$type, "integer")
+    expect_true(same(y, round_trip(y)))
+    moxi_write(y, got$file)
+    expect_true(grepl("int", moxi_info(got$file)$matrices$type))
+  }
+}
 got <- trip(fill(few(c(0, 0.1, NaN, NA, Inf, 5))), type = "float32")
 expect_equal(got$type, "float32")
 expect_equal(got$values, fill(few(c(0, 0.1, NaN, NA, Inf, 5))), tolerance = 1e-7)
-expect_identical(trip(fill(1L), type = "int64")$values, fill(1))
-expect_error(trip(fill(0.5), type = "int8"), "cannot hold")
-expect_error(trip(fill(300L), type = "uint8"), "cannot hold")
+expect_null(moxi_read(got$file)$matrices$m$type)
+expect_error(trip(fill(0.5), type = "integer"), "not all integers")
+expect_error(trip(fill(1L), type = "uint8"), "must be")
 expect_error(trip(fill("a")), "numbers or logicals")
 
 # a recorded type that does not fit any more
 x <- got$object
 x$matrices$m$values[1] <- 0.1
-expect_equal(round_trip(x)$matrices$m$type, "float64")
+file <- temp_moxi()
+moxi_write(x, file)
+expect_equal(moxi_info(file)$matrices$type, "float64")
 
 # negative zero: kept in a dense matrix, a zero cell in a sparse one
 v <- fill(c(-0.0, seq(0.5, 31, by = 0.5)))
@@ -95,10 +111,11 @@ expect_true(moxi_info(got$file)$matrices$symmetric)
 expect_identical(trip(d, col_axis = "sample", chunk_entries = 4)$values, d)
 band <- diag(9L)
 band[cbind(c(1, 2, 5, 9), c(2, 1, 9, 5))] <- c(3, 3, NA, NA)
+band <- band * 100000 # integers of 4 bytes, so that the sparse form is the smaller one
 storage.mode(band) <- "integer"
 dimnames(band) <- list(ids, ids)
 for (chunk in list(NULL, 1, 3)) {
-  got <- trip(band[9:1, 9:1], col_axis = "sample", chunk_entries = chunk, type = "int32")
+  got <- trip(band[9:1, 9:1], col_axis = "sample", chunk_entries = chunk)
   expect_equal(got$layout, "sparse")
   expect_identical(got$values, band[9:1, 9:1])
   expect_equal(got$stored, 11)
@@ -131,11 +148,11 @@ for (v in list(fill(cases$uint16), fill(1:63), fill(cases$bool), fill(sqrt(1:63)
 v <- matrix(as.double(1:63), 9, 7, dimnames = list(ids, fts))
 v[8, 3] <- -2147483648
 v[2, 2] <- NA
-got <- trip(v, type = "int32", chunk_entries = 7)
+got <- trip(v, type = "integer", chunk_entries = 7)
 expect_identical(got$values, v)
 v[v != -2147483648] <- 0
 v[2, 2] <- NA
-got <- trip(v, type = "int32", chunk_entries = 7)
+got <- trip(v, type = "integer", chunk_entries = 7)
 expect_equal(got$layout, "sparse")
 expect_identical(got$values, v)
 
@@ -164,7 +181,8 @@ expect_error(moxi_matrix(base), "no matrices")
 if (requireNamespace("Matrix", quietly = TRUE)) {
   v <- fill(as.double(cases$uint16))
   m <- Matrix::Matrix(v, sparse = TRUE)
-  got <- trip(m)
+  expect_equal(trip(m)$type, "float64")
+  got <- trip(m, type = "integer")
   expect_equal(got$type, "uint16")
   expect_identical(got$values, fill(cases$uint16))
   y <- moxi_read(got$file, sparse = TRUE)
@@ -173,14 +191,16 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
   expect_identical(moxi_matrix(got$file, sparse = TRUE), moxi_matrix(y))
   moxi_write(y, got$file, file_written = fixed_time)
   expect_true(same(y, moxi_read(got$file, sparse = TRUE)))
+  expect_equal(y$matrices$m$type, "integer") # that package has doubles only
+  expect_equal(moxi_info(got$file)$matrices$type, "uint16")
   # other classes: triplets, patterns, logicals, symmetric, rows first
-  expect_identical(trip(methods::as(m, "TsparseMatrix"))$values, got$values)
-  expect_identical(trip(methods::as(m, "RsparseMatrix"))$values, got$values)
+  expect_identical(trip(methods::as(m, "TsparseMatrix"), type = "integer")$values, got$values)
+  expect_identical(trip(methods::as(m, "RsparseMatrix"), type = "integer")$values, got$values)
   expect_identical(trip(methods::as(m != 0 | is.na(m), "nMatrix"))$values, fill(v != 0 | is.na(v)))
   l <- fill(cases$bool)
   expect_identical(trip(Matrix::Matrix(l, sparse = TRUE))$values, l)
   s <- Matrix::forceSymmetric(Matrix::Matrix(band * 1.0, sparse = TRUE))
-  got <- trip(s, col_axis = "sample", type = "int32")
+  got <- trip(s, col_axis = "sample", type = "integer")
   expect_identical(got$values, band)
   expect_equal(got$stored, 11)
   # an explicit zero is not stored

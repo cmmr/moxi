@@ -42,13 +42,13 @@ full_object <- function () {
     int8       = na6(c(-128L, 0L, 127L, 1L, 2L, 3L)),
     int16      = na6(c(-129L, 0L, 32767L, 1L, 2L, 3L)),
     int32      = na6(c(-32769L, 0L, .Machine$integer.max, 1L, 2L, 3L)),
-    int64      = moxi_type(na6(c(-2^53 + 1, 0, 2^53 - 1, 1, 2, 3)), "int64"),
+    int64      = moxi_type(na6(c(-2^53 + 1, 0, 2^53 - 1, 1, 2, 3)), "integer"),
     uint8      = na6(c(0L, 0L, 255L, 1L, 2L, 3L)),
     uint16     = na6(c(0L, 0L, 65535L, 1L, 2L, 3L)),
-    uint32     = moxi_type(na6(c(0, 0, 4294967295, 1, 2, 3)), "uint32"),
-    uint64     = moxi_type(na6(c(0, 0, 2^53 - 1, 1, 2, 3)), "uint64"),
-    wide       = moxi_type(1:6, "int32"),
-    low        = moxi_type(na6(c(-2147483648, 0, 1, 2, 3, 4)), "int32"),
+    uint32     = moxi_type(na6(c(0, 0, 4294967295, 1, 2, 3)), "integer"),
+    uint64     = moxi_type(na6(c(0, 0, 2^53 - 1, 1, 2, 3)), "integer"),
+    wide       = c(0L, 65536L, 1L, 2147483647L, 2L, 3L),
+    low        = moxi_type(na6(c(-2147483648, 0, 1, 2, 3, 4)), "integer"),
     float32    = moxi_type(na6(c(0.1, 0, NaN, Inf, -Inf, neg_zero)), "float32"),
     float64    = na6(c(0.1, 0, NaN, 1e300, -Inf, neg_zero)),
     whole      = c(1, 2, 3, 4, 5, 6),
@@ -56,23 +56,22 @@ full_object <- function () {
     na_text    = c("NA", NA, "NA", NA, "a", "b"),
     group      = factor(c("b", NA, "a", "b", "b", "a"), levels = c("b", "a", "unused")),
     dose       = factor(c("low", NA, "high", "low", "mid", "mid"), levels = c("low", "mid", "high"), ordered = TRUE),
-    coded      = moxi_type(factor(c("u", "v", "u", "v", "u", "v")), "uint32"),
     day        = as.Date(c("1969-12-31", NA, "2026-02-28", "1970-01-01", "0001-01-01", "9999-12-31")),
     moment     = as.POSIXct(c(-0.000001, NA, 1767322245.678901, 0, 253402300, -1e9), origin = "1970-01-01", tz = "UTC"),
     twin       = structure(c(2L, NA, 1L, 4L, 4L, 6L), moxi_ref = "sample"),
-    best       = moxi_type(structure(c(5L, NA, 1L, 2L, 2L, 5L), moxi_ref = "asv"), "uint64"),
+    best       = structure(c(5L, NA, 1L, 2L, 2L, 5L), moxi_ref = "asv"),
     tags       = list(c("a", NA), NULL, character(), "b", paste0(clef, "\""), "c"),
     numbers    = list(1:3, NULL, integer(), NA, 300L, 5L),
-    singles    = moxi_type(list(c(0.5, NaN), NULL, double(), NA_real_, 1, 2), c("list", "float32")),
+    singles    = moxi_type(list(c(0.5, NaN), NULL, double(), NA_real_, 1, 2), "float32"),
     kinds      = list(factor("p", c("p", "q")), NULL, factor(character(), c("p", "q")), factor("q", c("p", "q")),
                       factor(NA, c("p", "q")), factor(c("q", "p"), c("p", "q"))),
     days       = list(as.Date("2020-01-01"), NULL, as.Date(character()), as.Date(NA), as.Date("1900-01-01"), as.Date("2020-02-29")),
-    nested     = list(list(1:2, NULL), NULL, list(), list(integer()), list(3L), list(4L, 5L))),
+    large      = moxi_type(list(c(3e9, 1), NULL, double(), NA_real_, 1, 2), "integer")),
     names = NULL, row.names = ids, class = "data.frame")
   names(samples) <- c(
     "flag", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "wide", "low", "float32",
-    "float64", "whole", "text", "na_text", "group", "dose", "coded", "day", "moment", "twin", "best", "tags",
-    "numbers", "singles", "kinds", "days", "nested")
+    "float64", "whole", "text", "na_text", "group", "dose", "day", "moment", "twin", "best", "tags",
+    "numbers", "singles", "kinds", "days", "large")
   samples$numbers[[4L]] <- NA_integer_
 
   asv <- structure(list(
@@ -119,7 +118,7 @@ full_object <- function () {
   x <- moxi_add_matrix(x, "intensity", intensity, col_axis = "asv",
                        attributes = list(run_date = as.Date("2025-03-04"), `test:scale` = 2.5))
   x <- moxi_add_matrix(x, "float32", intensity[, 1, drop = FALSE] * 0 + 0.1, col_axis = "asv", type = "float32")
-  x <- moxi_add_matrix(x, "coordinates", matrix(as.double(1:12), 6L, 2L), col_axis = "component", type = "float64")
+  x <- moxi_add_matrix(x, "coordinates", matrix(as.double(1:12), 6L, 2L), col_axis = "component")
   member <- matrix(FALSE, 6L, 5L)
   member[c(1, 7, 30)] <- TRUE
   x <- moxi_add_matrix(x, "member", member, col_axis = "asv")

@@ -4,7 +4,7 @@ file <- system.file("extdata", "hmp50.moxi", package = "moxi")
 x <- moxi_read(file)
 
 expect_inherits(x, "moxi")
-expect_equal(x$version, "0.1")
+expect_equal(x$version, "0.2")
 expect_true(moxi_validate(file))
 expect_equal(names(x$axes), c("sample", "16s"))
 expect_equal(x$attributes$title, "Human Microbiome Project - 50 Sample Demo")
@@ -54,7 +54,7 @@ same_parts <- c("version", "sha256", "default", "attributes", "axes", "trees", "
 expect_equal(unclass(summary(x))[same_parts], unclass(info)[same_parts])
 expect_true(any(grepl("50 x 490", format(info), fixed = TRUE)))
 expect_stdout(print(x), "taxonomy")
-expect_stdout(print(info), "45,536 bytes")
+expect_stdout(print(info), "45,336 bytes")
 
 # reading, writing and reading again changes nothing
 again <- temp_moxi()

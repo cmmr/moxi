@@ -252,31 +252,13 @@ static uint8_t mxw_type(SEXP type)
     return (uint8_t)t;
 }
 
-/* Can the vector x be stored as this type with nothing lost? Integer vectors
- * go to integer types and logical vectors to bool only, so that reading the
- * file gives back the same kind of vector. */
-SEXP moxi_r_fits(SEXP x, SEXP type)
-{
-    uint8_t t = mxw_type(type);
-    R_xlen_t i, n = XLENGTH(x);
-    mxw_src s;
-    double v;
-    if (TYPEOF(x) == LGLSXP) return Rf_ScalarLogical(t == MOXI_BOOL);
-    if (TYPEOF(x) == STRSXP) return Rf_ScalarLogical(t == MOXI_STRING);
-    if (TYPEOF(x) == VECSXP) return Rf_ScalarLogical(t == MOXI_LIST);
-    if (t == MOXI_BOOL || t > MOXI_FLOAT64 || (TYPEOF(x) == INTSXP && t >= MOXI_FLOAT32)) return Rf_ScalarLogical(0);
-    s = mxw_source(x);
-    for (i = 0; i < n; i++)
-        if (mxw_value(&s, i, &v) && !mxw_fits(t, v)) return Rf_ScalarLogical(0);
-    return Rf_ScalarLogical(1);
-}
-
-/* The type the writer picks for a vector when none is asked for: bool for
- * logical, the narrowest integer type for integer. Doubles are float64
- * unless `whole` is set and all of them are whole numbers (spec 10.2). */
+/* The narrowest type for a vector: bool for logical, an integer type for
+ * integer, and float64 for double. With `whole`, the numbers of a double vector
+ * are integers, too; the result is float64 when some are not, or when no
+ * integer type holds them all (spec 7.5). */
 SEXP moxi_r_auto_type(SEXP x, SEXP whole)
 {
-    R_xlen_t i, n = XLENGTH(x), present = 0;
+    R_xlen_t i, n = XLENGTH(x);
     mxw_src s;
     double v, lo = 0.0, hi = 0.0;
     int t;
@@ -286,12 +268,10 @@ SEXP moxi_r_auto_type(SEXP x, SEXP whole)
     s = mxw_source(x);
     for (i = 0; i < n; i++) {
         if (!mxw_value(&s, i, &v)) continue;
-        present++;
         if (s.d != NULL && !mxw_fits(v < 0.0 ? MOXI_INT64 : MOXI_UINT64, v)) return Rf_ScalarInteger(MOXI_FLOAT64);
         if (v < lo) lo = v;
         if (v > hi) hi = v;
     }
-    if (s.d != NULL && n > 0 && present == 0) return Rf_ScalarInteger(MOXI_FLOAT64);
     if (lo < 0.0) {
         for (t = MOXI_INT8; t <= MOXI_INT64; t++)
             if (mxw_fits((uint8_t)t, lo) && mxw_fits((uint8_t)t, hi)) return Rf_ScalarInteger(t);
@@ -300,6 +280,16 @@ SEXP moxi_r_auto_type(SEXP x, SEXP whole)
             if (mxw_fits((uint8_t)t, hi)) return Rf_ScalarInteger(t);
     }
     return Rf_ScalarInteger(MOXI_FLOAT64);
+}
+
+/* Is every value of a double vector a float32? */
+SEXP moxi_r_is_float32(SEXP x)
+{
+    R_xlen_t i, n = XLENGTH(x);
+    if (TYPEOF(x) != REALSXP) return Rf_ScalarLogical(0);
+    for (i = 0; i < n; i++)
+        if (!mxw_fits(MOXI_FLOAT32, REAL(x)[i])) return Rf_ScalarLogical(0);
+    return Rf_ScalarLogical(1);
 }
 
 /* The nearest float32 values, as doubles. */

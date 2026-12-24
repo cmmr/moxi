@@ -49,8 +49,8 @@ that the format does not define. Only for copying files.}
 }
 \value{
 The SHA-256 hash of the file, invisibly, as 64 hexadecimal digits.
-It is the hash that the format defines and that \code{\link[=moxi_read]{moxi_read()}} reports, not
-the one that \code{sha256sum} prints for the file.
+It is the one that \code{\link[=moxi_read]{moxi_read()}} reports: the hash of the file without its
+last 32 bytes, which are the hash itself.
 }
 \description{
 Write a moxi file
@@ -76,8 +76,9 @@ out, since it says nothing;
 unless some cell is missing;
 \item integers of 2^53 and more, and times before 1698 or after 2242, may have
 been rounded when they were read;
-\item a list field in which every list is missing keeps the physical type of its
-elements but not a logical one, such as date;
+\item integers are stored in the narrowest type again, and float32 numbers as
+float64, unless \code{\link[=moxi_type]{moxi_type()}} says that they are float32;
+\item a list field in which every list is missing becomes a list of strings;
 \item an attribute that the format defines as a sequence is written as one, even
 if the file had it as a single value.
 }

@@ -11,7 +11,7 @@
 # For each file: R reads it and writes it again, with the time and the program
 # of the original. The new file must be valid for Python, the C and Python
 # dumps of it must be the same, and the dump must be that of the original but
-# for the hash. Where the layout or the chunks of a matrix differ, which are
+# for the hash and the width of numbers. Where the layout or the chunks of a matrix differ, which are
 # the choice of the writer, the cells are compared instead.
 
 args <- commandArgs(trailingOnly = TRUE)
@@ -36,6 +36,12 @@ run <- function (command, ...) {
   readBin(out, "raw", file.size(out))
 }
 lines <- function (bytes) strsplit(rawToChar(bytes), "\n", fixed = TRUE, useBytes = TRUE)[[1L]]
+
+# Integers of any width are "integer" and floating-point numbers "float".
+without_width <- function (x) {
+  x <- sub("^( *\"(elem_)?type\": )\"u?int[0-9]+\"", "\\1\"integer\"", x, useBytes = TRUE)
+  sub("^( *\"(elem_)?type\": )\"float[0-9]+\"", "\\1\"float\"", x, useBytes = TRUE)
+}
 
 # Leaves out the layout and the chunks of the matrices.
 without_storage <- function (x) {
@@ -62,6 +68,9 @@ check <- function (file, ...) {
   old  <- grep("^  \"sha256\": ", lines(run(dump_c, file)), value = TRUE, invert = TRUE, useBytes = TRUE)
   new  <- grep("^  \"sha256\": ", lines(a), value = TRUE, invert = TRUE, useBytes = TRUE)
   if (identical(old, new)) return("same dump")
+  old <- without_width(old)
+  new <- without_width(new)
+  if (identical(old, new)) return("same dump, except for the width of numbers")
   if (identical(without_storage(old), without_storage(new)))
     return("same dump, except for the layout or chunks of matrices; the cells are the same")
   stop("the dump changed:\n", paste(utils::head(setdiff(old, new), 5L), collapse = "\n"))

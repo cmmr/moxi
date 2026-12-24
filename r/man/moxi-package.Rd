@@ -31,7 +31,7 @@ A list with class \code{"moxi"}. Its parts can be read and changed like those of
 any list; \code{\link[=moxi_write]{moxi_write()}} checks the result.
 
 \describe{
-\item{\code{version}}{Version of the file format, such as \code{"0.1"}.}
+\item{\code{version}}{Version of the file format, such as \code{"0.2"}.}
 \item{\code{sha256}}{Hash of the file the object was read from, as 64
 hexadecimal digits. \code{NULL} for an object that was not read from a file.
 Changing the object does not change it.}
@@ -47,8 +47,8 @@ identifiers are its row names}),
 \code{row_axis} and \code{col_axis} (names of axes),
 \code{values} (a matrix; rows are entries of \code{row_axis}, so samples in the
 usual case; its dimnames say which entries it covers, in which order),
-\code{type} (the stored type, such as \code{"uint16"}; \code{NULL} lets the writer
-choose), \code{symmetric},
+\code{type} (\code{"integer"} for integers in a matrix of doubles, \code{"float32"}, or
+\code{NULL}; see \code{\link[=moxi_add_matrix]{moxi_add_matrix()}}), \code{symmetric},
 \code{row_fields} and \code{col_fields} (data frames of metadata that belong to
 this matrix only, or \code{NULL}), \code{row_field_info}, \code{col_field_info} and
 \code{attributes}.}
@@ -103,26 +103,29 @@ a field. Keys of your own need a namespace: \code{mylab:batch}.
 \tabular{ll}{
 \strong{moxi} \tab \strong{R} \cr
 bool \tab logical \cr
-int8, int16, int32, uint8, uint16 \tab integer \cr
-uint32, int64, uint64 \tab double \cr
+int8 to int64, uint8 to uint64 \tab integer, or double when a value does not fit \cr
 float32, float64 \tab double \cr
 string \tab character, marked as UTF-8 \cr
 enum \tab factor, or ordered factor; levels that are not used are kept \cr
 date \tab \code{Date} \cr
 datetime \tab \code{POSIXct} in UTC \cr
 ref (entry of an axis) \tab integer, counted from 1, with the name of the axis as the attribute \code{moxi_ref} \cr
-list \tab list of vectors; \code{NULL} for a missing list
+list \tab list of vectors; \code{NULL} for a missing list. There are no lists of lists
 }
 
 \code{NA} is a missing value. \code{NaN} is a value of its own and stays \code{NaN}.
 
-The writer stores an integer vector in the narrowest integer type that
-holds it, and a double vector as float64. When a file was written with some
-other type, the vector has that type as the attribute \code{moxi_type}, and
-\code{\link[=moxi_write]{moxi_write()}} uses it again if the values still fit. \code{\link[=moxi_type]{moxi_type()}} sets it.
-R drops the attribute when a vector is subset. For the cells of a matrix the
-type is \code{type} in the list above; without one, a double matrix that holds
-only whole numbers is stored as integers, and reads back as such.
+Integers stay integers and doubles stay doubles. An integer vector is stored in
+the narrowest integer type that holds it, and a double vector as float64, also
+when all its values are whole numbers. The same holds for the cells of a
+matrix: counts that are in a matrix of doubles are stored as float64, unless
+the argument \code{type = "integer"} of \code{\link[=moxi_add_matrix]{moxi_add_matrix()}} says that they are
+integers.
+
+Integers in a file that do not fit in an R integer, which holds values up to
+2^31 - 1, are read as doubles with the attribute \code{moxi_type = "integer"}, and
+\code{\link[=moxi_write]{moxi_write()}} stores them as integers again. \code{\link[=moxi_type]{moxi_type()}} sets this
+attribute. R drops it when a vector is subset.
 }
 
 \section{Limits}{
@@ -130,10 +133,6 @@ only whole numbers is stored as integers, and reads back as such.
 \itemize{
 \item Integers of 2^53 and more are rounded to the nearest double, with a
 warning.
-\item An integer vector with a value above 65535 and none below 0 is stored as
-uint32, as the format recommends, and so reads back as double. To keep it
-an integer vector, give it the type \code{"int32"}.
-\item An int32 vector that holds -2^31, R's code for \code{NA}, becomes double.
 \item \code{POSIXct} holds seconds as a double. The microseconds of the file are
 kept exactly for years from 1698 to 2242.
 \item The time zone of a \code{POSIXct} is not stored, only the moment. The format

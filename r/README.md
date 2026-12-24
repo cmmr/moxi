@@ -5,7 +5,7 @@ dataset - matrices, sample and feature metadata, trees, taxonomies, attributes -
 in one compressed binary file. The package needs no other packages and no
 system libraries.
 
-> The file format is a draft (version 0.1). It may still change in ways that
+> The file format is a draft (version 0.2). It may still change in ways that
 > break files.
 
 ## Installation
@@ -25,8 +25,8 @@ library(moxi)
 file <- system.file("extdata", "hmp50.moxi", package = "moxi")
 
 moxi_info(file)
-#> <moxi> hmp50.moxi, 45,536 bytes, format version 0.1
-#> file_writer: moxiref build_fixtures 0.1
+#> <moxi> hmp50.moxi, 45,336 bytes, format version 0.2
+#> file_writer: moxiref build_fixtures 0.2
 #> file_written: 2023-09-22 00:39:26 UTC
 #> identifier: hmp50
 #> title: Human Microbiome Project - 50 Sample Demo
@@ -74,6 +74,11 @@ x$axes$sample$field_info$age$attributes$unit <- "years"
 moxi_write(x, "example.moxi")
 ```
 
+Integers stay integers and doubles stay doubles, also when all of them are whole
+numbers. Counts that are in a matrix of doubles, as in every sparse matrix of the
+Matrix package, are stored as integers with
+`moxi_add_matrix(x, "16s", counts, type = "integer")`.
+
 `?moxi` describes the object, the types and what R cannot represent.
 
 ## Development
@@ -96,6 +101,8 @@ MOXI_ZSTD_CPPFLAGS=-DMOXI_SYSTEM_ZSTD MOXI_ZSTD_LIBS=-lzstd R CMD INSTALL r
 other packages can include it.
 
 `tools/crosscheck.R` compares this package with the C and Python implementations.
+The tests also read the files of `../testdata/manifest.tsv` when the environment
+variable `MOXI_TESTDATA` has the full path of that folder.
 
 ## License
 

@@ -84,7 +84,7 @@ moxi_new <- function (matrices = list(), samples = NULL, features = NULL, trees 
     if (is.null(samples)) samples <- character()
   }
   x <- structure(
-    list(version = "0.1", sha256 = NULL, attributes = as.list(attributes), axes = list(), matrices = list(),
+    list(version = "0.2", sha256 = NULL, attributes = as.list(attributes), axes = list(), matrices = list(),
          trees = list(), hierarchies = list(), history = history, history_info = list()),
     class = "moxi")
   x <- moxi_add_axis(x, "sample", samples, role = "sample")
@@ -167,10 +167,13 @@ check_new_name <- function (name, objects, what) {
 #'                   made from the column names, with the role `"feature"`.
 #' @param row_axis   Name of the axis that the rows refer to. The default is the
 #'                   sample axis.
-#' @param type       Stored type of the values: `"bool"`, an integer type,
-#'                   `"float32"` or `"float64"`. The default is the
-#'                   narrowest integer type for whole numbers and `"float64"` for
-#'                   others. `"float32"` rounds the values.
+#' @param type       What the values are, when their R type does not say it.
+#'                   `"integer"`: integers in a matrix of doubles, such as counts
+#'                   in a sparse matrix. It is an error when one is not whole.
+#'                   `"float32"`: numbers to be stored in 4 bytes each, which
+#'                   rounds them. Without it, a matrix of integers is stored as
+#'                   integers, one of doubles as float64, also when all are
+#'                   whole, and one of logicals as bool.
 #' @param symmetric  Store one triangle only? The default finds out.
 #' @param attributes A named list of attributes, such as
 #'                   `list(value_type = "count")`.
@@ -216,11 +219,12 @@ moxi_add_matrix <- function (x, name, values, col_axis = NULL, row_axis = names(
   dimnames(values) <- list(if (is.null(rows)) ids[[1L]] else ids[[1L]][rows], if (is.null(cols)) ids[[2L]] else ids[[2L]][cols])
 
   if (!is.null(type)) {
-    if (!(is.character(type) && length(type) == 1L && type %in% names(type_codes)[1:11])) fail(what, ": unknown type")
+    check_type(type, paste0(what, ": `type`"))
     cells <- if (is_sparse(values)) values@x else as.vector(values)
-    cells <- moxi_type(cells, type)
+    cells <- tryCatch(moxi_type(cells, type), error = function (e) fail(what, ": ", conditionMessage(e)))
     attr(cells, "moxi_type") <- NULL
     if (is_sparse(values)) values@x <- cells else values[] <- cells
+    if (is.integer(cells)) type <- NULL
   }
 
   can <- row_axis == col_axis && identical(rows, cols) && is_symmetric(values)

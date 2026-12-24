@@ -8,7 +8,7 @@ SEXP moxi_r_library_version(void);
 SEXP moxi_r_writer_open(SEXP path, SEXP level, SEXP chunk_entries, SEXP any_key, SEXP validate);
 SEXP moxi_r_writer_close(SEXP ptr);
 SEXP moxi_r_writer_finish(SEXP ptr, SEXP written, SEXP program);
-SEXP moxi_r_fits(SEXP x, SEXP type);
+SEXP moxi_r_is_float32(SEXP x);
 SEXP moxi_r_auto_type(SEXP x, SEXP whole);
 SEXP moxi_r_as_float32(SEXP x);
 SEXP moxi_r_add_array(SEXP ptr, SEXP x, SEXP type, SEXP logical, SEXP ordered, SEXP child, SEXP axis);

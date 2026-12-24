@@ -2,31 +2,34 @@
 % Please edit documentation in R/types.R
 \name{moxi_type}
 \alias{moxi_type}
-\title{Choose the stored type of a vector}
+\title{Say what kind of numbers a vector holds}
 \usage{
 moxi_type(x, type)
 }
 \arguments{
-\item{x}{A vector: a column of metadata, the value of an attribute, or
-the \code{length} or \code{support} of a tree. For the cells of a
-matrix, use the \code{type} argument of \code{\link[=moxi_add_matrix]{moxi_add_matrix()}}.}
+\item{x}{A numeric vector: a column of metadata or the value of an
+attribute. Or a list of such vectors. For the cells of a matrix,
+use the \code{type} argument of \code{\link[=moxi_add_matrix]{moxi_add_matrix()}}.}
 
-\item{type}{\code{"bool"}, \code{"int8"}, \code{"int16"}, \code{"int32"}, \code{"int64"},
-\code{"uint8"}, \code{"uint16"}, \code{"uint32"}, \code{"uint64"}, \code{"float32"},
-\code{"float64"} or \code{"string"}. For a list, \code{"list"} followed by
-the type of its elements, such as \code{c("list", "uint8")}.}
+\item{type}{\code{"integer"}: the values are integers, though they are stored as
+doubles, for example because they are larger than an R integer
+can be. \code{"float32"}: store the values in 4 bytes each.}
 }
 \value{
 \code{x} with the attribute \code{moxi_type}. With \code{"float32"} the values are
 rounded to float32 precision, which is what a reader of the file will see.
-It is an error when \code{type} cannot hold a value of \code{x}.
+With \code{"integer"} it is an error when a value is not whole. An integer vector
+stays as it is then.
+
+R drops the attribute when a vector is subset.
 }
 \description{
-The writer picks a type for every vector (see \emph{Types} in \link{moxi-package}).
-Use this function to ask for another one, for example to store
-measurements as float32 or to give a column a fixed integer width.
+The writer stores an integer vector as integers and a double vector as
+float64, whatever the values are (see \emph{Types} in \link{moxi-package}). Use this
+function where the R type does not say what is meant: for integers that are
+in a double vector, and for numbers with the precision of float32.
 }
 \examples{
+moxi_type(c(3e9, 5), "integer")
 moxi_type(c(0.1, 0.2), "float32")
-moxi_type(1:3, "int32")
 }

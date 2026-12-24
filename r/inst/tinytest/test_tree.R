@@ -60,16 +60,14 @@ expect_true(y$trees$phylogeny$rooted)
 expect_equal(moxi_phylo(y)$root.edge, 0.5)
 expect_false(round_trip(moxi_add_tree(x, tree, rooted = FALSE))$trees$phylogeny$rooted)
 
-# missing lengths, a node with one child, support values, float32 lengths
+# missing lengths, a node with one child, support values
 some <- structure(list(
   edge = matrix(c(3L, 4L, 5L, 4L, 5L, 1L, 4L, 2L)[c(1, 2, 3, 2, 4, 5, 6, 8)], ncol = 2L), Nnode = 3L,
   edge.length = c(1, NA, 0.1, 2), tip.label = c("d", "e"), node.support = c(NA, 99, 0.5)), class = "phylo")
 some$edge <- matrix(c(3L, 4L, 5L, 4L, 4L, 5L, 1L, 2L), ncol = 2L)
 y <- moxi_add_tree(x, some)
-y$trees$phylogeny$length <- moxi_type(y$trees$phylogeny$length, "float32")
 z <- round_trip(y)
 expect_true(same(z, round_trip(z)))
-expect_equal(attr(z$trees$phylogeny$length, "moxi_type"), "float32")
 back <- moxi_phylo(z)
 expect_equal(back$node.support, c(NA, 99, 0.5))
 expect_equal(sort(back$edge.length, na.last = TRUE), c(0.1, 1, 2, NA), tolerance = 1e-7)

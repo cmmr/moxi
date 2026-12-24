@@ -10,8 +10,10 @@ moxi_validate(file)
 \item{file}{Name of the file.}
 }
 \value{
-\code{TRUE}, invisibly. An invalid file is an error, and the message says
-what is wrong.
+\code{TRUE}, invisibly. Otherwise it is an error, and the message says what
+is wrong. The condition has the class \code{"moxi_invalid"} when the file breaks
+a rule of the format, and \code{"moxi_unsupported"} when it uses something that
+this version of the package does not know, which a newer one may.
 }
 \description{
 Decodes everything in a file and checks every rule of the format. This

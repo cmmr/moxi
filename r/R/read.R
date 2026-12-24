@@ -62,10 +62,10 @@ moxi_read <- function (file, verify = TRUE, sparse = FALSE) {
     ids <- matrix_ids(m, d$axes)
     row <- table_of("matrix_rows", i - 1L, ids$rows)
     col <- table_of("matrix_cols", i - 1L, ids$cols)
+    values <- read_cells(file, i - 1L, sparse && m$layout == "sparse", ids)
     list(
-      row_axis = axis_names[[m$row_axis + 1L]], col_axis = axis_names[[m$col_axis + 1L]],
-      values = read_cells(file, i - 1L, sparse && m$layout == "sparse", ids),
-      type = m$type, symmetric = m$symmetric,
+      row_axis = axis_names[[m$row_axis + 1L]], col_axis = axis_names[[m$col_axis + 1L]], values = values,
+      type = if (m$type %in% integer_types && !is.integer(values)) "integer", symmetric = m$symmetric,
       row_fields = if (length(row$fields) > 0L) row$fields, row_field_info = row$info,
       col_fields = if (length(col$fields) > 0L) col$fields, col_field_info = col$info,
       attributes = attributes_of("matrix", i - 1L))
@@ -76,10 +76,7 @@ moxi_read <- function (file, verify = TRUE, sparse = FALSE) {
     t <- d$trees[[i]]
     list(
       axis = axis_names[[t$axis + 1L]], rooted = t$rooted,
-      parent  = if (t$parent_type == "uint32") t$parent else structure(t$parent, moxi_type = t$parent_type),
-      length  = if (!is.null(t$length)) mark_type(t$length, t$length_type),
-      label   = t$label,
-      support = if (!is.null(t$support)) mark_type(t$support, t$support_type),
+      parent = t$parent, length = t$length, label = t$label, support = t$support,
       attributes = attributes_of("tree", i - 1L))
   })
   names(x$trees) <- member(d$trees, "name", "")
@@ -106,16 +103,21 @@ moxi_read <- function (file, verify = TRUE, sparse = FALSE) {
 #' includes the hash that covers all bytes of the file, so any damage is found.
 #'
 #' @inheritParams moxi_read
-#' @return `TRUE`, invisibly. An invalid file is an error, and the message says
-#'   what is wrong.
+#' @return `TRUE`, invisibly. Otherwise it is an error, and the message says what
+#'   is wrong. The condition has the class `"moxi_invalid"` when the file breaks
+#'   a rule of the format, and `"moxi_unsupported"` when it uses something that
+#'   this version of the package does not know, which a newer one may.
 #' @export
 #' @examples
 #' moxi_validate(system.file("extdata", "hmp50.moxi", package = "moxi"))
 moxi_validate <- function (file) {
   file <- check_file(file)
   msg  <- .Call(C_moxi_r_validate, file)
-  if (!is.null(msg)) fail("'", file, "' is not a valid moxi file: ", msg)
-  invisible(TRUE)
+  if (is.null(msg)) return(invisible(TRUE))
+  result <- attr(msg, "result")
+  what   <- switch(result, invalid = "' is not a valid moxi file: ", unsupported = "' needs a newer version of this package: ",
+                   "' cannot be checked: ")
+  stop(errorCondition(paste0("'", file, what, msg), class = c(paste0("moxi_", result), "moxi_error")))
 }
 
 
@@ -139,7 +141,7 @@ split_by_owner <- function (records) {
 
 read_attributes <- function (records) {
   out <- lapply(records, function (r) {
-    v <- mark_type(r$value, r$type)
+    v <- keep_kind(r$value, r$type, r$logical)
     if (!r$scalar && length(v) == 1L && key_type(r$owner_type, r$key) != "strings") v <- I(v)
     v
   })
@@ -149,10 +151,10 @@ read_attributes <- function (records) {
 
 # The fields of one owner: a data frame, and what does not fit in one.
 read_table <- function (records, ids, attrs, attributes) {
-  columns <- lapply(records, function (r) mark_type(r$values, r$type))
+  columns <- lapply(records, function (r) keep_kind(r$values, r$type, r$logical))
   info <- lapply(records, function (r) {
     out <- list()
-    if (!is.null(r$reason)) out$reason <- mark_type(r$reason, r$reason_type)
+    if (!is.null(r$reason)) out$reason <- r$reason
     a <- attrs[[paste("field", r$number)]]
     if (!is.null(a)) out$attributes <- read_attributes(attributes[a])
     out

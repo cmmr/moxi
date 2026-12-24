@@ -38,10 +38,13 @@ made from the column names, with the role \code{"feature"}.}
 \item{row_axis}{Name of the axis that the rows refer to. The default is the
 sample axis.}
 
-\item{type}{Stored type of the values: \code{"bool"}, an integer type,
-\code{"float32"} or \code{"float64"}. The default is the
-narrowest integer type for whole numbers and \code{"float64"} for
-others. \code{"float32"} rounds the values.}
+\item{type}{What the values are, when their R type does not say it.
+\code{"integer"}: integers in a matrix of doubles, such as counts
+in a sparse matrix. It is an error when one is not whole.
+\code{"float32"}: numbers to be stored in 4 bytes each, which
+rounds them. Without it, a matrix of integers is stored as
+integers, one of doubles as float64, also when all are
+whole, and one of logicals as bool.}
 
 \item{symmetric}{Store one triangle only? The default finds out.}
 

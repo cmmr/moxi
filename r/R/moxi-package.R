@@ -20,7 +20,7 @@
 #' any list; [moxi_write()] checks the result.
 #'
 #' \describe{
-#'   \item{`version`}{Version of the file format, such as `"0.1"`.}
+#'   \item{`version`}{Version of the file format, such as `"0.2"`.}
 #'   \item{`sha256`}{Hash of the file the object was read from, as 64
 #'     hexadecimal digits. `NULL` for an object that was not read from a file.
 #'     Changing the object does not change it.}
@@ -36,8 +36,8 @@
 #'     `row_axis` and `col_axis` (names of axes),
 #'     `values` (a matrix; rows are entries of `row_axis`, so samples in the
 #'     usual case; its dimnames say which entries it covers, in which order),
-#'     `type` (the stored type, such as `"uint16"`; `NULL` lets the writer
-#'     choose), `symmetric`,
+#'     `type` (`"integer"` for integers in a matrix of doubles, `"float32"`, or
+#'     `NULL`; see [moxi_add_matrix()]), `symmetric`,
 #'     `row_fields` and `col_fields` (data frames of metadata that belong to
 #'     this matrix only, or `NULL`), `row_field_info`, `col_field_info` and
 #'     `attributes`.}
@@ -86,34 +86,33 @@
 #' \tabular{ll}{
 #'   **moxi** \tab **R** \cr
 #'   bool \tab logical \cr
-#'   int8, int16, int32, uint8, uint16 \tab integer \cr
-#'   uint32, int64, uint64 \tab double \cr
+#'   int8 to int64, uint8 to uint64 \tab integer, or double when a value does not fit \cr
 #'   float32, float64 \tab double \cr
 #'   string \tab character, marked as UTF-8 \cr
 #'   enum \tab factor, or ordered factor; levels that are not used are kept \cr
 #'   date \tab `Date` \cr
 #'   datetime \tab `POSIXct` in UTC \cr
 #'   ref (entry of an axis) \tab integer, counted from 1, with the name of the axis as the attribute `moxi_ref` \cr
-#'   list \tab list of vectors; `NULL` for a missing list
+#'   list \tab list of vectors; `NULL` for a missing list. There are no lists of lists
 #' }
 #'
 #' `NA` is a missing value. `NaN` is a value of its own and stays `NaN`.
 #'
-#' The writer stores an integer vector in the narrowest integer type that
-#' holds it, and a double vector as float64. When a file was written with some
-#' other type, the vector has that type as the attribute `moxi_type`, and
-#' [moxi_write()] uses it again if the values still fit. [moxi_type()] sets it.
-#' R drops the attribute when a vector is subset. For the cells of a matrix the
-#' type is `type` in the list above; without one, a double matrix that holds
-#' only whole numbers is stored as integers, and reads back as such.
+#' Integers stay integers and doubles stay doubles. An integer vector is stored in
+#' the narrowest integer type that holds it, and a double vector as float64, also
+#' when all its values are whole numbers. The same holds for the cells of a
+#' matrix: counts that are in a matrix of doubles are stored as float64, unless
+#' the argument `type = "integer"` of [moxi_add_matrix()] says that they are
+#' integers.
+#'
+#' Integers in a file that do not fit in an R integer, which holds values up to
+#' 2^31 - 1, are read as doubles with the attribute `moxi_type = "integer"`, and
+#' [moxi_write()] stores them as integers again. [moxi_type()] sets this
+#' attribute. R drops it when a vector is subset.
 #'
 #' @section Limits:
 #' - Integers of 2^53 and more are rounded to the nearest double, with a
 #'   warning.
-#' - An integer vector with a value above 65535 and none below 0 is stored as
-#'   uint32, as the format recommends, and so reads back as double. To keep it
-#'   an integer vector, give it the type `"int32"`.
-#' - An int32 vector that holds -2^31, R's code for `NA`, becomes double.
 #' - `POSIXct` holds seconds as a double. The microseconds of the file are
 #'   kept exactly for years from 1698 to 2242.
 #' - The time zone of a `POSIXct` is not stored, only the moment. The format

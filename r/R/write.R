@@ -42,14 +42,15 @@
 #'   unless some cell is missing;
 #' - integers of 2^53 and more, and times before 1698 or after 2242, may have
 #'   been rounded when they were read;
-#' - a list field in which every list is missing keeps the physical type of its
-#'   elements but not a logical one, such as date;
+#' - integers are stored in the narrowest type again, and float32 numbers as
+#'   float64, unless [moxi_type()] says that they are float32;
+#' - a list field in which every list is missing becomes a list of strings;
 #' - an attribute that the format defines as a sequence is written as one, even
 #'   if the file had it as a single value.
 #'
 #' @return The SHA-256 hash of the file, invisibly, as 64 hexadecimal digits.
-#'   It is the hash that the format defines and that [moxi_read()] reports, not
-#'   the one that `sha256sum` prints for the file.
+#'   It is the one that [moxi_read()] reports: the hash of the file without its
+#'   last 32 bytes, which are the hash itself.
 #' @export
 #' @examples
 #' counts <- matrix(
@@ -137,19 +138,16 @@ write_content <- function (out, x) {
     if (!is.numeric(t$parent) || length(t$parent) < n) fail(what, ": `parent` must have at least one node per entry of the axis")
     nodes  <- length(t$parent)
     parent <- t$parent - 1
-    parent[is.na(parent)] <- nodes
+    parent[is.na(parent)] <- 4294967295 # the format's "none"
     node_data <- function (v, n, name) {
       if (is.null(v)) return(NA_integer_)
-      type <- attr(v, "moxi_type", exact = TRUE)
       if (name != "label" && (is.numeric(v) || all(is.na(v)))) v <- as.double(v)
       if (typeof(v) != (if (name == "label") "character" else "double") || length(v) != n)
         fail(what, ": `", name, "` must be a ", if (name == "label") "character" else "numeric", " vector of length ", n)
-      if (!identical(type, "float32")) type <- NULL
-      add_array(out, describe(v, what, type))
+      add_array(out, describe(v, what, NULL))
     }
     arrays <- c(
-      .Call(C_moxi_r_add_array, out$ptr, parent, type_codes[[if (identical(attr(t$parent, "moxi_type"), "uint64")) "uint64" else "uint32"]],
-            0L, FALSE, NA, NA),
+      .Call(C_moxi_r_add_array, out$ptr, parent, type_codes[["uint32"]], 0L, FALSE, NA, NA),
       node_data(t$length, nodes, "length"),
       node_data(t$label, nodes - n, "label"),
       node_data(t$support, nodes - n, "support"))
@@ -262,13 +260,8 @@ write_matrix <- function (out, number, name, m, ids) {
     fail(what, ": it is marked as symmetric but is not")
 
   cells <- matrix_cells(values)
-  type  <- m$type
-  if (!is.null(type)) {
-    if (!(is.character(type) && length(type) == 1L && type %in% names(type_codes)[1:11]))
-      fail(what, ": unknown type ", paste(type, collapse = ", "))
-    if (!.Call(C_moxi_r_fits, cells$x, type_codes[[type]])) type <- NULL
-  }
-  code <- if (is.null(type)) .Call(C_moxi_r_auto_type, cells$x, TRUE) else type_codes[[type]]
+  if (!is.null(m$type)) check_type(m$type, paste0(what, ": `type`"))
+  code  <- type_codes[[number_type(cells$x, m$type)]]
 
   map_array <- function (map) if (is.null(map)) NA_integer_ else
     .Call(C_moxi_r_add_array, out$ptr, map - 1L, type_codes[["uint32"]], 0L, FALSE, NA, NA)

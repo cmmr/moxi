@@ -65,6 +65,14 @@ new_info <- function (..., axes, matrices, trees, hierarchies) {
 }
 
 
+# What the cells of a matrix are: "bool", "integer", "float32" or "float64". The
+# width of integers is not known before they are written.
+cells_kind <- function (m) {
+  if (!is.null(m$type)) return(m$type)
+  type <- typeof(if (is_sparse(m$values)) m$values@x else m$values)
+  switch(type, logical = "bool", double = "float64", type)
+}
+
 #' @export
 summary.moxi <- function (object, ...) {
   x       <- object
@@ -83,7 +91,7 @@ summary.moxi <- function (object, ...) {
       name = if (length(matrix) > 0L) names(matrix) else character(), row_axis = member(matrix, "row_axis", ""),
       col_axis = member(matrix, "col_axis", ""), n_rows = as.double(vapply(matrix, function (m) nrow(m$values), 0L)),
       n_cols = as.double(vapply(matrix, function (m) ncol(m$values), 0L)),
-      type = vapply(matrix, function (m) if (is.null(m$type)) NA_character_ else m$type, ""),
+      type = vapply(matrix, cells_kind, ""),
       layout = rep(NA_character_, length(matrix)), symmetric = vapply(matrix, function (m) isTRUE(m$symmetric), NA),
       n_stored = rep(NA_real_, length(matrix))),
     trees = list(
