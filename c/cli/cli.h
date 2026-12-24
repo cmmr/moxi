@@ -18,7 +18,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define CLI_VERSION "0.2.0"
+#define CLI_VERSION "0.3.0"
 #define CLI_NONE 0xFFFFFFFFu
 
 #if defined(__GNUC__) && !defined(_WIN32)
@@ -157,8 +157,8 @@ void close_output(FILE *f, const char *path);
 void check_text(const char *path, const unsigned char *head, size_t n);
 /* Opens a moxi file for reading, or dies. */
 moxi_file *open_moxi(const char *path);
-/* The same, but returns NULL and leaves a message. */
-moxi_file *try_open_moxi(const char *path, char *err, size_t err_size);
+/* Opens a file, or leaves a message and returns the status of the library. */
+int try_open_moxi(const char *path, moxi_file **out, char *err, size_t err_size);
 /* Reads an array, or dies. */
 void read_array(moxi_file *f, uint32_t number, moxi_array *out);
 
@@ -243,7 +243,7 @@ enum { T_AUTO = 0, T_INTEGER, T_NUMBER, T_PLAIN, T_ENUM, T_DATE, T_DATETIME, T_R
 /* What a column or an attribute holds. The names are listed in values.c. */
 typedef struct vtype {
     int kind;
-    uint8_t type; /* T_PLAIN: the physical type. T_ENUM, T_REF: 0 = choose */
+    uint8_t type; /* T_PLAIN: the physical type. T_ENUM: that of the codes, 0 = choose */
     int ordered, has_levels;
     const char **levels;
     size_t n_levels;
@@ -260,7 +260,8 @@ int is_text_type(const vtype *t);
  * are for messages. */
 struct builder;
 uint32_t add_values(struct builder *b, const vtype *t, const cell *c, size_t n, const char *path, const char *name);
-/* Splits the text of a list. The cells are new. */
+/* Splits the text of a list, or of a sequence whose items are lists. The cells
+ * are new. */
 void split_list(const cell *in, int of_lists, const char *path, const char *name, cell **out, size_t *n);
 /* One item of a list, with escapes where they are needed. */
 void put_item(strbuf *b, const char *s, size_t n);
@@ -337,9 +338,7 @@ typedef struct tree_text {
     uint8_t *inner_has_length, *inner_has_support;
     const char **inner_label; /* NULL = none */
     int rooted;
-    /* the types of the arrays to write; 0 = there is no such array */
-    uint8_t parent_type, length_type, support_type;
-    int has_labels;
+    int has_lengths, has_supports, has_labels; /* are there such arrays? */
     arena mem;
 } tree_text;
 /* Reads Newick text or a table of nodes; the file itself says which. */
@@ -359,7 +358,7 @@ void write_fields_table(moxi_file *m, FILE *out, uint8_t owner_type, uint32_t ow
 /* A matrix as it is stored: its rows are rows. */
 void write_stored_matrix(moxi_file *m, FILE *out, uint32_t matrix_no, int sep);
 /* The entry of the axis that each row or column of a matrix describes. */
-uint64_t *read_map(moxi_file *m, uint32_t array_no, uint64_t n);
+uint32_t *read_map(moxi_file *m, uint32_t array_no, uint64_t n);
 
 /* ---- attributes (attrs.c) -------------------------------------------------- */
 

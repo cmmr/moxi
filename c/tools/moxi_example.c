@@ -90,7 +90,7 @@ int main(int argc, char **argv)
         OK(moxi_add_field(w, MOXI_OWNER_AXIS, feature_axis, "Kingdom", 7, a, MOXI_NONE, &f_k));
         OK(moxi_add_strings(w, phylum, NULL, NF, &a));
         OK(moxi_add_field(w, MOXI_OWNER_AXIS, feature_axis, "Phylum", 6, a, MOXI_NONE, &f_p));
-        OK(moxi_add_doubles(w, conf, NF, conf_valid, 0, &a, NULL));
+        OK(moxi_add_doubles(w, conf, NF, conf_valid, &a));
         OK(moxi_add_field(w, MOXI_OWNER_AXIS, feature_axis, "Kingdom confidence", 18, a, MOXI_NONE, &f_conf));
         OK(moxi_add_strings(w, seq, NULL, NF, &a));
         OK(moxi_add_field(w, MOXI_OWNER_AXIS, feature_axis, "sequence", 8, a, MOXI_NONE, NULL));
@@ -105,7 +105,7 @@ int main(int argc, char **argv)
 
     /* sample fields of every kind, one with reasons for its missing values */
     {
-        static const double age[NS] = {34, 61, 0, 250, 47, 0};
+        static const int64_t age[NS] = {34, 61, 0, 250, 47, 0};
         static const uint8_t age_valid[1] = {0x1B};
         static const char *const reasons[2] = {"not_collected", "restricted_access"};
         static const uint32_t reason_codes[NS] = {0, 0, 0, 0, 0, 1};
@@ -118,14 +118,14 @@ int main(int argc, char **argv)
         static const int64_t stamps[NS] = {-1, 0, 1700000000000000LL, 1, 2, 3};
         static const double ph[NS] = {6.5, 7.25, -0.0, 8, 5.125, 7};
         static const uint8_t flags[1] = {0x15};
-        static const uint64_t partner[NS] = {1, 0, 3, 2, 5, 4};
+        static const uint32_t partner[NS] = {1, 0, 3, 2, 5, 4};
         static const uint64_t list_off[NS + 1] = {0, 2, 2, 3, 3, 3, 6};
         static const uint8_t list_valid[1] = {0x37};
         static const char *const tags[6] = {"a", "b", "c", "d", "e", "f"};
         uint32_t r, tag_strings;
         OK(moxi_add_strings(w, reasons, NULL, 2, &lv));
         OK(moxi_add_enum(w, reason_codes, NS, reason_valid, lv, 0, &r));
-        OK(moxi_add_doubles(w, age, NS, age_valid, 0, &a, NULL));
+        OK(moxi_add_integers(w, age, NS, age_valid, &a, NULL));
         OK(moxi_add_field(w, MOXI_OWNER_AXIS, sample_axis, "age", 3, a, r, &f_age));
         OK(str_attr(MOXI_OWNER_FIELD, f_age, "unit", "years"));
         OK(moxi_add_strings(w, sites, NULL, 3, &lv));
@@ -146,14 +146,14 @@ int main(int argc, char **argv)
         as.data = stamps;
         OK(moxi_add_array(w, &as, &a));
         OK(moxi_add_field(w, MOXI_OWNER_AXIS, sample_axis, "sequenced", 9, a, MOXI_NONE, NULL));
-        OK(moxi_add_doubles(w, ph, NS, NULL, 0, &a, NULL));
+        OK(moxi_add_doubles(w, ph, NS, NULL, &a));
         OK(moxi_add_field(w, MOXI_OWNER_AXIS, sample_axis, "pH", 2, a, MOXI_NONE, NULL));
         as.type = MOXI_BOOL;
         as.logical = MOXI_L_NONE;
         as.data = flags;
         OK(moxi_add_array(w, &as, &a));
         OK(moxi_add_field(w, MOXI_OWNER_AXIS, sample_axis, "is control", 10, a, MOXI_NONE, NULL));
-        as.type = MOXI_UINT64;
+        as.type = MOXI_UINT32;
         as.logical = MOXI_L_REF;
         as.logical_param = sample_axis;
         as.data = partner;
@@ -180,13 +180,13 @@ int main(int argc, char **argv)
     ms.col_map = MOXI_NONE;
     ms.n_rows = NS;
     ms.n_cols = NF;
-    OK(moxi_write_matrix_dense(w, &ms, counts, NULL, 0, &mat));
+    OK(moxi_write_matrix_dense(w, &ms, counts, NULL, 1, &mat));
     OK(str_attr(MOXI_OWNER_MATRIX, mat, "value_type", "count"));
     {
         /* per-matrix sample fields */
-        static const double depth[NS] = {5, 307, 0, 70001, 2, 9};
+        static const int64_t depth[NS] = {5, 307, 0, 70001, 2, 9};
         static const char *const run[NS] = {"r1", "r1", "r2", "r2", "r2", "r1"};
-        OK(moxi_add_doubles(w, depth, NS, NULL, 0, &a, NULL));
+        OK(moxi_add_integers(w, depth, NS, NULL, &a, NULL));
         OK(moxi_add_field(w, MOXI_OWNER_MATRIX_ROWS, mat, "depth", 5, a, MOXI_NONE, NULL));
         OK(moxi_add_strings(w, run, NULL, NS, &a));
         OK(moxi_add_field(w, MOXI_OWNER_MATRIX_ROWS, mat, "run", 3, a, MOXI_NONE, NULL));
@@ -228,7 +228,7 @@ int main(int argc, char **argv)
 
     /* a tree: ((asv1, asv2), asv3, asv5) with asv4 left out */
     {
-        static const uint32_t parent[7] = {5, 5, 6, 7, 6, 6, 7};
+        static const uint32_t parent[7] = {5, 5, 6, MOXI_NONE, 6, 6, MOXI_NONE};
         static const double length[7] = {0.1, 0.2, 0.3, 0, 0.4, 0.05, 0};
         static const uint8_t length_valid[1] = {0x3F};
         static const char *const labels[2] = {"0.87", NULL};

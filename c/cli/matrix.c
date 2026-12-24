@@ -4,10 +4,10 @@
  * The library hands out and takes whole matrices as doubles. Here integers
  * keep all 64 bits, and NaN stays apart from a missing cell.
  *
- * How `create` stores a matrix, unless it is told otherwise (spec 10.2):
- *   - in the narrowest integer type when every value is whole and none is a
- *     negative zero, and as float64 otherwise;
- *   - sparse when that is estimated to be smaller;
+ * How `create` stores a matrix, unless it is told otherwise:
+ *   - as float64 when a cell has a decimal point or an exponent, also when all
+ *     numbers are whole, and otherwise in the narrowest integer type (spec 7.5);
+ *   - sparse when that is estimated to be smaller (spec 10.2);
  *   - as a lower triangle when both sides are the same entries of one axis
  *     and the table is symmetric.
  *
@@ -256,11 +256,11 @@ static size_t row_at(const sheet *s, size_t cell_no)
 }
 
 /* Numbers the rows or columns in the order of the axis, or leaves them in the
- * order of the table. Returns the map to write, or MOXI_NONE. */
-static uint32_t order_side(builder *b, side *s)
+ * order of the table. Returns whether they need a map. */
+static int order_side(const builder *b, side *s)
 {
     size_t n_axis = b->axes[s->axis].ids.n, i, k = 0;
-    uint32_t *at = (uint32_t *)cli_alloc(n_axis, sizeof *at), map = MOXI_NONE;
+    uint32_t *at = (uint32_t *)cli_alloc(n_axis, sizeof *at);
     int all = s->n == n_axis;
     s->final = (uint32_t *)cli_alloc(s->n, sizeof *s->final);
     if (b->from_folder) {
@@ -275,24 +275,31 @@ static uint32_t order_side(builder *b, side *s)
         for (i = 0; i < s->n; i++) s->final[i] = at[s->entry[i]];
     }
     free(at);
-    if (!all || s->map_type != 0) {
-        moxi_array_spec a;
-        whole w = {0, 0};
-        uint8_t type = s->map_type != 0 ? s->map_type : MOXI_UINT32;
-        void *data = cli_alloc(s->n, elem_size(type));
-        for (i = 0; i < s->n; i++) {
-            w.mag = s->entry[i];
-            put_int(data, type, s->final[i], w);
-        }
-        memset(&a, 0, sizeof a);
-        a.type = type;
-        a.child_array = MOXI_NONE;
-        a.length = s->n;
-        a.data = data;
-        W(b, moxi_add_array(b->w, &a, &map));
-        free(data);
-    }
-    return map;
+    return !all || s->map;
+}
+
+static uint32_t add_buffer(builder *b, uint8_t type, const void *data, const uint8_t *ok, size_t n)
+{
+    moxi_array_spec a;
+    uint32_t no;
+    memset(&a, 0, sizeof a);
+    a.type = type;
+    a.child_array = MOXI_NONE;
+    a.length = n;
+    a.validity = ok;
+    a.data = data;
+    W(b, moxi_add_array(b->w, &a, &no));
+    return no;
+}
+
+static uint32_t add_map(builder *b, const side *s)
+{
+    uint32_t *entry = (uint32_t *)cli_alloc(s->n, sizeof *entry), no;
+    size_t i;
+    for (i = 0; i < s->n; i++) entry[s->final[i]] = s->entry[i];
+    no = add_buffer(b, MOXI_UINT32, entry, NULL, s->n);
+    free(entry);
+    return no;
 }
 
 /* Are both sides of the matrix the same entries in the same order? */
@@ -348,25 +355,25 @@ static void keep_lower(sheet *s)
     s->n = kept;
 }
 
-/* The type for values that nobody chose a type for. */
-static uint8_t choose_type(const sheet *s)
+/* The type for values that nobody chose a type for: what the text says, or an
+ * integer type when that much is asked for. */
+static uint8_t choose_type(const matrix *m, const sheet *s)
 {
     uint64_t low = 0, high = 0;
     uint8_t type;
     size_t i;
+    if (m->any_real && !m->integers) return MOXI_FLOAT64;
     for (i = 0; i < s->n; i++) {
         whole w;
         if (s->tag[i] == V_MISSING) continue;
         w.neg = s->tag[i] == V_NEGATIVE;
         w.mag = s->bits[i];
-        if (s->tag[i] == V_REAL) {
-            double v = bits_double(s->bits[i]);
-            if (v == 0.0 || !double_whole(v, &w)) return MOXI_FLOAT64; /* a cell that is zero is a negative zero */
-        }
+        if (s->tag[i] == V_REAL && !double_whole(bits_double(s->bits[i]), &w)) continue; /* convert() finds it */
         if (w.neg && w.mag > low) low = w.mag;
         if (!w.neg && w.mag > high) high = w.mag;
     }
     type = narrowest_int(low, high);
+    if (type == 0 && m->integers) die("%s: no integer type holds both the lowest and the highest value of the matrix '%s'", m->path, show(m->name));
     return type != 0 ? type : MOXI_FLOAT64;
 }
 
@@ -380,7 +387,7 @@ static int is_zero(const sheet *s, size_t i)
  * the type. */
 static uint8_t convert(const builder *b, const matrix *m, sheet *s)
 {
-    uint8_t type = m->type != 0 ? m->type : choose_type(s);
+    uint8_t type = m->type != 0 ? m->type : choose_type(m, s);
     int real = type == MOXI_FLOAT64 || type == MOXI_FLOAT32;
     size_t i;
     for (i = 0; i < s->n; i++) {
@@ -406,6 +413,8 @@ static uint8_t convert(const builder *b, const matrix *m, sheet *s)
         if (!good) {
             char text[NUMBER_TEXT];
             format_cell(text, s, i, 0);
+            if (m->type == 0 && m->integers)
+                die("%s: %s (row '%s', column '%s') is not an integer", m->path, text, id_of(b, m, 0, row_at(s, i)), id_of(b, m, 1, s->col[i]));
             if (m->type == 0)
                 die("%s: %s (row '%s', column '%s') cannot be kept exactly, because the matrix needs the type float64", m->path, text,
                     id_of(b, m, 0, row_at(s, i)), id_of(b, m, 1, s->col[i]));
@@ -432,20 +441,6 @@ static void store_cell(void *data, uint8_t type, size_t at, const sheet *s, size
         w.mag = s->bits[i];
         put_int(data, type, at, w);
     }
-}
-
-static uint32_t add_buffer(builder *b, uint8_t type, const void *data, const uint8_t *ok, size_t n)
-{
-    moxi_array_spec a;
-    uint32_t no;
-    memset(&a, 0, sizeof a);
-    a.type = type;
-    a.child_array = MOXI_NONE;
-    a.length = n;
-    a.validity = ok;
-    a.data = data;
-    W(b, moxi_add_array(b->w, &a, &no));
-    return no;
 }
 
 /* How a matrix is stored. */
@@ -526,15 +521,14 @@ void write_matrix(builder *b, matrix *m)
     form f;
     sheet s;
     size_t i, r, bad[2] = {0, 0}, from, n;
-    int sides;
+    int sides, need_map[2];
 
     memset(&spec, 0, sizeof spec);
     spec.name = m->name;
     spec.name_len = strlen(m->name);
     spec.row_axis = (uint32_t)m->side[0].axis;
     spec.col_axis = (uint32_t)m->side[1].axis;
-    spec.row_map = order_side(b, &m->side[0]);
-    spec.col_map = order_side(b, &m->side[1]);
+    for (i = 0; i < 2; i++) need_map[i] = order_side(b, &m->side[i]);
     spec.n_rows = m->side[0].n;
     spec.n_cols = m->side[1].n;
     for (i = 0; i < m->n; i++) {
@@ -549,13 +543,15 @@ void write_matrix(builder *b, matrix *m)
 
     f.sparse = 0;
     f.store_true = m->store_true;
-    sides = same_sides(m) && (spec.row_map == MOXI_NONE) == (spec.col_map == MOXI_NONE);
+    sides = same_sides(m) && need_map[0] == need_map[1];
     if (m->symmetric == 1 && !sides) die("%s: a symmetric matrix needs the same identifiers, of one axis, on both sides", m->path);
     f.symmetric = m->symmetric != 0 && sides && same_halves(&s, bad);
     if (m->symmetric == 1 && !f.symmetric)
         die("%s: the matrix is not symmetric: the cell in row '%s', column '%s' or its mirror image differs", m->path, id_of(b, m, 0, bad[0]),
             id_of(b, m, 1, bad[1]));
     if (f.symmetric) keep_lower(&s);
+    spec.row_map = need_map[0] ? add_map(b, &m->side[0]) : MOXI_NONE;
+    spec.col_map = f.symmetric ? spec.row_map : need_map[1] ? add_map(b, &m->side[1]) : MOXI_NONE; /* spec 10.1 */
     f.type = convert(b, m, &s);
     f.sparse = m->layout != 0 ? m->layout == MOXI_LAYOUT_SPARSE : sparse_is_smaller(&s, f.symmetric, elem_size(f.type));
     spec.symmetric = f.symmetric;

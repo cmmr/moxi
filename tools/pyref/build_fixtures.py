@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
 SOURCE = os.path.join(ROOT, "testdata", "source")
 TARGET = os.path.join(ROOT, "testdata", "moxi")
 LEVEL = 19
-FILE_WRITER = "moxiref build_fixtures 0.1"
+FILE_WRITER = "moxiref build_fixtures 0.2"
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 # BIOM root attribute: registered file key. An `id` is a short name for people,
@@ -180,7 +180,7 @@ def build_tree(study, table, number, features):
     node[info["root"]] = number_next
     n_nodes = number_next + 1
     assert n_nodes == n_axis + info["n_nodes"]
-    parent, length = [n_nodes] * n_nodes, [None] * n_nodes
+    parent, length = [mx.NONE] * n_nodes, [None] * n_nodes
     for p, c, x in zip(parents, children, lengths):
         parent[node[int(c)]] = node[int(p)]
         length[node[int(c)]] = None if x is None else float(x)

@@ -1,5 +1,5 @@
 node	parent	tip	length	label	support
-#moxi:types	uint64	string	float32	string	float32
+#moxi:types	uint32	string	float64	string	float64
 0	4	asv1	0.1		
 1		asv2	0		
 2	3	asv3	NaN		

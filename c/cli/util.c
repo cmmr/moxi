@@ -765,24 +765,24 @@ void read_text(const char *path, char **base, char **text, size_t *n)
     if (all.n >= 3 && memcmp(all.p, "\xEF\xBB\xBF", 3) == 0) *text += 3, *n -= 3;
 }
 
-moxi_file *try_open_moxi(const char *path, char *err, size_t err_size)
+int try_open_moxi(const char *path, moxi_file **out, char *err, size_t err_size)
 {
     moxi_open_options oo;
-    moxi_file *m = NULL;
+    int rc;
     memset(&oo, 0, sizeof oo);
     oo.errbuf = err;
     oo.errbuf_size = err_size;
     err[0] = '\0';
-    if (moxi_open_path(path, &oo, &m) == MOXI_OK) return m;
-    if (err[0] == '\0') snprintf(err, err_size, "cannot open the file");
-    return NULL;
+    rc = moxi_open_path(path, &oo, out);
+    if (rc != MOXI_OK && err[0] == '\0') snprintf(err, err_size, "cannot open the file");
+    return rc;
 }
 
 moxi_file *open_moxi(const char *path)
 {
     char err[256];
-    moxi_file *m = try_open_moxi(path, err, sizeof err);
-    if (m == NULL) die("%s: %s", path, err);
+    moxi_file *m = NULL;
+    if (try_open_moxi(path, &m, err, sizeof err) != MOXI_OK) die("%s: %s", path, err);
     return m;
 }
 

@@ -1,9 +1,7 @@
-"""Independent pure-Python reader and writer for the moxi file format, 0.1.
+"""Independent pure-Python reader and writer for the moxi file format, 0.2.
 
 Written from spec/moxi-format.md alone, as a cross-check of the C library.
-See README.md for the model schema and the JSON layout printed by "dump", and
-SPEC-ISSUES.md for the places where the specification still leaves room for
-interpretation.
+See README.md for the model schema and the JSON layout printed by "dump".
 
     python moxiref.py check [--canonical] [--no-verify] FILE
     python moxiref.py dump [--no-verify] FILE
@@ -19,22 +17,25 @@ import unicodedata
 import zlib
 from itertools import accumulate
 
-__all__ = ["MoxiError", "MoxiUnsupported", "read", "write", "loads", "dumps",
+__all__ = ["MoxiError", "MoxiUnsupported", "MoxiLimit", "read", "write",
+           "loads", "dumps",
            "to_json", "array", "make_matrix", "matrix_cells",
            "default_matrix", "complete", "derive",
            "file_sha256"]
 
-VERSION = (0, 1)
-WRITER = "moxiref 0.1"          # the default `file_writer`
+VERSION = (0, 2)
+WRITER = "moxiref 0.2"          # the default `file_writer`
 MAGIC = b"\x89MOXI\r\n\x1a\n"
 END_MAGIC = b"\x89MOXIEND"
 NONE = 0xFFFFFFFF
 HEADER_SIZE = 16
 TRAILER_SIZE = 80
-HASH_AT, HASH_SIZE = 40, 32    # the field `sha256` of the trailer
+MAGIC_AT = 40                  # the end magic in the trailer
+HASH_SIZE = 32                 # the hash is the end of the file
+MAX_ENTRIES = (1 << 32) - 2    # of an axis, or nodes of a tree (8.1, 11.2)
 MAX_WINDOW = 1 << 27
 DEFAULT_LIMIT = 1 << 31        # default for max_decoded_size (section 5.3)
-MAX_CHILDREN = 64              # longest chain of children (section 7.1)
+DEFAULT_RATIO = 1024           # and for max_total_size, per byte of the file
 CHUNK_ENTRIES = 1 << 22
 
 # name: (code, struct letter, width in bytes); section 7.2
@@ -57,7 +58,7 @@ LOGICAL_PHYSICAL = {
     "enum": ("uint8", "uint16", "uint32"),
     "date": ("int32",),
     "datetime": ("int64",),
-    "ref": ("uint32", "uint64"),
+    "ref": ("uint32",),
 }
 
 ROLE_CODES = {"sample": 1, "feature": 2, "other": 3}
@@ -71,26 +72,27 @@ OWNER_NAMES = {v: k for k, v in OWNER_CODES.items()}
 FIELD_OWNERS = ("axis", "matrix_rows", "matrix_cols", "history")
 ATTR_OWNERS = ("file", "axis", "field", "matrix", "tree", "hierarchy")
 
-T_STRINGS, T_BLOCK, T_ARRAY, T_AXIS, T_FIELD, T_MATRIX, T_CHUNK, T_TREE, \
+T_NAMES, T_BLOCK, T_ARRAY, T_AXIS, T_FIELD, T_MATRIX, T_CHUNK, T_TREE, \
     T_HIERARCHY, T_LEVEL, T_ATTR = range(1, 12)
 
-TABLE_NAMES = {1: "STRINGS", 2: "BLOCK", 3: "ARRAY", 4: "AXIS", 5: "FIELD",
+TABLE_NAMES = {1: "NAMES", 2: "BLOCK", 3: "ARRAY", 4: "AXIS", 5: "FIELD",
                6: "MATRIX", 7: "CHUNK", 8: "TREE", 9: "HIERARCHY",
                10: "LEVEL", 11: "ATTR"}
+NAMED = (T_AXIS, T_FIELD, T_MATRIX, T_TREE, T_HIERARCHY, T_ATTR)  # section 6.3
 
 # Record layouts. Reserved bytes are read too, so that check can report them.
 S_BLOCK = struct.Struct("<QQQIBBBB")
 S_RECORD = {
     T_BLOCK: S_BLOCK,
     T_ARRAY: struct.Struct("<BBHIIIIIQQ"),
-    T_AXIS: struct.Struct("<IIB3sIQ"),
-    T_FIELD: struct.Struct("<IIB3sIII"),
-    T_MATRIX: struct.Struct("<IIIIIIQQQIIBBHI"),
+    T_AXIS: struct.Struct("<B3sIQ"),
+    T_FIELD: struct.Struct("<B3sIII"),
+    T_MATRIX: struct.Struct("<IIIIQQQIIBBHI"),
     T_CHUNK: struct.Struct("<QQIIII"),
-    T_TREE: struct.Struct("<IIIIQIIII"),
-    T_HIERARCHY: struct.Struct("<IIIIII"),
+    T_TREE: struct.Struct("<IIQIIII"),
+    T_HIERARCHY: struct.Struct("<IIII"),
     T_LEVEL: struct.Struct("<II"),
-    T_ATTR: struct.Struct("<IIBB2sIII"),
+    T_ATTR: struct.Struct("<BB2sIII"),
 }
 S_TABLE = struct.Struct("<HHIQQ")
 
@@ -139,8 +141,18 @@ class MoxiError(Exception):
 
 
 class MoxiUnsupported(MoxiError):
-    """A code, flag bit or version that this implementation does not know
-    (section 17). The file may be valid."""
+    """A version, code, flag bit or critical table that this implementation
+    does not know (section 17). A newer reader may read the file."""
+
+    def __init__(self, message):
+        super().__init__("17", message)
+
+
+class MoxiLimit(MoxiError):
+    """The file decodes to more bytes than the caller allows (section 5.3)."""
+
+    def __init__(self, message):
+        super().__init__("5.3", message)
 
 
 def _need(ok, section, message, *args):
@@ -148,19 +160,19 @@ def _need(ok, section, message, *args):
         raise MoxiError(section, message % args if args else message)
 
 
-def _flags(value, known, section, what):
+def _flags(value, known, what):
     """Section 17: every flag bit is critical."""
     if value & ~known:
-        raise MoxiUnsupported(section, "%s: unknown flag bits 0x%x"
+        raise MoxiUnsupported("%s: unknown flag bits 0x%x"
                               % (what, value & ~known))
 
 
-def _known(code, table, section, what):
-    """Section 17: an unknown code is unsupported, but 0 is invalid. (Only for
-    codes of which 0 is not a valid value.)"""
-    _need(code != 0, section, "%s: code 0 is never valid", what)
+def _known(code, table, what, zero_ok=False):
+    """Section 17: an unknown code is unsupported, but 0 is invalid where it
+    has no meaning."""
+    _need(code != 0 or zero_ok, "17", "%s: code 0 is never valid", what)
     if code not in table:
-        raise MoxiUnsupported(section, "%s: unknown code %d" % (what, code))
+        raise MoxiUnsupported("%s: unknown code %d" % (what, code))
     return table[code]
 
 
@@ -177,14 +189,9 @@ def _wrong_type(want, a, scalar):
 
 
 def _compute_hash(buf):
-    """Section 4.1: the digest that belongs in this complete file. What the
-    field holds now does not matter."""
-    at = len(buf) - TRAILER_SIZE + HASH_AT
-    view = memoryview(buf)
-    h = hashlib.sha256(view[:at])
-    h.update(bytes(HASH_SIZE))
-    h.update(view[at + HASH_SIZE:])
-    return h.digest()
+    """Section 4.1: the digest that belongs at the end of this complete file.
+    What is there now does not matter."""
+    return hashlib.sha256(memoryview(buf)[:-HASH_SIZE]).digest()
 
 
 def _align8(n):
@@ -217,17 +224,16 @@ def _zstd_compress(data, level):
     if _ZSTD_STDLIB:
         p = _zstd.CompressionParameter
         return _zstd.compress(data, options={
-            p.compression_level: level, p.checksum_flag: 1,
-            p.content_size_flag: 1})
-    return _zstd.ZstdCompressor(level=level, write_checksum=True,
+            p.compression_level: level, p.content_size_flag: 1})
+    return _zstd.ZstdCompressor(level=level,
                                 write_content_size=True).compress(data)
 
 
 def _zstd_frame(buf):
     """Walk one Zstandard frame (RFC 8878, section 3.1.1).
 
-    Returns (frame length, window size, dictionary id, content size or None,
-    has checksum). Raises ValueError when the frame is malformed.
+    Returns (frame length, window size, dictionary id, content size or None).
+    Raises ValueError when the frame is malformed.
     """
     def take(pos, n):
         if pos + n > len(buf):
@@ -264,7 +270,7 @@ def _zstd_frame(buf):
         _, pos = take(pos, 1 if kind == 1 else size)
     if desc & 0x04:
         _, pos = take(pos, 4)
-    return pos, window, dict_id, content, bool(desc & 0x04)
+    return pos, window, dict_id, content
 
 
 def _zstd_decompress(data, size):
@@ -370,10 +376,13 @@ class _Array:
 
 
 class _Reader:
-    def __init__(self, buf, max_decoded_size, warnings):
+    def __init__(self, buf, max_decoded_size, max_total_size, warnings):
         self.buf = buf
         self.view = memoryview(buf)
         self.limit = max_decoded_size
+        self.total_limit = max_total_size
+        if max_total_size is None:
+            self.total_limit = max(self.limit, DEFAULT_RATIO * len(buf))
         self.warnings = warnings if warnings is not None else []
 
     def warn(self, section, message):
@@ -394,12 +403,12 @@ class _Reader:
               "the file is truncated (%d bytes)", size)
         major, minor = buf[9], buf[10]
         if (major, minor) != VERSION:
-            raise MoxiUnsupported("17", "format version %d.%d is not supported"
+            raise MoxiUnsupported("format version %d.%d is not supported"
                                   % (major, minor))
         if any(buf[11:16]):
             self.warn("3", "reserved header bytes are not zero")
         t = size - TRAILER_SIZE
-        _need(buf[t + 72:] == END_MAGIC, "4", "bad end magic: the file is "
+        _need(buf[t + MAGIC_AT:t + MAGIC_AT + 8] == END_MAGIC, "4", "bad end magic: the file is "
               "truncated or has trailing data")
         file_size, = struct.unpack_from("<Q", buf, t + 32)
         _need(file_size == size, "4", "file_size is %d but the file has %d "
@@ -407,7 +416,7 @@ class _Reader:
         _need(size % 8 == 0, "4", "the length of the file, %d, is not a "
               "multiple of 8", size)
         self.trailer = t
-        self.sha256 = buf[t + HASH_AT:t + HASH_AT + HASH_SIZE]
+        self.sha256 = buf[size - HASH_SIZE:]
         self.dir_desc = S_BLOCK.unpack_from(buf, t)
         self.check_descriptor(self.dir_desc, "directory block")
         self.directory = self.decode_block(self.dir_desc, "directory block")
@@ -422,10 +431,9 @@ class _Reader:
 
     def check_descriptor(self, d, what):
         offset, stored, decoded, _, codec, filt, item, reserved = d
-        if codec not in (0, 1):
-            raise MoxiUnsupported("5.1", "%s: unknown codec %d" % (what, codec))
-        if filt not in (0, 1, 2):
-            raise MoxiUnsupported("5.1", "%s: unknown filter %d" % (what, filt))
+        _known(codec, {0: "none", 1: "zstd"}, what + ": codec", zero_ok=True)
+        _known(filt, {0: "none", 1: "shuffle", 2: "delta"}, what + ": filter",
+               zero_ok=True)
         _need(item in (1, 2, 4, 8), "5.1", "%s: item_size %d is not 1, 2, 4 "
               "or 8", what, item)
         _need(offset % 8 == 0, "5.1", "%s: offset %d is not a multiple of 8",
@@ -436,6 +444,7 @@ class _Reader:
             _need(stored == 0 and codec == 0 and filt == 0, "5.1",
                   "%s: an empty block needs stored_size, codec and filter 0",
                   what)
+            _need(d[3] == 0, "5.1", "%s: an empty block needs crc32 0", what)
         if filt == 0:
             _need(item == 1, "5.1", "%s: item_size is %d without a filter",
                   what, item)
@@ -452,11 +461,12 @@ class _Reader:
         offset, stored, decoded, crc, codec, filt, item, _ = d
         raw = self.view[offset:offset + stored]
         _need(zlib.crc32(raw) == crc, "5.1", "%s: CRC mismatch", what)
-        _need(decoded <= self.limit, "5.3", "%s: decoded_size %d exceeds the "
-              "limit of %d", what, decoded, self.limit)
+        if decoded > self.limit:
+            raise MoxiLimit("%s: decoded_size %d exceeds the limit of %d"
+                            % (what, decoded, self.limit))
         if codec == 1:
             try:
-                end, window, dict_id, content, checksum = _zstd_frame(raw)
+                end, window, dict_id, content = _zstd_frame(raw)
             except ValueError as e:
                 raise MoxiError("5.2", "%s: %s" % (what, e)) from None
             _need(end == stored, "5.2", "%s: bytes follow the Zstandard frame",
@@ -468,8 +478,6 @@ class _Reader:
                   "frame's content size differs from decoded_size", what)
             if content is None:
                 self.warn("5.2", "%s: the frame has no content size" % what)
-            if not checksum:
-                self.warn("5.2", "%s: the frame has no checksum" % what)
             try:
                 out = _zstd_decompress(bytes(raw), decoded)
             except RuntimeError:
@@ -531,7 +539,7 @@ class _Reader:
             _need(tid > last, "6.1", "table entries are not sorted by id, or "
                   "an id is repeated")
             last = tid
-            _flags(flags, 1, "6.1", name)
+            _flags(flags, 1, name)
             _need(offset % 8 == 0, "6.1", "%s does not start at a multiple "
                   "of 8", name)
             _need(offset + rsize * count <= len(d), "6.1", "%s does not lie "
@@ -540,18 +548,18 @@ class _Reader:
                 _need(offset >= head, "6.1", "%s overlaps the table entries",
                       name)
                 spans.append((offset, offset + rsize * count, name))
-            _need(rsize % 8 == 0 or tid == T_STRINGS, "6.1", "%s: record_size "
+            _need(rsize % 8 == 0 or tid == T_NAMES, "6.1", "%s: record_size "
                   "%d is not a multiple of 8", name, rsize)
-            _need(count < NONE or tid == T_STRINGS, "6.1", "%s has too many "
+            _need(count < NONE or tid == T_NAMES, "6.1", "%s has too many "
                   "records", name)
             if tid not in TABLE_NAMES:
                 if flags & 1:
-                    raise MoxiUnsupported("6.1", "unknown critical %s" % name)
+                    raise MoxiUnsupported("unknown critical %s" % name)
                 continue
             _need(flags & 1, "6.2", "%s is not marked critical", name)
-            if tid == T_STRINGS:
-                _need(rsize == 1, "6.1", "STRINGS has record_size %d", rsize)
-                _need(count < 1 << 32, "6.1", "STRINGS is too long")
+            if tid == T_NAMES:
+                _need(rsize == 1, "6.1", "NAMES has record_size %d", rsize)
+                _need(count < 1 << 32, "6.1", "NAMES is too long")
                 self.tables[tid] = d[offset:offset + count]
                 continue
             rec = S_RECORD[tid]
@@ -564,12 +572,36 @@ class _Reader:
             _need(b[0] >= a[1], "6.1", "%s overlaps %s", b[2], a[2])
         for tid, name in TABLE_NAMES.items():
             _need(tid in self.tables, "6.2", "table %s is absent", name)
+        self.read_names()
+        self.check_lengths()
 
-    def string(self, offset, length, what):
-        s = self.tables[T_STRINGS]
-        _need(offset + length <= len(s), "6.3", "%s: string reference lies "
-              "outside STRINGS", what)
-        return self.text(s[offset:offset + length], what)
+    def read_names(self):
+        """Section 6.3: one name for each record of six tables, in order, and
+        a zero byte after each."""
+        raw = self.tables[T_NAMES]
+        want = sum(len(self.tables[t]) for t in NAMED)
+        _need(not raw or raw[-1] == 0, "6.3", "the last name in NAMES has no "
+              "zero byte after it")
+        names = raw.split(b"\0")[:-1]
+        _need(len(names) == want, "6.3", "NAMES has %d names for %d records",
+              len(names), want)
+        self.names = {}
+        for t in NAMED:
+            n = len(self.tables[t])
+            self.names[t], names = names[:n], names[n:]
+
+    def check_lengths(self):
+        """Entries and nodes have numbers below NONE. This is known before any
+        array is decoded."""
+        for i, r in enumerate(self.tables[T_AXIS]):
+            _need(r[3] <= MAX_ENTRIES, "8.1", "axis %d has %d entries, which "
+                  "is more than a file can number", i, r[3])
+        for i, r in enumerate(self.tables[T_TREE]):
+            _need(r[2] <= MAX_ENTRIES, "11.2", "tree %d has %d nodes, which "
+                  "is more than a file can number", i, r[2])
+
+    def name(self, tid, number, what):
+        return self.text(self.names[tid][number], what)
 
     def record(self, tid, number, section, what, optional=False):
         """Check a record number. Returns None for an allowed NONE."""
@@ -587,11 +619,35 @@ class _Reader:
         for i, d in enumerate(self.tables[T_BLOCK]):
             self.check_descriptor(d, "block %d" % i)
         self.check_block_layout()
+        self.check_used_once()
+        total = self.dir_desc[2] + sum(d[2] for d in self.tables[T_BLOCK])
+        if total > self.total_limit:
+            raise MoxiLimit("the file decodes to %d bytes, which exceeds the "
+                            "limit of %d" % (total, self.total_limit))
         for i, d in enumerate(self.tables[T_BLOCK]):
             self.blocks.append(self.decode_block(d, "block %d" % i))
         self.arrays = [self.decode_array(i, r)
                        for i, r in enumerate(self.tables[T_ARRAY])]
         self.check_children()
+
+    def check_used_once(self):
+        """Section 7.1: a block has one place in one array, and an array one
+        place in the file, but for the two maps of a symmetric matrix."""
+        blocks = [b for r in self.tables[T_ARRAY] for b in r[3:6]]
+        arrays = [r[6] for r in self.tables[T_ARRAY]]
+        for tid, columns in ((T_AXIS, (2,)), (T_FIELD, (3, 4)),
+                             (T_CHUNK, (2, 3, 4)), (T_TREE, (3, 4, 5, 6)),
+                             (T_ATTR, (4,))):
+            arrays += [r[c] for r in self.tables[tid] for c in columns]
+        for r in self.tables[T_MATRIX]:
+            shared = r[11] & 1 and r[2] == r[3]
+            arrays += r[2:3] if shared else r[2:4]
+        for name, used in (("block", blocks), ("array", arrays)):
+            seen = set()
+            for k in used:
+                _need(k == NONE or k not in seen, "7.1", "%s %d is used "
+                      "twice", name, k)
+                seen.add(k)
 
     def block(self, number, what):
         self.record(T_BLOCK, number, "7.1", what)
@@ -601,11 +657,9 @@ class _Reader:
         tcode, lcode, flags, validity, data, extra, child, param, length, \
             null_count = r
         what = "array %d" % i
-        _known(tcode, TYPE_NAMES, "7.2", what + ": type")
-        _flags(flags, 1, "7.1", what)
-        if lcode not in LOGICAL_NAMES:
-            raise MoxiUnsupported("7.4", "%s: unknown logical type %d"
-                                  % (what, lcode))
+        _known(tcode, TYPE_NAMES, what + ": type")
+        _flags(flags, 1, what)
+        _known(lcode, LOGICAL_NAMES, what + ": logical type", zero_ok=True)
         a = _Array()
         a.type, a.logical = TYPE_NAMES[tcode], LOGICAL_NAMES[lcode]
         a.length, a.null_count, a.param = length, null_count, param
@@ -702,23 +756,10 @@ class _Reader:
         return a
 
     def check_children(self):
-        depth = {}
-        for i in range(len(self.arrays)):
-            path, k = [], i
-            while k is not None and k not in depth:
-                depth[k] = None
-                path.append(k)
-                k = self.arrays[k].child
-            _need(k is None or depth[k] is not None, "7.1",
-                  "array %d: child references form a cycle", i)
-            below = 0 if k is None else depth[k]
-            for k in reversed(path):
-                below += 1
-                depth[k] = below
-            _need(depth[i] - 1 <= MAX_CHILDREN, "7.1", "array %d: the chain "
-                  "of children is longer than %d", i, MAX_CHILDREN)
         for i, a in enumerate(self.arrays):
             what = "array %d" % i
+            _need(a.type != "list" or self.arrays[a.child].type != "list",
+                  "7.2", "%s: a list of lists", what)
             if a.logical == "enum":
                 lv = self.arrays[a.child]
                 _need(lv.type == "string" and lv.logical == "none", "7.4",
@@ -730,7 +771,7 @@ class _Reader:
                 _need(all(v is None or v < lv.length for v in a.data), "7.4",
                       "%s: enum code out of range", what)
             elif a.logical == "ref":
-                n = self.tables[T_AXIS][a.param][5]
+                n = self.tables[T_AXIS][a.param][3]
                 _need(all(v is None or v < n for v in a.data), "7.4",
                       "%s: ref value out of range", what)
 
@@ -778,12 +819,12 @@ class _Reader:
         out, names = [], set()
         _need(self.tables[T_AXIS], "8.1", "there is no sample axis")
         for i, r in enumerate(self.tables[T_AXIS]):
-            no, nl, role, reserved, ids, length = r
+            role, reserved, ids, length = r
             what = "axis %d" % i
-            name = self.string(no, nl, what + ": name")
+            name = self.name(T_AXIS, i, what + ": name")
             _need(name, "8.1", "%s: the name is empty", what)
             self.unique(names, name, "8.1", what + ": name %r" % name)
-            _known(role, ROLE_NAMES, "8.1", what + ": role")
+            _known(role, ROLE_NAMES, what + ": role")
             _need((role == 1) == (i == 0), "8.1", "%s has role %d; axis 0, and "
                   "no other, must be the sample axis", what, role)
             self.reserved("8.1", what, reserved)
@@ -799,14 +840,12 @@ class _Reader:
     def read_fields(self):
         out, names, last, history = [], set(), (-1, -1), None
         for i, r in enumerate(self.tables[T_FIELD]):
-            no, nl, otype, reserved, owner, values, reason = r
+            otype, reserved, owner, values, reason = r
             what = "field %d" % i
-            name = self.string(no, nl, what + ": name")
+            name = self.name(T_FIELD, i, what + ": name")
             _need(name, "9.3", "%s: the name is empty", what)
-            if otype not in OWNER_NAMES:
-                raise MoxiUnsupported("9.2", "%s: unknown owner_type %d"
-                                      % (what, otype))
-            kind = OWNER_NAMES[otype]
+            kind = _known(otype, OWNER_NAMES, what + ": owner_type",
+                          zero_ok=True)
             _need(kind in FIELD_OWNERS, "9.2", "%s: a field cannot be owned by "
                   "a %s", what, kind)
             _need((otype, owner) >= last, "9.3", "the FIELD table is not "
@@ -817,14 +856,14 @@ class _Reader:
                         "%s: name %r" % (what, name))
             if kind == "axis":
                 self.record(T_AXIS, owner, "9.2", what + ": owner")
-                length = self.tables[T_AXIS][owner][5]
+                length = self.tables[T_AXIS][owner][3]
             elif kind == "history":
                 _need(owner == 0, "9.2", "%s: owner is not 0", what)
                 length = history
             else:
                 self.record(T_MATRIX, owner, "9.2", what + ": owner")
                 length = self.tables[T_MATRIX][owner][
-                    6 if kind == "matrix_rows" else 7]
+                    4 if kind == "matrix_rows" else 5]
             a = self.array(values, "9.3", what + ": array", logical=None,
                            length=length)
             if kind == "history":
@@ -846,8 +885,8 @@ class _Reader:
 
     def read_map(self, number, axis, n, what):
         a = self.array(number, "10.1", what, optional=True,
-                       types=("uint32", "uint64"), length=n, no_missing=True)
-        size = self.tables[T_AXIS][axis][5]
+                       types=("uint32",), length=n, no_missing=True)
+        size = self.tables[T_AXIS][axis][3]
         if a is None:
             _need(n == size, "10.1", "%s is NONE, but the matrix has %d "
                   "entries and the axis %d", what, n, size)
@@ -861,18 +900,18 @@ class _Reader:
     def read_matrices(self):
         out, names, next_chunk = [], set(), 0
         for i, r in enumerate(self.tables[T_MATRIX]):
-            no, nl, row_axis, col_axis, row_map, col_map, n_rows, n_cols, \
+            row_axis, col_axis, row_map, col_map, n_rows, n_cols, \
                 n_stored, first, n_chunks, elem, layout, flags, reserved = r
             what = "matrix %d" % i
-            name = self.string(no, nl, what + ": name")
+            name = self.name(T_MATRIX, i, what + ": name")
             _need(name, "10.1", "%s: the name is empty", what)
             self.unique(names, name, "10.1", what + ": name %r" % name)
             self.record(T_AXIS, row_axis, "10.1", what + ": row_axis")
             self.record(T_AXIS, col_axis, "10.1", what + ": col_axis")
-            _known(elem, TYPE_NAMES, "10.1", what + ": elem_type")
+            _known(elem, TYPE_NAMES, what + ": elem_type")
             _need(elem <= 11, "10.1", "%s: elem_type %d", what, elem)
-            _known(layout, LAYOUT_NAMES, "10.1", what + ": layout")
-            _flags(flags, 1, "10.1", what)
+            _known(layout, LAYOUT_NAMES, what + ": layout")
+            _flags(flags, 1, what)
             self.reserved("10.1", what, reserved)
             sym = bool(flags & 1)
             rm = self.read_map(row_map, row_axis, n_rows, what + ": row_map")
@@ -880,9 +919,8 @@ class _Reader:
             if sym:
                 _need(row_axis == col_axis, "10.1", "%s: symmetric over two "
                       "different axes", what)
-                _need((rm is None) == (cm is None) and
-                      (rm is None or rm.data == cm.data), "10.1",
-                      "%s: symmetric with different maps", what)
+                _need(row_map == col_map, "10.1", "%s: symmetric with "
+                      "different maps", what)
                 _need(n_rows == n_cols, "10.1", "%s: symmetric but not square",
                       what)
             m = {"name": name, "row_axis": row_axis, "col_axis": col_axis,
@@ -945,9 +983,8 @@ class _Reader:
         _need(all(a <= b for a, b in zip(off, off[1:])), "10.3",
               "%s: offsets decrease", what)
         stored = off[-1]
-        wide = "uint64" if m["n_cols"] > 1 << 32 else "uint32"
         x = self.array(indices, "10.3", what + ": indices_array",
-                       types=(wide,), length=stored, no_missing=True)
+                       types=("uint32",), length=stored, no_missing=True)
         v = self.array(values, "10.3", what + ": values_array",
                        optional=m["elem_type"] == "bool", types=types,
                        length=stored)
@@ -973,22 +1010,21 @@ class _Reader:
     def read_trees(self):
         out, names = [], set()
         for i, r in enumerate(self.tables[T_TREE]):
-            no, nl, axis, flags, n_nodes, parent, length, label, support = r
+            axis, flags, n_nodes, parent, length, label, support = r
             what = "tree %d" % i
-            name = self.string(no, nl, what + ": name")
+            name = self.name(T_TREE, i, what + ": name")
             _need(name, "11.1", "%s: the name is empty", what)
             self.record(T_AXIS, axis, "11.1", what + ": axis")
-            _flags(flags, 1, "11.1", what)
+            _flags(flags, 1, what)
             self.unique(names, (axis, name), "11.1", what + ": name %r" % name)
-            n = self.tables[T_AXIS][axis][5]
+            n = self.tables[T_AXIS][axis][3]
             _need(n_nodes >= n, "11.2", "%s: n_nodes is less than the axis "
                   "length", what)
             p = self.array(parent, "11.2", what + ": parent_array",
-                           types=("uint32", "uint64"), length=n_nodes,
-                           no_missing=True)
+                           types=("uint32",), length=n_nodes, no_missing=True)
             has_child = set()
             for k, q in enumerate(p.data):
-                if q == n_nodes:
+                if q == NONE:
                     _need(k < n or k == n_nodes - 1, "11.2", "%s: internal "
                           "node %d is not the last node but has no parent",
                           what, k)
@@ -999,16 +1035,18 @@ class _Reader:
             _need(len(has_child) == n_nodes - n, "11.2", "%s: an internal node "
                   "has no children", what)
             ln = self.array(length, "11.3", what + ": length_array",
-                            optional=True, types=FLOATS, length=n_nodes)
+                            optional=True, types=("float64",),
+                            length=n_nodes)
             if ln:
-                _need(all(v is None or v == 0 or p.data[k] != n_nodes
+                _need(all(v is None or v == 0 or p.data[k] != NONE
                           for k, v in enumerate(ln.data[:n])), "11.3",
                       "%s: a tip with no parent has a branch length", what)
             lb = self.array(label, "11.3", what + ": label_array",
                             optional=True, types=("string",),
                             length=n_nodes - n)
             sp = self.array(support, "11.3", what + ": support_array",
-                            optional=True, types=FLOATS, length=n_nodes - n)
+                            optional=True, types=("float64",),
+                            length=n_nodes - n)
             out.append({"name": name, "axis": axis, "rooted": bool(flags & 1),
                         "parent": self.model_array(p),
                         "length": self.model_array(ln),
@@ -1020,16 +1058,16 @@ class _Reader:
         if self.record(T_FIELD, number, "12", what, optional) is None:
             return None
         r = self.tables[T_FIELD][number]
-        _need(r[2] == 1 and r[4] == axis, "12", "%s: field %d does not belong "
+        _need(r[0] == 1 and r[2] == axis, "12", "%s: field %d does not belong "
               "to the hierarchy's axis", what, number)
-        return self.arrays[r[5]]
+        return self.arrays[r[3]]
 
     def read_hierarchies(self):
         out, names, next_level = [], set(), 0
         for i, r in enumerate(self.tables[T_HIERARCHY]):
-            no, nl, axis, first, n_levels, reserved = r
+            axis, first, n_levels, reserved = r
             what = "hierarchy %d" % i
-            name = self.string(no, nl, what + ": name")
+            name = self.name(T_HIERARCHY, i, what + ": name")
             _need(name, "12", "%s: the name is empty", what)
             self.record(T_AXIS, axis, "12", what + ": axis")
             self.unique(names, (axis, name), "12", what + ": name %r" % name)
@@ -1040,7 +1078,7 @@ class _Reader:
             next_level += n_levels
             _need(next_level <= len(self.tables[T_LEVEL]), "12",
                   "%s: levels lie outside the LEVEL table", what)
-            levels, seen, above = [], set(), None
+            levels, seen = [], set()
             for k in range(n_levels):
                 field, conf = self.tables[T_LEVEL][first + k]
                 w = "%s, level %d" % (what, k)
@@ -1054,11 +1092,6 @@ class _Reader:
                     values = [None if v is None else lv[v] for v in values]
                 _need("" not in values, "12", "%s: an empty string stands for "
                       "an unassigned level", w)
-                if above and any(u is None and v is not None
-                                 for u, v in zip(above, values)):
-                    self.warn("12", "%s: an entry is assigned below a missing "
-                              "level" % w)
-                above = values
                 b = self.level_field(conf, axis, w + ": confidence_field",
                                      optional=True)
                 _need(b is None or (b.type in _NUMERIC and
@@ -1077,20 +1110,18 @@ class _Reader:
         table = {"axis": T_AXIS, "field": T_FIELD, "matrix": T_MATRIX,
                  "tree": T_TREE, "hierarchy": T_HIERARCHY}
         for i, r in enumerate(self.tables[T_ATTR]):
-            no, nl, otype, flags, res1, owner, number, res2 = r
+            otype, flags, res1, owner, number, res2 = r
             what = "attribute %d" % i
-            key = self.string(no, nl, what + ": key")
-            if otype not in OWNER_NAMES:
-                raise MoxiUnsupported("13", "%s: unknown owner_type %d"
-                                      % (what, otype))
-            kind = OWNER_NAMES[otype]
+            key = self.name(T_ATTR, i, what + ": key")
+            kind = _known(otype, OWNER_NAMES, what + ": owner_type",
+                          zero_ok=True)
             _need(kind in ATTR_OWNERS, "9.2", "%s: an attribute cannot be "
                   "owned by %s", what, kind)
             if kind == "file":
                 _need(owner == 0, "13", "%s: owner is not 0", what)
             else:
                 self.record(table[kind], owner, "13", what + ": owner")
-            _flags(flags, 1, "13", what)
+            _flags(flags, 1, what)
             self.reserved("13", what, res1)
             self.reserved("13", what, res2)
             this = (otype, owner, key.encode("utf-8"))
@@ -1150,10 +1181,7 @@ class _Reader:
                       "field %d: 'run_date' is not a date or datetime", i)
                 found.add(f["owner"])
         for t in attributes:
-            if t["owner_type"] == "matrix" and t["key"] == "run_date" and \
-                    not _wrong_type(REGISTERED["matrix"]["run_date"],
-                                    t["value"], t["scalar"]) and \
-                    t["value"]["data"][0] is not None:
+            if t["owner_type"] == "matrix" and t["key"] == "run_date":
                 _need(t["owner"] not in found, "15.4", "matrix %d has "
                       "'run_date' both as an attribute and as a field",
                       t["owner"])
@@ -1184,22 +1212,11 @@ class _Reader:
             _need(d[0] == _align8(end), "16", "%s is at offset %d, not %d",
                   name, d[0], _align8(end))
             end = d[0] + d[1]
-        seen, expect = {}, bytearray()
-        s = self.tables[T_STRINGS]
-        for tid in (T_AXIS, T_FIELD, T_MATRIX, T_TREE, T_HIERARCHY, T_ATTR):
-            for r in self.tables[tid]:
-                raw = s[r[0]:r[0] + r[1]]
-                if raw not in seen:
-                    seen[raw] = len(expect)
-                    expect += raw
-                _need(r[0] == seen[raw], "16", "the string %r is not at its "
-                      "canonical place in STRINGS", raw)
-        _need(s == expect, "16", "STRINGS holds unused bytes")
         t = self.tables
         used = {a.child for a in self.arrays}
-        for tid, columns in ((T_AXIS, (4,)), (T_FIELD, (5, 6)),
-                             (T_MATRIX, (4, 5)), (T_CHUNK, (2, 3, 4)),
-                             (T_TREE, (5, 6, 7, 8)), (T_ATTR, (6,))):
+        for tid, columns in ((T_AXIS, (2,)), (T_FIELD, (3, 4)),
+                             (T_MATRIX, (2, 3)), (T_CHUNK, (2, 3, 4)),
+                             (T_TREE, (3, 4, 5, 6)), (T_ATTR, (4,))):
             used.update(r[c] for r in t[tid] for c in columns)
         for i in range(len(t[T_ARRAY])):
             _need(i in used, "16", "nothing refers to array %d", i)
@@ -1216,9 +1233,9 @@ def file_sha256(data):
 
 
 def loads(data, *, verify=True, max_decoded_size=DEFAULT_LIMIT,
-          canonical=False, warnings=None):
+          max_total_size=None, canonical=False, warnings=None):
     """Parse the bytes of a moxi file. See read()."""
-    r = _Reader(bytes(data), max_decoded_size, warnings)
+    r = _Reader(bytes(data), max_decoded_size, max_total_size, warnings)
     model = r.read_model()
     if verify:
         r.verify()
@@ -1228,13 +1245,16 @@ def loads(data, *, verify=True, max_decoded_size=DEFAULT_LIMIT,
 
 
 def read(path, *, verify=True, max_decoded_size=DEFAULT_LIMIT,
-         canonical=False, warnings=None):
+         max_total_size=None, canonical=False, warnings=None):
     """Read and validate a file and return its model.
 
     verify            recompute the hash and compare it with the one in the
                       trailer (4.1); without this, the model has the stored
                       hash unchecked
     max_decoded_size  largest block, in bytes, that will be decoded (5.3)
+    max_total_size    most bytes that all blocks together may decode to (5.3);
+                      None is the larger of max_decoded_size and 1024 times
+                      the length of the file
     canonical         also check the parts of section 16 that a reader can
                       see; a file may be valid without following them
     warnings          a list to which departures from a SHOULD, non-zero
@@ -1243,7 +1263,8 @@ def read(path, *, verify=True, max_decoded_size=DEFAULT_LIMIT,
     with open(path, "rb") as f:
         data = f.read()
     return loads(data, verify=verify, max_decoded_size=max_decoded_size,
-                 canonical=canonical, warnings=warnings)
+                 max_total_size=max_total_size, canonical=canonical,
+                 warnings=warnings)
 
 
 # ---------------------------------------------------------------------------
@@ -1297,7 +1318,7 @@ class _Writer:
         self.codec, self.level = codec, level
         self.out = bytearray(MAGIC + bytes(VERSION) + bytes(5))
         self.records = {t: [] for t in S_RECORD}
-        self.strings, self.string_at = bytearray(), {}
+        self.names = {t: [] for t in NAMED}
 
     def block_descriptor(self, data, filt=0, item=1):
         self.out += bytes(_align8(len(self.out)) - len(self.out))
@@ -1324,18 +1345,17 @@ class _Writer:
         self.records[T_BLOCK].append(self.block_descriptor(data, filt, item))
         return len(self.records[T_BLOCK]) - 1
 
-    def string(self, s, what):
-        if not isinstance(s, str):
-            raise MoxiError("model", "%s: %r is not a string" % (what, s))
+    def add_record(self, tid, name, what, *record):
+        if not isinstance(name, str):
+            raise MoxiError("model", "%s: %r is not a string" % (what, name))
         try:
-            raw = s.encode("utf-8")
+            raw = name.encode("utf-8")
         except UnicodeEncodeError:
             raise MoxiError("2", "%s: %r is not valid Unicode text"
-                            % (what, s)) from None
-        if raw not in self.string_at:
-            self.string_at[raw] = len(self.strings)
-            self.strings += raw
-        return self.string_at[raw], len(raw)
+                            % (what, name)) from None
+        _need(b"\0" not in raw, "2", "%s: %r contains a zero byte", what, name)
+        self.names[tid].append(raw)
+        self.records[tid].append(record)
 
     def add_array(self, type_, data, what, logical="none", flags=0, param=0,
                   child=None, sorted_ints=False):
@@ -1408,13 +1428,11 @@ class _Writer:
             tcode, lcode, flags, validity, block, extra, kid, param, n, nulls)
         return number
 
-    def model_array(self, a, what, sorted_ints=False, depth=0):
+    def model_array(self, a, what, sorted_ints=False):
         if a is None:
             return NONE
         if not isinstance(a, dict):
             raise MoxiError("model", "%s is not an array" % what)
-        if depth > 2 * MAX_CHILDREN:       # the reader checks the real limit
-            raise MoxiError("7.1", "%s: lists are nested too deeply" % what)
         keys = ["type", "logical", "data"]
         logical, flags, param, child = a.get("logical"), 0, 0, None
         if logical == "enum":
@@ -1434,42 +1452,42 @@ class _Writer:
         if a["type"] == "list":
             if a["child"] is None:
                 raise MoxiError("7.2", "%s: a list needs a child" % what)
+            if isinstance(a["child"], dict) and a["child"].get("type") == \
+                    "list":
+                raise MoxiError("7.2", "%s: a list of lists" % what)
 
             def child():
-                return self.model_array(a["child"], what + ": child",
-                                        depth=depth + 1)
+                return self.model_array(a["child"], what + ": child")
         return self.add_array(a["type"], a["data"], what, logical, flags,
                               param, child, sorted_ints)
 
     def build(self, model):
         _shape(model, _ORDER["model"], "the model", ("sha256",))
         if list(_list(model["version"], "version")) != list(VERSION):
-            raise MoxiUnsupported("3", "cannot write version %r"
+            raise MoxiUnsupported("cannot write version %r"
                                   % (model["version"],))
         # Arrays are numbered in the order in which the object tables refer to
         # them, and a child directly after its parent (section 16 leaves
         # the numbering to the writer).
-        # Names are entered in STRINGS in the order that section 16 asks for.
         for i, x in enumerate(_list(model["axes"], "axes")):
             what = "axis %d" % i
             _shape(x, ("name", "role", "ids"), what)
             ids = self.add_array("string", x["ids"], what + ": ids")
-            self.records[T_AXIS].append((
-                *self.string(x["name"], what), _code(ROLE_CODES, x["role"],
-                                                     what),
-                b"", ids, len(x["ids"])))
+            self.add_record(T_AXIS, x["name"], what,
+                            _code(ROLE_CODES, x["role"], what), b"", ids,
+                            len(x["ids"]))
         for i, f in enumerate(_list(model["fields"], "fields")):
             what = "field %d" % i
             _shape(f, ("name", "owner_type", "owner", "values", "reason"),
                    what)
             if f["values"] is None:
                 raise MoxiError("9.1", "%s has no values" % what)
-            self.records[T_FIELD].append((
-                *self.string(f["name"], what),
+            self.add_record(
+                T_FIELD, f["name"], what,
                 _code(OWNER_CODES, f["owner_type"], what), b"",
                 _int(f["owner"], what),
                 self.model_array(f["values"], what + ": values"),
-                self.model_array(f["reason"], what + ": reason")))
+                self.model_array(f["reason"], what + ": reason"))
         for i, m in enumerate(_list(model["matrices"], "matrices")):
             self.add_matrix(m, "matrix %d" % i)
         for i, t in enumerate(_list(model["trees"], "trees")):
@@ -1479,12 +1497,12 @@ class _Writer:
             if t["parent"] is None:
                 raise MoxiError("11.1", "%s has no parent array" % what)
             parent = self.model_array(t["parent"], what + ": parent", True)
-            self.records[T_TREE].append((
-                *self.string(t["name"], what), _int(t["axis"], what),
+            self.add_record(
+                T_TREE, t["name"], what, _int(t["axis"], what),
                 _flag(t["rooted"], what), len(t["parent"]["data"]), parent,
                 self.model_array(t["length"], what + ": length"),
                 self.model_array(t["label"], what + ": label"),
-                self.model_array(t["support"], what + ": support")))
+                self.model_array(t["support"], what + ": support"))
         for i, h in enumerate(_list(model["hierarchies"], "hierarchies")):
             what = "hierarchy %d" % i
             _shape(h, ("name", "axis", "levels"), what)
@@ -1495,19 +1513,18 @@ class _Writer:
                 self.records[T_LEVEL].append((
                     _int(lv["field"], what),
                     NONE if conf is None else _int(conf, what)))
-            self.records[T_HIERARCHY].append((
-                *self.string(h["name"], what), _int(h["axis"], what), first,
-                len(h["levels"]), 0))
+            self.add_record(T_HIERARCHY, h["name"], what,
+                            _int(h["axis"], what), first, len(h["levels"]), 0)
         for i, t in enumerate(_list(model["attributes"], "attributes")):
             what = "attribute %d" % i
             _shape(t, ("key", "owner_type", "owner", "scalar", "value"), what)
             if t["value"] is None:
                 raise MoxiError("13", "%s has no value" % what)
-            self.records[T_ATTR].append((
-                *self.string(t["key"], what),
+            self.add_record(
+                T_ATTR, t["key"], what,
                 _code(OWNER_CODES, t["owner_type"], what),
                 _flag(t["scalar"], what), b"", _int(t["owner"], what),
-                self.model_array(t["value"], what + ": value"), 0))
+                self.model_array(t["value"], what + ": value"), 0)
         return self.finish()
 
     def add_matrix(self, m, what):
@@ -1519,9 +1536,12 @@ class _Writer:
             raise MoxiError("10.1", "%s: elem_type %s" % (what,
                                                           m["elem_type"]))
         row_map = self.model_array(m["row_map"], what + ": row_map", True)
-        col_map = self.model_array(m["col_map"], what + ": col_map", True)
+        if _flag(m["symmetric"], what) and row_map != NONE and \
+                m["col_map"] == m["row_map"]:
+            col_map = row_map       # section 10.1: one array serves both sides
+        else:
+            col_map = self.model_array(m["col_map"], what + ": col_map", True)
         n_cols = _int(m["n_cols"], what)
-        wide = "uint64" if n_cols > 1 << 32 else "uint32"
         chunks = _list(m["chunks"], what + ": chunks")
         first = len(self.records[T_CHUNK])
         row = total = 0
@@ -1536,8 +1556,8 @@ class _Writer:
             elif c["indices"] is not None:
                 total += len(_list(c["indices"], w))
             if c["indices"] is not None:
-                indices = self.add_array(wide, c["indices"], w + ": indices",
-                                         sorted_ints=True)
+                indices = self.add_array("uint32", c["indices"],
+                                         w + ": indices", sorted_ints=True)
             if c["offsets"] is not None:
                 offsets = self.add_array("uint64", c["offsets"],
                                          w + ": offsets", sorted_ints=True)
@@ -1545,15 +1565,16 @@ class _Writer:
             self.records[T_CHUNK].append((row, count, values, indices,
                                           offsets, 0))
             row += count
-        self.records[T_MATRIX].append((
-            *self.string(m["name"], what), _int(m["row_axis"], what),
+        self.add_record(
+            T_MATRIX, m["name"], what, _int(m["row_axis"], what),
             _int(m["col_axis"], what), row_map, col_map,
             _int(m["n_rows"], what), n_cols, total, first, len(chunks), elem,
             _code(LAYOUT_CODES, m["layout"], what),
-            _flag(m["symmetric"], what), 0))
+            _flag(m["symmetric"], what), 0)
 
     def finish(self):
-        bodies = {T_STRINGS: (1, len(self.strings), bytes(self.strings))}
+        names = b"".join(s + b"\0" for t in NAMED for s in self.names[t])
+        bodies = {T_NAMES: (1, len(names), names)}
         for tid, recs in self.records.items():
             s = S_RECORD[tid]
             try:
@@ -1571,10 +1592,9 @@ class _Writer:
         desc = self.block_descriptor(bytes(d + tail))
         self.out += bytes(_align8(len(self.out)) - len(self.out))
         self.out += S_BLOCK.pack(*desc)
-        self.out += struct.pack("<Q", len(self.out) + 8 + HASH_SIZE + 8)
-        at = len(self.out)
-        self.out += bytes(HASH_SIZE) + END_MAGIC
-        self.out[at:at + HASH_SIZE] = _compute_hash(bytes(self.out))
+        self.out += struct.pack("<Q", len(self.out) + 8 + 8 + HASH_SIZE)
+        self.out += END_MAGIC
+        self.out += hashlib.sha256(self.out).digest()
         return bytes(self.out)
 
 
@@ -1713,7 +1733,8 @@ def _finish(model, codec, level):
     """Complete a model, write it, and read it back. Returns both."""
     model = complete(model)
     data = _build(model, codec=codec, level=level)
-    back = loads(data, max_decoded_size=1 << 64, canonical=True)
+    back = loads(data, max_decoded_size=1 << 64, max_total_size=1 << 80,
+                 canonical=True)
     ident = back.pop("sha256")
     if not _same(back, model):
         raise MoxiError("model", "the model does not survive a round trip")
@@ -1930,7 +1951,7 @@ def to_json(model):
 def main(argv=None):
     import argparse
     p = argparse.ArgumentParser(prog="moxiref.py", description="Independent "
-                                "reader for moxi files, version 0.1.")
+                                "reader for moxi files, version 0.2.")
     sub = p.add_subparsers(dest="command", required=True)
     c = sub.add_parser("check", help="validate a file")
     c.add_argument("--canonical", action="store_true",
@@ -1939,6 +1960,8 @@ def main(argv=None):
     for s in (c, d):
         s.add_argument("--max-decoded-size", type=int, default=DEFAULT_LIMIT,
                        help="refuse blocks that decode to more bytes")
+        s.add_argument("--max-total-size", type=int, default=None,
+                       help="refuse files that decode to more bytes in all")
         s.add_argument("--no-verify", action="store_true",
                        help="do not recompute the hash of the file")
         s.add_argument("file")
@@ -1947,10 +1970,13 @@ def main(argv=None):
     try:
         model = read(args.file, verify=not args.no_verify,
                      max_decoded_size=args.max_decoded_size,
+                     max_total_size=args.max_total_size,
                      canonical=getattr(args, "canonical", False),
                      warnings=warnings)
     except (MoxiError, OSError) as e:
-        word = "unsupported" if isinstance(e, MoxiUnsupported) else "invalid"
+        word = "unsupported" if isinstance(e, MoxiUnsupported) else \
+            "too large" if isinstance(e, MoxiLimit) else \
+            "cannot be read" if isinstance(e, OSError) else "invalid"
         print("%s: %s: %s" % (args.file, word, e), file=sys.stderr)
         return 1
     if args.command == "check":

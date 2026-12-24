@@ -26,7 +26,8 @@ cl /O2 /D_CRT_SECURE_NO_WARNINGS /Ic /Ic\vendor\zstd /Femoxi.exe c\cli\*.c c\mox
 
 ```sh
 # a classic BIOM table with a taxonomy column, QIIME 2 metadata and a tree
-moxi create -o study.moxi table.tsv --samples metadata.tsv --tree tree.nwk
+moxi create -o study.moxi table.tsv --store integer --samples metadata.tsv \
+    --tree tree.nwk
 
 # two assays over the same samples
 moxi create -o study.moxi --matrix 16s=16s.tsv --matrix its=its.tsv \
@@ -61,7 +62,9 @@ arguments.
 
 ## How text is read
 
-The full rules are in the comments at the top of these files.
+[docs/newick.md](docs/newick.md) has the rules for trees and
+[docs/text-form.md](docs/text-form.md) those for the folder of `--all` and
+`--from`. The rest is in the comments at the top of these files.
 
 | Topic | File |
 |---|---|
@@ -71,8 +74,7 @@ The full rules are in the comments at the top of these files.
 | Attributes: owners, keys, types | `attrs.c` |
 | Delimited text: separators, quotes, comments, the header | `table.c` |
 | Lineages: rank prefixes, placeholder names, names of the levels | `taxonomy.c` |
-| Trees: Newick text, support values, rooting, tables of nodes | `newick.c` |
-| The folder of `--all` and `--from`, and its manifest | `folder.c` |
+| Trees: more on Newick text, and tables of nodes | `newick.c` |
 
 In short:
 
@@ -85,6 +87,14 @@ In short:
 - A column of metadata has the type that fits its values, unless `--type` or a
   line `#moxi:types` below the header says another. Text columns stay strings;
   none is turned into an enum unless it is asked for.
+- Integers and floating-point numbers are told apart by how they are written,
+  not by their values. A column or a matrix in which no number has a decimal
+  point or an exponent holds integers, in the narrowest type that fits. When one
+  has, as in `3.0` or `1e3`, all are float64. That includes the tables of
+  `biom convert --to-tsv`, which writes a count as `5.0`: `--store integer`
+  stores such a matrix as integers, and `--type COLUMN=integer` a column. The
+  type `number` follows the same rule. Going the other way, `export` writes the
+  shortest text, `5` for 5.0, so keep the types with `--types` or `--all`.
 - A matrix over the same entries on both sides is stored as symmetric when it
   is. `--store` overrides that, the number type and the layout.
 - In a taxonomy, prefixes such as `g__` are dropped, and `unclassified`,
@@ -98,17 +108,8 @@ In short:
 
 ## Labels and support values in Newick trees
 
-| In the tree | Name | Support |
-|---|---|---|
-| `)95`, `)0.98` | | the number, when all such numbers in the tree are from 0 to 100 |
-| `)57387` | `57387` | none, for this and all other numbers in the tree |
-| `)Clade_A`, `)'95'` | the text | |
-| `)'94.0:g__Azomonas'` (GTDB, Greengenes) | `g__Azomonas` | 94 |
-| `)85.2/97` (IQ-TREE: SH-aLRT/UFBoot) | `85.2/97` | 97, the last number |
-| `):0.1[95]` (RAxML) | | 95 |
-| `)[&&NHX:B=95]` | | 95 |
-| `)[&bootstrap=95]`, `posterior`, `prob`, `support` (BEAST, FigTree, MrBayes) | | 95 |
-| `):0.1:95` (Rich Newick) | | 95 |
+[docs/newick.md](docs/newick.md) says which labels of internal nodes are names and
+which are support values, with examples from the programs that write them.
 
 `--node-labels name` takes every label for a name, and `--node-labels support`
 every number for a support value, whatever its size. When some numbers of a tree
@@ -141,7 +142,7 @@ history	file=history.tsv
 attributes	file=attributes.tsv
 ```
 
-`folder.c` lists all keys. A folder can also be written by hand; what is left out,
+[docs/text-form.md](docs/text-form.md) lists all keys. A folder can also be written by hand; what is left out,
 such as `type=` or a line of types, is chosen as for single tables.
 [tests/data/everything](tests/data/everything) has one of everything.
 
@@ -158,4 +159,4 @@ of arrays and blocks, and tables that this version of the format does not know.
 - BIOM files in JSON or HDF5 are refused; convert them with
   `biom convert --to-tsv`.
 - A matrix is written as text with all its cells, also when it is sparse.
-- Axes, and the sides of a matrix, have fewer than 2^32 - 1 entries.
+- Axes, the sides of a matrix, and trees have at most 2^32 - 2 entries or nodes.

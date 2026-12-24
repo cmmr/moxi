@@ -40,7 +40,8 @@ void write_fields_table(moxi_file *m, FILE *out, uint8_t owner_type, uint32_t ow
 {
     values ids, *v, *why;
     moxi_field f;
-    uint64_t *map = NULL, n = 0, i;
+    uint64_t n = 0, i;
+    uint32_t *map = NULL;
     uint32_t first, n_cols, j, axis_no = owner;
     const char *label = "step";
     strbuf text = {NULL, 0, 0};
@@ -136,16 +137,16 @@ void write_fields_table(moxi_file *m, FILE *out, uint8_t owner_type, uint32_t ow
 
 /* ---- a matrix ------------------------------------------------------------ */
 
-uint64_t *read_map(moxi_file *m, uint32_t array_no, uint64_t n)
+uint32_t *read_map(moxi_file *m, uint32_t array_no, uint64_t n)
 {
-    uint64_t *v = (uint64_t *)cli_alloc((size_t)n, sizeof *v), i;
+    uint32_t *v = (uint32_t *)cli_alloc((size_t)n, sizeof *v), i;
     moxi_array a;
     if (array_no == MOXI_NONE) {
         for (i = 0; i < n; i++) v[i] = i;
         return v;
     }
     read_array(m, array_no, &a);
-    if (a.length != n || moxi_array_as_u64(&a, v, 0) != MOXI_OK) die("cannot read a map");
+    if (n > 0) memcpy(v, a.data, (size_t)n * sizeof *v);
     moxi_free_array(m, &a);
     return v;
 }
@@ -214,7 +215,7 @@ static void put_plain(FILE *out, moxi_str s)
 }
 
 /* Writes a table of numbers. */
-static void put_table(FILE *out, const sheet *s, const values *row_ids, const uint64_t *row_map, const values *col_ids, const uint64_t *col_map,
+static void put_table(FILE *out, const sheet *s, const values *row_ids, const uint32_t *row_map, const values *col_ids, const uint32_t *col_map,
                       const char *label, size_t label_len, int is_float32, int sep)
 {
     char num[NUMBER_TEXT];
@@ -245,8 +246,8 @@ static void put_table(FILE *out, const sheet *s, const values *row_ids, const ui
     }
 }
 
-static void put_biom_table(moxi_file *m, FILE *out, const sheet *s, const values *row_ids, const uint64_t *row_map, const values *col_ids,
-                           const uint64_t *col_map, uint32_t row_axis, int is_float32)
+static void put_biom_table(moxi_file *m, FILE *out, const sheet *s, const values *row_ids, const uint32_t *row_map, const values *col_ids,
+                           const uint32_t *col_map, uint32_t row_axis, int is_float32)
 {
     uint32_t n_levels = 0, l;
     const char **letters = NULL;
@@ -290,7 +291,7 @@ static void export_matrix(moxi_file *m, FILE *out, uint32_t no, int sep, int for
     moxi_matrix x;
     sheet s;
     uint32_t axis_no[2];
-    uint64_t *map[2];
+    uint32_t *map[2];
     values ids[2];
     moxi_axis row_axis;
     int k, flip = 0, by_samples;

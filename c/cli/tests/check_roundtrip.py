@@ -4,7 +4,7 @@
 
 Without FILE, files are generated with the independent implementation in
 tools/pyref. Together they hold everything that the format can hold: all
-types, missing values and reasons for them, lists of lists, maps, chunks,
+types, missing values and reasons for them, lists, maps, chunks,
 symmetric and bool matrices, trees that Newick text cannot hold, attributes
 of every owner, and names and values that are awkward in a text file.
 
@@ -86,20 +86,20 @@ class Maker:
             return self.r.choice(FLOATS32 + [float(self.r.randrange(4096)) / 8])
         return self.r.choice(FLOATS + [self.r.random()])
 
-    def array(self, n, kind=None, missing=None, depth=0):
+    def array(self, n, kind=None, missing=None, lists=True):
         r = self.r
         if missing is None:
             missing = r.choice([0, 0, 0.3, 1])
         kind = kind or r.choice(
             [*INTS, "bool", "float32", "float64", "string", "string", "enum",
-             "enum", "date", "datetime", "ref"] + ["list"] * (depth < 3))
+             "enum", "date", "datetime", "ref"] + ["list"] * lists)
         gone = [r.random() < missing for _ in range(n)]
 
         def fill(make):
             return [None if g else make() for g in gone]
         if kind == "list":
             sizes = fill(lambda: r.choice([0, 1, 1, 2, 3]))
-            child = self.array(sum(x or 0 for x in sizes), depth=depth + 1)
+            child = self.array(sum(x or 0 for x in sizes), lists=False)
             return mx.array("list", sizes, child=child)
         if kind == "enum":
             levels = [] if missing == 1 or n == 0 else r.sample(
@@ -120,8 +120,8 @@ class Maker:
             size = len(self.axes[ax]["ids"])
             if size == 0:
                 gone[:] = [True] * n
-            return mx.array(r.choice(["uint32", "uint64"]),
-                            fill(lambda: r.randrange(size)), "ref", axis=ax)
+            return mx.array("uint32", fill(lambda: r.randrange(size)), "ref",
+                            axis=ax)
         if kind == "string":
             return mx.array("string", fill(lambda: r.choice(TEXTS)))
         return mx.array(kind, fill(lambda: self.number(kind)))
@@ -154,12 +154,11 @@ class Maker:
             if r.random() < 0.5:
                 return n, None
             at = r.sample(range(n), r.randint(0, n))
-            return len(at), mx.array(r.choice(["uint32", "uint64"]), at)
+            return len(at), mx.array("uint32", at)
         n_rows, row_map = side(row)
         n_cols, col_map = side(col)
         if symmetric:
-            n_cols, col_map = n_rows, row_map and mx.array(
-                r.choice(["uint32", "uint64"]), row_map["data"])
+            n_cols, col_map = n_rows, row_map
         type = r.choice([*INTS, "bool", "bool", "float32", "float64"])
         layout = r.choice(["dense", "sparse"])
         zero = r.choice([0.1, 0.8])
@@ -213,28 +212,26 @@ class Maker:
                     r.shuffle(top)
         total, inner = len(parent), len(parent) - n
         usual = r.random() < 0.6
-        floats = "float64" if usual else r.choice(["float32", "float64"])
 
         def some(size, make):
-            a = mx.array(floats, [None if r.random() < 0.2 else make()
-                                  for _ in range(size)])
+            a = mx.array("float64", [None if r.random() < 0.2 else make()
+                                     for _ in range(size)])
             return a if r.random() < 0.8 else None
         length = some(total, lambda: r.randrange(64) / 32 if usual
-                      else self.number(floats))
+                      else self.number("float64"))
         if length:
             for i in range(n):
                 if parent[i] is None and (usual or length["data"][i]
                                           is not None):
                     length["data"][i] = None if usual else 0.0
         support = some(inner, lambda: r.choice([95.0, 0.5, 100.0, 1000.0, -1.0])
-                       if usual else self.number(floats))
+                       if usual else self.number("float64"))
         label = mx.array("string", [
             None if r.random() < 0.3 else r.choice(TEXTS)
             for _ in range(inner)]) if r.random() < 0.6 else None
         return {"name": name, "axis": ax, "rooted": r.random() < 0.5,
-                "parent": mx.array("uint32" if usual else "uint64",
-                                   [total if p is None else p
-                                    for p in parent]),
+                "parent": mx.array("uint32", [mx.NONE if p is None else p
+                                              for p in parent]),
                 "length": length, "label": label, "support": support}
 
     def attributes(self, model):

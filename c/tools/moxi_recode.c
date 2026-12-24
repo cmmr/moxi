@@ -5,8 +5,9 @@
  * usage: moxi_recode [--raw] [--none] IN OUT
  *
  *   default  matrices are read whole and handed to the high-level writer,
- *            which chooses the element type, layout and chunking afresh;
- *            the result is then read back and compared cell by cell
+ *            which chooses the integer width, layout and chunking afresh; the
+ *            result is then read back and compared cell by cell. Matrices of
+ *            bools are copied as with --raw
  *   --raw    matrices are copied chunk by chunk through the low-level writer
  *   --none   write without compression
  */
@@ -149,7 +150,7 @@ int main(int argc, char **argv)
         ms.n_cols = m.n_cols;
         ms.symmetric = (m.flags & MOXI_MATRIX_SYMMETRIC) != 0;
         if (copy_array(m.row_map, &ms.row_map) != MOXI_OK || copy_array(m.col_map, &ms.col_map) != MOXI_OK) return 1;
-        if (raw) {
+        if (raw || m.elem_type == MOXI_BOOL) {
             if ((rc = moxi_begin_matrix(out, &ms, m.elem_type, m.layout, &mno)) != MOXI_OK) return fail_out("matrix", rc);
             for (k = 0; k < m.n_chunks; k++) {
                 moxi_chunk c;
@@ -163,7 +164,8 @@ int main(int argc, char **argv)
         } else {
             moxi_csr csr;
             if ((rc = moxi_read_matrix_csr(in, i, &csr, 0.0)) != MOXI_OK) return fail_in("read matrix", rc);
-            rc = moxi_write_matrix_csr(out, &ms, csr.offsets, csr.indices, csr.values, csr.validity, 0, &mno);
+            rc = moxi_write_matrix_csr(out, &ms, csr.offsets, csr.indices, csr.values, csr.validity,
+                                       m.elem_type < MOXI_FLOAT32, &mno);
             moxi_free_csr(in, &csr);
             if (rc != MOXI_OK) return fail_out("write matrix", rc);
         }

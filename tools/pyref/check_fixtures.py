@@ -31,9 +31,8 @@ FILE_KEY = {"id": "title", "comment": "comment"}
 def expected_hash(path):
     """Section 4.1 of the specification."""
     with open(path, "rb") as f:
-        data = bytearray(f.read())
-    data[-40:-8] = bytes(32)
-    return hashlib.sha256(data).hexdigest()
+        data = f.read()
+    return hashlib.sha256(data[:-32]).hexdigest()
 
 
 class Checker:
@@ -244,7 +243,7 @@ def check_tree(c, model, table, number):
            else float(ape["root_edge"]), name + ": root edge")
     label = t["label"]["data"] if t["label"] else blank
     got = signature([(p, i, length[i]) for i, p in enumerate(up)
-                     if p != len(up)],
+                     if p != 0xFFFFFFFF],
                     dict(enumerate(ids)),
                     {n + j: x for j, x in enumerate(label)})
 
@@ -306,7 +305,7 @@ def check_attributes(c, model, info):
     c.same(take("file", 0, "file_written"), max(dates), "file_written")
     c.same(take("file", 0, "identifier"), c.study, "identifier")
     c.same(info["study"], c.study, "study name")
-    c.same(take("file", 0, "file_writer"), "moxiref build_fixtures 0.1",
+    c.same(take("file", 0, "file_writer"), "moxiref build_fixtures 0.2",
            "file_writer")
     c.same(sorted(found), [], "unexpected attributes")
 

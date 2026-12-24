@@ -156,8 +156,11 @@ static void store_option(builder *b, const char *text)
         else if (strcmp(w, "sparse") == 0) m->layout = MOXI_LAYOUT_SPARSE;
         else if (strcmp(w, "symmetric") == 0) m->symmetric = 1;
         else if (strcmp(w, "full") == 0) m->symmetric = 0;
-        else if (*w != '\0' && parse_type(w, &t, NULL, err) && t.kind == T_PLAIN && t.type != MOXI_STRING) m->type = t.type;
-        else die_usage("create", "--store: '%s' is not one of dense, sparse, symmetric, full, bool, int8 ... uint64, float32 and float64", show(w));
+        else if (*w != '\0' && parse_type(w, &t, NULL, err) && (t.kind == T_INTEGER || (t.kind == T_PLAIN && t.type != MOXI_STRING))) {
+            m->type = t.type;
+            m->integers = t.kind == T_INTEGER;
+        } else die_usage("create", "--store: '%s' is not one of dense, sparse, symmetric, full, bool, integer, int8 ... uint64, float32 and float64",
+                       show(w));
     }
 }
 

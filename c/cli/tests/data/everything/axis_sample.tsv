@@ -1,6 +1,6 @@
-sample-id	age	age (reason)	site	size	note	day	time	partner	tags	nested	scores	ph	=odd	control	never
-#moxi:types	uint8	reason(age;ordered16(not_collected;never used;restricted_access))	enum(gut;skin;\ outer blanks\ ;a\;b;\NA)	ordered32(small;large)	string	date	datetime	ref64(asv)	list(string)	list(list(enum(x;y)))	list(float32)	float64	int64	bool	string
-s1	34		gut	large	""	1960-01-01	1969-12-31T23:59:59.999999Z	asv3	[a;b\;c;NA;\NA;""]	[[x;y];[];NA]	[0.1;NaN;-Inf]	NaN	-9223372036854775808	true	
+sample-id	age	age (reason)	site	size	note	day	time	partner	tags	kinds	scores	ph	=odd	control	never
+#moxi:types	uint8	reason(age;ordered16(not_collected;never used;restricted_access))	enum(gut;skin;\ outer blanks\ ;a\;b;\NA)	ordered32(small;large)	string	date	datetime	ref(asv)	list(string)	list(enum(x;y))	list(float32)	float64	int64	bool	string
+s1	34		gut	large	""	1960-01-01	1969-12-31T23:59:59.999999Z	asv3	[a;b\;c;NA;\NA;""]	[x;y;NA]	[0.1;NaN;-Inf]	NaN	-9223372036854775808	true	
 s2		not_collected	"NA"		"NA"	-0044-03-15	2020-02-29T00:00:00Z		[]		[NA]	-0.0	9223372036854775807	false	
 "#s3"		restricted_access	" outer blanks "	small	"tab	 ""quote"" and
 line"	+12020-01-01	+12020-01-01T00:00:00Z	asv1		[NA]	[]	0.1	0		

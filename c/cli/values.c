@@ -3,11 +3,14 @@
  *
  * Names of types:
  *   auto (or nothing)   the first of these that fits all values: bool,
- *                       integer, number, date, datetime, string
+ *                       integer, number, date, datetime, string. It is integer
+ *                       only when no value has a decimal point or an exponent
  *   string bool int8 int16 int32 int64 uint8 uint16 uint32 uint64
  *   float32 float64     stored as it says
- *   integer             the narrowest integer type that holds the values
- *   number              the same, or float64 when there are fractions
+ *   integer             the narrowest integer type that holds the values. A
+ *                       whole number may be written as 3.0 or 1e3
+ *   number              the same when no value has a decimal point or an
+ *                       exponent, and float64 otherwise
  *   date, datetime      YYYY-MM-DD, YYYY-MM-DDThh:mm:ssZ
  *   enum                text with levels, in order of first appearance
  *   enum(a;b;c)         text with these levels in this order
@@ -16,9 +19,12 @@
  *   list(TYPE)          a list in every cell, as in [a;b;c]
  *   reason(FIELD)       says why values of another field are missing. An enum
  *                       type may follow: reason(age;enum(not_collected))
- * enum8, enum16, enum32, ordered8 and so on fix the width of the codes, and
- * ref32 and ref64 the width of the entry numbers. The words of QIIME 2,
- * categorical and numeric, mean string and number.
+ * enum8, enum16, enum32, ordered8 and so on fix the width of the codes. The
+ * words of QIIME 2, categorical and numeric, mean string and number.
+ *
+ * Text does not say whether a number is an integer or a floating-point number,
+ * and a moxi file does (spec 7.5). Without a type, the way it is written
+ * decides: 3 is an integer, and 3.0 and 3e0 are not.
  *
  * Items of lists, levels and names in parentheses:
  *   - They are separated by semicolons. Blanks around them are dropped.
@@ -26,7 +32,8 @@
  *   - In a list, an empty item and NA are missing, and "" is an empty text.
  *     \NA is the text NA.
  *   - The brackets of a list may be left out, except for the empty list, [],
- *     for lists of lists, and where an item begins with a bracket.
+ *     and where an item begins with a bracket. There are no lists of lists, but
+ *     an attribute can be a sequence of lists, as in [[a;b];[c]].
  *
  * SPDX-License-Identifier: MIT
  */
@@ -120,12 +127,10 @@ static const struct {
     {"ordered16", T_ENUM, MOXI_UINT16, 1},
     {"ordered32", T_ENUM, MOXI_UINT32, 1},
     {"ref", T_REF, 0, 0},
-    {"ref32", T_REF, MOXI_UINT32, 0},
-    {"ref64", T_REF, MOXI_UINT64, 0},
     {"list", T_LIST, MOXI_LIST, 0},
     {"reason", T_REASON, 0, 0},
 };
-enum { N_WORDS = sizeof WORDS / sizeof WORDS[0], MAX_DEPTH = 63 };
+enum { N_WORDS = sizeof WORDS / sizeof WORDS[0] };
 
 static char *copy_text(const char *s, size_t n)
 {
@@ -134,7 +139,7 @@ static char *copy_text(const char *s, size_t n)
     return p;
 }
 
-static int type_at(const char **p, vtype *t, int depth, char err[256])
+static int type_at(const char **p, vtype *t, char err[256])
 {
     const char *s = skip_blanks(*p);
     size_t n = strspn(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"), i;
@@ -203,7 +208,7 @@ static int type_at(const char **p, vtype *t, int depth, char err[256])
         if (t->kind == T_REASON && *s == ';') {
             s++;
             t->child = (vtype *)cli_alloc(1, sizeof *t->child);
-            if (!type_at(&s, t->child, depth + 1, err)) return 0;
+            if (!type_at(&s, t->child, err)) return 0;
             if (t->child->kind != T_ENUM) {
                 strcpy(err, "the reasons for missing values must be an enum");
                 return 0;
@@ -211,14 +216,10 @@ static int type_at(const char **p, vtype *t, int depth, char err[256])
         }
         break;
     case T_LIST:
-        if (depth >= MAX_DEPTH) {
-            strcpy(err, "the lists are nested too deeply");
-            return 0;
-        }
         t->child = (vtype *)cli_alloc(1, sizeof *t->child);
-        if (!type_at(&s, t->child, depth + 1, err)) return 0;
-        if (t->child->kind == T_REASON) {
-            strcpy(err, "a list cannot hold reasons");
+        if (!type_at(&s, t->child, err)) return 0;
+        if (t->child->kind == T_REASON || t->child->kind == T_LIST) {
+            sprintf(err, "a list cannot hold %s", t->child->kind == T_LIST ? "lists" : "reasons");
             return 0;
         }
         break;
@@ -236,7 +237,7 @@ static int type_at(const char **p, vtype *t, int depth, char err[256])
 int parse_type(const char *text, vtype *out, const char **end, char err[256])
 {
     const char *p = text;
-    if (!type_at(&p, out, 0, err)) return 0;
+    if (!type_at(&p, out, err)) return 0;
     if (end != NULL) {
         *end = p;
     } else if (*p != '\0') {
@@ -330,7 +331,7 @@ static double need_number(const cell *c, const place *at)
     return v;
 }
 
-/* The text of a list inside of a list, with its brackets and escapes. */
+/* The text of a list in a sequence of them, with its brackets and escapes. */
 static size_t nested_length(const char *s)
 {
     size_t i = 0, depth = 0;
@@ -418,7 +419,7 @@ static uint32_t add_lists(builder *b, const vtype *t, const cell *c, size_t n, c
         if (present(&c[i], 0) != NULL) {
             cell *part;
             SET_BIT(ok, i);
-            split_list(&c[i], t->child->kind == T_LIST, at->path, at->name, &part, &m);
+            split_list(&c[i], 0, at->path, at->name, &part, &m);
             GROW(all, cap, n_all + m);
             for (k = 0; k < m; k++) all[n_all++] = part[k];
             free(part);
@@ -527,8 +528,7 @@ static uint32_t add_wholes(builder *b, uint8_t type, const cell *c, size_t n, co
     return a;
 }
 
-/* Floats of the given type; type 0 is float64, or an integer type when all
- * values are whole. */
+/* Floats of the given type. */
 static uint32_t add_reals(builder *b, uint8_t type, const cell *c, size_t n, const place *at)
 {
     double *v = (double *)cli_alloc(n, sizeof *v);
@@ -540,9 +540,7 @@ static uint32_t add_reals(builder *b, uint8_t type, const cell *c, size_t n, con
         SET_BIT(ok, i);
         v[i] = need_number(&c[i], at);
     }
-    if (type == 0) {
-        W(b, moxi_add_doubles(b->w, v, n, ok, 0, &a, NULL));
-    } else if (type == MOXI_FLOAT64) {
+    if (type == MOXI_FLOAT64) {
         a = add_plain(b, type, MOXI_L_NONE, v, ok, n, MOXI_NONE, 0, 0);
     } else {
         float *f = (float *)cli_alloc(n, sizeof *f);
@@ -616,17 +614,16 @@ uint32_t add_values(builder *b, const vtype *t, const cell *c, size_t n, const c
     switch (t->kind) {
     case T_INTEGER: return add_wholes(b, 0, c, n, &at);
     case T_NUMBER:
-        /* integers that a double would round are kept as integers */
         for (i = 0; i < n; i++) {
             const char *s = present(&c[i], 0);
             whole w;
             if (s == NULL) continue;
-            if (!parse_whole(s, &w)) return add_reals(b, 0, c, n, &at);
+            if (!parse_whole(s, &w)) return add_reals(b, MOXI_FLOAT64, c, n, &at);
             any = 1;
             if (w.neg && w.mag > low) low = w.mag;
             if (!w.neg && w.mag > high) high = w.mag;
         }
-        return any && narrowest_int(low, high) != 0 ? add_wholes(b, 0, c, n, &at) : add_reals(b, 0, c, n, &at);
+        return any && narrowest_int(low, high) != 0 ? add_wholes(b, 0, c, n, &at) : add_reals(b, MOXI_FLOAT64, c, n, &at);
     case T_ENUM:
     case T_REF: return add_codes(b, t, c, n, &at);
     case T_REASON:
@@ -745,7 +742,7 @@ void put_type(strbuf *b, moxi_file *m, uint32_t array_no)
     } else if (a.logical == MOXI_L_REF) {
         moxi_axis x;
         moxi_get_axis(m, a.logical_param, &x);
-        buf_put(b, a.type == MOXI_UINT32 ? "ref(" : "ref64(", a.type == MOXI_UINT32 ? 4 : 6);
+        buf_put(b, "ref(", 4);
         put_item(b, x.name.ptr, x.name.len);
         buf_char(b, ')');
     } else if (a.type == MOXI_LIST) {

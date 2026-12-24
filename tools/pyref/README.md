@@ -1,6 +1,6 @@
 # moxiref: an independent moxi reader and writer in Python
 
-`moxiref.py` reads and writes moxi files, format version 0.1. It was written
+`moxiref.py` reads and writes moxi files, format version 0.2. It was written
 from `spec/moxi-format.md` alone, without looking at the C library, so that
 the two can check each other and the specification. It favours strictness over
 speed, holds whole files in memory, and is not meant for production use.
@@ -11,7 +11,7 @@ speed, holds whole files in memory, and is not meant for production use.
 | `test_moxiref.py` | tests (unittest) |
 | `build_fixtures.py` | builds `testdata/moxi/*.moxi` from `testdata/source` |
 | `check_fixtures.py` | compares those files with `testdata/source` |
-| `SPEC-ISSUES.md` | points at which the specification is still ambiguous |
+| `SPEC-ISSUES.md` | points at which the specification was ambiguous, and how each was settled |
 
 ## Running it
 
@@ -35,19 +35,21 @@ python -m venv .venv
 ```
 
 - `check` validates a file. It prints `FILE: valid` and exits with 0, or prints
-  the broken rule and its section to stderr and exits with 1. Departures from a
+  `invalid`, `unsupported` or `too large` (section 5.3) with the reason and its
+  section to stderr and exits with 1. Departures from a
   SHOULD, non-zero reserved bytes and similar oddities are printed to stderr as
   warnings and do not change the exit status.
 - `check --canonical` also checks what a reader can see of section 16: the
-  position of every block, the order of STRINGS, and that no array, block or
-  string is unused. A valid file need not pass.
+  position of every block, and that no array or block is unused. A valid file
+  need not pass.
 - Both commands recompute the hash of the file (section 4.1) and treat a
   mismatch as an error. This finds damage that no other rule finds, such as a
   changed reserved byte. `--no-verify` leaves it out.
 - `dump` validates a file and prints its content as JSON (below). On an invalid
   file it prints nothing to stdout and exits with 1.
-- `--max-decoded-size N` sets the limit of section 5.3 (default 2^31 bytes per
-  block).
+- `--max-decoded-size N` and `--max-total-size N` set the limits of section 5.3:
+  2^31 bytes for a block by default, and for all blocks together the larger of
+  that and 1024 times the length of the file.
 
 ## In Python
 
@@ -60,13 +62,13 @@ data = mx.dumps(model, codec="none")       # bytes instead of files
 model = mx.loads(data)
 ```
 
-- `read(path, *, verify, max_decoded_size, canonical, warnings)`: `warnings` may
+- `read(path, *, verify, max_decoded_size, max_total_size, canonical, warnings)`: `warnings` may
   be a list, to which the messages are appended. `verify=False` skips the check
   of the hash; the model then has the stored one, right or wrong.
 - `write(model, path, *, codec, level)` returns the model as it was written, and
   leaves its argument alone. The writer adds the file attributes of section 15.1
   that the model does not have: the current time as `file_written`, and
-  `moxiref 0.1` as `file_writer`. Values that the model does have are kept, or
+  `moxiref 0.2` as `file_writer`. Values that the model does have are kept, or
   refused when they are malformed. The writer then computes the hash from the
   bytes of the file, and the returned model has it as `sha256`. It cannot be
   chosen: a `sha256` in the argument is ignored.
@@ -95,15 +97,17 @@ model = mx.loads(data)
   mx.write(mx.derive(old, new), "y.moxi")
   ```
 - `MoxiError.section` is the section of the broken rule, or `"model"` when the
-  model does not have the shape described below. `MoxiUnsupported`, a subclass,
-  is raised for versions and codes that this reader does not know.
+  model does not have the shape described below. It has two subclasses:
+  `MoxiUnsupported`, for a version, code, flag bit or critical table that this
+  reader does not know (section 17), and `MoxiLimit`, for a file that decodes to
+  more than the caller allows (section 5.3).
 - `array()` and `make_matrix()` help to build models. `matrix_cells()` expands
   a matrix model to full rows. `default_matrix(model)` returns the matrix to use
   when none is named, by the three steps of section 15.1, or raises `MoxiError`.
 
 The writer stores what the model says. It does not narrow integers, turn floats
-into integers or change a layout; the SHOULD rules of section 10.2 are left to
-whoever builds the model. `make_matrix()` applies the rules for choosing a
+into integers or change a layout; the SHOULD rules of sections 7.5 and 10.2 are
+left to whoever builds the model. `make_matrix()` applies the rules for choosing a
 layout and for closing chunks.
 
 Filters: shuffle for numeric arrays wider than one byte; delta then shuffle for
@@ -133,7 +137,7 @@ take `None` when the file has `NONE`.
 
 | Key | Value |
 |---|---|
-| `version` | `[0, 1]` |
+| `version` | `[0, 2]` |
 | `sha256` | the hash of the file (section 4.1) in text form, 64 hexadecimal digits; ignored when writing |
 | `axes`, `fields`, `matrices`, `trees`, `hierarchies`, `attributes` | lists of the objects below, in the order of their tables |
 
@@ -187,7 +191,7 @@ checked them.
 | `name` | string |
 | `axis` | axis number |
 | `rooted` | bool |
-| `parent` | array; its length is `n_nodes`, and the value `n_nodes` means "no parent" |
+| `parent` | array; its length is `n_nodes`, and the value 4294967295 (`NONE`) means "no parent" |
 | `length`, `label`, `support` | array or None |
 
 **Hierarchy**
@@ -218,7 +222,7 @@ checked them.
 | `levels` | enum only | list of strings |
 | `axis` | ref only | axis number |
 | `data` | always | list with one item per element, None when missing |
-| `child` | list only | array of the values of all elements, end to end |
+| `child` | list only | array of the items of all elements, end to end; not a list |
 
 `data` holds bools, integers, floats or strings, by `type`. Enums hold their
 codes, dates and datetimes their integers, refs their entry numbers. A float32
@@ -303,7 +307,7 @@ level 19. Running it again gives the same bytes, given the same version of zstd.
 | first table, when there are several | file attribute `default` |
 | name of the study | file attribute `identifier` |
 | latest BIOM `creation-date` of the study | file attribute `file_written` |
-| nothing | file attribute `file_writer` = `moxiref build_fixtures 0.1` |
+| nothing | file attribute `file_writer` = `moxiref build_fixtures 0.2` |
 
 The writer would supply a new `file_written` each time. To keep the output
 reproducible, the builder sets it to the time of the study's last BIOM file. It
@@ -322,12 +326,10 @@ numbers, as sets of (parent clade, child clade, length) and (clade, label).
 
 ## Specification issues
 
-[SPEC-ISSUES.md](SPEC-ISSUES.md) lists what the specification still leaves open,
-and what this module does there. These choices affect which files `check`
-accepts:
+[SPEC-ISSUES.md](SPEC-ISSUES.md) lists the points at which the specification
+used to be ambiguous. None is open. Where a reader has a choice, `check` does
+this:
 
-- an empty `identifier` is an error, while entries of `derived_from` that are not
-  hashes give a warning;
-- other registered keys with the wrong type or shape, and unregistered keys
-  without a namespace, give a warning;
+- registered keys with the wrong type or shape, unregistered keys without a
+  namespace, and entries of `derived_from` that are not hashes give a warning;
 - padding that is not zero is an error, though readers need not check it.

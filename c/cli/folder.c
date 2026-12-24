@@ -14,7 +14,7 @@
  *   axis        name= role=sample|feature|other file=FILE
  *   matrix      name= rows=AXIS cols=AXIS file=FILE, and optionally
  *               type=TYPE layout=dense|sparse symmetric=yes|no
- *               row_map=uint32|uint64 col_map=uint32|uint64 chunk_rows=N;N;...
+ *               row_map=yes col_map=yes chunk_rows=N;N;...
  *               true_values=stored row_fields=FILE col_fields=FILE
  *   tree        axis=AXIS name= file=FILE rooted=yes|no
  *   hierarchy   axis=AXIS name= level=FIELD confidence=FIELD level=FIELD ...
@@ -29,8 +29,8 @@
  *   - The table of a matrix is written as the matrix is stored: rows are
  *     rows. NA is missing, and NaN is a value. What is left out is chosen by
  *     the program, as for other tables.
- *   - row_map and col_map say that there is a map, although it may be needed
- *     anyway; true_values=stored that a sparse bool matrix lists its values.
+ *   - row_map=yes and col_map=yes say that the file has a map, also when it lists
+ *     all entries in order and says nothing; true_values=stored that a sparse bool matrix lists its values.
  *   - A tree is Newick text when that gives back the very same tree, and a
  *     table of nodes otherwise.
  *   - A confidence belongs to the level before it.
@@ -126,14 +126,6 @@ static void put_field_name(moxi_file *m, FILE *f, const char *key, uint32_t fiel
     put_name(f, key, x.name);
 }
 
-static void put_map(moxi_file *m, FILE *f, const char *key, uint32_t array_no)
-{
-    moxi_array_info a;
-    if (array_no == MOXI_NONE) return;
-    moxi_get_array(m, array_no, &a);
-    put_text(f, key, type_name(a.type));
-}
-
 static void export_matrix(moxi_file *m, folder *d, uint32_t no)
 {
     moxi_matrix x;
@@ -152,8 +144,8 @@ static void export_matrix(moxi_file *m, folder *d, uint32_t no)
     put_text(list, "type", type_name(x.elem_type));
     put_text(list, "layout", x.layout == MOXI_LAYOUT_SPARSE ? "sparse" : "dense");
     put_text(list, "symmetric", (x.flags & MOXI_MATRIX_SYMMETRIC) != 0 ? "yes" : "no");
-    put_map(m, list, "row_map", x.row_map);
-    put_map(m, list, "col_map", x.col_map);
+    if (x.row_map != MOXI_NONE) put_text(list, "row_map", "yes");
+    if (x.col_map != MOXI_NONE) put_text(list, "col_map", "yes");
     if (x.n_chunks > 1) {
         strbuf rows = {NULL, 0, 0};
         for (k = 0; k < x.n_chunks; k++) {
@@ -342,15 +334,6 @@ static int yes_or_no(const char *path, entry *e, const char *key)
     return 0;
 }
 
-static uint8_t map_type(const char *path, entry *e, const char *key)
-{
-    const char *v = look(path, e, key);
-    if (v == NULL) return 0;
-    if (strcmp(v, "uint32") == 0) return MOXI_UINT32;
-    if (strcmp(v, "uint64") != 0) die_at(path, e->line, "%s= must be uint32 or uint64, not '%s'", key, show(v));
-    return MOXI_UINT64;
-}
-
 static void from_axis(builder *b, const char *path, const char *dir, entry *e)
 {
     const char *name = need(path, e, "name"), *role = need(path, e, "role"), *file = file_in(b, path, e, dir, need(path, e, "file"));
@@ -376,7 +359,8 @@ static void from_matrix(builder *b, const char *path, const char *dir, entry *e)
         char err[256];
         vtype t;
         if (!parse_type(v, &t, NULL, err)) die_at(path, e->line, "%s", err);
-        if (t.kind != T_PLAIN || t.type == MOXI_STRING) die_at(path, e->line, "a matrix cannot have type=%s", show(v));
+        if (t.kind != T_INTEGER && (t.kind != T_PLAIN || t.type == MOXI_STRING)) die_at(path, e->line, "a matrix cannot have type=%s", show(v));
+        m->integers = t.kind == T_INTEGER;
         m->type = t.type;
     }
     if ((v = look(path, e, "layout")) != NULL) {
@@ -385,8 +369,8 @@ static void from_matrix(builder *b, const char *path, const char *dir, entry *e)
         else die_at(path, e->line, "layout= must be dense or sparse, not '%s'", show(v));
     }
     m->symmetric = yes_or_no(path, e, "symmetric");
-    m->side[0].map_type = map_type(path, e, "row_map");
-    m->side[1].map_type = map_type(path, e, "col_map");
+    m->side[0].map = yes_or_no(path, e, "row_map") == 1;
+    m->side[1].map = yes_or_no(path, e, "col_map") == 1;
     if ((v = look(path, e, "true_values")) != NULL) {
         if (strcmp(v, "stored") != 0) die_at(path, e->line, "true_values= must be `stored`, not '%s'", show(v));
         m->store_true = 1;

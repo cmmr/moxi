@@ -16,7 +16,7 @@
  *     with the blanks that touch it.
  *   - Underscores are kept as they are, and do not stand for blanks.
  *
- * These are the rules of section 11.5 of the specification, and some more.
+ * docs/newick.md describes the same rules for users of the program.
  *
  * Labels of internal nodes are names or support values (LABELS_AUTO):
  *   - Plain numbers without quotes are support values when all of them in the
@@ -526,12 +526,11 @@ static void read_newick(tree_text *t, const char *path, const char *text, size_t
     sort_labels(t, quoted, node_labels, path);
     t->inner_has_support[t->n_inner - 1] = 0; /* the root has no branch above it */
     t->rooted = marked >= 0 ? marked : root_children <= 2;
-    t->parent_type = MOXI_UINT32;
     for (i = 0; i < t->n_tips; i++)
-        if (t->tip_has_length[i]) t->length_type = MOXI_FLOAT64;
+        if (t->tip_has_length[i]) t->has_lengths = 1;
     for (i = 0; i < t->n_inner; i++) {
-        if (t->inner_has_length[i]) t->length_type = MOXI_FLOAT64;
-        if (t->inner_has_support[i]) t->support_type = MOXI_FLOAT64;
+        if (t->inner_has_length[i]) t->has_lengths = 1;
+        if (t->inner_has_support[i]) t->has_supports = 1;
         if (t->inner_label[i] != NULL) t->has_labels = 1;
     }
     free(first_child_of);
@@ -578,7 +577,7 @@ static void read_nodes(tree_text *t, const char *path, char *text, size_t n, int
     table in;
     idset names;
     node_row *row = NULL;
-    uint8_t type[N_COLUMNS] = {MOXI_UINT32, MOXI_STRING, MOXI_FLOAT64, MOXI_STRING, MOXI_FLOAT64};
+    static const uint8_t type[N_COLUMNS] = {MOXI_UINT32, MOXI_STRING, MOXI_FLOAT64, MOXI_STRING, MOXI_FLOAT64};
     int where[N_COLUMNS], k;
     size_t n_rows = 0, cap = 0, i, j, last = 0, root_children = 0;
 
@@ -600,16 +599,11 @@ static void read_nodes(tree_text *t, const char *path, char *text, size_t n, int
             for (k = 0; k < N_COLUMNS; k++) {
                 char err[256];
                 vtype v;
-                int good;
                 if (where[k] < 0 || (size_t)where[k] >= in.n_cells) continue;
                 if (!parse_type(CELL(&in, where[k]), &v, NULL, err)) die_at(path, in.line, "%s", err);
-                if (v.kind == T_AUTO) continue;
-                good = v.kind == T_PLAIN && (k == N_PARENT ? v.type == MOXI_UINT32 || v.type == MOXI_UINT64
-                                             : k == N_TIP || k == N_LABEL ? v.type == MOXI_STRING
-                                                                          : v.type == MOXI_FLOAT32 || v.type == MOXI_FLOAT64);
-                if (!good)
-                    die_at(path, in.line, "the column '%s' cannot have the type '%s'", NODE_COLUMNS[k], show(CELL(&in, where[k])));
-                type[k] = v.type;
+                if (v.kind != T_AUTO && (v.kind != T_PLAIN || v.type != type[k]))
+                    die_at(path, in.line, "the column '%s' has the type %s, not '%s'", NODE_COLUMNS[k], type_name(type[k]),
+                           show(CELL(&in, where[k])));
             }
             continue;
         }
@@ -677,9 +671,8 @@ static void read_nodes(tree_text *t, const char *path, char *text, size_t n, int
         if (r->cell[N_SUPPORT] != NULL) t->inner_support[v] = node_number(path, r, N_SUPPORT);
     }
     t->rooted = root_children <= 2;
-    t->parent_type = type[N_PARENT];
-    t->length_type = where[N_LENGTH] > 0 ? type[N_LENGTH] : 0;
-    t->support_type = where[N_SUPPORT] > 0 ? type[N_SUPPORT] : 0;
+    t->has_lengths = where[N_LENGTH] > 0;
+    t->has_supports = where[N_SUPPORT] > 0;
     t->has_labels = where[N_LABEL] > 0;
     free(row);
     ids_free(&names);
@@ -741,7 +734,7 @@ typedef struct stored_tree {
     size_t total, n; /* all nodes, and the entries of the axis */
     values ids, length, support, label;
     int has_length, has_support, has_label;
-    uint64_t *parent;
+    uint32_t *parent;          /* MOXI_NONE without one */
     uint32_t *child, *sibling; /* first child and next sibling, CLI_NONE at the end */
 } stored_tree;
 
@@ -768,8 +761,8 @@ static void tree_open(moxi_file *m, uint32_t tree_no, stored_tree *s)
     s->has_label = open_part(m, s->t.label_array, &s->label);
     s->has_support = open_part(m, s->t.support_array, &s->support);
     read_array(m, s->t.parent_array, &parents);
-    s->parent = (uint64_t *)cli_alloc(s->total, sizeof *s->parent);
-    if (moxi_array_as_u64(&parents, s->parent, 0) != MOXI_OK) die("cannot read the tree");
+    s->parent = (uint32_t *)cli_alloc(s->total, sizeof *s->parent);
+    if (s->total > 0) memcpy(s->parent, parents.data, s->total * sizeof *s->parent);
     moxi_free_array(m, &parents);
     s->child = (uint32_t *)cli_alloc(s->total, sizeof *s->child);
     s->sibling = (uint32_t *)cli_alloc(s->total, sizeof *s->sibling);
@@ -804,10 +797,7 @@ static size_t next_closed(const stored_tree *s, size_t v)
     return v;
 }
 
-static double real_at(const values *v, size_t i)
-{
-    return v->a.type == MOXI_FLOAT32 ? (double)((const float *)v->a.data)[i] : ((const double *)v->a.data)[i];
-}
+static double real_at(const values *v, size_t i) { return ((const double *)v->a.data)[i]; }
 
 void write_newick(FILE *f, moxi_file *m, uint32_t tree_no)
 {
@@ -866,17 +856,14 @@ void write_newick(FILE *f, moxi_file *m, uint32_t tree_no)
 int newick_is_exact(moxi_file *m, uint32_t tree_no)
 {
     stored_tree s;
-    moxi_array_info a;
     size_t v, next, i, any = 0;
     int good;
     tree_open(m, tree_no, &s);
-    moxi_get_array(m, s.t.parent_array, &a);
-    good = s.total > s.n && a.type == MOXI_UINT32;
+    good = s.total > s.n;
     /* internal nodes are numbered in the order in which they close */
     for (v = CLI_NONE, next = s.n; good && (v = next_closed(&s, v)) != CLI_NONE;)
         if (v >= s.n) good = v == next++;
     if (good && s.has_length) {
-        good = s.length.a.type == MOXI_FLOAT64;
         for (i = 0; good && i < s.total; i++) {
             double x = real_at(&s.length, i);
             if (!MOXI_IS_VALID(&s.length.a, i)) continue;
@@ -886,7 +873,7 @@ int newick_is_exact(moxi_file *m, uint32_t tree_no)
         good = good && any;
     }
     if (good && s.has_support) {
-        good = s.support.a.type == MOXI_FLOAT64 && !MOXI_IS_VALID(&s.support.a, s.total - s.n - 1); /* none at the root */
+        good = !MOXI_IS_VALID(&s.support.a, s.total - s.n - 1); /* none at the root */
         for (i = any = 0; good && i < s.total - s.n; i++) {
             double x = real_at(&s.support, i);
             if (!MOXI_IS_VALID(&s.support.a, i)) continue;
@@ -918,23 +905,21 @@ int newick_is_exact(moxi_file *m, uint32_t tree_no)
 void write_nodes(FILE *f, moxi_file *m, uint32_t tree_no, int sep)
 {
     stored_tree s;
-    moxi_array_info a;
     strbuf text = {NULL, 0, 0};
     size_t v;
     tree_open(m, tree_no, &s);
-    moxi_get_array(m, s.t.parent_array, &a);
     fprintf(f, "node%cparent%ctip", sep, sep);
     if (s.has_length) fprintf(f, "%clength", sep);
     if (s.has_label) fprintf(f, "%clabel", sep);
     if (s.has_support) fprintf(f, "%csupport", sep);
-    fprintf(f, "\n%s%c%s%cstring", TYPES_ROW, sep, type_name(a.type), sep);
-    if (s.has_length) fprintf(f, "%c%s", sep, type_name(s.length.a.type));
+    fprintf(f, "\n%s%c%s%cstring", TYPES_ROW, sep, type_name(MOXI_UINT32), sep);
+    if (s.has_length) fprintf(f, "%cfloat64", sep);
     if (s.has_label) fprintf(f, "%cstring", sep);
-    if (s.has_support) fprintf(f, "%c%s", sep, type_name(s.support.a.type));
+    if (s.has_support) fprintf(f, "%cfloat64", sep);
     putc('\n', f);
     for (v = 0; v < s.total; v++) {
         int inner = v >= s.n, has_length = s.has_length && MOXI_IS_VALID(&s.length.a, v);
-        if (!inner && s.parent[v] == s.total && !has_length) continue; /* not in the tree */
+        if (!inner && s.parent[v] == MOXI_NONE && !has_length) continue; /* not in the tree */
         fprintf(f, "%lu%c", (unsigned long)v, sep);
         if (s.parent[v] < s.total) fprintf(f, "%lu", (unsigned long)s.parent[v]);
         putc(sep, f);

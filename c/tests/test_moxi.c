@@ -130,18 +130,17 @@ static void build(membuf *m, int codec, uint64_t chunk_entries)
         CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, feature_axis, "Kingdom", 7, a, MOXI_NONE, &f_k));
         CHECK_OK(moxi_add_strings(w, phylum, NULL, NF, &a));
         CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, feature_axis, "Phylum", 6, a, MOXI_NONE, &f_p));
-        CHECK_OK(moxi_add_doubles(w, kingdom_conf, NF, NULL, 0, &a, &type));
-        CHECK(type == MOXI_FLOAT64);
+        CHECK_OK(moxi_add_doubles(w, kingdom_conf, NF, NULL, &a));
         CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, feature_axis, "Kingdom confidence", 18, a, MOXI_NONE, &f_conf));
     }
     {
-        const double age[NS] = {34, 61, 0, 250, 47};
+        const int64_t age[NS] = {34, 61, 0, 250, 47};
         const uint8_t age_valid[1] = {0x1B}; /* element 2 missing */
         const char *const levels[2] = {"gut", "skin"};
         const uint32_t codes[NS] = {0, 1, 1, 0, 0};
         const char *const note[NS] = {"first", "", NULL, "tab\tinside", "\xE6\x97\xA5\xE6\x9C\xAC"};
         const int32_t dates[NS] = {-3653, 0, 19000, 20000, -1};
-        CHECK_OK(moxi_add_doubles(w, age, NS, age_valid, 0, &a, &type));
+        CHECK_OK(moxi_add_integers(w, age, NS, age_valid, &a, &type));
         CHECK(type == MOXI_UINT8);
         CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, sample_axis, "age", 3, a, MOXI_NONE, &f_age));
         CHECK_OK(moxi_add_strings(w, levels, NULL, 2, &lv));
@@ -171,7 +170,7 @@ static void build(membuf *m, int codec, uint64_t chunk_entries)
     ms.col_map = MOXI_NONE;
     ms.n_rows = NS;
     ms.n_cols = NF;
-    CHECK_OK(moxi_write_matrix_dense(w, &ms, COUNTS, NULL, 0, &mat));
+    CHECK_OK(moxi_write_matrix_dense(w, &ms, COUNTS, NULL, 1, &mat));
     add_str_attr(w, MOXI_OWNER_MATRIX, mat, "value_type", "count");
     ms.name = "bray";
     ms.name_len = 4;
@@ -182,7 +181,7 @@ static void build(membuf *m, int codec, uint64_t chunk_entries)
 
     /* A tree: ((asv1, asv2), asv3) with asv4 left out. */
     {
-        const uint32_t parent[6] = {4, 4, 5, 6, 5, 6};
+        const uint32_t parent[6] = {4, 4, 5, MOXI_NONE, 5, MOXI_NONE};
         const double length[6] = {0.1, 0.2, 0.3, 0, 0.05, 0};
         const char *const labels[2] = {"inner", NULL};
         uint32_t pa, la, ba;
@@ -266,7 +265,7 @@ static void verify(const membuf *m)
     if (moxi_errmsg(f)[0] != '\0') printf("validate: %s\n", moxi_errmsg(f));
     CHECK_OK(moxi_get_info(f, &info));
     CHECK(info.n_axes == 2 && info.n_matrices == 2 && info.n_trees == 1 && info.n_hierarchies == 1);
-    CHECK(info.n_attrs == 8 && info.n_fields == 8 && info.n_levels == 2 && info.file_size == m->n && m->n % 8 == 0);
+    CHECK(info.minor == MOXI_FORMAT_MINOR && info.n_attrs == 8 && info.n_fields == 8 && info.n_levels == 2 && info.file_size == m->n && m->n % 8 == 0);
 
     CHECK_OK(moxi_get_axis(f, 0, &ax));
     CHECK(str_is(ax.name, "sample") && ax.role == MOXI_ROLE_SAMPLE && ax.length == NS);
@@ -353,7 +352,7 @@ static void verify(const membuf *m)
     CHECK(str_is(tr.name, "phylogeny") && tr.n_nodes == 6 && (tr.flags & MOXI_TREE_ROOTED) != 0);
     CHECK_OK(moxi_read_array(f, tr.parent_array, &a));
     CHECK_OK(moxi_array_as_u64(&a, parent, 0));
-    CHECK(parent[0] == 4 && parent[3] == 6 && parent[5] == 6);
+    CHECK(parent[0] == 4 && parent[3] == MOXI_NONE && parent[5] == MOXI_NONE);
     moxi_free_array(f, &a);
     CHECK_OK(moxi_get_hierarchy(f, 0, &hi));
     CHECK(str_is(hi.name, "taxonomy") && hi.n_levels == 2);
@@ -404,8 +403,8 @@ static void test_types(void)
     uint32_t ids, no[8];
     uint8_t type;
     const char *const one[1] = {"only"};
-    const double whole[3] = {-5, 0, 70000}, frac[2] = {0.5, 1}, negzero[2] = {-0.0, 1}, big[2] = {0, 5e9};
-    const int64_t ints[3] = {0, 65535, 3};
+    const double whole[3] = {-5, 0, 70000}, frac[2] = {0.5, 1}, negzero[2] = {-0.0, 1};
+    const int64_t some_neg[3] = {-5, 0, 70000}, big[2] = {0, 5000000000LL}, ints[3] = {0, 65535, 3};
     const uint64_t offs[4] = {0, 2, 2, 5};
     const uint16_t child_vals[5] = {1, 2, 3, 4, 5};
     const uint8_t bools[1] = {0xFF}, bool_valid[1] = {0x05};
@@ -414,16 +413,14 @@ static void test_types(void)
 
     CHECK_OK(moxi_add_strings(w, one, NULL, 1, &ids));
     CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
-    CHECK_OK(moxi_add_doubles(w, whole, 3, NULL, 0, &no[0], &type));
+    /* integers take the narrowest type; doubles stay doubles, also whole ones */
+    CHECK_OK(moxi_add_integers(w, some_neg, 3, NULL, &no[0], &type));
     CHECK(type == MOXI_INT32);
-    CHECK_OK(moxi_add_doubles(w, frac, 2, NULL, 0, &no[1], &type));
-    CHECK(type == MOXI_FLOAT64);
-    CHECK_OK(moxi_add_doubles(w, negzero, 2, NULL, 0, &no[2], &type));
-    CHECK(type == MOXI_FLOAT64);
-    CHECK_OK(moxi_add_doubles(w, big, 2, NULL, 0, &no[3], &type));
+    CHECK_OK(moxi_add_doubles(w, frac, 2, NULL, &no[1]));
+    CHECK_OK(moxi_add_doubles(w, negzero, 2, NULL, &no[2]));
+    CHECK_OK(moxi_add_integers(w, big, 2, NULL, &no[3], &type));
     CHECK(type == MOXI_UINT64);
-    CHECK_OK(moxi_add_doubles(w, whole, 3, NULL, 1, &no[4], &type));
-    CHECK(type == MOXI_FLOAT64);
+    CHECK_OK(moxi_add_doubles(w, whole, 3, NULL, &no[4]));
     CHECK_OK(moxi_add_integers(w, ints, 3, NULL, &no[5], &type));
     CHECK(type == MOXI_UINT16);
     /* list of uint16: [1,2], [], [3,4,5] */
@@ -438,6 +435,9 @@ static void test_types(void)
     as.length = 3;
     as.data = offs;
     CHECK_OK(moxi_add_array(w, &as, &no[6]));
+    /* no lists of lists */
+    as.child_array = no[6];
+    CHECK(moxi_add_array(w, &as, &ids) == MOXI_E_ARG);
     /* bool with a missing element: unused bits and hidden data are cleared */
     memset(&as, 0, sizeof as);
     as.type = MOXI_BOOL;
@@ -478,6 +478,9 @@ static void test_types(void)
         moxi_free_array(f, &a);
         CHECK_OK(moxi_read_array(f, no[2], &a));
         CHECK(signbit(((const double *)a.data)[0]));
+        moxi_free_array(f, &a);
+        CHECK_OK(moxi_read_array(f, no[4], &a));
+        CHECK(a.type == MOXI_FLOAT64 && ((const double *)a.data)[2] == 70000);
         moxi_free_array(f, &a);
         CHECK_OK(moxi_read_array(f, no[3], &a));
         CHECK(((const uint64_t *)a.data)[1] == 5000000000ull);
@@ -534,6 +537,7 @@ static void test_matrices(void)
     ms.col_map = MOXI_NONE;
     ms.n_rows = R;
     ms.n_cols = C;
+    CHECK(moxi_write_matrix_dense(w, &ms, x, valid, 1, NULL) == MOXI_E_ARG); /* not whole */
     CHECK_OK(moxi_write_matrix_dense(w, &ms, x, valid, 0, NULL));
 
     /* The same shape from CSR input, very sparse, with one missing entry and
@@ -552,7 +556,7 @@ static void test_matrices(void)
     {
         uint8_t ev[1] = {0x07};
         ev[0] &= (uint8_t)~0x01; /* entry 0 missing */
-        CHECK_OK(moxi_write_matrix_csr(w, &ms, off, idx, val, ev, 0, NULL));
+        CHECK_OK(moxi_write_matrix_csr(w, &ms, off, idx, val, ev, 1, NULL));
     }
 
     /* Symmetric and sparse. */
@@ -565,6 +569,8 @@ static void test_matrices(void)
     ms.col_axis = 0;
     ms.n_cols = R;
     ms.symmetric = 1;
+    CHECK_OK(moxi_write_matrix_dense(w, &ms, full, NULL, 1, NULL));
+    ms.name = "doubles";
     CHECK_OK(moxi_write_matrix_dense(w, &ms, full, NULL, 0, NULL));
     CHECK_OK(moxi_writer_finish(w));
     moxi_writer_close(w);
@@ -588,13 +594,18 @@ static void test_matrices(void)
 
         CHECK_OK(moxi_get_matrix(f, 2, &mx));
         CHECK(mx.layout == MOXI_LAYOUT_DENSE && (mx.flags & MOXI_MATRIX_SYMMETRIC) != 0 && mx.n_stored == 21);
+        CHECK(mx.elem_type == MOXI_UINT8);
         CHECK_OK(moxi_read_matrix_dense_f64(f, 2, fback, 0.0));
         for (i = 0; i < R * R; i++) CHECK(fback[i] == full[i]);
         CHECK_OK(moxi_read_matrix_csr(f, 2, &csr, 0.0));
         CHECK(csr.n_entries == 5 && csr.indices[0] == 1 && csr.offsets[2] == 2 && csr.indices[2] == 5);
         moxi_free_csr(f, &csr);
 
-        /* three matrices and no `default` attribute */
+        /* whole numbers, but given as floating point */
+        CHECK_OK(moxi_get_matrix(f, 3, &mx));
+        CHECK(mx.elem_type == MOXI_FLOAT64);
+
+        /* four matrices and no `default` attribute */
         CHECK(moxi_default_matrix(f, &no) == MOXI_E_ARG && no == MOXI_NONE);
         moxi_close(f);
     }
@@ -715,7 +726,7 @@ static void test_identity(void)
     CHECK_OK(moxi_open_memory(m1.p, m1.n, NULL, &f));
     if (f != NULL) {
         CHECK_OK(moxi_get_info(f, &info));
-        CHECK(memcmp(info.sha256, u1, 32) == 0);
+        CHECK(memcmp(info.sha256, u1, 32) == 0 && memcmp(m1.p + m1.n - 32, u1, 32) == 0);
         CHECK_OK(moxi_verify_sha256(f));
         CHECK_OK(moxi_validate(f));
         CHECK(read_time(f, "file_written") == 1700000000000000LL);
@@ -735,7 +746,7 @@ static void test_identity(void)
         moxi_close(f);
     }
     m1.p[12] ^= 1u;
-    m1.p[m1.n - 40] ^= 1u; /* the stored hash itself */
+    m1.p[m1.n - 1] ^= 1u; /* the stored hash itself: the last 32 bytes */
     CHECK_OK(moxi_open_memory(m1.p, m1.n, NULL, &f));
     if (f != NULL) {
         CHECK(moxi_verify_sha256(f) == MOXI_E_CHECKSUM);
@@ -850,7 +861,8 @@ static void test_writer_refusals(void)
     w = open_writer(&m, -1, 0);
     CHECK_OK(moxi_add_strings(w, two, NULL, 2, &ids));
     CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
-    CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "Bad Key", 7, ids, 0));
+    CHECK_OK(moxi_add_strings(w, two, NULL, 2, &a));
+    CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "Bad Key", 7, a, 0));
     CHECK(moxi_writer_finish(w) == MOXI_E_ARG);
     moxi_writer_close(w);
     free(m.p);
@@ -858,9 +870,22 @@ static void test_writer_refusals(void)
     w = open_writer(&m, -1, 0);
     CHECK_OK(moxi_add_strings(w, two, NULL, 2, &ids));
     CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
-    CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "title", 5, ids, 0));
+    CHECK_OK(moxi_add_strings(w, two, NULL, 2, &a));
+    CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "title", 5, a, 0));
+    CHECK_OK(moxi_add_strings(w, two, NULL, 2, &a));
+    CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "title", 5, a, 0));
+    CHECK(moxi_writer_finish(w) == MOXI_E_ARG);
+    CHECK(strstr(moxi_writer_errmsg(w), "repeated") != NULL);
+    moxi_writer_close(w);
+    free(m.p);
+
+    /* one array in two places */
+    w = open_writer(&m, -1, 0);
+    CHECK_OK(moxi_add_strings(w, two, NULL, 2, &ids));
+    CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
     CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "title", 5, ids, 0));
     CHECK(moxi_writer_finish(w) == MOXI_E_ARG);
+    CHECK(strstr(moxi_writer_errmsg(w), "used elsewhere") != NULL);
     moxi_writer_close(w);
     free(m.p);
 
@@ -1014,7 +1039,7 @@ static void test_byte_order(void)
 static void test_same_bytes(void)
 {
     enum { R = 150, C = 400 };
-    static const char *const want[2] = {"dfc8472843cf2168b6fb0832c332f1cd79540c1d66cac3b29c58b546613b0201", "2a27bfb59cfacc5f53b7850231c5fae3bb5f68675f95dad6d4c1d2f5fad237d2"};
+    static const char *const want[2] = {"e3a79aca67edd2b9cb80dcdbeacc66454454776480e0d8e5865eb8e9e0af1f44", "3ff7e8494db0d4872ca525010008ef94e613bd5ce11ca09203ebecb901c938a9"};
     static double counts[R * C], abund[R * C], back[R * C];
     static char names[C][8];
     const char *ptrs[C];
@@ -1030,7 +1055,7 @@ static void test_same_bytes(void)
         ptrs[i] = names[i];
         parent[i] = C;
     }
-    parent[C] = C + 1;
+    parent[C] = MOXI_NONE;
     for (i = 0; i < R; i++) map[i] = (uint32_t)(i * 2);
 #ifdef MOXI_NO_ZSTD
     enum { FIRST = 1 };
@@ -1049,6 +1074,7 @@ static void test_same_bytes(void)
         char text[65];
         CHECK_OK(moxi_add_strings(w, ptrs, NULL, C, &ids));
         CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
+        CHECK_OK(moxi_add_strings(w, ptrs, NULL, C, &ids));
         CHECK_OK(moxi_add_axis(w, "asv", 3, MOXI_ROLE_FEATURE, ids, NULL));
         memset(&as, 0, sizeof as);
         as.type = MOXI_UINT32;
@@ -1064,9 +1090,10 @@ static void test_same_bytes(void)
         ms.col_map = MOXI_NONE;
         ms.n_rows = R;
         ms.n_cols = C;
-        CHECK_OK(moxi_write_matrix_dense(w, &ms, counts, NULL, 0, NULL));
+        CHECK_OK(moxi_write_matrix_dense(w, &ms, counts, NULL, 1, NULL));
         ms.name = "abund";
         ms.name_len = 5;
+        CHECK_OK(moxi_add_array(w, &as, &ms.row_map));
         CHECK_OK(moxi_write_matrix_dense(w, &ms, abund, NULL, 0, NULL));
         memset(&ts, 0, sizeof ts);
         as.length = C + 1;
@@ -1277,7 +1304,7 @@ static void test_unowned_records(void)
     moxi_file *f = NULL;
     moxi_open_options oo;
     char err[200];
-    uint8_t level[8] = {0xF0, 0xFF, 0xFF, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF}, chunk[32] = {0}, axis[24] = {0};
+    uint8_t level[8] = {0xF0, 0xFF, 0xFF, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF}, chunk[32] = {0}, axis[16] = {0};
     memset(&oo, 0, sizeof oo);
     oo.errbuf = err;
     oo.errbuf_size = sizeof err;
@@ -1293,9 +1320,9 @@ static void test_unowned_records(void)
     add_record(&good, 7, sizeof chunk, chunk, &bad);
     CHECK(moxi_open_memory(bad.p, bad.n, &oo, &f) == MOXI_E_FORMAT && f == NULL && strstr(err, "CHUNK") != NULL);
     free(bad.p);
-    /* add_record itself is right: this one gets as far as the axis's name */
+    /* add_record itself is right: this one gets as far as the names */
     add_record(&good, 4, sizeof axis, axis, &bad);
-    CHECK(moxi_open_memory(bad.p, bad.n, &oo, &f) == MOXI_E_FORMAT && strstr(err, "name is empty") != NULL);
+    CHECK(moxi_open_memory(bad.p, bad.n, &oo, &f) == MOXI_E_FORMAT && strstr(err, "NAMES has fewer") != NULL);
     free(bad.p);
     free(good.p);
 }
@@ -1314,21 +1341,24 @@ static void fix_directory(const membuf *m)
     wr64(tail + 24, crc32_ref(m->p + rd64(tail), (size_t)rd64(tail + 8)) | (uint64_t)1 << 48);
 }
 
-/* A small file whose matrix has no columns and claims 2^40 rows. Nothing but
- * the identifiers is large, and reading the matrix does not need those, so
- * neither time nor memory may depend on the number. */
+/* A small file whose matrix has no columns and claims as many rows as an axis
+ * can have. Nothing but the identifiers is large, and reading the matrix does
+ * not need those, so neither time nor memory may depend on the number. */
 static void test_many_rows(void)
 {
     static const char *const one[1] = {"x"};
-    const uint64_t rows = (uint64_t)1 << 40;
+    uint64_t rows = 0xFFFFFFFEu;
     membuf m;
     moxi_writer *w = open_writer(&m, MOXI_CODEC_NONE, 0);
     moxi_file *f = NULL;
+    moxi_open_options oo;
     moxi_matrix_spec ms;
     moxi_csr csr;
+    char err[200] = "";
     uint32_t ids, none, ids_block;
     double cell;
     int32_t whole;
+    int k;
     CHECK_OK(moxi_add_strings(w, one, NULL, 1, &ids));
     CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
     CHECK_OK(moxi_add_strings(w, NULL, NULL, 0, &none));
@@ -1342,23 +1372,156 @@ static void test_many_rows(void)
     CHECK_OK(moxi_write_matrix_dense(w, &ms, NULL, NULL, 0, NULL));
     CHECK_OK(moxi_writer_finish(w));
     moxi_writer_close(w);
-    CHECK(record(&m, 6, 0)[57] == MOXI_LAYOUT_DENSE);
+    CHECK(record(&m, 6, 0)[49] == MOXI_LAYOUT_DENSE);
     ids_block = record(&m, 3, ids)[8];
     record(&m, 2, ids_block)[28] = MOXI_CODEC_ZSTD; /* so that the two sizes may differ */
-    wr64(record(&m, 2, ids_block) + 16, 8 * (rows + 1));
-    wr64(record(&m, 3, ids) + 24, rows);
-    wr64(record(&m, 4, 0) + 16, rows);
-    wr64(record(&m, 6, 0) + 24, rows);
-    wr64(record(&m, 7, 0) + 8, rows);
-    fix_directory(&m);
-    CHECK_OK(moxi_open_memory(m.p, m.n, NULL, &f));
-    if (f != NULL) {
-        CHECK_OK(moxi_read_matrix_dense_f64(f, 0, &cell, 0));
-        CHECK_OK(moxi_read_matrix_dense_i32(f, 0, &whole, 0));
-        CHECK(moxi_read_matrix_csr(f, 0, &csr, 0) == MOXI_E_LIMIT);
-        CHECK(moxi_validate(f) == MOXI_E_LIMIT);
-        moxi_close(f);
+    memset(&oo, 0, sizeof oo);
+    oo.max_total_size = UINT64_MAX;
+    oo.errbuf = err;
+    oo.errbuf_size = sizeof err;
+    for (k = 0; k < 2; k++, rows++) {
+        wr64(record(&m, 2, ids_block) + 16, 8 * (rows + 1));
+        wr64(record(&m, 3, ids) + 24, rows);
+        wr64(record(&m, 4, 0) + 8, rows);
+        wr64(record(&m, 6, 0) + 16, rows);
+        wr64(record(&m, 7, 0) + 8, rows);
+        fix_directory(&m);
+        if (k == 1) { /* one entry too many for an axis */
+            CHECK(moxi_open_memory(m.p, m.n, &oo, &f) == MOXI_E_FORMAT && strstr(err, "2^32 - 2 entries") != NULL);
+            break;
+        }
+        CHECK(moxi_open_memory(m.p, m.n, NULL, &f) == MOXI_E_LIMIT); /* by default, 1 GiB in all */
+        CHECK_OK(moxi_open_memory(m.p, m.n, &oo, &f));
+        if (f != NULL) {
+            CHECK_OK(moxi_read_matrix_dense_f64(f, 0, &cell, 0));
+            CHECK_OK(moxi_read_matrix_dense_i32(f, 0, &whole, 0));
+            CHECK(moxi_read_matrix_csr(f, 0, &csr, 0) == MOXI_E_LIMIT);
+            CHECK(moxi_validate(f) == MOXI_E_LIMIT);
+            moxi_close(f);
+            f = NULL;
+        }
     }
+    free(m.p);
+}
+
+static void wr32(uint8_t *p, uint32_t v)
+{
+    int k;
+    for (k = 0; k < 4; k++) p[k] = (uint8_t)(v >> (8 * k));
+}
+
+/* Opens the bytes, after making the CRC of the directory right. */
+static int open_changed(const membuf *m, uint64_t max_total, char *err)
+{
+    moxi_open_options oo;
+    moxi_file *f = NULL;
+    int rc;
+    memset(&oo, 0, sizeof oo);
+    oo.max_total_size = max_total;
+    oo.errbuf = err;
+    oo.errbuf_size = 200;
+    err[0] = '\0';
+    fix_directory(m);
+    rc = moxi_open_memory(m->p, m->n, &oo, &f);
+    moxi_close(f);
+    return rc;
+}
+
+/* Many records that share one array, or arrays that share one block, would
+ * make a small file decode to a very large one (spec 7.1); and a file that
+ * decodes to more than the caller allows is refused (5.3). */
+static void test_used_once(void)
+{
+    membuf m;
+    moxi_file *f = NULL;
+    moxi_info info;
+    moxi_block_info b;
+    uint64_t total;
+    uint32_t i, was;
+    char err[200];
+    uint8_t *p;
+    build(&m, MOXI_CODEC_NONE, 0);
+    CHECK_OK(open_changed(&m, 0, err));
+
+    p = record(&m, 5, 1) + 8; /* the array of field 1: that of field 0 */
+    was = (uint32_t)rd64(p);
+    wr32(p, (uint32_t)rd64(record(&m, 5, 0) + 8));
+    CHECK(open_changed(&m, 0, err) == MOXI_E_FORMAT && strstr(err, "field 1") != NULL && strstr(err, "used elsewhere") != NULL);
+    wr32(p, was);
+    p = record(&m, 3, 1) + 8; /* the data of array 1: the text of array 0 */
+    was = (uint32_t)rd64(p);
+    wr32(p, (uint32_t)rd64(record(&m, 3, 0) + 8));
+    CHECK(open_changed(&m, 0, err) == MOXI_E_FORMAT);
+    wr32(p, was);
+    CHECK_OK(open_changed(&m, 0, err));
+
+    CHECK_OK(moxi_open_memory(m.p, m.n, NULL, &f));
+    CHECK_OK(moxi_get_info(f, &info));
+    total = rd64(m.p + m.n - 80 + 16);
+    for (i = 0; i < info.n_blocks; i++) {
+        moxi_get_block(f, i, &b);
+        total += b.decoded_size;
+    }
+    moxi_close(f);
+    CHECK_OK(open_changed(&m, total, err));
+    CHECK(open_changed(&m, total - 1, err) == MOXI_E_LIMIT);
+    CHECK(open_changed(&m, 1, err) == MOXI_E_LIMIT);
+    free(m.p);
+}
+
+/* An unknown code or flag means that the file needs a newer reader; code 0 is
+ * invalid where it has no meaning (spec 17). */
+static void test_unsupported(void)
+{
+    static const struct {
+        uint8_t table, record, at, value;
+        int rc;
+    } T[] = {
+        {2, 0, 28, 2, MOXI_E_UNSUPPORTED},    /* codec */
+        {2, 0, 29, 3, MOXI_E_UNSUPPORTED},    /* filter */
+        {3, 0, 0, 14, MOXI_E_UNSUPPORTED},    /* type */
+        {3, 0, 0, 0, MOXI_E_FORMAT},
+        {3, 0, 1, 5, MOXI_E_UNSUPPORTED},     /* logical */
+        {3, 0, 2, 2, MOXI_E_UNSUPPORTED},     /* flags of an array */
+        {4, 1, 0, 4, MOXI_E_UNSUPPORTED},     /* role */
+        {4, 1, 0, 0, MOXI_E_FORMAT},
+        {5, 7, 0, 9, MOXI_E_UNSUPPORTED},     /* owner of a field */
+        {5, 7, 0, 3, MOXI_E_FORMAT},          /* a known one, but not for fields */
+        {6, 0, 48, 14, MOXI_E_UNSUPPORTED},   /* elem_type */
+        {6, 0, 48, 12, MOXI_E_FORMAT},
+        {6, 0, 48, 0, MOXI_E_FORMAT},
+        {6, 0, 49, 3, MOXI_E_UNSUPPORTED},    /* layout */
+        {6, 0, 49, 0, MOXI_E_FORMAT},
+        {6, 0, 51, 1, MOXI_E_UNSUPPORTED},    /* flags of a matrix, a tree, an attribute */
+        {8, 0, 7, 0x80, MOXI_E_UNSUPPORTED},
+        {11, 0, 1, 3, MOXI_E_UNSUPPORTED},
+        {11, 7, 0, 9, MOXI_E_UNSUPPORTED},    /* owner of an attribute */
+        {11, 7, 0, 6, MOXI_E_FORMAT},
+    };
+    membuf m;
+    char err[200];
+    size_t i;
+    uint8_t *dir;
+    build(&m, MOXI_CODEC_NONE, 0);
+    for (i = 0; i < sizeof T / sizeof T[0]; i++) {
+        uint8_t *p = record(&m, T[i].table, T[i].record) + T[i].at, was = *p;
+        int rc;
+        *p = T[i].value;
+        rc = open_changed(&m, 0, err);
+        if (rc != T[i].rc) printf("  table %u, value %u: %d %s\n", T[i].table, T[i].value, rc, err);
+        CHECK(rc == T[i].rc);
+        *p = was;
+    }
+    dir = m.p + rd64(m.p + m.n - 80);
+    dir[8 + 2] = 3; /* flags of a table entry */
+    CHECK(open_changed(&m, 0, err) == MOXI_E_UNSUPPORTED);
+    dir[8 + 2] = 1;
+    CHECK_OK(open_changed(&m, 0, err));
+    m.p[9] = 1; /* versions */
+    CHECK(open_changed(&m, 0, err) == MOXI_E_VERSION);
+    m.p[9] = 0;
+    m.p[10] = 1;
+    CHECK(open_changed(&m, 0, err) == MOXI_E_VERSION);
     free(m.p);
 }
 
@@ -1602,6 +1765,8 @@ int main(void)
     test_directory_damage();
     test_unowned_records();
     test_many_rows();
+    test_used_once();
+    test_unsupported();
 #ifndef MOXI_NO_ZSTD
     printf("zstd frames\n");
     test_zstd_frames();

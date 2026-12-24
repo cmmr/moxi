@@ -50,10 +50,12 @@ static const char HELP_CREATE[] =
     "      --samples-in-rows[=NAME,...]\n"
     "                                 samples are the rows of every table, or of\n"
     "                                 those named. The default is features in rows\n"
-    "      --store [NAME=]WORD,...    how to store a matrix: a type (bool, int8 to\n"
-    "                                 uint64, float32, float64), dense or sparse,\n"
-    "                                 symmetric or full. The program chooses what is\n"
-    "                                 left out\n"
+    "      --store [NAME=]WORD,...    how to store a matrix: a type (integer, bool,\n"
+    "                                 int8 to uint64, float32, float64), dense or\n"
+    "                                 sparse, symmetric or full. The program chooses\n"
+    "                                 what is left out. A matrix in which a number\n"
+    "                                 has a decimal point is stored as float64, also\n"
+    "                                 when all are whole; `integer` changes that\n"
     "      --default NAME             the matrix to use when none is named\n"
     "      --keep-nan                 NaN in a table is a value and not missing\n"
     "Axes and metadata\n"
@@ -181,8 +183,10 @@ static const char HELP_TYPES[] =
     "                      number, date, datetime, string. The same as no type\n"
     "  string              text\n"
     "  bool                true or false\n"
-    "  integer             the narrowest integer type that holds the values\n"
-    "  number              the same, or float64 when there are fractions\n"
+    "  integer             the narrowest integer type that holds the values. Whole\n"
+    "                      numbers may be written as 3.0 or 1e3\n"
+    "  number              the same when no value has a decimal point or an exponent,\n"
+    "                      and float64 otherwise\n"
     "  int8 int16 int32 int64 uint8 uint16 uint32 uint64 float32 float64\n"
     "  date, datetime      YYYY-MM-DD, YYYY-MM-DDThh:mm:ssZ\n"
     "  enum                text with levels (a factor), in order of first appearance\n"
@@ -194,9 +198,10 @@ static const char HELP_TYPES[] =
     "                      as in not_collected. An enum type may follow the name:\n"
     "                      reason(age;enum(not_collected;not_provided))\n"
     "\n"
-    "Text is never turned into an enum unless a type says so. enum16 or ordered32 fix\n"
-    "the width of the codes, and ref64 that of the references. The words of QIIME 2,\n"
-    "categorical and numeric, mean string and number.\n"
+    "With auto, too, a column is an integer only when no value has a decimal point or\n"
+    "an exponent. Text is never turned into an enum unless a type says so. enum16 or\n"
+    "ordered32 fix the width of the codes. There are no lists of lists. The words of\n"
+    "QIIME 2, categorical and numeric, mean string and number.\n"
     "\n"
     "In lists, levels and names in parentheses, a backslash before a semicolon, a\n"
     "bracket or another mark makes it an ordinary character. In a list, NA and an\n"
@@ -215,7 +220,9 @@ static const char HELP_VALIDATE[] =
     "usage: moxi validate FILE...\n"
     "\n"
     "Check files completely: their structure, every value, and the SHA-256 of the\n"
-    "file. The exit status is 0 when all files are valid and 1 otherwise.\n";
+    "file. The exit status is 0 when all files are valid and 1 otherwise. A message\n"
+    "says whether a file is invalid, which means that it breaks a rule of the format,\n"
+    "or unsupported, which means that it needs a newer version of this program.\n";
 
 static const char HELP_DUMP[] =
     "usage: moxi dump FILE\n"
@@ -244,6 +251,13 @@ static int print_help(const char *command)
     die_usage(NULL, "there is no command '%s'", show(command));
 }
 
+/* What a status of the library says about a file (spec 17). */
+static const char *verdict(int rc)
+{
+    if (rc == MOXI_E_FORMAT || rc == MOXI_E_CHECKSUM) return "invalid: ";
+    return rc == MOXI_E_VERSION || rc == MOXI_E_UNSUPPORTED ? "unsupported: " : "";
+}
+
 static int cmd_validate(int argc, char **argv)
 {
     args a = {"validate", 0, 0, NULL, 0, NULL, {NULL, 0, 0}};
@@ -253,17 +267,14 @@ static int cmd_validate(int argc, char **argv)
     a.argc = argc;
     a.argv = argv;
     while ((opt = next_arg(&a, &path)) != NULL || path != NULL) {
-        moxi_file *f;
+        moxi_file *f = NULL;
+        int rc;
         if (opt != NULL) die_usage("validate", "unknown option '%s'", show(opt));
         n++;
-        f = try_open_moxi(path, err, sizeof err);
-        if (f == NULL) {
-            fprintf(stderr, "moxi: %s: %s\n", path, err);
-            bad = 1;
-            continue;
-        }
-        if (moxi_validate(f) != MOXI_OK) {
-            fprintf(stderr, "moxi: %s: %s\n", path, moxi_errmsg(f));
+        rc = try_open_moxi(path, &f, err, sizeof err);
+        if (rc == MOXI_OK && (rc = moxi_validate(f)) != MOXI_OK) snprintf(err, sizeof err, "%s", moxi_errmsg(f));
+        if (rc != MOXI_OK) {
+            fprintf(stderr, "moxi: %s: %s%s\n", path, verdict(rc), err);
             bad = 1;
         } else {
             printf("%s: valid\n", path);

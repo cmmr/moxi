@@ -455,14 +455,13 @@ static void put_trailer(out_buf *o, uint8_t *tail)
     }
     memset(o->p + o->n, 0, at - o->n);
     mx_wr64(tail + 32, at + MX_TRAILER_SIZE);
-    memset(tail + MX_TRAILER_HASH, 0, 32);
     memcpy(tail + MX_TRAILER_MAGIC, MX_END_MAGIC, 8);
     memcpy(o->p + at, tail, MX_TRAILER_SIZE);
     o->n = at + MX_TRAILER_SIZE;
     if (rnd(4) != 0) return; /* the hash is slow, and only looked at when all else is right */
     mx_sha256_init(&sha);
-    mx_sha256_update(&sha, o->p, o->n);
-    mx_sha256_final(&sha, o->p + at + MX_TRAILER_HASH);
+    mx_sha256_update(&sha, o->p, o->n - 32);
+    mx_sha256_final(&sha, o->p + o->n - 32);
 }
 
 static size_t put_together(parts *x, const uint8_t *head, uint8_t *tail, uint8_t *out, size_t max)
@@ -506,14 +505,54 @@ static uint64_t odd_value(parts *x, uint64_t old, unsigned width)
     return v;
 }
 
+/* Keeps NAMES in step with a table that has lost its last record, or got one
+ * more: takes out the name of that record, or puts in a new one. `before` is the
+ * number of records that the table had. Without this, every such file would end
+ * at the check that there are as many names as records. */
+static void change_names(parts *x, unsigned id, uint64_t before, int more)
+{
+    static const uint8_t order[] = {MX_T_AXIS, MX_T_FIELD, MX_T_MATRIX, MX_T_TREE, MX_T_HIERARCHY, MX_T_ATTR};
+    uint8_t *e = find_table(x, MX_T_NAMES), *t, *p;
+    uint64_t skip = more ? before : before - 1;
+    size_t i, at = 0, n, to, len;
+    char name[24];
+    for (i = 0; i < sizeof order && order[i] != id; i++) {
+        t = find_table(x, order[i]);
+        if (t == NULL) return;
+        skip += mx_rd64(t + 8);
+    }
+    if (e == NULL || i == sizeof order) return; /* BLOCK, ARRAY, CHUNK and LEVEL have no names */
+    n = (size_t)mx_rd64(e + 8);
+    p = x->dir.p + mx_rd64(e + 16);
+    for (; skip > 0 && at < n; at++) skip -= p[at] == 0;
+    if (skip > 0) return;
+    if (!more) {
+        for (len = 0; at + len < n && p[at + len] != 0; len++) {}
+        if (at + len == n) return;
+        memmove(p + at, p + at + len + 1, n - at - len - 1);
+        mx_wr64(e + 8, n - len - 1);
+        return;
+    }
+    to = (x->dir.n + 7) & ~(size_t)7; /* there is no room for it but at the end */
+    len = (size_t)sprintf(name, "lab:new%lu", (unsigned long)rnd(1000)) + 1;
+    if (to + n + len > x->dir.cap) return;
+    memset(x->dir.p + x->dir.n, 0, to - x->dir.n);
+    memcpy(x->dir.p + to, p, at);
+    memcpy(x->dir.p + to + at, name, len);
+    memcpy(x->dir.p + to + at + len, p + at, n - at);
+    mx_wr64(e + 8, n + len);
+    mx_wr64(e + 16, to);
+    x->dir.n = to + n + len;
+}
+
 /* One change of the directory, mostly at a place where a number is. */
 static void change_directory(parts *x)
 {
     /* the widths of the fields of each record, in order; 3 is padding */
     static const char *const fields[MX_N_TABLES + 1] = {
-        "", "1", /* BLOCK */ "8884111", /* ARRAY */ "1124444488", /* AXIS */ "441348", /* FIELD */ "4413444",
-        /* MATRIX */ "444444888441124", /* CHUNK */ "884444", /* TREE */ "444484444", /* HIERARCHY */ "444444",
-        /* LEVEL */ "44", /* ATTR */ "44112444"};
+        "", "1", /* BLOCK */ "8884111", /* ARRAY */ "1124444488", /* AXIS */ "1348", /* FIELD */ "13444",
+        /* MATRIX */ "4444888441124", /* CHUNK */ "884444", /* TREE */ "4484444", /* HIERARCHY */ "4444",
+        /* LEVEL */ "44", /* ATTR */ "112444"};
     unsigned id = 2 + rnd(MX_N_TABLES - 1), width = 1, at = 0;
     uint8_t *e = find_table(x, id), *rec;
     uint64_t count, start;
@@ -533,6 +572,7 @@ static void change_directory(parts *x)
     switch (rnd(12)) {
     case 0: /* one record more or fewer */
         if (rnd(2) && count > 0) {
+            change_names(x, id, count, 0);
             mx_wr64(e + 8, count - 1);
         } else if (count > 0) {
             size_t to = (x->dir.n + 7) & ~(size_t)7, n = (size_t)(count * size);
@@ -543,6 +583,7 @@ static void change_directory(parts *x)
             mx_wr64(e + 8, count + 1);
             mx_wr64(e + 16, to);
             x->dir.n = to + n + size;
+            change_names(x, id, count, 1);
         }
         return;
     case 1: /* two records change places, or one overwrites the other */
@@ -562,6 +603,9 @@ static void change_directory(parts *x)
     }
     if (count == 0) return;
     w = fields[id];
+    for (at = 0, i = 0; w[i] != '\0'; i++) at += (unsigned)(w[i] - '0');
+    if (MX_REC_SIZE[id] - at > 1) DIE("the table of fields is out of date"); /* BLOCK ends with a byte that is reserved */
+    at = 0;
     for (i = rnd((uint32_t)strlen(w)); i > 0; i--) at += (unsigned)(*w++ - '0');
     width = *w == '3' ? 1u : (unsigned)(*w - '0');
     if (at + width > size) return;

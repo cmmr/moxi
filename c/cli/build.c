@@ -10,7 +10,9 @@
  *     matrix that lacks some entries has a row map or a column map; an entry
  *     that it lacks has no data there, which is not the same as zeros.
  *   - The cells of a matrix are numbers. An empty cell, NA and NaN are
- *     missing; with --keep-nan, NaN is a value.
+ *     missing; with --keep-nan, NaN is a value. The matrix holds integers when
+ *     all cells are written as such, and floating-point numbers when one has a
+ *     decimal point or an exponent, unless --store says otherwise.
  *   - A column of metadata has the type that --type or a line `#moxi:types`
  *     gives it (values.c lists the types), or the one that fits its values. In
  *     a `#q2:types` line, categorical means string and numeric number. An
@@ -235,7 +237,7 @@ static int exact_integer(const char *s, double v)
 }
 
 /* Reads the text of a cell. Returns 0 when it is zero. */
-static int read_cell(const builder *b, const matrix *m, const table *t, size_t j, uint8_t *tag, uint64_t *bits)
+static int read_cell(const builder *b, matrix *m, const table *t, size_t j, uint8_t *tag, uint64_t *bits)
 {
     const char *s = CELL(t, j + 1), *name = t->names[j];
     double v = 0;
@@ -261,6 +263,10 @@ static int read_cell(const builder *b, const matrix *m, const table *t, size_t j
         *tag = w.neg ? V_NEGATIVE : V_WHOLE;
         *bits = w.mag;
         return w.mag != 0;
+    }
+    if (kind != NUM_INT) {
+        m->any_real = 1;
+        if (!double_whole(v, &w)) m->any_fraction = 1;
     }
     if (kind == NUM_INT && m->type == 0 && !exact_integer(s, v))
         die_at(t->path, t->line, "%s is too large an integer to be kept exactly (column '%s')", show(s), show(name));
@@ -704,28 +710,11 @@ static void open_tree(builder *b, tree *r)
     free(work.p);
 }
 
-/* An array of floats of the given type, or MOXI_NONE for type 0. */
-static uint32_t add_floats(builder *b, uint8_t type, const double *v, const uint8_t *ok, size_t n)
+/* An array of float64, or MOXI_NONE when it is not wanted. */
+static uint32_t add_floats(builder *b, int wanted, const double *v, const uint8_t *ok, size_t n)
 {
-    moxi_array_spec s;
-    float *narrow = NULL;
-    uint32_t a;
-    size_t i;
-    if (type == 0) return MOXI_NONE;
-    memset(&s, 0, sizeof s);
-    s.type = type;
-    s.child_array = MOXI_NONE;
-    s.length = n;
-    s.validity = ok;
-    s.data = v;
-    if (type == MOXI_FLOAT32) {
-        narrow = (float *)cli_alloc(n, sizeof *narrow);
-        for (i = 0; i < n; i++)
-            if (!to_float32(v[i], &narrow[i])) die("a number of the tree does not fit the type float32");
-        s.data = narrow;
-    }
-    W(b, moxi_add_array(b->w, &s, &a));
-    free(narrow);
+    uint32_t a = MOXI_NONE;
+    if (wanted) W(b, moxi_add_doubles(b->w, v, n, ok, &a));
     return a;
 }
 
@@ -734,11 +723,10 @@ static void write_tree(builder *b, tree *r)
     tree_text *t = &r->t;
     size_t n = b->axes[r->axis].ids.n, i, m = 0, total;
     uint32_t *new_no = (uint32_t *)cli_alloc(t->n_inner, sizeof *new_no), v;
-    void *parent;
+    uint32_t *parent;
     double *length, *support;
     uint8_t *has_length, *has_support;
     const char **label;
-    whole up = {0, 0};
     moxi_tree_spec s;
     moxi_array_spec a;
 
@@ -752,25 +740,22 @@ static void write_tree(builder *b, tree *r)
     if (n + m >= CLI_NONE) die("%s: the tree has too many nodes", r->path);
     total = n + m;
 
-    parent = cli_alloc(total, elem_size(t->parent_type));
+    parent = (uint32_t *)cli_alloc(total, sizeof *parent);
     length = (double *)cli_alloc(total, sizeof *length);
     support = (double *)cli_alloc(m, sizeof *support);
     has_length = bitmap_new(total);
     has_support = bitmap_new(m);
     label = (const char **)cli_alloc(m, sizeof *label);
-    up.mag = total;
-    for (i = 0; i < total; i++) put_int(parent, t->parent_type, i, up);
+    for (i = 0; i < total; i++) parent[i] = MOXI_NONE;
     for (i = 0; i < t->n_tips; i++) {
         if ((v = r->tip[i]) == CLI_NONE) continue;
-        up.mag = n + (t->tip_parent[i] != CLI_NONE ? new_no[t->tip_parent[i]] : m);
-        put_int(parent, t->parent_type, v, up);
+        if (t->tip_parent[i] != CLI_NONE) parent[v] = (uint32_t)n + new_no[t->tip_parent[i]];
         length[v] = t->tip_length[i];
         if (t->tip_has_length[i]) SET_BIT(has_length, v);
     }
     for (i = 0; i < t->n_inner; i++) {
         if ((v = new_no[i]) == CLI_NONE) continue;
-        up.mag = n + (t->inner_parent[i] != CLI_NONE ? new_no[t->inner_parent[i]] : m);
-        put_int(parent, t->parent_type, n + v, up);
+        if (t->inner_parent[i] != CLI_NONE) parent[n + v] = (uint32_t)n + new_no[t->inner_parent[i]];
         length[n + v] = t->inner_length[i];
         if (t->inner_has_length[i]) SET_BIT(has_length, n + v);
         support[v] = t->inner_support[i];
@@ -784,15 +769,15 @@ static void write_tree(builder *b, tree *r)
     s.rooted = r->rooted;
     s.n_nodes = total;
     memset(&a, 0, sizeof a);
-    a.type = t->parent_type;
+    a.type = MOXI_UINT32;
     a.child_array = MOXI_NONE;
     a.length = total;
     a.data = parent;
     W(b, moxi_add_array(b->w, &a, &s.parent_array));
-    s.length_array = add_floats(b, t->length_type, length, has_length, total);
+    s.length_array = add_floats(b, t->has_lengths, length, has_length, total);
     s.label_array = MOXI_NONE;
     if (t->has_labels) W(b, moxi_add_strings(b->w, label, NULL, m, &s.label_array));
-    s.support_array = add_floats(b, t->support_type, support, has_support, m);
+    s.support_array = add_floats(b, t->has_supports, support, has_support, m);
     W(b, moxi_add_tree(b->w, &s, NULL));
     free(new_no);
     free(parent);
@@ -907,4 +892,11 @@ void build_file(builder *b, strbuf *out)
     if (moxi_open_memory(out->p, out->n, &oo, &check) != MOXI_OK) die("the file that was built cannot be read back");
     if (moxi_validate(check) != MOXI_OK) die("cannot build the file: %s", moxi_errmsg(check));
     moxi_close(check);
+
+    for (i = 0; i < b->n_mats && !b->from_folder; i++) {
+        const matrix *m = &b->mats[i];
+        if (m->type == 0 && !m->integers && m->any_real && !m->any_fraction)
+            warn("%s: the matrix '%s' has only whole numbers, but some have a decimal point, so it is stored as float64; --store %s=integer "
+                 "stores integers", m->path, show(m->name), show(m->name));
+    }
 }

@@ -57,7 +57,7 @@ typedef struct side {
     size_t axis, n, cap;
     uint32_t *entry;  /* the axis entry of each */
     uint32_t *final;  /* the number that each has in the file */
-    uint8_t map_type; /* write a map of this type even where none is needed */
+    int map; /* write a map even where none is needed */
     fieldset fields;
 } side;
 
@@ -68,10 +68,12 @@ typedef struct matrix {
     int two_axes;  /* both axes were named */
     /* how to store it; 0 and -1 leave the choice to the program */
     uint8_t type, layout;
+    int integers; /* without a type: the narrowest integer type */
     int symmetric;
     int store_true;       /* list the values of a sparse bool matrix although all are true */
     uint64_t *chunk_rows; /* rows of each chunk */
     size_t n_chunk_rows;
+    int any_real, any_fraction; /* a cell has a point or an exponent; one is not whole */
     /* the cells that are not zero */
     uint32_t *row, *col;
     uint64_t *bits;

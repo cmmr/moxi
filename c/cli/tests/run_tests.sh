@@ -74,7 +74,8 @@ TAB=$(printf '\t')
 
 # ---- tables ----------------------------------------------------------------
 
-create biom biom.tsv
+# `biom convert` writes every number with a decimal point.
+create biom biom.tsv --store integer
 same "biom: the matrix" "feature${TAB}s1${TAB}s2${TAB}s3
 OTU_1${TAB}0${TAB}5${TAB}2
 OTU_2${TAB}1${TAB}0${TAB}0
@@ -90,6 +91,10 @@ OTU_2${TAB}Bacteria${TAB}Bacteroidota${TAB}${TAB}${TAB}${TAB}${TAB}
 OTU_3${TAB}${TAB}${TAB}${TAB}${TAB}${TAB}${TAB}
 OTU_4${TAB}Archaea${TAB}${TAB}${TAB}${TAB}${TAB}${TAB}" "$MOXI" export "$T/biom.moxi" --features feature
 has "biom: uint16" "3 x 4 (sample x feature), uint16" "$T/biom.info"
+create biomreal biom.tsv
+has "a decimal point makes it floating point" "3 x 4 (sample x feature), float64" "$T/biomreal.info"
+"$MOXI" create -o "$T/x.moxi" biom.tsv 2> "$T/hint"
+has "a hint at integers" "--store matrix=integer" "$T/hint"
 
 # BIOM text and back: the second file has the same bytes, so the same content.
 "$MOXI" export "$T/biom.moxi" --biom -o "$T/again.tsv"
@@ -102,10 +107,10 @@ sed 's/$/\r/' biom.tsv > "$T/crlf.tsv"
 tr '\n' '\r' < biom.tsv > "$T/cr.tsv"
 { printf '\357\273\277'; printf '%s' "$(cat biom.tsv)"; } > "$T/bom.tsv"
 for v in crlf cr bom; do
-    create "$v" "$T/$v.tsv"
+    create "$v" "$T/$v.tsv" --store integer
     if cmp -s "$T/biom.moxi" "$T/$v.moxi"; then good; else bad "$v: not the same file"; fi
 done
-"$MOXI" create -o - --file-written 2026-01-02T03:04:05Z - < biom.tsv > "$T/pipe.moxi"
+"$MOXI" create -o - --file-written 2026-01-02T03:04:05Z --store integer - < biom.tsv > "$T/pipe.moxi"
 if cmp -s "$T/biom.moxi" "$T/pipe.moxi"; then good; else bad "pipe: not the same file"; fi
 
 create union --matrix 16s=biom.tsv --matrix its=its.tsv --default its
@@ -198,10 +203,15 @@ has "map: no matrix, 007 is text" "Plate                  string" "$T/map.info"
 create map2 --samples "$T/map.csv"
 if cmp -s "$T/map.moxi" "$T/map2.moxi"; then good; else bad "map: the round trip changed the file"; fi
 create types --samples types.tsv
-for x in "int                    int8" "big                    uint64" "whole                  uint8" "float                  float64" \
+for x in "int                    int8" "big                    uint64" "whole                  float64" "float                  float64" \
     "neg_zero               float64" "bool                   bool" "date                   date" "bad_date               string" \
-    "text                   string" "none                   string, 2 missing" "s1                     uint32"; do
+    "text                   string" "none                   string, 2 missing" "s1                     float64"; do
     has "types" "$x" "$T/types.info"
+done
+# asking for a number gives the same types, and asking for integers other ones
+create types2 --samples types.tsv --type int=number --type whole=number --type s1=integer
+for x in "int                    int8" "whole                  float64" "s1                     uint32"; do
+    has "types asked for" "$x" "$T/types2.info"
 done
 if grep -F "quoted                 string" "$T/types.info" | grep -q missing; then bad "types: quoted NA"; else good; fi
 create ident --samples ident.tsv
@@ -531,6 +541,8 @@ refuses 2 "never closed" create $N -s typed.csv --type 'site=list(string'
 refuses 2 "no table has the column 'nope'" create $N -s typed.csv --type nope=string
 refuses 2 "COLUMN=TYPE is needed" create $N -s typed.csv --type site
 refuses 1 "'TRUE' is not a number (column 'T1'); for a matrix of true and false use --store m=bool" create $N -m m:gene,term=member.tsv
+refuses 2 "a list cannot hold lists" create $N -s typed.csv --type 'tags=list(list(string))'
+refuses 1 "1.5 (row 's3', column 'its1') is not an integer" create $N its.tsv --store integer
 refuses 1 "lopsided.csv: the matrix is not symmetric" create $N -m d:sample,sample=lopsided.csv --store symmetric
 refuses 1 "needs the same identifiers" create $N biom.tsv --store symmetric
 refuses 1 "does not fit the type uint8" create $N biom.tsv --store uint8
