@@ -7,6 +7,10 @@
  * aborts. Text is UTF-8 and is passed as pointer plus length; it is never
  * null-terminated in a file.
  *
+ * Works on little-endian and big-endian hosts. Numbers are native-endian on
+ * this side of the interface and little-endian in the file, which is the same
+ * whichever host writes it.
+ *
  * Build: compile moxi.c together with vendor/zstd/zstd.c. Define
  * MOXI_NO_ZSTD to build without compression (files that use zstd blocks then
  * fail with MOXI_E_UNSUPPORTED). Define MOXI_NO_STDIO to leave out the

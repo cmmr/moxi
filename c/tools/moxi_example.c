@@ -250,6 +250,7 @@ int main(int argc, char **argv)
         OK(str_attr(MOXI_OWNER_TREE, tree, "method", "fasttree"));
     }
 
+    OK(moxi_set_file_written(w, 1767323045000000LL)); /* fixed, so that every run writes the same bytes */
     OK(str_attr(MOXI_OWNER_FILE, 0, "title", "moxi example"));
     OK(str_attr(MOXI_OWNER_FILE, 0, "identifier", "EXAMPLE-0001"));
     OK(str_attr(MOXI_OWNER_FILE, 0, "default", "counts"));

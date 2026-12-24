@@ -159,7 +159,64 @@ static void mx_sort(void *base, size_t n, size_t size, int (*cmp)(const void *, 
     if (n > 1) qsort(base, n, size, cmp);
 }
 
-/* ---- byte order ---------------------------------------------------------- */
+/* ---- byte order ----------------------------------------------------------
+ *
+ * Every number in a file is little-endian (spec 2). The functions below read
+ * and write the fields of the header, trailer and directory one byte at a
+ * time, which is right on any host. Array data is handed to and taken from
+ * the caller as native integers and floats. On a big-endian host each element
+ * is byte-swapped in between, in two places only: moxi_read_array, once the
+ * block is decoded, and moxi_add_array, before it is encoded. The filters and
+ * everything else that works on blocks see the bytes of the file.
+ *
+ * MX_HOST_BE says whether the host is big-endian. It is a constant where the
+ * compiler tells, so that a little-endian host has no code for the swap.
+ */
+#if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && defined(__ORDER_BIG_ENDIAN__)
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+#define MX_HOST_BE 0
+#elif __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#define MX_HOST_BE 1
+#else
+#error "moxi needs a little-endian or big-endian host"
+#endif
+#elif defined(_WIN32) || defined(__LITTLE_ENDIAN__) || defined(__x86_64__) || defined(__i386__) || defined(__ARMEL__) || \
+    defined(__AARCH64EL__) || defined(__MIPSEL__) || (defined(_LITTLE_ENDIAN) && !defined(_BIG_ENDIAN))
+#define MX_HOST_BE 0
+#elif defined(__BIG_ENDIAN__) || defined(__s390__) || defined(__sparc) || defined(__hppa__) || defined(_AIX) || \
+    defined(__ARMEB__) || defined(__AARCH64EB__) || defined(__MIPSEB__) || (defined(_BIG_ENDIAN) && !defined(_LITTLE_ENDIAN))
+#define MX_HOST_BE 1
+#else
+static int mx_host_be(void)
+{
+    const uint16_t one = 1;
+    uint8_t first;
+    memcpy(&first, &one, 1);
+    return first == 0;
+}
+#define MX_HOST_BE mx_host_be()
+#endif
+
+/* tests/test_byte_order.c defines MOXI_TEST_FLIP_ORDER, to run the swap on
+ * any host. Array data in files is then big-endian, which is not valid. */
+#ifdef MOXI_TEST_FLIP_ORDER
+#define MX_SWAP (!MX_HOST_BE)
+#else
+#define MX_SWAP MX_HOST_BE
+#endif
+
+/* Reverses the bytes of each of the n elements of s bytes. */
+static void mx_swap(uint8_t *p, uint64_t n, unsigned s)
+{
+    unsigned a, b;
+    if (s < 2) return;
+    for (; n > 0; n--, p += s)
+        for (a = 0, b = s - 1; a < b; a++, b--) {
+            uint8_t t = p[a];
+            p[a] = p[b];
+            p[b] = t;
+        }
+}
 
 static uint16_t mx_rd16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
 
@@ -198,16 +255,6 @@ static void mx_wr64(uint8_t *p, uint64_t v)
     mx_wr32(p + 4, (uint32_t)(v >> 32));
 }
 #endif
-
-/* Array data is used in place as native integers and floats, so this
- * implementation needs a little-endian host. */
-static int mx_host_is_le(void)
-{
-    const uint16_t one = 1;
-    uint8_t first;
-    memcpy(&first, &one, 1);
-    return first == 1;
-}
 
 /* ---- CRC-32 (zlib, PNG), spec 5.1 ---------------------------------------- */
 
@@ -1594,8 +1641,6 @@ static int mx_open_impl(moxi_file *f)
     mx_err *e = &f->err;
     int rc;
 
-    if (!mx_host_is_le())
-        return mx_fail(e, MOXI_E_UNSUPPORTED, "this implementation needs a little-endian host");
     if (f->src.size < MX_HEADER_SIZE + MX_TRAILER_SIZE)
         return mx_fail(e, MOXI_E_FORMAT, "too short to be a moxi file");
     if (f->src.read_at(f->src.ctx, 0, head, sizeof head) != 0)
@@ -1897,6 +1942,8 @@ int moxi_read_array(moxi_file *f, uint32_t number, moxi_array *out)
     rc = MOXI_OK;
     if (a->validity_block != MOXI_NONE) rc = mx_decode_block(f, &f->m.blocks[a->validity_block], &validity);
     if (rc == MOXI_OK) rc = mx_decode_block(f, &f->m.blocks[a->data_block], &data);
+    if (MX_SWAP && rc == MOXI_OK && mx_elem_size(a->type) > 1)
+        mx_swap(data, f->m.blocks[a->data_block].decoded_size / mx_elem_size(a->type), mx_elem_size(a->type));
     if (rc == MOXI_OK && a->extra_block != MOXI_NONE) {
         extra_size = f->m.blocks[a->extra_block].decoded_size;
         rc = mx_decode_block(f, &f->m.blocks[a->extra_block], &extra);
@@ -2757,7 +2804,6 @@ int moxi_writer_open(const moxi_sink *sink, const moxi_writer_options *options, 
     if (out == NULL) return MOXI_E_ARG;
     *out = NULL;
     if (sink == NULL || sink->write == NULL) return MOXI_E_ARG;
-    if (!mx_host_is_le()) return MOXI_E_UNSUPPORTED;
     memset(&al, 0, sizeof al);
     if (options != NULL) {
         al = options->allocator;
@@ -2955,10 +3001,24 @@ int moxi_add_array(moxi_writer *w, const moxi_array_spec *s, uint32_t *array_no)
         return mx_w_fail(w, MOXI_E_ARG, "invalid array: %.200s", ce.msg);
     }
 
+    item = s->type == MOXI_BOOL ? 1 : mx_elem_size(s->type);
+    if (MX_SWAP && item > 1 && data_size > 0) {
+        /* From here on, data has the byte order of the file. */
+        if (dcopy == NULL) {
+            dcopy = (uint8_t *)mx_alloc(&w->al, data_size);
+            if (dcopy == NULL) {
+                mx_free(&w->al, vcopy);
+                return mx_w_nomem(w);
+            }
+            memcpy(dcopy, data, (size_t)data_size);
+            data = dcopy;
+        }
+        mx_swap(dcopy, data_size / item, item);
+    }
+
     rc = MX_PUSH(w, arrays, n_arrays, c_arrays);
     if (rc == MOXI_OK && validity != NULL)
         rc = mx_w_block(w, validity, mx_bitmap_bytes(s->length), 1, 0, &a.validity_block);
-    item = s->type == MOXI_BOOL ? 1 : mx_elem_size(s->type);
     try_delta = mx_is_index(s->type) || s->type == MOXI_STRING || s->type == MOXI_LIST;
     if (rc == MOXI_OK) rc = mx_w_block(w, data, data_size, item, try_delta, &a.data_block);
     if (rc == MOXI_OK && s->type == MOXI_STRING) rc = mx_w_block(w, extra, extra_size, 1, 0, &a.extra_block);

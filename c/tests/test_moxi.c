@@ -854,6 +854,214 @@ static void test_writer_refusals(void)
     free(m.p);
 }
 
+/* ---- byte order ---------------------------------------------------------- */
+
+/* Built with MOXI_TEST_FLIP_ORDER, against a moxi.c built the same way, all
+ * the tests here run with the bytes of array data reversed: on a
+ * little-endian host as the library does on a big-endian one. */
+#ifdef MOXI_TEST_FLIP_ORDER
+enum { FLIPPED = 1 };
+#else
+enum { FLIPPED = 0 };
+#endif
+
+/* The bytes of array data in a file, against a literal copy of them. */
+static void test_byte_order(void)
+{
+    static const int8_t i8[3] = {1, -2, 127};
+    static const uint8_t u8[3] = {1, 254, 127};
+    static const int16_t i16[2] = {1, -2};
+    static const uint16_t u16[2] = {0x0102, 0xFFFE};
+    static const int32_t i32[2] = {0x01020304, -3653};
+    static const uint32_t u32[2] = {0x01020304u, 0xFFFFFFFEu};
+    static const int64_t i64[1] = {-2};
+    static const uint64_t u64[2] = {(uint64_t)0x01020304u << 32 | 0x05060708u, 3};
+    static const float f32[2] = {1.5f, -0.0f};
+    static const double f64[2] = {-0.1, 1.0};
+    static const uint8_t bits[2] = {0x35, 0x02};
+    static const uint64_t text_at[3] = {0, 1, 3}, list_at[3] = {0, 1, 2};
+    static const struct {
+        uint8_t type, width;
+        uint64_t length, size;
+        const void *data;
+        const char *bytes; /* as the specification has them */
+    } T[12] = {
+        {MOXI_INT8, 1, 3, 3, i8, "\x01\xFE\x7F"},
+        {MOXI_UINT8, 1, 3, 3, u8, "\x01\xFE\x7F"},
+        {MOXI_INT16, 2, 2, 4, i16, "\x01\x00\xFE\xFF"},
+        {MOXI_UINT16, 2, 2, 4, u16, "\x02\x01\xFE\xFF"},
+        {MOXI_INT32, 4, 2, 8, i32, "\x04\x03\x02\x01\xBB\xF1\xFF\xFF"},
+        {MOXI_UINT32, 4, 2, 8, u32, "\x04\x03\x02\x01\xFE\xFF\xFF\xFF"},
+        {MOXI_INT64, 8, 1, 8, i64, "\xFE\xFF\xFF\xFF\xFF\xFF\xFF\xFF"},
+        {MOXI_UINT64, 8, 2, 16, u64, "\x08\x07\x06\x05\x04\x03\x02\x01\x03\x00\x00\x00\x00\x00\x00\x00"},
+        {MOXI_FLOAT32, 4, 2, 8, f32, "\x00\x00\xC0\x3F\x00\x00\x00\x80"},
+        {MOXI_FLOAT64, 8, 2, 16, f64, "\x9A\x99\x99\x99\x99\x99\xB9\xBF\x00\x00\x00\x00\x00\x00\xF0\x3F"},
+        {MOXI_BOOL, 1, 10, 2, bits, "\x35\x02"},
+        {MOXI_STRING, 8, 2, 24, text_at,
+         "\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x03\x00\x00\x00\x00\x00\x00\x00"}};
+    membuf m;
+    moxi_writer *w = open_writer(&m, MOXI_CODEC_NONE, 0);
+    moxi_file *f = NULL;
+    moxi_array_spec as;
+    moxi_array a;
+    moxi_array_info info;
+    moxi_block_info b;
+    const char *const one[1] = {"only"};
+    const uint8_t second[1] = {0x02};
+    uint32_t ids, no[12], list, holes, t;
+    uint64_t k;
+
+    CHECK_OK(moxi_add_strings(w, one, NULL, 1, &ids));
+    CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
+    for (t = 0; t < 12; t++) {
+        uint8_t before[24];
+        memset(&as, 0, sizeof as);
+        as.type = T[t].type;
+        as.child_array = MOXI_NONE;
+        as.length = T[t].length;
+        as.data = T[t].data;
+        as.extra = (const uint8_t *)"abc";
+        memcpy(before, T[t].data, (size_t)T[t].size);
+        CHECK_OK(moxi_add_array(w, &as, &no[t]));
+        CHECK(memcmp(before, T[t].data, (size_t)T[t].size) == 0); /* the caller's data are left alone */
+    }
+    memset(&as, 0, sizeof as);
+    as.type = MOXI_LIST;
+    as.child_array = no[3];
+    as.length = 2;
+    as.data = list_at;
+    CHECK_OK(moxi_add_array(w, &as, &list));
+    as.type = MOXI_INT32; /* its first element missing */
+    as.child_array = MOXI_NONE;
+    as.data = i32;
+    as.validity = second;
+    CHECK_OK(moxi_add_array(w, &as, &holes));
+    CHECK_OK(moxi_writer_finish(w));
+    moxi_writer_close(w);
+
+    CHECK_OK(moxi_open_memory(m.p, m.n, NULL, &f));
+    if (f != NULL) {
+        CHECK_OK(moxi_validate(f));
+        for (t = 0; t < 12; t++) {
+            int same = 1;
+            CHECK_OK(moxi_get_array(f, no[t], &info));
+            CHECK_OK(moxi_get_block(f, info.data_block, &b));
+            CHECK(b.stored_size == T[t].size && b.codec == MOXI_CODEC_NONE && b.offset + b.stored_size <= m.n);
+            for (k = 0; k < T[t].size; k++) {
+                uint64_t from = FLIPPED ? k ^ (uint64_t)(T[t].width - 1u) : k;
+                if (m.p[b.offset + k] != (uint8_t)T[t].bytes[from]) same = 0;
+            }
+            if (!same) printf("  type %u\n", T[t].type);
+            CHECK(same);
+            CHECK_OK(moxi_read_array(f, no[t], &a));
+            CHECK(a.data_size == T[t].size && memcmp(a.data, T[t].data, (size_t)T[t].size) == 0);
+            moxi_free_array(f, &a);
+        }
+        CHECK_OK(moxi_get_array(f, list, &info));
+        CHECK_OK(moxi_get_block(f, info.data_block, &b));
+        CHECK(m.p[b.offset + (FLIPPED ? 15 : 8)] == 1 && m.p[b.offset + (FLIPPED ? 23 : 16)] == 2);
+        CHECK_OK(moxi_get_array(f, holes, &info));
+        CHECK_OK(moxi_get_block(f, info.validity_block, &b));
+        CHECK(b.stored_size == 1 && m.p[b.offset] == 0x02);
+        CHECK_OK(moxi_get_block(f, info.data_block, &b));
+        CHECK(memcmp(m.p + b.offset, FLIPPED ? "\0\0\0\0\xFF\xFF\xF1\xBB" : "\0\0\0\0\xBB\xF1\xFF\xFF", 8) == 0);
+        moxi_close(f);
+    }
+    free(m.p);
+}
+
+/* A file of some size, whose bytes must not depend on the machine that wrote
+ * it: same input, same hash, on every host. After a change of the vendored
+ * zstd the first hash may be another one; the second needs no zstd. */
+static void test_same_bytes(void)
+{
+    enum { R = 150, C = 400 };
+    static const char *const want[2] = {"dfc8472843cf2168b6fb0832c332f1cd79540c1d66cac3b29c58b546613b0201", "2a27bfb59cfacc5f53b7850231c5fae3bb5f68675f95dad6d4c1d2f5fad237d2"};
+    static double counts[R * C], abund[R * C], back[R * C];
+    static char names[C][8];
+    const char *ptrs[C];
+    uint32_t x = 1, ids, map_no, map[R], parent[C + 1];
+    int k, i, same;
+    for (i = 0; i < R * C; i++) {
+        x = x * 1664525u + 1013904223u;
+        counts[i] = x >> 28 < 13 ? 0 : (double)(1u << (x >> 20 & 15)) + (x >> 8 & 7);
+        abund[i] = (double)(x >> 12) / 1048576.0;
+    }
+    for (i = 0; i < C; i++) {
+        sprintf(names[i], "n%d", i * 7 % C);
+        ptrs[i] = names[i];
+        parent[i] = C;
+    }
+    parent[C] = C + 1;
+    for (i = 0; i < R; i++) map[i] = (uint32_t)(i * 2);
+    for (k = 0; k < 2; k++) {
+        membuf m;
+        moxi_writer *w = open_writer(&m, k == 0 ? MOXI_CODEC_ZSTD : MOXI_CODEC_NONE, 5000);
+        moxi_file *f = NULL;
+        moxi_matrix_spec ms;
+        moxi_matrix mx;
+        moxi_array_spec as;
+        moxi_tree_spec ts;
+        uint8_t sha[32];
+        char text[65];
+        CHECK_OK(moxi_add_strings(w, ptrs, NULL, C, &ids));
+        CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
+        CHECK_OK(moxi_add_axis(w, "asv", 3, MOXI_ROLE_FEATURE, ids, NULL));
+        memset(&as, 0, sizeof as);
+        as.type = MOXI_UINT32;
+        as.child_array = MOXI_NONE;
+        as.length = R;
+        as.data = map;
+        CHECK_OK(moxi_add_array(w, &as, &map_no));
+        memset(&ms, 0, sizeof ms);
+        ms.name = "counts";
+        ms.name_len = 6;
+        ms.col_axis = 1;
+        ms.row_map = map_no;
+        ms.col_map = MOXI_NONE;
+        ms.n_rows = R;
+        ms.n_cols = C;
+        CHECK_OK(moxi_write_matrix_dense(w, &ms, counts, NULL, 0, NULL));
+        ms.name = "abund";
+        ms.name_len = 5;
+        CHECK_OK(moxi_write_matrix_dense(w, &ms, abund, NULL, 0, NULL));
+        memset(&ts, 0, sizeof ts);
+        as.length = C + 1;
+        as.data = parent;
+        CHECK_OK(moxi_add_array(w, &as, &ts.parent_array));
+        ts.name = "star";
+        ts.name_len = 4;
+        ts.axis = 1;
+        ts.n_nodes = C + 1;
+        ts.length_array = ts.label_array = ts.support_array = MOXI_NONE;
+        CHECK_OK(moxi_add_tree(w, &ts, NULL));
+        CHECK_OK(moxi_set_file_written(w, 1700000000000000LL));
+        CHECK_OK(moxi_set_file_writer(w, "test_moxi 1.0"));
+        CHECK_OK(moxi_writer_finish(w));
+        CHECK_OK(moxi_writer_sha256(w, sha));
+        moxi_writer_close(w);
+        moxi_sha256_text(sha, text);
+        printf("  %u bytes, sha256 %s\n", (unsigned)m.n, text);
+        CHECK(FLIPPED || strcmp(text, want[k]) == 0);
+        CHECK_OK(moxi_open_memory(m.p, m.n, NULL, &f));
+        if (f != NULL) {
+            CHECK_OK(moxi_validate(f));
+            CHECK_OK(moxi_get_matrix(f, 0, &mx));
+            CHECK(mx.layout == MOXI_LAYOUT_SPARSE && mx.elem_type == MOXI_UINT16 && mx.n_chunks > 1);
+            CHECK_OK(moxi_read_matrix_dense_f64(f, 0, back, -1.0));
+            for (same = 1, i = 0; i < R * C; i++) same = same && back[i] == counts[i];
+            CHECK(same);
+            CHECK_OK(moxi_get_matrix(f, 1, &mx));
+            CHECK(mx.layout == MOXI_LAYOUT_DENSE && mx.elem_type == MOXI_FLOAT64);
+            CHECK_OK(moxi_read_matrix_dense_f64(f, 1, back, -1.0));
+            for (same = 1, i = 0; i < R * C; i++) same = same && back[i] == abund[i];
+            CHECK(same);
+            moxi_close(f);
+        }
+        free(m.p);
+    }
+}
+
 /* ---- damage -------------------------------------------------------------- */
 
 /* Opens a possibly damaged file and touches everything in it. Returns the
@@ -1007,6 +1215,9 @@ int main(void)
     printf("matrices\n");
     test_matrices();
     test_symmetric_sparse();
+    printf("byte order%s\n", FLIPPED ? ", flipped" : "");
+    test_byte_order();
+    test_same_bytes();
     printf("identity\n");
     test_identity();
     printf("writer refusals\n");
