@@ -281,8 +281,8 @@ list's `data` is the differences of its offsets.
 
 Two files whose dumps differ only in `sha256` have the same logical content.
 Their hashes differ when their bytes do, for example with other compression. The
-dump does not show array and block numbers, sharing, compression, unused records, reserved bytes or
-unknown tables.
+dump does not show array and block numbers, sharing, compression, reserved bytes, unknown
+tables, or arrays and blocks that nothing refers to.
 
 ## Fixtures
 

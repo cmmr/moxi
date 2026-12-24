@@ -888,6 +888,8 @@ static int mx_check_matrices(const mx_model *m, mx_key *keys, mx_err *e)
         if (stored != x->n_stored)
             return mx_fail(e, MOXI_E_FORMAT, "matrix %u: n_stored does not match the chunks (10.1)", i);
     }
+    if (next_chunk != m->n_chunks)
+        return mx_fail(e, MOXI_E_FORMAT, "CHUNK has %u records but the matrices have %u chunks (10.1)", m->n_chunks, next_chunk);
     if (!mx_keys_unique(keys, m->n_matrices))
         return mx_fail(e, MOXI_E_FORMAT, "two matrices have the same name (10.1)");
     return MOXI_OK;
@@ -1029,11 +1031,8 @@ static int mx_check_hierarchies(const mx_model *m, mx_key *keys, mx_key *level_k
         keys[i].ptr = h->name.ptr;
         keys[i].len = h->name.len;
     }
-    for (k = next_level; k < m->n_levels; k++) { /* unused records: distinct keys, so they never clash */
-        level_keys[k].group = (uint64_t)m->n_hiers + k;
-        level_keys[k].ptr = "";
-        level_keys[k].len = 0;
-    }
+    if (next_level != m->n_levels)
+        return mx_fail(e, MOXI_E_FORMAT, "LEVEL has %u records but the hierarchies have %u levels (12)", m->n_levels, next_level);
     if (!mx_keys_unique(level_keys, m->n_levels))
         return mx_fail(e, MOXI_E_FORMAT, "a field appears twice in one hierarchy (12)");
     if (!mx_keys_unique(keys, m->n_hiers))
@@ -1156,7 +1155,11 @@ static int mx_key_registered(uint8_t owner_type, const char *key, uint32_t len)
 }
 #endif
 
-/* Every rule that can be checked from the directory alone. */
+/* Every rule that can be checked from the directory alone. Every record of
+ * every table is checked, whether or not another record refers to it, so that
+ * a record number taken from any record can be used as an index afterwards.
+ * CHUNK and LEVEL records are checked through the matrix or hierarchy that
+ * owns them, and there are none without an owner. */
 static int mx_check_model(const mx_model *m, const moxi_allocator *al, mx_err *e)
 {
     uint64_t nkeys = m->n_axes;
@@ -3652,11 +3655,12 @@ int moxi_write_matrix_csr(moxi_writer *w, const moxi_matrix_spec *spec, const ui
     if (offsets[0] != 0) return mx_w_fail(w, MOXI_E_ARG, "the first offset must be zero");
     for (r = 0; r < spec->n_rows; r++) {
         if (offsets[r + 1] < offsets[r]) return mx_w_fail(w, MOXI_E_ARG, "offsets decrease at row %llu", MX_U(r));
+        if (offsets[r + 1] > offsets[r] && (indices == NULL || values == NULL))
+            return mx_w_fail(w, MOXI_E_ARG, "indices or values is NULL");
         for (j = offsets[r]; j < offsets[r + 1]; j++)
             if (indices[j] >= spec->n_cols || (j > offsets[r] && indices[j] <= indices[j - 1]))
                 return mx_w_fail(w, MOXI_E_ARG, "column numbers are out of range or out of order in row %llu", MX_U(r));
     }
-    if (offsets[spec->n_rows] > 0 && (indices == NULL || values == NULL)) return mx_w_fail(w, MOXI_E_ARG, "NULL argument");
     memset(&src, 0, sizeof src);
     src.n_rows = spec->n_rows;
     src.n_cols = spec->n_cols;

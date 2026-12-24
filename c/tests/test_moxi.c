@@ -852,6 +852,33 @@ static void test_writer_refusals(void)
     CHECK(moxi_writer_finish(w) == MOXI_E_ARG);
     moxi_writer_close(w);
     free(m.p);
+
+    /* CSR input: a NULL array is refused before it is read, also when the
+     * last offset says that there are no entries */
+    w = open_writer(&m, -1, 0);
+    CHECK_OK(moxi_add_strings(w, two, NULL, 2, &ids));
+    CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
+    {
+        const uint64_t offs[3] = {0, 1, 2}, none[3] = {0, 0, 0}, falling[3] = {0, 1, 0};
+        const uint32_t idx[2] = {0, 1};
+        const double val[2] = {3, 4};
+        moxi_matrix_spec ms;
+        memset(&ms, 0, sizeof ms);
+        ms.name = "m";
+        ms.name_len = 1;
+        ms.row_map = ms.col_map = MOXI_NONE;
+        ms.n_rows = ms.n_cols = 2;
+        CHECK(moxi_write_matrix_csr(w, &ms, offs, NULL, val, NULL, 0, NULL) == MOXI_E_ARG);
+        CHECK(moxi_write_matrix_csr(w, &ms, offs, idx, NULL, NULL, 0, NULL) == MOXI_E_ARG);
+        CHECK(moxi_write_matrix_csr(w, &ms, falling, NULL, NULL, NULL, 0, NULL) == MOXI_E_ARG);
+        CHECK(moxi_write_matrix_csr(w, &ms, NULL, idx, val, NULL, 0, NULL) == MOXI_E_ARG);
+        CHECK_OK(moxi_write_matrix_csr(w, &ms, none, NULL, NULL, NULL, 0, NULL));
+        ms.name = "n";
+        CHECK_OK(moxi_write_matrix_csr(w, &ms, offs, idx, val, NULL, 0, NULL));
+    }
+    CHECK_OK(moxi_writer_finish(w));
+    moxi_writer_close(w);
+    free(m.p);
 }
 
 /* ---- byte order ---------------------------------------------------------- */
@@ -1191,6 +1218,69 @@ static void test_directory_damage(void)
     free(good.p);
 }
 
+static void wr64(uint8_t *p, uint64_t v)
+{
+    int k;
+    for (k = 0; k < 8; k++) p[k] = (uint8_t)(v >> (8 * k));
+}
+
+/* A copy of an uncompressed file in which directory table `table` (its
+ * records `size` bytes each) has one more record, `extra`. */
+static void add_record(const membuf *in, unsigned table, unsigned size, const uint8_t *extra, membuf *out)
+{
+    const uint8_t *tail = in->p + in->n - 80;
+    size_t dir_at = (size_t)rd64(tail), dir_n = (size_t)rd64(tail + 8), e, old;
+    uint8_t trailer[80], zero[8] = {0};
+    memset(out, 0, sizeof *out);
+    memcpy(trailer, tail, 80);
+    mem_write(out, in->p, dir_at + dir_n);
+    mem_write(out, zero, (8 - out->n % 8) % 8);
+    e = dir_at + 8 + 24 * (size_t)(table - 1);
+    CHECK(in->p[e] == table && in->p[e + 4] == size);
+    old = (size_t)rd64(in->p + e + 8) * size;
+    wr64(out->p + e + 8, rd64(in->p + e + 8) + 1);
+    wr64(out->p + e + 16, out->n - dir_at);
+    mem_write(out, in->p + dir_at + (size_t)rd64(in->p + e + 16), old);
+    mem_write(out, extra, size);
+    wr64(trailer + 8, out->n - dir_at);
+    wr64(trailer + 16, out->n - dir_at);
+    wr64(trailer + 24, crc32_ref(out->p + dir_at, out->n - dir_at) | (uint64_t)1 << 48);
+    mem_write(out, zero, (8 - out->n % 8) % 8);
+    wr64(trailer + 32, out->n + 80);
+    mem_write(out, trailer, 80);
+}
+
+/* CHUNK and LEVEL records that no matrix or hierarchy owns: nothing would
+ * check them, so a file cannot have them (spec 10.1, 12). */
+static void test_unowned_records(void)
+{
+    membuf good, bad;
+    moxi_file *f = NULL;
+    moxi_open_options oo;
+    char err[200];
+    uint8_t level[8] = {0xF0, 0xFF, 0xFF, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF}, chunk[32] = {0}, axis[24] = {0};
+    memset(&oo, 0, sizeof oo);
+    oo.errbuf = err;
+    oo.errbuf_size = sizeof err;
+    build(&good, MOXI_CODEC_NONE, 0);
+
+    add_record(&good, 10, sizeof level, level, &bad);
+    CHECK(moxi_open_memory(bad.p, bad.n, &oo, &f) == MOXI_E_FORMAT && f == NULL && strstr(err, "LEVEL") != NULL);
+    free(bad.p);
+    memset(level, 0, sizeof level); /* also when what it refers to exists */
+    add_record(&good, 10, sizeof level, level, &bad);
+    CHECK(moxi_open_memory(bad.p, bad.n, &oo, &f) == MOXI_E_FORMAT && f == NULL);
+    free(bad.p);
+    add_record(&good, 7, sizeof chunk, chunk, &bad);
+    CHECK(moxi_open_memory(bad.p, bad.n, &oo, &f) == MOXI_E_FORMAT && f == NULL && strstr(err, "CHUNK") != NULL);
+    free(bad.p);
+    /* add_record itself is right: this one gets as far as the axis's name */
+    add_record(&good, 4, sizeof axis, axis, &bad);
+    CHECK(moxi_open_memory(bad.p, bad.n, &oo, &f) == MOXI_E_FORMAT && strstr(err, "name is empty") != NULL);
+    free(bad.p);
+    free(good.p);
+}
+
 int main(void)
 {
     membuf m;
@@ -1224,6 +1314,7 @@ int main(void)
     test_writer_refusals();
     printf("directory damage\n");
     test_directory_damage();
+    test_unowned_records();
 
     printf("%d checks, %d failed\n", n_checks, n_failed);
     return n_failed == 0 ? 0 : 1;

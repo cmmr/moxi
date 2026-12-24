@@ -911,6 +911,9 @@ class _Reader:
             _need(n_stored == total, "10.1", "%s: n_stored is %d but the "
                   "chunks hold %d entries", what, n_stored, total)
             out.append(m)
+        _need(next_chunk == len(self.tables[T_CHUNK]), "10.1", "the CHUNK "
+              "table has %d records, but the matrices have %d chunks",
+              len(self.tables[T_CHUNK]), next_chunk)
         return out
 
     def read_chunk(self, m, number, row):
@@ -1064,6 +1067,9 @@ class _Reader:
                 levels.append({"field": field,
                                "confidence": None if b is None else conf})
             out.append({"name": name, "axis": axis, "levels": levels})
+        _need(next_level == len(self.tables[T_LEVEL]), "12", "the LEVEL table "
+              "has %d records, but the hierarchies have %d levels",
+              len(self.tables[T_LEVEL]), next_level)
         return out
 
     def read_attributes(self, matrices):

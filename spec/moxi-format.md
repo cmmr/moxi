@@ -507,8 +507,8 @@ Preferred levels are listed in section 15.5.
 - The chunks of the matrices follow each other in the CHUNK table in the
   order of the matrices, with nothing between them: `first_chunk` equals the
   sum of `n_chunks` over all earlier matrices, also for a matrix that has no
-  chunks. Records after the last matrix's chunks are unused; a writer does
-  not write any and a reader ignores them.
+  chunks. The CHUNK table has no other records: its count equals the sum of
+  `n_chunks` over all matrices.
 - An axis entry that a map leaves out has no data in this matrix. That is
   different from a row of zeros.
 - `n_stored` is the number of stored entries. For dense it is
@@ -753,7 +753,8 @@ LEVEL record, 8 bytes:
   the broadest level to the narrowest. `n_levels` MUST be at least 1. The
   levels of the hierarchies follow each other in the LEVEL table in the order
   of the hierarchies: `first_level` equals the sum of `n_levels` over all
-  earlier hierarchies. Records after the last hierarchy's levels are unused.
+  earlier hierarchies. The LEVEL table has no other records: its count equals
+  the sum of `n_levels` over all hierarchies.
 - Each `field` MUST be owned by the hierarchy's axis (owner code 1) and MUST
   be a string array or an enum array. A field MAY appear in more than one
   hierarchy but only once in each.

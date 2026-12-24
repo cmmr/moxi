@@ -1663,6 +1663,10 @@ class TestInvalidModels(Base):
                 p = Patch(m)
                 p.set(MATRIX, i, 48, "I", v)
                 self.bad(p.done(), "10.1", "first_chunk")
+        # chunks that no matrix owns: the last two matrices are cut off
+        p = Patch(m)
+        p.entry(MATRIX, 8, "Q", 2)
+        self.bad(p.done(), "10.1", "the CHUNK table has 4 records")
         m = base(1, fields=[field("a", array("string", ["x"]))])
         lv = [{"field": 0, "confidence": None}]
         m["hierarchies"] = [{"name": n, "axis": 0, "levels": lv} for n in "ab"]
@@ -1670,6 +1674,10 @@ class TestInvalidModels(Base):
         p = Patch(m)
         p.set(HIERARCHY, 1, 12, "I", 0)
         self.bad(p.done(), "12", "first_level")
+        p = Patch(m)
+        p.entry(HIERARCHY, 8, "Q", 1)
+        p.set(LEVEL, 1, 0, "I", 0x7FFFFFF0)
+        self.bad(p.done(), "12", "the LEVEL table has 2 records")
 
     def test_depth(self):
         def nested(children, last):
