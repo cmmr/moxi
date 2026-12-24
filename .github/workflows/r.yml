@@ -67,3 +67,23 @@ jobs:
       - name: Show the log on failure
         if: failure()
         run: cat moxi.Rcheck/00check.log moxi.Rcheck/00install.out moxi.Rcheck/tests/*.Rout* || true
+
+  # A big-endian machine, emulated and therefore slow.
+  s390x:
+    name: s390x (big-endian, emulated)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: s390x
+      - name: Build and check on s390x
+        run: |
+          docker run --rm --platform linux/s390x -v "$PWD:/moxi:ro" -w /tmp s390x/debian:trixie bash -euc '
+            apt-get update -q
+            apt-get install -yq --no-install-recommends gcc libc6-dev make r-base-core r-cran-matrix r-cran-tinytest
+            Rscript -e "stopifnot(.Platform[[\"endian\"]] == \"big\")"
+            R CMD build /moxi/r
+            R CMD check --no-manual moxi_*.tar.gz || { cat moxi.Rcheck/00check.log moxi.Rcheck/00install.out moxi.Rcheck/tests/*.Rout*; exit 1; }
+          '

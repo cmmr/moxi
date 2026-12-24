@@ -1,5 +1,6 @@
 # The C reference library and the command-line program: their tests on every
-# platform and compiler, the sanitizers, and the cross-check against the independent Python reference.
+# platform and compiler, and on a big-endian machine, the sanitizers, and the
+# cross-check against the independent Python reference.
 name: C
 
 on:
@@ -63,6 +64,8 @@ jobs:
         run: |
           mkdir build
           cl /nologo /O2 /W3 /Ic /Ic\vendor\zstd /Fobuild\ /Febuild\test_moxi.exe c\tests\test_moxi.c c\moxi.c c\vendor\zstd\zstd.c
+          mkdir build\flip
+          cl /nologo /O2 /W3 /DMOXI_TEST_FLIP_ORDER /Ic /Ic\vendor\zstd /Fobuild\flip\ /Febuild\test_moxi_flip.exe c\tests\test_moxi.c c\moxi.c build\zstd.obj
       # C4090: cl takes a pointer to pointers to const for a change of type
       # where the standard has none.
       - name: Build the command-line program
@@ -72,7 +75,10 @@ jobs:
           c\cli\*.c build\moxi.obj build\zstd.obj /Fobuild\
       - name: Test
         shell: cmd
-        run: build\test_moxi.exe
+        run: |
+          build\test_moxi.exe
+          if errorlevel 1 exit /b 1
+          build\test_moxi_flip.exe
       - name: Test the command-line program
         shell: bash
         run: |
@@ -101,6 +107,37 @@ jobs:
         run: |
           make -C c test-cli CC=clang CFLAGS="$SAN"
           python3 c/cli/tests/fuzz_text.py build/moxi --count 3000
+
+  # A big-endian machine, emulated and therefore slow. The files it writes must
+  # be the same, byte for byte, as those written by the runner itself.
+  s390x:
+    name: s390x (big-endian, emulated)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Write files on the runner
+        run: |
+          make -j4 -C c B=../build-host
+          bash c/tests/write_files.sh files-host build-host
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: s390x
+      - name: Build and test on s390x
+        run: |
+          docker run --rm --platform linux/s390x -v "$PWD:/moxi" -w /moxi s390x/debian:trixie bash -euc '
+            apt-get update -q
+            apt-get install -yq --no-install-recommends gcc libc6-dev make python3 python3-zstandard
+            python3 -c "import sys; assert sys.byteorder == \"big\""
+            make -j4 -C c CC=gcc CFLAGS="-O2 -Werror"
+            make -C c test CC=gcc
+            bash c/tests/write_files.sh files-s390x
+            for f in testdata/moxi/*.moxi; do build/moxi validate "$f"; done
+            make -C c test-cli CC=gcc PYTHON=/usr/bin/python3
+            python3 c/cli/tests/check_studies.py build/moxi
+          '
+      - name: Compare the files
+        run: diff -r files-host files-s390x
 
   read-only:
     name: reader alone (MOXI_NO_WRITER, decoder-only zstd)
