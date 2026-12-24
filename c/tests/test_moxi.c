@@ -773,7 +773,7 @@ static size_t width_of(uint8_t type)
 }
 
 /* A number of the given type: often zero, and otherwise the largest, the
- * smallest, a small one, or something odd. */
+ * smallest, a brief one, or something odd. */
 static void any_number(void *p, uint8_t type)
 {
     uint8_t bytes[8];
@@ -1882,7 +1882,7 @@ static void fix_directory(const membuf *m)
     wr64(tail + 24, crc32_ref(m->p + rd64(tail), (size_t)rd64(tail + 8)) | (uint64_t)1 << 48);
 }
 
-/* A small file whose matrix has no columns and claims as many rows as an axis
+/* A brief file whose matrix has no columns and claims as many rows as an axis
  * can have. Nothing but the identifiers is large, and reading the matrix does
  * not need those, so neither time nor memory may depend on the number. */
 static void test_many_rows(void)
@@ -1969,7 +1969,7 @@ static int open_changed(const membuf *m, uint64_t max_total, char *err)
 }
 
 /* Many records that share one array, or arrays that share one block, would
- * make a small file decode to a very large one (spec 7.1); and a file that
+ * make a brief file decode to a very large one (spec 7.1); and a file that
  * decodes to more than the caller allows is refused (5.3). */
 static void test_used_once(void)
 {
@@ -2169,7 +2169,7 @@ static long file_size(const char *path)
     return n;
 }
 
-/* Starts a small file at a path. With `bad`, its identifiers repeat, which
+/* Starts a brief file at a path. With `bad`, its identifiers repeat, which
  * only moxi_validate finds. */
 static moxi_writer *start_path(const char *path, int validate, int bad)
 {
@@ -2298,7 +2298,7 @@ static int whole_utf8(const char *s)
 static void test_cut_messages(void)
 {
     static const char *const chars[3] = { "\xC3\xA9", "\xE2\x82\xAC", "\xF0\x9F\x98\x80" };
-    char path[400], err[256], small[24];
+    char path[400], err[256], brief[24];
     moxi_open_options oo;
     moxi_file *f;
     size_t pad, c, n, size;
@@ -2319,12 +2319,12 @@ static void test_cut_messages(void)
 
         /* and so is a message too long for the caller's buffer */
         memcpy(path, "\xE2\x82\xAC\xE2\x82\xAC\xE2\x82\xAC\xE2\x82\xAC\xE2\x82\xAC", 15);
-        for (size = 13; size <= sizeof small; size++) {
-            memset(small, 'x', sizeof small);
-            oo.errbuf = small;
+        for (size = 13; size <= sizeof brief; size++) {
+            memset(brief, 'x', sizeof brief);
+            oo.errbuf = brief;
             oo.errbuf_size = size;
             CHECK(moxi_open_path(path, &oo, &f) == MOXI_E_IO);
-            CHECK(strncmp(small, "cannot open ", 12) == 0 && whole_utf8(small) && strlen(small) < size && strlen(small) + 3 >= size);
+            CHECK(strncmp(brief, "cannot open ", 12) == 0 && whole_utf8(brief) && strlen(brief) < size && strlen(brief) + 3 >= size);
         }
 #ifndef MOXI_NO_WRITER
         {
