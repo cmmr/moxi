@@ -1,0 +1,4 @@
+fun:mx_crc32
+fun:mx_sha256*
+fun:mx_rotr
+src:*/zstd.c

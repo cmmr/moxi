@@ -38,7 +38,7 @@ leave something out, and the binary ones need HDF5 to read. moxi aims for:
 | `docs/design.md` | Design decisions, their reasons, and open questions |
 | `c/moxi.h`, `c/moxi.c` | The reference reader and writer, plain C99 |
 | `c/vendor/zstd/` | Zstandard 1.6.0 as one source file (BSD-3-Clause) |
-| `c/tests/` | Unit tests, including damaged-file tests |
+| `c/tests/` | Unit tests, including damaged-file tests, and a fuzzer of the reader (`fuzz/`) |
 | `c/tools/` | `moxi_dump` (file to JSON), `moxi_recode` (read and rewrite), `moxi_example` |
 | `c/cli/` | `moxi`, the command-line program: `create` (from delimited tables, classic tabular BIOM, metadata, taxonomy and Newick trees, or from a folder that `export --all` wrote), `export`, `info`, `validate`, `dump`. It can make and write out everything a file can hold |
 | `python/` | The `moxi` Python package: `moxi.read()`, `moxi.write()` and `Dataset`, with NumPy and optionally pandas and SciPy. `tools/sync-python.sh` keeps its copies of the C core in step |
@@ -57,6 +57,7 @@ cd c
 make            # library object, tests and tools, into ../build
 make test       # unit tests
 make test-cli   # tests of the command-line program
+make fuzz       # read 100,000 damaged files
 cd ..
 bash tools/crosscheck.sh
 ```
@@ -64,7 +65,11 @@ bash tools/crosscheck.sh
 The cross-check needs Python with zstd support; see
 [tools/pyref/README.md](tools/pyref/README.md). To use the library elsewhere,
 copy `c/moxi.h`, `c/moxi.c` and `c/vendor/zstd/` and compile the two `.c`
-files with `-Ivendor/zstd`.
+files with `-Ivendor/zstd`. To use the zstd library of the system (1.4.0 or
+later) instead, define `MOXI_SYSTEM_ZSTD` and link `-lzstd`, as
+`make SYSTEM_ZSTD=1` does. The Python and R packages have the same choice; see
+their README files. Files may then differ in their bytes, and so in their hash,
+from those of the vendored version, though not in their content.
 
 ```sh
 build/moxi create -o study.moxi counts.tsv -s samples.tsv -t tree.nwk

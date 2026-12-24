@@ -1,0 +1,753 @@
+/*
+ * fuzz_moxi.c - feeds damaged files to the reader.
+ *
+ * run_one() opens a file from memory, validates it and reads everything in it
+ * through every reading function, whatever the validation said. It is run under
+ * ASan and UBSan, and must neither crash, nor leak, nor take an amount of memory
+ * that is out of proportion to the caller's limit.
+ *
+ * Damage at random is of little use here: nearly all of it stops at a checksum.
+ * mutate() takes a file apart into its directory and its decoded blocks,
+ * changes those, and puts the file together again with the right offsets, sizes
+ * and CRCs, so that the change gets to the code behind the checksums. Some of
+ * the time it damages the bytes of the file instead, with or without repair.
+ *
+ * Two ways to run it (see `make fuzz` and `make libfuzzer` in ../../Makefile):
+ *
+ *   a plain program with a random generator of its own, for any compiler:
+ *     fuzz_moxi [--runs N] [--seconds S] [--seed X] FILE...
+ *   Runs every FILE as it is, then N damaged copies. The same seed and files
+ *   give the same runs. The input at a crash is saved as fuzz-crash.moxi.
+ *
+ *   with -DMOXI_LIBFUZZER and -fsanitize=fuzzer, a target of libFuzzer.
+ *
+ * Every input, a saved one too, is a file that `moxi validate` can be tried on.
+ *
+ * moxi.c is included, for its checksums and its table of record sizes.
+ *
+ * SPDX-License-Identifier: MIT
+ */
+#include "../../moxi.c"
+
+#include <limits.h>
+
+/* The limit that run_one gives the reader, and the most it may allocate at
+ * once: a bitmap of that size, as one double per bit. */
+#define LIMIT ((uint64_t)1 << 20)
+#define MOST (65 * LIMIT)
+
+#define DIE(what)                                                 \
+    do {                                                          \
+        fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, what); \
+        abort();                                                  \
+    } while (0)
+
+/* ---- reading ------------------------------------------------------------- */
+
+typedef struct heap {
+    long live, count, fail_at; /* fail_at: number of the allocation that fails, or -1 */
+} heap;
+
+static void *heap_alloc(void *ctx, size_t n)
+{
+    heap *h = (heap *)ctx;
+    void *p;
+    if (n > MOST) DIE("an allocation is out of proportion to the limit");
+    if (h->count++ == h->fail_at) return NULL;
+    p = malloc(n);
+    if (p != NULL) {
+        h->live++;
+        memset(p, 0xA5, n < 4096 ? n : 4096);
+    }
+    return p;
+}
+
+static void heap_release(void *ctx, void *p)
+{
+    ((heap *)ctx)->live--;
+    free(p);
+}
+
+static volatile unsigned sink_hole; /* so that what is read is not optimised away */
+
+static void use_text(moxi_str s)
+{
+    uint32_t i;
+    for (i = 0; i < s.len; i++) sink_hole += (unsigned char)s.ptr[i];
+}
+
+static void use_array(moxi_file *f, uint32_t no)
+{
+    moxi_array a;
+    moxi_str s;
+    uint64_t i;
+    if (moxi_read_array(f, no, &a) != MOXI_OK) return;
+    if (a.type == MOXI_STRING) {
+        for (i = 0; i < a.length; i++)
+            if (moxi_array_string(&a, i, &s) == MOXI_OK) use_text(s);
+    } else if (a.type == MOXI_LIST) {
+        const uint64_t *off = (const uint64_t *)a.data;
+        moxi_array_info child;
+        if (moxi_get_array(f, a.child_array, &child) != MOXI_OK) DIE("a list without a child");
+        for (i = 0; i < a.length; i++)
+            if (off[i] > off[i + 1] || off[i + 1] > child.length) DIE("a list runs past its child");
+    } else {
+        void *out = malloc((size_t)(a.length * 8 + 1));
+        if (out == NULL) DIE("malloc");
+        moxi_array_as_f64(&a, (double *)out, 0.0);
+        moxi_array_as_i32(&a, (int32_t *)out, 0);
+        moxi_array_as_i64(&a, (int64_t *)out, 0);
+        moxi_array_as_u64(&a, (uint64_t *)out, 0);
+        if (a.logical == MOXI_L_ENUM || a.logical == MOXI_L_REF) {
+            const uint64_t *v = (const uint64_t *)out;
+            uint64_t end;
+            if (a.logical == MOXI_L_ENUM) {
+                moxi_array_info levels;
+                if (moxi_get_array(f, a.child_array, &levels) != MOXI_OK) DIE("an enum without levels");
+                end = levels.length;
+            } else {
+                moxi_axis x;
+                if (moxi_get_axis(f, a.logical_param, &x) != MOXI_OK) DIE("a ref without an axis");
+                end = x.length;
+            }
+            for (i = 0; i < a.length; i++)
+                if (MOXI_IS_VALID(&a, i) && v[i] >= end) DIE("a code or ref is out of range");
+        }
+        free(out);
+    }
+    moxi_free_array(f, &a);
+}
+
+static void use_owner(moxi_file *f, uint8_t type, uint32_t owner)
+{
+    uint32_t first, n, i;
+    moxi_fields_of(f, type, owner, &first, &n);
+    for (i = 0; i < n; i++) {
+        moxi_field x;
+        if (moxi_get_field(f, first + i, &x) != MOXI_OK || x.owner != owner) DIE("fields_of");
+        use_text(x.name);
+        if (moxi_find_field(f, type, owner, x.name.ptr, x.name.len) != first + i) DIE("find_field");
+        use_array(f, x.array);
+        if (x.reason_array != MOXI_NONE) use_array(f, x.reason_array);
+    }
+    moxi_attrs_of(f, type, owner, &first, &n);
+    for (i = 0; i < n; i++) {
+        moxi_attr x;
+        if (moxi_get_attr(f, first + i, &x) != MOXI_OK || x.owner != owner) DIE("attrs_of");
+        use_text(x.key);
+        if (moxi_find_attr(f, type, owner, x.key.ptr, x.key.len) != first + i) DIE("find_attr");
+        use_array(f, x.array);
+    }
+}
+
+static void use_matrix(moxi_file *f, uint32_t no)
+{
+    moxi_matrix x;
+    moxi_chunk c;
+    moxi_csr csr;
+    uint64_t cells, i;
+    uint32_t k;
+    if (moxi_get_matrix(f, no, &x) != MOXI_OK) DIE("a record is missing");
+    use_text(x.name);
+    if (moxi_find_matrix(f, x.name.ptr, x.name.len) != no) DIE("find_matrix");
+    if (x.row_map != MOXI_NONE) use_array(f, x.row_map);
+    if (x.col_map != MOXI_NONE) use_array(f, x.col_map);
+    for (k = 0; k < x.n_chunks; k++)
+        if (moxi_get_chunk(f, x.first_chunk + k, &c) != MOXI_OK) DIE("a matrix without its chunks");
+    if (moxi_read_matrix_csr(f, no, &csr, -1.0) == MOXI_OK) {
+        if (csr.offsets[0] != 0 || csr.offsets[csr.n_rows] != csr.n_entries) DIE("CSR offsets");
+        for (i = 0; i < csr.n_entries; i++)
+            if (csr.indices[i] >= csr.n_cols) DIE("a CSR column is out of range");
+        moxi_free_csr(f, &csr);
+    }
+    /* A caller of these allocates the table and so decides on its size. */
+    if (mx_mul(x.n_rows, x.n_cols, &cells) && cells <= LIMIT) {
+        double *d = (double *)malloc((size_t)cells * sizeof *d + 1);
+        if (d == NULL) DIE("malloc");
+        moxi_read_matrix_dense_f64(f, no, d, -1.0);
+        moxi_read_matrix_dense_i32(f, no, (int32_t *)(void *)d, -1);
+        free(d);
+    }
+}
+
+static int read_all(const uint8_t *data, size_t size, long fail_at)
+{
+    heap h;
+    moxi_open_options oo;
+    moxi_file *f = NULL;
+    moxi_info n;
+    char err[256];
+    uint32_t i;
+    int rc;
+    h.live = h.count = 0;
+    h.fail_at = fail_at;
+    memset(&oo, 0, sizeof oo);
+    oo.allocator.alloc = heap_alloc;
+    oo.allocator.release = heap_release;
+    oo.allocator.ctx = &h;
+    oo.max_block_size = LIMIT;
+    oo.errbuf = err;
+    oo.errbuf_size = sizeof err;
+    rc = moxi_open_memory(data, size, &oo, &f);
+    if (rc == MOXI_OK) {
+        if (moxi_get_info(f, &n) != MOXI_OK) DIE("a record is missing");
+        rc = moxi_validate(f);
+        if (rc != MOXI_OK && moxi_errmsg(f)[0] == '\0') DIE("no message");
+        for (i = 0; i < n.n_blocks; i++) {
+            moxi_block_info b;
+            if (moxi_get_block(f, i, &b) != MOXI_OK || b.offset + b.stored_size > size) DIE("a block outside of the file");
+        }
+        for (i = 0; i < n.n_arrays; i++) use_array(f, i);
+        use_owner(f, MOXI_OWNER_FILE, 0);
+        use_owner(f, MOXI_OWNER_HISTORY, 0);
+        for (i = 0; i < n.n_axes; i++) {
+            moxi_axis x;
+            if (moxi_get_axis(f, i, &x) != MOXI_OK) DIE("a record is missing");
+            if (moxi_find_axis(f, x.name.ptr, x.name.len) != i) DIE("find_axis");
+            use_array(f, x.ids_array);
+            use_owner(f, MOXI_OWNER_AXIS, i);
+        }
+        for (i = 0; i < n.n_fields; i++) use_owner(f, MOXI_OWNER_FIELD, i);
+        for (i = 0; i < n.n_matrices; i++) {
+            use_matrix(f, i);
+            use_owner(f, MOXI_OWNER_MATRIX, i);
+            use_owner(f, MOXI_OWNER_MATRIX_ROWS, i);
+            use_owner(f, MOXI_OWNER_MATRIX_COLS, i);
+        }
+        for (i = 0; i < n.n_trees; i++) {
+            moxi_tree t;
+            if (moxi_get_tree(f, i, &t) != MOXI_OK) DIE("a record is missing");
+            use_text(t.name);
+            use_array(f, t.parent_array);
+            if (t.length_array != MOXI_NONE) use_array(f, t.length_array);
+            if (t.label_array != MOXI_NONE) use_array(f, t.label_array);
+            if (t.support_array != MOXI_NONE) use_array(f, t.support_array);
+            use_owner(f, MOXI_OWNER_TREE, i);
+        }
+        for (i = 0; i < n.n_hierarchies; i++) {
+            moxi_hierarchy t;
+            moxi_level lv;
+            uint32_t k;
+            if (moxi_get_hierarchy(f, i, &t) != MOXI_OK) DIE("a record is missing");
+            use_text(t.name);
+            for (k = 0; k < t.n_levels; k++)
+                if (moxi_get_level(f, t.first_level + k, &lv) != MOXI_OK || lv.field >= n.n_fields ||
+                    (lv.confidence_field != MOXI_NONE && lv.confidence_field >= n.n_fields))
+                    DIE("a level without its field");
+            use_owner(f, MOXI_OWNER_HIERARCHY, i);
+        }
+        moxi_default_matrix(f, &i);
+        moxi_close(f);
+    }
+    if (h.live != 0) DIE("a leak");
+    return rc;
+}
+
+static int run_one(const uint8_t *data, size_t size)
+{
+    int rc = read_all(data, size, -1);
+    uint32_t c = mx_crc32(0, data, size);
+    if (c % 16 == 0) read_all(data, size, (long)(c >> 4) % 300); /* once more, short of memory */
+    return rc;
+}
+
+/* ---- damage --------------------------------------------------------------- */
+
+static uint64_t rng_state;
+
+static uint32_t rnd(uint32_t n) /* 0 .. n-1 */
+{
+    uint64_t z = (rng_state += 0x9E3779B97F4A7C15u);
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9u;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBu;
+    return n == 0 ? 0 : (uint32_t)((z ^ (z >> 31)) % n);
+}
+
+/* Changes some bytes of p, n of them with room for max. Returns the new
+ * number. */
+static size_t change_bytes(uint8_t *p, size_t n, size_t max)
+{
+    uint32_t k;
+    if (n == 0) {
+        if (max == 0) return 0;
+        p[0] = (uint8_t)rnd(256);
+        return 1;
+    }
+    for (k = 1 + rnd(4); k > 0; k--) {
+        size_t at = rnd((uint32_t)n), m;
+        switch (rnd(8)) {
+        case 0: p[at] ^= (uint8_t)(1u << rnd(8)); break;
+        case 1: p[at] = (uint8_t)rnd(256); break;
+        case 2: p[at] = (uint8_t)(rnd(2) ? 0xFF : 0); break;
+        case 3: p[at] = (uint8_t)(p[at] + (rnd(2) ? 1 : -1)); break;
+        case 4: /* a number, at its natural alignment */
+            m = (size_t)2 << rnd(3);
+            at -= at % m;
+            if (at + m <= n) mx_wrn(p + at, (unsigned)m, mx_rdn(p + at, (unsigned)m) + rnd(5) - 2);
+            break;
+        case 5: /* one stretch over another */
+            m = 1 + rnd(16);
+            if (at + m <= n) memmove(p + rnd((uint32_t)(n - m + 1)), p + at, m);
+            break;
+        case 6: /* out */
+            m = 1 + rnd(8);
+            if (at + m < n) {
+                memmove(p + at, p + at + m, n - at - m);
+                n -= m;
+            }
+            break;
+        default: /* in */
+            m = 1 + rnd(8);
+            if (n + m <= max) {
+                memmove(p + at + m, p + at, n - at);
+                n += m;
+            }
+            break;
+        }
+    }
+    return n;
+}
+
+#ifdef MOXI_LIBFUZZER
+size_t LLVMFuzzerMutate(uint8_t *data, size_t size, size_t max);
+#define any_bytes(p, n, max) (rnd(2) ? LLVMFuzzerMutate(p, n, max) : change_bytes(p, n, max))
+#else
+#define any_bytes change_bytes
+#endif
+
+/* A file in parts: the directory and the blocks. A block is decoded, as far as
+ * its codec goes, only when it is to be changed. */
+#define MAX_PARTS 512
+#define SLACK 4096 /* room for a part to grow */
+
+typedef struct part {
+    const uint8_t *stored; /* in the file */
+    size_t n_stored;
+    uint64_t decoded;
+    uint8_t *p; /* NULL: not decoded */
+    size_t n, cap;
+    int codec;
+} part;
+
+typedef struct parts {
+    part dir;
+    uint32_t n_blocks;
+    uint64_t block_table; /* where in the directory */
+    uint32_t block_rec;
+    ZSTD_DCtx *dctx;
+    ZSTD_CCtx *cctx;
+    part blocks[MAX_PARTS];
+} parts;
+
+static void free_parts(parts *x)
+{
+    uint32_t i;
+    for (i = 0; i < x->n_blocks; i++) free(x->blocks[i].p);
+    free(x->dir.p);
+}
+
+static int take_part(part *x, const uint8_t *file, size_t size, const uint8_t *desc)
+{
+    uint64_t at = mx_rd64(desc), stored = mx_rd64(desc + 8);
+    memset(x, 0, sizeof *x);
+    x->decoded = mx_rd64(desc + 16);
+    if (at > size || stored > size - at || x->decoded > LIMIT) return 0;
+    x->codec = desc[28];
+    x->stored = file + at;
+    x->n_stored = (size_t)stored;
+    return 1;
+}
+
+static void decode_part(parts *x, part *y)
+{
+    if (y->p != NULL) return;
+    y->cap = (y->codec == MOXI_CODEC_ZSTD && y->decoded > y->n_stored ? (size_t)y->decoded : y->n_stored) + SLACK;
+    y->p = (uint8_t *)calloc(y->cap, 1);
+    if (y->p == NULL) DIE("malloc");
+    if (y->codec == MOXI_CODEC_ZSTD) {
+        y->n = ZSTD_decompressDCtx(x->dctx, y->p, (size_t)y->decoded, y->stored, y->n_stored);
+        if (!ZSTD_isError(y->n)) return;
+        y->codec = -1; /* keep it as it is */
+    }
+    y->n = y->n_stored;
+    memcpy(y->p, y->stored, y->n);
+}
+
+/* The entry of a table in the directory, or NULL when that makes no sense. */
+static uint8_t *find_table(parts *x, unsigned id)
+{
+    uint32_t n, i;
+    if (x->dir.n < 8) return NULL;
+    n = mx_rd32(x->dir.p);
+    for (i = 0; i < n && 8 + 24 * (uint64_t)(i + 1) <= x->dir.n; i++) {
+        uint8_t *e = x->dir.p + 8 + 24 * (size_t)i;
+        uint64_t count = mx_rd64(e + 8), at = mx_rd64(e + 16), rec = mx_rd32(e + 4);
+        if (mx_rd16(e) == id)
+            return at <= x->dir.n && rec > 0 && rec < 4096 && count <= (x->dir.n - at) / rec ? e : NULL;
+    }
+    return NULL;
+}
+
+static int take_apart(parts *x, const uint8_t *file, size_t size)
+{
+    uint8_t *e;
+    uint32_t i, n;
+    x->n_blocks = 0;
+    if (x->dctx == NULL) x->dctx = ZSTD_createDCtx();
+    if (x->cctx == NULL) x->cctx = ZSTD_createCCtx();
+    if (x->dctx == NULL || x->cctx == NULL) DIE("malloc");
+    if (size < MX_HEADER_SIZE + MX_TRAILER_SIZE || !take_part(&x->dir, file, size, file + size - MX_TRAILER_SIZE)) return 0;
+    decode_part(x, &x->dir);
+    e = find_table(x, MX_T_BLOCK);
+    if (e == NULL || mx_rd64(e + 8) > MAX_PARTS || mx_rd32(e + 4) < MX_BLOCK_REC) {
+        free_parts(x);
+        return 0;
+    }
+    x->block_table = mx_rd64(e + 16);
+    x->block_rec = mx_rd32(e + 4);
+    n = (uint32_t)mx_rd64(e + 8);
+    for (i = 0; i < n; i++) {
+        if (!take_part(&x->blocks[i], file, size, x->dir.p + x->block_table + (uint64_t)i * x->block_rec)) {
+            free_parts(x);
+            return 0;
+        }
+        x->n_blocks++;
+    }
+    return 1;
+}
+
+typedef struct out_buf {
+    uint8_t *p;
+    size_t n, max;
+    int full;
+} out_buf;
+
+/* Appends a part, encoded, and fills in the numbers of its descriptor. The
+ * decoded size is set only when the part itself has changed its size: what the
+ * damage did to the descriptor is to stay. */
+static void put_part(out_buf *o, ZSTD_CCtx *cctx, const part *x, uint8_t *desc, int set_decoded)
+{
+    size_t at = (o->n + 7) & ~(size_t)7, n = x->p != NULL ? x->n : x->n_stored;
+    if (o->full || at + ZSTD_compressBound(n) > o->max) {
+        o->full = 1;
+        return;
+    }
+    memset(o->p + o->n, 0, at - o->n);
+    if (x->p == NULL) memcpy(o->p + at, x->stored, n);
+    else if (x->codec == MOXI_CODEC_ZSTD && n > 0) n = ZSTD_compressCCtx(cctx, o->p + at, o->max - at, x->p, x->n, 1);
+    else memcpy(o->p + at, x->p, n);
+    if (ZSTD_isError(n)) DIE("ZSTD_compress");
+    mx_wr64(desc, at);
+    mx_wr64(desc + 8, n);
+    if (set_decoded) mx_wr64(desc + 16, x->n);
+    if (x->p != NULL) mx_wr32(desc + 24, mx_crc32(0, o->p + at, n));
+    o->n = at + n;
+}
+
+/* Writes the trailer of a file whose directory ends at o->n. */
+static void put_trailer(out_buf *o, uint8_t *tail)
+{
+    size_t at = (o->n + 7) & ~(size_t)7;
+    mx_sha256 sha;
+    if (o->full || at + MX_TRAILER_SIZE > o->max) {
+        o->full = 1;
+        return;
+    }
+    memset(o->p + o->n, 0, at - o->n);
+    mx_wr64(tail + 32, at + MX_TRAILER_SIZE);
+    memset(tail + MX_TRAILER_HASH, 0, 32);
+    memcpy(tail + MX_TRAILER_MAGIC, MX_END_MAGIC, 8);
+    memcpy(o->p + at, tail, MX_TRAILER_SIZE);
+    o->n = at + MX_TRAILER_SIZE;
+    if (rnd(4) != 0) return; /* the hash is slow, and only looked at when all else is right */
+    mx_sha256_init(&sha);
+    mx_sha256_update(&sha, o->p, o->n);
+    mx_sha256_final(&sha, o->p + at + MX_TRAILER_HASH);
+}
+
+static size_t put_together(parts *x, const uint8_t *head, uint8_t *tail, uint8_t *out, size_t max)
+{
+    out_buf o;
+    uint32_t i;
+    o.p = out;
+    o.n = MX_HEADER_SIZE;
+    o.max = max;
+    o.full = 0;
+    memcpy(out, head, MX_HEADER_SIZE);
+    for (i = 0; i < x->n_blocks && !o.full; i++) {
+        uint64_t at = x->block_table + (uint64_t)i * x->block_rec;
+        const part *b = &x->blocks[i];
+        if (at + MX_BLOCK_REC <= x->dir.n) put_part(&o, x->cctx, b, x->dir.p + at, b->p != NULL && b->n != b->decoded);
+    }
+    put_part(&o, x->cctx, &x->dir, tail, 1);
+    put_trailer(&o, tail);
+    return o.full ? 0 : o.n;
+}
+
+/* A value for a field of `width` bytes: one that means something somewhere. */
+static uint64_t odd_value(parts *x, uint64_t old, unsigned width)
+{
+    uint8_t *e = find_table(x, 1 + rnd(MX_N_TABLES));
+    uint64_t count = e != NULL ? mx_rd64(e + 8) : 0, v;
+    switch (rnd(12)) {
+    case 0: v = 0; break;
+    case 1: v = old + 1; break;
+    case 2: v = old - 1; break;
+    case 3: v = count; break;
+    case 4: v = count - 1; break;
+    case 5: v = count > 0 ? rnd((uint32_t)count) : 0; break;
+    case 6: v = MOXI_NONE; break;
+    case 7: v = 0x7FFFFFF0u; break;
+    case 8: v = (uint64_t)1 << rnd(64); break;
+    case 9: v = UINT64_MAX - rnd(9); break;
+    case 10: v = rnd(16); break;
+    default: v = old ^ ((uint64_t)1 << rnd(8 * width)); break;
+    }
+    return v;
+}
+
+/* One change of the directory, mostly at a place where a number is. */
+static void change_directory(parts *x)
+{
+    /* the widths of the fields of each record, in order; 3 is padding */
+    static const char *const fields[MX_N_TABLES + 1] = {
+        "", "1", /* BLOCK */ "8884111", /* ARRAY */ "1124444488", /* AXIS */ "441348", /* FIELD */ "4413444",
+        /* MATRIX */ "444444888441124", /* CHUNK */ "884444", /* TREE */ "444484444", /* HIERARCHY */ "444444",
+        /* LEVEL */ "44", /* ATTR */ "44112444"};
+    unsigned id = 2 + rnd(MX_N_TABLES - 1), width = 1, at = 0;
+    uint8_t *e = find_table(x, id), *rec;
+    uint64_t count, start;
+    uint32_t size, i, j;
+    const char *w;
+    if (e == NULL || rnd(16) == 0) { /* the entries, or anything */
+        size_t to = 8 + 24 * (size_t)MX_N_TABLES;
+        at = rnd((uint32_t)(rnd(2) && to < x->dir.n ? to : x->dir.n));
+        width = 1u << rnd(4);
+        at -= at % width;
+        if (at + width <= x->dir.n) mx_wrn(x->dir.p + at, width, odd_value(x, mx_rdn(x->dir.p + at, width), width));
+        return;
+    }
+    count = mx_rd64(e + 8);
+    size = mx_rd32(e + 4);
+    start = mx_rd64(e + 16);
+    switch (rnd(12)) {
+    case 0: /* one record more or fewer */
+        if (rnd(2) && count > 0) {
+            mx_wr64(e + 8, count - 1);
+        } else if (count > 0) {
+            size_t to = (x->dir.n + 7) & ~(size_t)7, n = (size_t)(count * size);
+            if (to + n + size > x->dir.cap || id == MX_T_BLOCK) return;
+            memset(x->dir.p + x->dir.n, 0, to - x->dir.n);
+            memmove(x->dir.p + to, x->dir.p + start, n);
+            memmove(x->dir.p + to + n, x->dir.p + to + rnd((uint32_t)count) * (size_t)size, size);
+            mx_wr64(e + 8, count + 1);
+            mx_wr64(e + 16, to);
+            x->dir.n = to + n + size;
+        }
+        return;
+    case 1: /* two records change places, or one overwrites the other */
+        if (count < 2) return;
+        i = rnd((uint32_t)count);
+        j = rnd((uint32_t)count);
+        rec = x->dir.p + start;
+        if (rnd(2)) memmove(rec + (size_t)i * size, rec + (size_t)j * size, size);
+        else
+            for (at = 0; at < size; at++) {
+                uint8_t *a = rec + (size_t)i * size + at, *b = rec + (size_t)j * size + at, t = *a;
+                *a = *b;
+                *b = t;
+            }
+        return;
+    default: break;
+    }
+    if (count == 0) return;
+    w = fields[id];
+    for (i = rnd((uint32_t)strlen(w)); i > 0; i--) at += (unsigned)(*w++ - '0');
+    width = *w == '3' ? 1u : (unsigned)(*w - '0');
+    if (at + width > size) return;
+    rec = x->dir.p + start + (uint64_t)rnd((uint32_t)count) * size + at;
+    if (rnd(4) == 0) { /* the same field of another record */
+        memmove(rec, x->dir.p + start + (uint64_t)rnd((uint32_t)count) * size + at, width);
+        return;
+    }
+    mx_wrn(rec, width, odd_value(x, mx_rdn(rec, width), width));
+}
+
+/* Changes a file of n bytes in place; there is room for max. Returns its new
+ * size. */
+static size_t mutate(uint8_t *data, size_t n, size_t max)
+{
+    static parts x; /* large, and kept, as is `made`: this program has one thread */
+    static uint8_t *made;
+    static size_t made_max;
+    size_t out;
+    uint8_t head[MX_HEADER_SIZE], tail[MX_TRAILER_SIZE];
+    uint32_t i, k;
+    if (n < MX_HEADER_SIZE + MX_TRAILER_SIZE || rnd(32) == 0) return any_bytes(data, n, max);
+    if (rnd(8) == 0) { /* damage to the stored bytes, zstd frames included, with new CRCs */
+        size_t was = n - MX_TRAILER_SIZE;
+        out_buf o;
+        for (k = 1 + rnd(3); k > 0; k--) data[MX_HEADER_SIZE + rnd((uint32_t)(was - MX_HEADER_SIZE))] = (uint8_t)rnd(256);
+        if (!take_apart(&x, data, n)) return n;
+        for (i = 0; i < x.n_blocks; i++) {
+            uint8_t *d = x.dir.p + x.block_table + (uint64_t)i * x.block_rec;
+            mx_wr32(d + 24, mx_crc32(0, data + mx_rd64(d), mx_rd64(d + 8)));
+        }
+        memcpy(tail, data + was, sizeof tail);
+        o.p = data;
+        o.n = (size_t)mx_rd64(tail);
+        o.max = max;
+        o.full = x.dir.codec < 0;
+        put_part(&o, x.cctx, &x.dir, tail, 1);
+        put_trailer(&o, tail);
+        free_parts(&x);
+        return o.full ? n : o.n;
+    }
+    if (!take_apart(&x, data, n)) return any_bytes(data, n, max);
+    memcpy(head, data, sizeof head);
+    memcpy(tail, data + n - MX_TRAILER_SIZE, sizeof tail);
+    for (k = 1 + rnd(3); k > 0; k--) {
+        if (rnd(3) != 0 || x.n_blocks == 0) {
+            change_directory(&x);
+        } else {
+            part *b = &x.blocks[rnd(x.n_blocks)];
+            size_t m;
+            decode_part(&x, b);
+            m = b->n;
+            b->n = any_bytes(b->p, b->n, rnd(8) == 0 ? b->cap : b->n);
+            if (rnd(4) != 0 && b->n < m) { /* mostly the size stays */
+                memset(b->p + b->n, 0, m - b->n);
+                b->n = m;
+            }
+        }
+    }
+    if (rnd(64) == 0 && x.n_blocks > 0) { /* another codec */
+        part *b = &x.blocks[i = rnd(x.n_blocks)];
+        decode_part(&x, b);
+        if (b->codec >= 0 && x.block_table + (uint64_t)(i + 1) * x.block_rec <= x.dir.n) {
+            b->codec = !b->codec;
+            x.dir.p[x.block_table + (uint64_t)i * x.block_rec + 28] = (uint8_t)b->codec;
+        }
+    }
+    if (made_max < max) {
+        free(made);
+        made = (uint8_t *)malloc(max);
+        if (made == NULL) DIE("malloc");
+        made_max = max;
+    }
+    out = put_together(&x, head, tail, made, max);
+    if (out > 0) memcpy(data, made, out);
+    free_parts(&x);
+    return out > 0 ? out : n;
+}
+
+/* ---- the two programs ----------------------------------------------------- */
+
+#ifdef MOXI_LIBFUZZER
+
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
+{
+    run_one(data, size);
+    return 0;
+}
+
+size_t LLVMFuzzerCustomMutator(uint8_t *data, size_t size, size_t max, unsigned seed);
+size_t LLVMFuzzerCustomMutator(uint8_t *data, size_t size, size_t max, unsigned seed)
+{
+    rng_state = seed;
+    return mutate(data, size, max);
+}
+
+#else
+
+#include <signal.h>
+
+#define ROOM ((size_t)1 << 21) /* the largest input */
+
+static uint8_t *now; /* what is being read */
+static size_t now_n;
+
+static void save_input(void)
+{
+    static int saved = 0;
+    FILE *fp;
+    if (saved++ || now_n == 0) return;
+    fp = fopen("fuzz-crash.moxi", "wb");
+    if (fp == NULL) return;
+    fwrite(now, 1, now_n, fp);
+    fclose(fp);
+    fputs("the input is in fuzz-crash.moxi\n", stderr);
+}
+
+static void on_signal(int sig)
+{
+    save_input();
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
+#if defined(__GNUC__) && !defined(_WIN32) && !defined(__APPLE__)
+/* Of ASan and UBSan, which end the program without a signal. */
+extern void __sanitizer_set_death_callback(void (*)(void)) __attribute__((weak));
+#define HAVE_DEATH_CALLBACK
+#endif
+
+int main(int argc, char **argv)
+{
+    uint8_t **seeds = (uint8_t **)calloc((size_t)argc, sizeof *seeds);
+    size_t *sizes = (size_t *)calloc((size_t)argc, sizeof *sizes);
+    unsigned long runs = 100000, done = 0, tally[2] = {0, 0}, seconds = 0;
+    time_t start = time(NULL);
+    int i, n = 0;
+    rng_state = 1;
+    now = (uint8_t *)malloc(ROOM);
+    if (seeds == NULL || sizes == NULL || now == NULL) DIE("malloc");
+    signal(SIGSEGV, on_signal);
+    signal(SIGABRT, on_signal);
+#ifdef HAVE_DEATH_CALLBACK
+    if (__sanitizer_set_death_callback) __sanitizer_set_death_callback(save_input);
+#endif
+    for (i = 1; i < argc; i++) {
+        FILE *fp;
+        if (i + 1 < argc && strcmp(argv[i], "--runs") == 0) runs = strtoul(argv[++i], NULL, 10);
+        else if (i + 1 < argc && strcmp(argv[i], "--seconds") == 0) seconds = strtoul(argv[++i], NULL, 10), runs = ULONG_MAX;
+        else if (i + 1 < argc && strcmp(argv[i], "--seed") == 0) rng_state = strtoul(argv[++i], NULL, 10);
+        else {
+            int rc;
+            fp = fopen(argv[i], "rb");
+            if (fp == NULL || (now_n = fread(now, 1, ROOM, fp)) == ROOM) {
+                fprintf(stderr, "%s: cannot read it, or too large\n", argv[i]);
+                return 2;
+            }
+            fclose(fp);
+            rc = run_one(now, now_n);
+            printf("%s: %s\n", argv[i], moxi_strerror(rc));
+            seeds[n] = (uint8_t *)malloc(now_n + 1);
+            if (seeds[n] == NULL) DIE("malloc");
+            memcpy(seeds[n], now, now_n);
+            sizes[n++] = now_n;
+        }
+    }
+    if (n == 0) {
+        fprintf(stderr, "usage: fuzz_moxi [--runs N] [--seconds S] [--seed X] FILE...\n");
+        return 2;
+    }
+    for (; done < runs; done++) {
+        uint32_t k = rnd((uint32_t)n), times;
+        size_t size = sizes[k];
+        if (seconds > 0 && done % 256 == 0 && (unsigned long)(time(NULL) - start) >= seconds) break;
+        now_n = 0;
+        memcpy(now, seeds[k], size);
+        for (times = 1 + rnd(3); times > 0; times--) size = mutate(now, size, ROOM);
+        now_n = size;
+        tally[run_one(now, now_n) == MOXI_OK]++;
+    }
+    printf("%lu damaged files: %lu refused, %lu still valid\n", done, tally[0], tally[1]);
+    for (i = 0; i < n; i++) free(seeds[i]);
+    free(seeds);
+    free(sizes);
+    free(now);
+    return 0;
+}
+#endif

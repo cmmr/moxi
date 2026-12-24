@@ -86,9 +86,9 @@ jobs:
           python c/cli/tests/check_roundtrip.py build/moxi.exe --count 50
 
   sanitizers:
-    name: ASan and UBSan
+    name: ASan and UBSan, fuzzing
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       SAN: -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
     steps:
@@ -107,6 +107,47 @@ jobs:
         run: |
           make -C c test-cli CC=clang CFLAGS="$SAN"
           python3 c/cli/tests/fuzz_text.py build/moxi --count 3000
+      # The same runs on every push, and then new ones.
+      - name: Reader, damaged files
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          make -C c fuzz CC=clang CFLAGS="$SAN" RUNS=100000
+          make -C c fuzz CC=clang CFLAGS="$SAN" SECONDS=60 SEED=$GITHUB_RUN_ID
+      - name: Reader, libFuzzer
+        run: |
+          make -C c libfuzzer
+          cd build
+          ./libfuzzer -max_total_time=180 -max_len=65536 -timeout=20 -print_final_stats=1 seeds
+      - name: Keep what was found
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-findings
+          path: |
+            c/fuzz-crash.moxi
+            build/crash-*
+            build/leak-*
+            build/timeout-*
+            build/oom-*
+          if-no-files-found: ignore
+
+  system-zstd:
+    name: zstd of the system
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install libzstd
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends libzstd-dev
+      - name: Build and test
+        run: |
+          make -C c test test-cli SYSTEM_ZSTD=1 CFLAGS="-O2 -Werror"
+          ldd build/moxi | grep libzstd
+          for f in testdata/moxi/*.moxi; do build/moxi validate "$f"; done
 
   # A big-endian machine, emulated and therefore slow. The files it writes must
   # be the same, byte for byte, as those written by the runner itself.

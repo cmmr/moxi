@@ -78,6 +78,27 @@ jobs:
           python -m pip install python/dist/*.tar.gz pytest pandas scipy
           python -m pytest python/tests -q
 
+  system-zstd:
+    name: zstd of the system
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install
+        env:
+          MOXI_SYSTEM_ZSTD: 1
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends libzstd-dev
+          python -m pip install --upgrade pip
+          python -m pip install ./python pytest
+          ldd "$(python -c 'import moxi._core as c; print(c.__file__)')" | grep libzstd
+      - name: Test
+        run: python -m pytest python/tests -q
+
   # A big-endian machine, emulated and therefore slow: without the largest study.
   s390x:
     name: s390x (big-endian, emulated)

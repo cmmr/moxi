@@ -178,8 +178,17 @@ Species, Strain]`. The members are called levels.
 - No global state. Errors are returned as codes; the library never aborts.
 - The caller supplies I/O (file or memory buffer) and may supply allocators.
 - No calls into R, Python or any other host runtime.
-- Every offset and length read from a file is bounds-checked. The reader is
-  fuzzed and run under ASan and UBSan in continuous integration.
+- Every offset and length read from a file is bounds-checked. Continuous
+  integration runs the tests under ASan and UBSan, and fuzzes two inputs with
+  them: the reader (`c/tests/fuzz`, for a few minutes on every push) and the
+  text that the command-line program reads (`c/cli/tests/fuzz_text.py`). The
+  first takes valid files apart, damages records and decoded array data, and
+  puts them together with correct checksums, so that the damage gets past
+  the CRCs; it then opens and validates the file and reads everything in it.
+  The writer and the R and Python bindings are not fuzzed.
+- A file written by path appears under its name only when it is complete. Until
+  then it has a temporary name in the same folder, and an older file of that
+  name stays as it was.
 - Bindings are thin wrappers: `.Call` for R, cffi for Python.
 - This repository holds the specification and the library. Consumers such as
   mieco vendor a pinned copy.
@@ -378,7 +387,16 @@ have not been reviewed by the owner, except where noted.
   implementations: the numbering of arrays and blocks is the writer's choice.
 - **zstd.** Version 1.6.0, vendored without multithreading. The window limit
   of 2^27 bytes is checked from the frame header, because one-shot decoding
-  does not enforce it. The C writer uses level 9.
+  does not enforce it. The C writer uses level 9. The vendored copy is the
+  default everywhere, so that a build needs nothing from the system and always
+  writes the same bytes. A build option (`MOXI_SYSTEM_ZSTD`) links the zstd of
+  the system instead, 1.4.0 or later, for distributions that patch their
+  libraries centrally. Its files are equally valid, but not always the same
+  bytes: zstd 1.4.0, 1.5.4 and 1.6.0 compress differently at one level.
+- **No records without an owner.** Every CHUNK record belongs to a matrix and
+  every LEVEL record to a hierarchy. The first draft let a file have more
+  records than that, "unused"; nothing checked them, and a reader that went
+  through the whole table trusted them.
 - **Hierarchies in real data.** The test datasets contain features assigned
   at a level below a missing one, and the same name under different parents.
   Both stay legal.
