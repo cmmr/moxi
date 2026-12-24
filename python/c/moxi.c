@@ -107,14 +107,47 @@ typedef struct mx_err {
     char msg[MX_ERRLEN];
 } mx_err;
 
+/* Messages hold names and paths, which are UTF-8, and are cut to fit. A cut
+ * must not leave the first bytes of a character behind. */
+
+/* The number of bytes of `s`, at most `max`, that end with a whole character:
+ * the precision for a "%.*s". */
+static int mx_cut(const char *s, size_t max)
+{
+    size_t n = strlen(s);
+    if (n <= max) return (int)n;
+    n = max;
+    while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--;
+    return (int)n;
+}
+
+/* After (v)snprintf() returned `n` for a buffer of `size` bytes: when the
+ * text was cut, drops a character that lost its last bytes. */
+static void mx_trim(char *buf, size_t size, int n)
+{
+    size_t len, i, have;
+    unsigned char lead;
+    if (size == 0) return;
+    if (n >= 0 && (size_t)n < size) return;
+    buf[size - 1] = '\0';
+    len = i = strlen(buf);
+    while (i > 0 && len - i < 3 && ((unsigned char)buf[i - 1] & 0xC0) == 0x80) i--;
+    if (i == 0) return;
+    lead = (unsigned char)buf[i - 1];
+    have = len - i + 1;
+    if (lead >= 0xC0 && have < (size_t)(lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : 2)) buf[i - 1] = '\0';
+}
+
 static int mx_fail(mx_err *e, int code, const char *fmt, ...)
 {
     if (e != NULL) {
         va_list ap;
+        int n;
         e->code = code;
         va_start(ap, fmt);
-        vsnprintf(e->msg, sizeof e->msg, fmt, ap);
+        n = vsnprintf(e->msg, sizeof e->msg, fmt, ap);
         va_end(ap);
+        mx_trim(e->msg, sizeof e->msg, n);
     }
     return code;
 }
@@ -1775,7 +1808,7 @@ static int mx_prefix(mx_err *e, int rc, const char *fmt, ...)
     va_end(ap);
     memcpy(tail, e->msg, sizeof tail);
     tail[sizeof tail - 1] = '\0';
-    snprintf(e->msg, sizeof e->msg, "%s: %.180s", head, tail);
+    snprintf(e->msg, sizeof e->msg, "%s: %.*s", head, mx_cut(tail, 180), tail);
     return rc;
 }
 
@@ -2201,7 +2234,8 @@ static int mx_open_common(moxi_file *f, const moxi_open_options *options, moxi_f
     rc = mx_open_impl(f);
     if (rc != MOXI_OK) {
         if (options != NULL && options->errbuf != NULL && options->errbuf_size > 0)
-            snprintf(options->errbuf, options->errbuf_size, "%s", f->err.msg);
+            mx_trim(options->errbuf, options->errbuf_size,
+                    snprintf(options->errbuf, options->errbuf_size, "%s", f->err.msg));
         moxi_close(f);
         return rc;
     }
@@ -2322,7 +2356,8 @@ int moxi_open_path(const char *path, const moxi_open_options *options, moxi_file
     f->fp = mx_open_read(&f->al, path);
     if (f->fp == NULL || mx_file_size(f->fp, &f->src.size) != 0) {
         if (options != NULL && options->errbuf != NULL && options->errbuf_size > 0)
-            snprintf(options->errbuf, options->errbuf_size, "cannot open %.200s", path);
+            mx_trim(options->errbuf, options->errbuf_size,
+                    snprintf(options->errbuf, options->errbuf_size, "cannot open %.*s", mx_cut(path, 200), path));
         moxi_close(f);
         return MOXI_E_IO;
     }
@@ -3228,10 +3263,12 @@ struct moxi_writer {
 static int mx_w_fail(moxi_writer *w, int code, const char *fmt, ...)
 {
     va_list ap;
+    int n;
     w->err.code = code;
     va_start(ap, fmt);
-    vsnprintf(w->err.msg, sizeof w->err.msg, fmt, ap);
+    n = vsnprintf(w->err.msg, sizeof w->err.msg, fmt, ap);
     va_end(ap);
+    mx_trim(w->err.msg, sizeof w->err.msg, n);
     if (code == MOXI_E_IO || code == MOXI_E_NOMEM) {
         if (!w->broken) w->failed = code;
         w->broken = 1;
@@ -3427,10 +3464,12 @@ void moxi_writer_options_init(moxi_writer_options *o)
 static int mx_w_not_open(const moxi_writer_options *o, int code, const char *fmt, ...)
 {
     va_list ap;
+    int n;
     if (o == NULL || o->errbuf == NULL || o->errbuf_size == 0) return code;
     va_start(ap, fmt);
-    vsnprintf(o->errbuf, o->errbuf_size, fmt, ap);
+    n = vsnprintf(o->errbuf, o->errbuf_size, fmt, ap);
     va_end(ap);
+    mx_trim(o->errbuf, o->errbuf_size, n);
     return code;
 }
 
@@ -3656,7 +3695,7 @@ int moxi_writer_open_path(const char *path, const moxi_writer_options *options, 
     }
     why = errno;
     if (fp == NULL && rc == MOXI_E_NOMEM) mx_w_not_open(options, rc, "out of memory");
-    else if (fp == NULL) mx_w_not_open(options, rc, "cannot create %.200s: %s", path, why != 0 ? strerror(why) : "unknown error");
+    else if (fp == NULL) mx_w_not_open(options, rc, "cannot create %.*s: %s", mx_cut(path, 200), path, why != 0 ? strerror(why) : "unknown error");
     if (fp != NULL) {
         fclose(fp);
         if (temp != NULL) mx_delete(&al, temp);
@@ -3689,7 +3728,7 @@ static int mx_w_place(moxi_writer *w)
         moxi_close(f);
         if (rc != MOXI_OK) {
             mx_w_fail(w, rc == MOXI_E_NOMEM || rc == MOXI_E_IO ? rc : MOXI_E_ARG,
-                      "the content does not make a valid moxi file: %.200s", msg);
+                      "the content does not make a valid moxi file: %.*s", mx_cut(msg, 200), msg);
             w->broken = 1;
             return w->err.code;
         }
@@ -3843,7 +3882,7 @@ int moxi_add_array(moxi_writer *w, const moxi_array_spec *s, uint32_t *array_no)
     if (rc != MOXI_OK) {
         mx_free(&w->al, vcopy);
         mx_free(&w->al, dcopy);
-        return mx_w_fail(w, MOXI_E_ARG, "invalid array: %.200s", ce.msg);
+        return mx_w_fail(w, MOXI_E_ARG, "invalid array: %.*s", mx_cut(ce.msg, 200), ce.msg);
     }
 
     item = s->type == MOXI_BOOL ? 1 : mx_elem_size(s->type);
@@ -4878,7 +4917,7 @@ static int mx_w_finish(moxi_writer *w)
     m.levels = w->levels;
     m.attrs = w->attrs;
     rc = mx_check_model(&m, &w->al, &ce);
-    if (rc != MOXI_OK) return mx_w_fail(w, rc == MOXI_E_NOMEM ? rc : MOXI_E_ARG, "%.250s", ce.msg);
+    if (rc != MOXI_OK) return mx_w_fail(w, rc == MOXI_E_NOMEM ? rc : MOXI_E_ARG, "%.*s", mx_cut(ce.msg, 250), ce.msg);
     {
         /* A writer does not write a key without a namespace unless it is registered (13). */
         uint64_t i;

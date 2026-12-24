@@ -2280,6 +2280,68 @@ static void test_paths(void)
 }
 #endif
 
+#ifndef MOXI_NO_STDIO
+/* Whether `s` ends with a whole UTF-8 character (given that it is made of them). */
+static int whole_utf8(const char *s)
+{
+    const unsigned char *p = (const unsigned char *)s;
+    while (*p != 0) {
+        int need = *p < 0x80 ? 1 : *p >= 0xF0 ? 4 : *p >= 0xE0 ? 3 : *p >= 0xC0 ? 2 : 0, i;
+        if (need == 0) return 0;
+        for (i = 1; i < need; i++) if ((p[i] & 0xC0) != 0x80) return 0;
+        p += need;
+    }
+    return 1;
+}
+
+/* A path too long for a message is cut between two characters, not within one. */
+static void test_cut_messages(void)
+{
+    static const char *const chars[3] = { "\xC3\xA9", "\xE2\x82\xAC", "\xF0\x9F\x98\x80" };
+    char path[400], err[256], small[24];
+    moxi_open_options oo;
+    moxi_file *f;
+    size_t pad, c, n, size;
+
+    for (c = 0; c < 3; c++) for (pad = 180; pad <= 200; pad++) {
+        n = 0;
+        memcpy(path, "no-such-folder/", 15); n = 15;
+        while (n < pad) path[n++] = 'a';
+        while (n < 300) { memcpy(path + n, chars[c], strlen(chars[c])); n += strlen(chars[c]); }
+        path[n] = '\0';
+
+        memset(&oo, 0, sizeof oo);
+        oo.errbuf = err;
+        oo.errbuf_size = sizeof err;
+        f = NULL;
+        CHECK(moxi_open_path(path, &oo, &f) == MOXI_E_IO && f == NULL);
+        CHECK(strncmp(err, "cannot open no-such-folder/", 27) == 0 && whole_utf8(err) && strlen(err) > 200);
+
+        /* and so is a message too long for the caller's buffer */
+        memcpy(path, "\xE2\x82\xAC\xE2\x82\xAC\xE2\x82\xAC\xE2\x82\xAC\xE2\x82\xAC", 15);
+        for (size = 13; size <= sizeof small; size++) {
+            memset(small, 'x', sizeof small);
+            oo.errbuf = small;
+            oo.errbuf_size = size;
+            CHECK(moxi_open_path(path, &oo, &f) == MOXI_E_IO);
+            CHECK(strncmp(small, "cannot open ", 12) == 0 && whole_utf8(small) && strlen(small) < size && strlen(small) + 3 >= size);
+        }
+#ifndef MOXI_NO_WRITER
+        {
+            moxi_writer_options wo;
+            moxi_writer *w = NULL;
+            memset(&wo, 0, sizeof wo);
+            wo.errbuf = err;
+            wo.errbuf_size = sizeof err;
+            memcpy(path, "no-such-folder/", 15);
+            CHECK(moxi_writer_open_path(path, &wo, &w) != MOXI_OK && w == NULL);
+            CHECK(strncmp(err, "cannot create no-such-folder/", 29) == 0 && whole_utf8(err));
+        }
+#endif
+    }
+}
+#endif
+
 int main(void)
 {
     membuf m;
@@ -2329,6 +2391,7 @@ int main(void)
 #ifndef MOXI_NO_STDIO
     printf("files\n");
     test_paths();
+    test_cut_messages();
 #endif
 
     printf("%d checks, %d failed\n", n_checks, n_failed);
