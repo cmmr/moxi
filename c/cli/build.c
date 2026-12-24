@@ -21,7 +21,8 @@
  * A folder that `moxi export --all` wrote is read as it stands: the files of
  * the axes name all identifiers, and rows and columns keep their order.
  *
- * All input is read and checked before the output file is touched.
+ * An error leaves no output behind: the file gets its name when it is complete
+ * and has been checked, and until then an older one of that name stays.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -710,11 +711,15 @@ static void open_tree(builder *b, tree *r)
     free(work.p);
 }
 
-/* An array of float64, or MOXI_NONE when it is not wanted. */
-static uint32_t add_floats(builder *b, int wanted, const double *v, const uint8_t *ok, size_t n)
+static uint32_t add_nodes(builder *b, uint8_t type, const void *data, const uint8_t *ok, size_t n)
 {
-    uint32_t a = MOXI_NONE;
-    if (wanted) W(b, moxi_add_doubles(b->w, v, n, ok, &a));
+    moxi_values v;
+    uint32_t a;
+    memset(&v, 0, sizeof v);
+    v.data = data;
+    v.type = v.store = type;
+    v.validity = ok;
+    W(b, moxi_add_values(b->w, &v, n, MOXI_L_NONE, 0, &a));
     return a;
 }
 
@@ -728,7 +733,6 @@ static void write_tree(builder *b, tree *r)
     uint8_t *has_length, *has_support;
     const char **label;
     moxi_tree_spec s;
-    moxi_array_spec a;
 
     /* Keep the internal nodes above a kept tip. Children come before their
      * parents, so one pass is enough. */
@@ -768,16 +772,11 @@ static void write_tree(builder *b, tree *r)
     s.axis = (uint32_t)r->axis;
     s.rooted = r->rooted;
     s.n_nodes = total;
-    memset(&a, 0, sizeof a);
-    a.type = MOXI_UINT32;
-    a.child_array = MOXI_NONE;
-    a.length = total;
-    a.data = parent;
-    W(b, moxi_add_array(b->w, &a, &s.parent_array));
-    s.length_array = add_floats(b, t->has_lengths, length, has_length, total);
+    s.parent_array = add_nodes(b, MOXI_UINT32, parent, NULL, total);
+    s.length_array = t->has_lengths ? add_nodes(b, MOXI_FLOAT64, length, has_length, total) : MOXI_NONE;
     s.label_array = MOXI_NONE;
     if (t->has_labels) W(b, moxi_add_strings(b->w, label, NULL, m, &s.label_array));
-    s.support_array = add_floats(b, t->has_supports, support, has_support, m);
+    s.support_array = t->has_supports ? add_nodes(b, MOXI_FLOAT64, support, has_support, m) : MOXI_NONE;
     W(b, moxi_add_tree(b->w, &s, NULL));
     free(new_no);
     free(parent);
@@ -847,11 +846,33 @@ static int sink_write(void *ctx, const void *data, size_t n)
     return 0;
 }
 
-void build_file(builder *b, strbuf *out)
+/* The program ends wherever it finds an error, and what has been written until
+ * then goes with the writer. */
+static moxi_writer *unfinished = NULL;
+static void give_up(void) { moxi_writer_close(unfinished); }
+
+static void write_stdout(const strbuf *bytes)
 {
-    moxi_sink sink;
     moxi_file *check = NULL;
     moxi_open_options oo;
+    FILE *out;
+    /* a last look, which the library takes only at files that have a name */
+    memset(&oo, 0, sizeof oo);
+    oo.max_block_size = UINT64_MAX;
+    if (moxi_open_memory(bytes->p, bytes->n, &oo, &check) != MOXI_OK) die("the file that was built cannot be read back");
+    if (moxi_validate(check) != MOXI_OK) die("cannot build the file: %s", moxi_errmsg(check));
+    moxi_close(check);
+    out = open_output("-");
+    fwrite(bytes->p, 1, bytes->n, out);
+    close_output(out, NULL);
+}
+
+void build_file(builder *b, const char *path)
+{
+    const int to_stdout = strcmp(path, "-") == 0;
+    moxi_sink sink;
+    strbuf bytes = {NULL, 0, 0};
+    char err[300] = "out of memory";
     size_t i;
     int k;
 
@@ -862,10 +883,14 @@ void build_file(builder *b, strbuf *out)
     if (b->strict) check_strict(b);
     for (i = 0; i < b->n_trees; i++) open_tree(b, &b->trees[i]);
 
-    memset(out, 0, sizeof *out);
+    b->options.validate = 1;
+    b->options.errbuf = err;
+    b->options.errbuf_size = sizeof err;
     sink.write = sink_write;
-    sink.ctx = out;
-    if (moxi_writer_open(&sink, &b->options, &b->w) != MOXI_OK) die("out of memory");
+    sink.ctx = &bytes;
+    if ((to_stdout ? moxi_writer_open(&sink, &b->options, &b->w) : moxi_writer_open_path(path, &b->options, &b->w)) != MOXI_OK) die("%s", err);
+    unfinished = b->w;
+    atexit(give_up);
     for (i = 0; i < b->n_axes; i++) {
         axis *x = &b->axes[i];
         uint32_t ids;
@@ -884,14 +909,10 @@ void build_file(builder *b, strbuf *out)
     for (i = 0; i < b->n_trees; i++) write_tree(b, &b->trees[i]);
     write_attrs(b);
     W(b, moxi_writer_finish(b->w));
+    unfinished = NULL;
     moxi_writer_close(b->w);
-
-    /* A last look with the eyes of a reader, so that no invalid file gets out. */
-    memset(&oo, 0, sizeof oo);
-    oo.max_block_size = UINT64_MAX;
-    if (moxi_open_memory(out->p, out->n, &oo, &check) != MOXI_OK) die("the file that was built cannot be read back");
-    if (moxi_validate(check) != MOXI_OK) die("cannot build the file: %s", moxi_errmsg(check));
-    moxi_close(check);
+    if (to_stdout) write_stdout(&bytes);
+    free(bytes.p);
 
     for (i = 0; i < b->n_mats && !b->from_folder; i++) {
         const matrix *m = &b->mats[i];

@@ -141,7 +141,7 @@ static void export_matrix(moxi_file *m, folder *d, uint32_t no)
     put_name(list, "name", x.name);
     put_name(list, "rows", row.name);
     put_name(list, "cols", col.name);
-    put_text(list, "type", type_name(x.elem_type));
+    put_text(list, "type", moxi_type_name(x.elem_type));
     put_text(list, "layout", x.layout == MOXI_LAYOUT_SPARSE ? "sparse" : "dense");
     put_text(list, "symmetric", (x.flags & MOXI_MATRIX_SYMMETRIC) != 0 ? "yes" : "no");
     if (x.row_map != MOXI_NONE) put_text(list, "row_map", "yes");

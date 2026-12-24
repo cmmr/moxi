@@ -30,7 +30,7 @@ static void show_type(moxi_file *m, uint32_t array_no)
             fputs("lists of ", stdout);
             show_type(m, a.child_array);
         } else {
-            fputs(type_name(a.type), stdout);
+            fputs(moxi_type_name(a.type), stdout);
         }
         break;
     }
@@ -147,7 +147,7 @@ static void put_summary(moxi_file *m, const char *path)
         put_axis_name(m, x.row_axis);
         fputs(" x ", stdout);
         put_axis_name(m, x.col_axis);
-        printf("), %s, ", type_name(x.elem_type));
+        printf("), %s, ", moxi_type_name(x.elem_type));
         if ((x.flags & MOXI_MATRIX_SYMMETRIC) != 0) fputs("symmetric, ", stdout);
         if (x.layout == MOXI_LAYOUT_DENSE) {
             fputs("dense", stdout);

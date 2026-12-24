@@ -616,8 +616,42 @@ spoil "a second row 'history'" '$s/attributes/history/'
 spoil "sha256= must be 64 digits" 's/sha256=0/sha256=x/'
 spoil "'s9' is not on the axis 'sample'" 's/^s4/s9/' matrix_counts.tsv
 spoil "is not one of the 5 levels" 's/	gut	/	elbow	/' axis_sample.tsv
+# a file that cannot be built leaves nothing behind, and an older one as it was
+mkdir "$T/atomic"
+cp "$T/biom.moxi" "$T/atomic/x.moxi"
+for v in "big.tsv" "biom.tsv --store uint8" "biom.tsv --features feature=biom.tsv --type field/feature/s1=date" \
+    "biom.tsv --attr matrix/matrix/run_date=2026-01-01 --matrix-rows $T/run.csv"; do
+    printf 'id,run_date\ns1,2026-01-01\ns2,2026-01-01\ns3,2026-01-01\n' > "$T/run.csv"
+    if "$MOXI" create -o "$T/atomic/x.moxi" $v 2> /dev/null; then bad "atomic: '$v' was accepted"
+    elif [ "$(ls -A "$T/atomic")" != x.moxi ]; then bad "atomic: '$v' left $(ls -A "$T/atomic")"
+    elif ! cmp -s "$T/biom.moxi" "$T/atomic/x.moxi"; then bad "atomic: '$v' changed the old file"
+    else good; fi
+done
+refuses 1 "cannot create" create -o "$T/no/such/folder.moxi" biom.tsv
+
 spoil "every new file has its own" 's/title/file_writer/' attributes.tsv
 spoil "is given twice" 's/title/default/' attributes.tsv
+
+# some rows of a matrix: samples, in rows or in columns of the text
+same "rows: in columns" "feature${TAB}s2${TAB}s3
+OTU_1${TAB}5${TAB}2
+OTU_2${TAB}0${TAB}0
+OTU_3${TAB}0${TAB}0
+OTU_4${TAB}0${TAB}7" "$MOXI" export "$T/biom.moxi" --rows 2-3
+same "rows: one, in a row" "sample,OTU_1,OTU_2,OTU_3,OTU_4
+s3,2,0,0,7" "$MOXI" export "$T/biom.moxi" --samples-in-rows --sep comma --rows 3
+same "rows: of a matrix that lacks some samples" "its${TAB}s3
+its1${TAB}1.5
+its2${TAB}0
+its3${TAB}0" "$MOXI" export "$T/union.moxi" -m its --rows=2
+"$MOXI" export "$T/chunks.moxi" --samples-in-rows > "$T/all.tsv"
+rows=$(($(wc -l < "$T/all.tsv") - 1))
+"$MOXI" export "$T/chunks.moxi" --samples-in-rows --rows "2-$rows" > "$T/some.tsv"
+if cmp -s <(sed 2d "$T/all.tsv") "$T/some.tsv"; then good; else bad "rows: all but the first"; fi
+refuses 1 "the matrix has only 3 rows" export "$T/biom.moxi" --rows 3-4
+refuses 2 "--rows needs numbers" export "$T/biom.moxi" --rows 0-1
+refuses 2 "--rows needs numbers" export "$T/biom.moxi" --rows 3-2
+refuses 2 "--rows is for a matrix" export "$T/biom.moxi" -s --rows 1
 
 refuses 1 "2 matrices and no default" export "$T/shared.moxi"
 refuses 1 "there is no matrix 'x'" export "$T/biom.moxi" -m x
@@ -643,9 +677,10 @@ if [ $? -eq 1 ] && grep -q "biom.moxi: valid" "$T/out"; then good; else bad "val
 "$MOXI" info --json "$T/biom.moxi" > "$T/a.json"
 "$MOXI" dump "$T/biom.moxi" > "$T/b.json"
 if cmp -s "$T/a.json" "$T/b.json"; then good; else bad "info --json"; fi
-for c in "" create export info validate dump types; do
-    if "$MOXI" help $c | grep -Eq '^(usage: moxi|Types of columns)'; then good; else bad "help $c"; fi
+for c in "" create export info validate dump types keys; do
+    if "$MOXI" help $c | grep -Eq '^(usage: moxi|Types of columns|Attributes that)'; then good; else bad "help $c"; fi
 done
+if [ "$("$MOXI" help keys | grep -c '^  [a-z]')" -eq 40 ]; then good; else bad "help keys lists 40 keys"; fi
 if "$MOXI" --version | grep -q '^moxi [0-9]'; then good; else bad "--version"; fi
 
 echo "$pass passed, $fail failed"

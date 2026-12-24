@@ -420,13 +420,6 @@ int is_false(const char *s) { return strcmp(s, "false") == 0 || strcmp(s, "FALSE
 
 /* ---- integers of every type ----------------------------------------------- */
 
-const char *type_name(uint8_t t)
-{
-    static const char *const names[14] = {"?",      "bool",   "int8",   "int16",   "int32",   "int64",  "uint8",
-                                          "uint16", "uint32", "uint64", "float32", "float64", "string", "list"};
-    return t <= 13 ? names[t] : "?";
-}
-
 size_t elem_size(uint8_t type)
 {
     switch (type) {
@@ -494,36 +487,34 @@ int to_float32(double v, float *out)
     return 1;
 }
 
-/* The largest magnitude of an integer type. */
-static uint64_t int_limit(uint8_t type, int neg)
+uint8_t hold_wholes(const whole *w, const uint8_t *ok, size_t n, uint8_t type, uint64_t *out, size_t *bad)
 {
-    unsigned bits = 8 * (unsigned)elem_size(type);
-    if (type >= MOXI_UINT8 && type <= MOXI_UINT64) return neg ? 0 : bits == 64 ? UINT64_MAX : ((uint64_t)1 << bits) - 1;
-    return ((uint64_t)1 << (bits - 1)) - (neg ? 0 : 1);
-}
-
-uint8_t narrowest_int(uint64_t low, uint64_t high)
-{
-    uint8_t t = low > 0 ? MOXI_INT8 : MOXI_UINT8, last = low > 0 ? MOXI_INT64 : MOXI_UINT64;
-    for (; t <= last; t++)
-        if (low <= int_limit(t, 1) && high <= int_limit(t, 0)) return t;
-    return 0;
-}
-
-int put_int(void *data, uint8_t type, size_t i, whole w)
-{
-    uint64_t v = w.neg ? 0 - w.mag : w.mag;
-    if (w.mag > int_limit(type, w.neg)) return 0;
-    switch (type) { /* two's complement in every case */
-    case MOXI_INT8:
-    case MOXI_UINT8: ((uint8_t *)data)[i] = (uint8_t)v; break;
-    case MOXI_INT16:
-    case MOXI_UINT16: ((uint16_t *)data)[i] = (uint16_t)v; break;
-    case MOXI_INT32:
-    case MOXI_UINT32: ((uint32_t *)data)[i] = (uint32_t)v; break;
-    default: ((uint64_t *)data)[i] = v; break;
+    int neg = type >= MOXI_INT8 && type <= MOXI_INT64;
+    size_t i;
+    for (i = 0; i < n && type == 0; i++) neg |= MOXI_BIT(ok, i) && w[i].neg;
+    for (i = 0; i < n; i++) {
+        if (!MOXI_BIT(ok, i)) continue;
+        if (w[i].neg ? !neg : neg && w[i].mag > (uint64_t)INT64_MAX) {
+            *bad = i;
+            return 0;
+        }
+        out[i] = w[i].neg ? 0 - w[i].mag : w[i].mag; /* two's complement */
     }
-    return 1;
+    return neg ? MOXI_INT64 : MOXI_UINT64;
+}
+
+size_t first_misfit(const moxi_values *v, size_t n)
+{
+    moxi_values one = *v;
+    uint8_t type;
+    size_t i;
+    one.validity = NULL;
+    for (i = 0; i < n; i++) {
+        if (v->validity != NULL && !MOXI_BIT(v->validity, i)) continue;
+        one.data = (const uint64_t *)v->data + i;
+        if (moxi_stored_type(&one, 1, &type) != MOXI_OK) break;
+    }
+    return i;
 }
 
 whole get_int(const void *data, uint8_t type, size_t i)

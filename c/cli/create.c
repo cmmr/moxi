@@ -348,8 +348,6 @@ int cmd_create(int argc, char **argv)
     request *reqs = NULL;
     size_t n_tables = 0, cap_tables = 0, n_reqs = 0, cap_reqs = 0, i;
     int all_by_sample = 0, any_input = 0;
-    strbuf bytes;
-    FILE *out;
     int64_t us;
 
     builder_init(&b);
@@ -471,11 +469,7 @@ int cmd_create(int argc, char **argv)
     for (i = 0; i < n_tables; i++) read_attrs_table(&b, tables[i], b.sep, b.quotes);
     if (default_matrix != NULL) attr_text(&b, "create: --default", "default", default_matrix);
 
-    build_file(&b, &bytes);
-    out = open_output(to);
-    if (fwrite(bytes.p, 1, bytes.n, out) != bytes.n) die("%s: cannot write; the output is not complete", to);
-    close_output(out, to);
-    free(bytes.p);
+    build_file(&b, to);
     free(a.name.p);
     return 0;
 }

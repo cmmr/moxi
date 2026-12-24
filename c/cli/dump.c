@@ -54,13 +54,6 @@ static void put_double(double v)
     else printf("%.17g", v);
 }
 
-static const char *type_name(uint8_t t)
-{
-    static const char *const names[14] = {"?", "bool", "int8", "int16", "int32", "int64", "uint8", "uint16",
-                                          "uint32", "uint64", "float32", "float64", "string", "list"};
-    return t <= 13 ? names[t] : "?";
-}
-
 /* One element of a decoded bool or numeric array. */
 static void put_number(const moxi_array *a, uint64_t i)
 {
@@ -135,7 +128,7 @@ static void put_array(uint32_t no, int in)
     }
     fputs("{\n", stdout);
     indent(in + 2);
-    printf("\"type\": \"%s\",\n", type_name(a.type));
+    printf("\"type\": \"%s\",\n", moxi_type_name(a.type));
     indent(in + 2);
     printf("\"logical\": \"%s\",\n", a.logical == MOXI_L_ENUM ? "enum" : a.logical == MOXI_L_DATE ? "date"
                                      : a.logical == MOXI_L_DATETIME ? "datetime" : a.logical == MOXI_L_REF ? "ref" : "none");
@@ -261,7 +254,7 @@ int cli_dump(moxi_file *f)
             member_array("col_map", x.col_map, 6, 0);
             printf("      \"n_rows\": %" PRIu64 ",\n      \"n_cols\": %" PRIu64 ",\n", x.n_rows, x.n_cols);
             printf("      \"elem_type\": \"%s\",\n      \"layout\": \"%s\",\n      \"symmetric\": %s,\n",
-                   type_name(x.elem_type), x.layout == MOXI_LAYOUT_DENSE ? "dense" : "sparse",
+                   moxi_type_name(x.elem_type), x.layout == MOXI_LAYOUT_DENSE ? "dense" : "sparse",
                    (x.flags & MOXI_MATRIX_SYMMETRIC) ? "true" : "false");
             if (open_list("chunks", x.n_chunks, 6, 1)) {
                 for (k = 0; k < x.n_chunks; k++) {

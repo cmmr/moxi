@@ -216,14 +216,10 @@ static void put_plain(FILE *out, moxi_str s)
 
 /* Writes a table of numbers. */
 static void put_table(FILE *out, const sheet *s, const values *row_ids, const uint32_t *row_map, const values *col_ids, const uint32_t *col_map,
-                      const char *label, size_t label_len, int is_float32, int sep)
+                      moxi_str label, int sep)
 {
-    char num[NUMBER_TEXT];
-    size_t r, j, i;
-    moxi_str first;
-    first.ptr = label;
-    first.len = (uint32_t)label_len;
-    put_first_cell(out, first, sep);
+    uint64_t r, j;
+    put_first_cell(out, label, sep);
     for (j = 0; j < s->n_cols; j++) {
         moxi_str id = values_str(col_ids, col_map[j]);
         putc(sep, out);
@@ -232,28 +228,18 @@ static void put_table(FILE *out, const sheet *s, const values *row_ids, const ui
     putc('\n', out);
     for (r = 0; r < s->n_rows; r++) {
         put_first_cell(out, values_str(row_ids, row_map[r]), sep);
-        i = (size_t)s->offsets[r];
-        for (j = 0; j < s->n_cols; j++) {
-            putc(sep, out);
-            if (i < s->offsets[r + 1] && s->col[i] == j) {
-                format_cell(num, s, i++, is_float32);
-                fputs(num, out);
-            } else {
-                putc('0', out);
-            }
-        }
+        put_row(out, s, r, sep);
         putc('\n', out);
     }
 }
 
 static void put_biom_table(moxi_file *m, FILE *out, const sheet *s, const values *row_ids, const uint32_t *row_map, const values *col_ids,
-                           const uint32_t *col_map, uint32_t row_axis, int is_float32)
+                           const uint32_t *col_map, uint32_t row_axis)
 {
     uint32_t n_levels = 0, l;
     const char **letters = NULL;
     values *tax = open_taxonomy(m, row_axis, &n_levels, &letters);
-    char num[NUMBER_TEXT];
-    size_t r, j, i;
+    uint64_t r, j;
     fputs("# Constructed from biom file\n#OTU ID", out);
     for (j = 0; j < s->n_cols; j++) {
         putc('\t', out);
@@ -262,16 +248,7 @@ static void put_biom_table(moxi_file *m, FILE *out, const sheet *s, const values
     fputs(tax != NULL ? "\ttaxonomy\n" : "\n", out);
     for (r = 0; r < s->n_rows; r++) {
         put_plain(out, values_str(row_ids, row_map[r]));
-        i = (size_t)s->offsets[r];
-        for (j = 0; j < s->n_cols; j++) {
-            putc('\t', out);
-            if (i < s->offsets[r + 1] && s->col[i] == j) {
-                format_cell(num, s, i++, is_float32);
-                fputs(num, out);
-            } else {
-                putc('0', out);
-            }
-        }
+        put_row(out, s, r, '\t');
         if (tax != NULL) {
             putc('\t', out);
             put_lineage(out, tax, letters, n_levels, row_map[r]);
@@ -286,14 +263,17 @@ static void put_biom_table(moxi_file *m, FILE *out, const sheet *s, const values
 
 enum { AS_STORED = 0, FEATURES_IN_ROWS, SAMPLES_IN_ROWS, AS_BIOM };
 
-static void export_matrix(moxi_file *m, FILE *out, uint32_t no, int sep, int form)
+/* Writes n rows of a matrix from `first` on. They are columns of the table when
+ * that has the other orientation. */
+static void export_matrix(moxi_file *m, FILE *out, uint32_t no, int sep, int form, uint64_t first, uint64_t n)
 {
     moxi_matrix x;
     sheet s;
     uint32_t axis_no[2];
-    uint32_t *map[2];
+    uint32_t *map[2], *part[2];
     values ids[2];
     moxi_axis row_axis;
+    moxi_str label = {"id", 2};
     int k, flip = 0, by_samples;
 
     moxi_get_matrix(m, no, &x);
@@ -301,30 +281,30 @@ static void export_matrix(moxi_file *m, FILE *out, uint32_t no, int sep, int for
     by_samples = (x.row_axis == 0) != (x.col_axis == 0);
     if (form == AS_BIOM && !by_samples) die("a BIOM table has features in rows and samples in columns, and this matrix has not both");
     if (form != AS_STORED && by_samples) flip = (x.row_axis == 0) != (form == SAMPLES_IN_ROWS);
-    sheet_read(m, no, &s);
+    sheet_read(m, no, first, n, flip, &s);
     axis_no[flip] = x.row_axis;
     axis_no[!flip] = x.col_axis;
     map[flip] = read_map(m, x.row_map, x.n_rows);
     map[!flip] = read_map(m, x.col_map, x.n_cols);
-    if (flip) sheet_transpose(&s);
+    part[flip] = map[flip] + first;
+    part[!flip] = map[!flip];
     moxi_get_axis(m, axis_no[0], &row_axis);
     for (k = 0; k < 2; k++) {
         moxi_axis ax;
         moxi_get_axis(m, axis_no[k], &ax);
         values_open(m, ax.ids_array, &ids[k]);
     }
-    if (form == AS_BIOM) put_biom_table(m, out, &s, &ids[0], map[0], &ids[1], map[1], axis_no[0], x.elem_type == MOXI_FLOAT32);
-    else
-        put_table(out, &s, &ids[0], map[0], &ids[1], map[1], form == AS_STORED ? "id" : row_axis.name.ptr,
-                  form == AS_STORED ? 2 : row_axis.name.len, x.elem_type == MOXI_FLOAT32, sep);
+    if (form != AS_STORED) label = row_axis.name;
+    if (form == AS_BIOM) put_biom_table(m, out, &s, &ids[0], part[0], &ids[1], part[1], axis_no[0]);
+    else put_table(out, &s, &ids[0], part[0], &ids[1], part[1], label, sep);
     for (k = 0; k < 2; k++) {
         values_close(m, &ids[k]);
         free(map[k]);
     }
-    sheet_free(&s);
+    sheet_free(m, &s);
 }
 
-void write_stored_matrix(moxi_file *m, FILE *out, uint32_t matrix_no, int sep) { export_matrix(m, out, matrix_no, sep, AS_STORED); }
+void write_stored_matrix(moxi_file *m, FILE *out, uint32_t matrix_no, int sep) { export_matrix(m, out, matrix_no, sep, AS_STORED, 0, MOXI_ALL); }
 
 /* ---- the command --------------------------------------------------------- */
 
@@ -370,12 +350,26 @@ static uint32_t need_matrix(moxi_file *m, const char *path, const char *name)
     return no;
 }
 
+/* Rows of a matrix, FROM-TO or a single number, counted from 1. */
+static void parse_rows(const char *text, uint64_t *first, uint64_t *n)
+{
+    char *from = join_path("", text), *dash = strchr(from, '-');
+    whole a = {0, 0}, b;
+    if (dash != NULL) *dash = '\0';
+    if (!parse_whole(from, &a) || a.neg || a.mag == 0 || (dash != NULL && (!parse_whole(dash + 1, &b) || b.neg || b.mag < a.mag)))
+        die_usage("export", "--rows needs numbers from 1 on, as in 1-20 or 7, not '%s'", show(text));
+    *first = a.mag - 1;
+    *n = dash != NULL ? b.mag - a.mag + 1 : 1;
+    free(from);
+}
+
 int cmd_export(int argc, char **argv)
 {
     args a = {"export", 0, 0, NULL, 0, NULL, {NULL, 0, 0}};
     enum { DEFAULT, MATRIX, FIELDS, ROWS, COLS, HISTORY, TREE, ATTRS, ALL } what = DEFAULT;
     const char *opt, *operand, *path = NULL, *to = NULL, *name = NULL;
     int sep = 0, form = FEATURES_IN_ROWS, types = TYPES_NONE, nodes = 0, n_what = 0;
+    uint64_t first_row = 0, n_rows = MOXI_ALL;
     uint32_t no = 0, first, n;
     moxi_file *m;
     FILE *out;
@@ -414,6 +408,8 @@ int cmd_export(int argc, char **argv)
         } else if (strcmp(opt, "--samples-in-rows") == 0) {
             if (form == AS_BIOM) die_usage("export", "a BIOM table has features in rows");
             form = SAMPLES_IN_ROWS;
+        } else if (strcmp(opt, "--rows") == 0) {
+            parse_rows(arg_value(&a), &first_row, &n_rows);
         } else if (strcmp(opt, "--types") == 0) {
             types = TYPES_MOXI;
             if (a.inline_value != NULL) {
@@ -430,6 +426,7 @@ int cmd_export(int argc, char **argv)
     if (path == NULL) die_usage("export", "no file given");
     if (n_what > 1) die_usage("export", "one matrix, table or tree at a time, please, or --all");
     if (form != FEATURES_IN_ROWS && what != DEFAULT && what != MATRIX) die_usage("export", "--biom and --samples-in-rows are for a matrix");
+    if (n_rows != MOXI_ALL && what != DEFAULT && what != MATRIX) die_usage("export", "--rows is for a matrix");
     if (types != TYPES_NONE && what != FIELDS && what != ROWS && what != COLS && what != HISTORY)
         die_usage("export", "--types is for metadata");
     if (nodes && what != TREE) die_usage("export", "--nodes is for a tree");
@@ -456,6 +453,11 @@ int cmd_export(int argc, char **argv)
     } else if (what == TREE) {
         no = find_tree(m, path, name);
     }
+    if (n_rows != MOXI_ALL) {
+        moxi_matrix x;
+        moxi_get_matrix(m, no, &x);
+        if (first_row >= x.n_rows || n_rows > x.n_rows - first_row) die("%s: the matrix has only %" PRIu64 " rows", path, x.n_rows);
+    }
     if (moxi_validate(m) != MOXI_OK) die("%s: %s", path, moxi_errmsg(m));
 
     if (what == ALL) {
@@ -465,7 +467,7 @@ int cmd_export(int argc, char **argv)
         if (what == TREE && nodes) write_nodes(out, m, no, sep);
         else if (what == TREE) write_newick(out, m, no);
         else if (what == ATTRS) write_attrs_table(m, out, ATTRS_DATA, sep);
-        else if (what == DEFAULT || what == MATRIX) export_matrix(m, out, no, sep, form);
+        else if (what == DEFAULT || what == MATRIX) export_matrix(m, out, no, sep, form, first_row, n_rows);
         else
             write_fields_table(m, out, what == FIELDS ? MOXI_OWNER_AXIS : what == ROWS ? MOXI_OWNER_MATRIX_ROWS
                                        : what == COLS ? MOXI_OWNER_MATRIX_COLS : MOXI_OWNER_HISTORY, no, sep, types);

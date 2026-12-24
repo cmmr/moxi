@@ -31,6 +31,38 @@ static int str_attr(uint8_t owner_type, uint32_t owner, const char *key, const c
     return moxi_add_attr(w, owner_type, owner, key, strlen(key), a, 1);
 }
 
+static moxi_values numbers(const void *data, uint8_t type, const uint8_t *validity)
+{
+    moxi_values v;
+    memset(&v, 0, sizeof v);
+    v.data = data;
+    v.type = type;
+    v.validity = validity;
+    return v;
+}
+
+static int add_numbers(const void *data, uint8_t type, uint64_t n, const uint8_t *validity, uint32_t *array_no)
+{
+    moxi_values v = numbers(data, type, validity);
+    return moxi_add_values(w, &v, n, MOXI_L_NONE, 0, array_no);
+}
+
+static int add_codes(const uint32_t *codes, uint64_t n, const uint8_t *validity, uint32_t levels, int ordered, uint32_t *array_no)
+{
+    moxi_values v = numbers(codes, MOXI_UINT32, validity);
+    return moxi_add_enum(w, &v, n, levels, ordered, array_no);
+}
+
+/* A matrix of doubles, row by row. `store` is 0 or MOXI_INTEGER. */
+static int add_matrix(const moxi_matrix_spec *spec, const double *cells, const uint8_t *validity, uint8_t store, uint32_t *matrix_no)
+{
+    moxi_cells c;
+    memset(&c, 0, sizeof c);
+    c.values = numbers(cells, MOXI_FLOAT64, validity);
+    c.values.store = store;
+    return moxi_write_matrix(w, spec, &c, matrix_no);
+}
+
 /* On every way out: a file that is not finished is removed. */
 static void close_writer(void)
 {
@@ -51,6 +83,7 @@ int main(int argc, char **argv)
     static const uint8_t intensity_valid[3] = {0xFB, 0xFF, 0x0F}; /* cell 2 missing */
     static const double coords[NS * NC] = {0.5, -1.25, 0.25, 2, -3, 0.125, 1, 1, -0.5, 0, 0.75, -2};
     double dist[NS * NS];
+    char err[256] = "";
     moxi_writer_options wo;
     moxi_matrix_spec ms;
     moxi_tree_spec ts;
@@ -65,8 +98,10 @@ int main(int argc, char **argv)
     moxi_writer_options_init(&wo);
     wo.chunk_entries = 12; /* small, so that matrices have several chunks */
     if (argc > 2 && strcmp(argv[2], "--none") == 0) wo.codec = MOXI_CODEC_NONE;
+    wo.errbuf = err;
+    wo.errbuf_size = sizeof err;
     if (moxi_writer_open_path(argv[1], &wo, &w) != MOXI_OK) {
-        fprintf(stderr, "moxi_example: cannot create %s\n", argv[1]);
+        fprintf(stderr, "moxi_example: %s\n", err);
         return 1;
     }
     atexit(close_writer);
@@ -90,7 +125,7 @@ int main(int argc, char **argv)
         OK(moxi_add_field(w, MOXI_OWNER_AXIS, feature_axis, "Kingdom", 7, a, MOXI_NONE, &f_k));
         OK(moxi_add_strings(w, phylum, NULL, NF, &a));
         OK(moxi_add_field(w, MOXI_OWNER_AXIS, feature_axis, "Phylum", 6, a, MOXI_NONE, &f_p));
-        OK(moxi_add_doubles(w, conf, NF, conf_valid, &a));
+        OK(add_numbers(conf, MOXI_FLOAT64, NF, conf_valid, &a));
         OK(moxi_add_field(w, MOXI_OWNER_AXIS, feature_axis, "Kingdom confidence", 18, a, MOXI_NONE, &f_conf));
         OK(moxi_add_strings(w, seq, NULL, NF, &a));
         OK(moxi_add_field(w, MOXI_OWNER_AXIS, feature_axis, "sequence", 8, a, MOXI_NONE, NULL));
@@ -124,12 +159,12 @@ int main(int argc, char **argv)
         static const char *const tags[6] = {"a", "b", "c", "d", "e", "f"};
         uint32_t r, tag_strings;
         OK(moxi_add_strings(w, reasons, NULL, 2, &lv));
-        OK(moxi_add_enum(w, reason_codes, NS, reason_valid, lv, 0, &r));
-        OK(moxi_add_integers(w, age, NS, age_valid, &a, NULL));
+        OK(add_codes(reason_codes, NS, reason_valid, lv, 0, &r));
+        OK(add_numbers(age, MOXI_INT64, NS, age_valid, &a));
         OK(moxi_add_field(w, MOXI_OWNER_AXIS, sample_axis, "age", 3, a, r, &f_age));
         OK(str_attr(MOXI_OWNER_FIELD, f_age, "unit", "years"));
         OK(moxi_add_strings(w, sites, NULL, 3, &lv));
-        OK(moxi_add_enum(w, site_codes, NS, site_valid, lv, 1, &a));
+        OK(add_codes(site_codes, NS, site_valid, lv, 1, &a));
         OK(moxi_add_field(w, MOXI_OWNER_AXIS, sample_axis, "body site", 9, a, MOXI_NONE, NULL));
         OK(moxi_add_strings(w, note, NULL, NS, &a));
         OK(moxi_add_field(w, MOXI_OWNER_AXIS, sample_axis, "note", 4, a, MOXI_NONE, NULL));
@@ -146,7 +181,7 @@ int main(int argc, char **argv)
         as.data = stamps;
         OK(moxi_add_array(w, &as, &a));
         OK(moxi_add_field(w, MOXI_OWNER_AXIS, sample_axis, "sequenced", 9, a, MOXI_NONE, NULL));
-        OK(moxi_add_doubles(w, ph, NS, NULL, &a));
+        OK(add_numbers(ph, MOXI_FLOAT64, NS, NULL, &a));
         OK(moxi_add_field(w, MOXI_OWNER_AXIS, sample_axis, "pH", 2, a, MOXI_NONE, NULL));
         as.type = MOXI_BOOL;
         as.logical = MOXI_L_NONE;
@@ -180,13 +215,13 @@ int main(int argc, char **argv)
     ms.col_map = MOXI_NONE;
     ms.n_rows = NS;
     ms.n_cols = NF;
-    OK(moxi_write_matrix_dense(w, &ms, counts, NULL, 1, &mat));
+    OK(add_matrix(&ms, counts, NULL, MOXI_INTEGER, &mat));
     OK(str_attr(MOXI_OWNER_MATRIX, mat, "value_type", "count"));
     {
         /* per-matrix sample fields */
         static const int64_t depth[NS] = {5, 307, 0, 70001, 2, 9};
         static const char *const run[NS] = {"r1", "r1", "r2", "r2", "r2", "r1"};
-        OK(moxi_add_integers(w, depth, NS, NULL, &a, NULL));
+        OK(add_numbers(depth, MOXI_INT64, NS, NULL, &a));
         OK(moxi_add_field(w, MOXI_OWNER_MATRIX_ROWS, mat, "depth", 5, a, MOXI_NONE, NULL));
         OK(moxi_add_strings(w, run, NULL, NS, &a));
         OK(moxi_add_field(w, MOXI_OWNER_MATRIX_ROWS, mat, "run", 3, a, MOXI_NONE, NULL));
@@ -204,7 +239,7 @@ int main(int argc, char **argv)
         ms.name_len = 9;
         ms.row_map = map;
         ms.n_rows = 4;
-        OK(moxi_write_matrix_dense(w, &ms, intensity, intensity_valid, 0, &mat));
+        OK(add_matrix(&ms, intensity, intensity_valid, 0, &mat));
         OK(str_attr(MOXI_OWNER_MATRIX, mat, "value_type", "intensity"));
         OK(str_attr(MOXI_OWNER_MATRIX, mat, "moxitest:note", "namespaced key"));
     }
@@ -217,14 +252,14 @@ int main(int argc, char **argv)
     ms.n_rows = NS;
     ms.n_cols = NS;
     ms.symmetric = 1;
-    OK(moxi_write_matrix_dense(w, &ms, dist, NULL, 0, &mat));
+    OK(add_matrix(&ms, dist, NULL, 0, &mat));
     OK(str_attr(MOXI_OWNER_MATRIX, mat, "method", "bray_curtis"));
     ms.name = "pcoa";
     ms.name_len = 4;
     ms.col_axis = comp_axis;
     ms.n_cols = NC;
     ms.symmetric = 0;
-    OK(moxi_write_matrix_dense(w, &ms, coords, NULL, 0, &mat));
+    OK(add_matrix(&ms, coords, NULL, 0, &mat));
 
     /* a tree: ((asv1, asv2), asv3, asv5) with asv4 left out */
     {

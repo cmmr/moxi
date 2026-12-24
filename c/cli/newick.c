@@ -602,7 +602,7 @@ static void read_nodes(tree_text *t, const char *path, char *text, size_t n, int
                 if (where[k] < 0 || (size_t)where[k] >= in.n_cells) continue;
                 if (!parse_type(CELL(&in, where[k]), &v, NULL, err)) die_at(path, in.line, "%s", err);
                 if (v.kind != T_AUTO && (v.kind != T_PLAIN || v.type != type[k]))
-                    die_at(path, in.line, "the column '%s' has the type %s, not '%s'", NODE_COLUMNS[k], type_name(type[k]),
+                    die_at(path, in.line, "the column '%s' has the type %s, not '%s'", NODE_COLUMNS[k], moxi_type_name(type[k]),
                            show(CELL(&in, where[k])));
             }
             continue;
@@ -912,7 +912,7 @@ void write_nodes(FILE *f, moxi_file *m, uint32_t tree_no, int sep)
     if (s.has_length) fprintf(f, "%clength", sep);
     if (s.has_label) fprintf(f, "%clabel", sep);
     if (s.has_support) fprintf(f, "%csupport", sep);
-    fprintf(f, "\n%s%c%s%cstring", TYPES_ROW, sep, type_name(MOXI_UINT32), sep);
+    fprintf(f, "\n%s%c%s%cstring", TYPES_ROW, sep, moxi_type_name(MOXI_UINT32), sep);
     if (s.has_length) fprintf(f, "%cfloat64", sep);
     if (s.has_label) fprintf(f, "%cstring", sep);
     if (s.has_support) fprintf(f, "%cfloat64", sep);

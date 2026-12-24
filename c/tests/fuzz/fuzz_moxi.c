@@ -94,10 +94,13 @@ static void use_array(moxi_file *f, uint32_t no)
     } else {
         void *out = malloc((size_t)(a.length * 8 + 1));
         if (out == NULL) DIE("malloc");
-        moxi_array_as_f64(&a, (double *)out, 0.0);
-        moxi_array_as_i32(&a, (int32_t *)out, 0);
-        moxi_array_as_i64(&a, (int64_t *)out, 0);
-        moxi_array_as_u64(&a, (uint64_t *)out, 0);
+        uint8_t type;
+        const double minus_one = -1.0;
+        const int32_t low = INT32_MIN;
+        for (type = MOXI_INT8; type <= MOXI_FLOAT64; type++) moxi_array_copy(&a, type, out, NULL);
+        moxi_array_copy(&a, MOXI_INT32, out, &low);
+        moxi_array_copy(&a, MOXI_FLOAT64, out, &minus_one);
+        moxi_array_copy(&a, MOXI_UINT64, out, NULL);
         if (a.logical == MOXI_L_ENUM || a.logical == MOXI_L_REF) {
             const uint64_t *v = (const uint64_t *)out;
             uint64_t end;
@@ -140,11 +143,68 @@ static void use_owner(moxi_file *f, uint8_t type, uint32_t owner)
     }
 }
 
+/* Reads rows first .. first + n - 1 in every other way, and compares them with the
+ * whole matrix, which is in d and valid, row by row. */
+static void compare_rows(moxi_file *f, uint32_t no, uint64_t first, uint64_t n, const moxi_dense *all, uint64_t n_cols)
+{
+    const unsigned es = mx_elem_size(all->type);
+    const uint8_t *whole = (const uint8_t *)all->data;
+    uint64_t r, c, i;
+    int by_column, rc;
+    for (by_column = 0; by_column < 2; by_column++) {
+        moxi_dense d = *all;
+        moxi_sparse s;
+        d.by_column = by_column;
+        d.data = malloc((size_t)(n * n_cols * es + 1));
+        d.validity = (uint8_t *)malloc((size_t)(n * n_cols / 8 + 1));
+        if (d.data == NULL || d.validity == NULL) DIE("malloc");
+        rc = moxi_read_matrix_dense(f, no, first, n, &d);
+        if (rc != MOXI_OK && rc != MOXI_E_NOMEM) DIE("some rows cannot be read, but all can");
+        for (r = 0; r < n && rc == MOXI_OK; r++)
+            for (c = 0; c < n_cols; c++) {
+                uint64_t at = by_column ? c * n + r : r * n_cols + c, from = (first + r) * n_cols + c;
+                if (memcmp((const uint8_t *)d.data + at * es, whole + from * es, es) != 0 || MOXI_BIT(d.validity, at) != MOXI_BIT(all->validity, from))
+                    DIE("some rows are not the same as when all are read");
+            }
+        free(d.data);
+        free(d.validity);
+
+        memset(&s, 0, sizeof s);
+        s.by_column = by_column;
+        rc = moxi_read_matrix_sparse(f, no, first, n, &s);
+        if (rc == MOXI_OK) {
+            uint64_t n_major = by_column ? n_cols : n, listed = 0, there = 0;
+            if (s.offsets[0] != 0 || s.offsets[n_major] != s.n_entries || s.n_rows != n || s.n_cols != n_cols || s.type != all->type) DIE("sparse shape");
+            for (r = 0; r < n_major; r++)
+                for (i = s.offsets[r]; i < s.offsets[r + 1]; i++, listed++) {
+                    uint64_t from = by_column ? (first + s.indices[i]) * n_cols + r : (first + r) * n_cols + s.indices[i];
+                    if (s.indices[i] >= (by_column ? n : n_cols) || (i > s.offsets[r] && s.indices[i] <= s.indices[i - 1])) DIE("sparse indices");
+                    if (memcmp((const uint8_t *)s.values + i * es, whole + from * es, es) != 0 ||
+                        (s.validity == NULL ? 1u : MOXI_BIT(s.validity, i)) != MOXI_BIT(all->validity, from))
+                        DIE("a sparse cell is not the same as the dense one");
+                }
+            for (i = first * n_cols; i < (first + n) * n_cols; i++) {
+                moxi_values v;
+                mx_run run;
+                memset(&v, 0, sizeof v);
+                v.data = all->data;
+                v.type = all->type;
+                mx_load(&v, mx_from(i, 1), 1, &run);
+                there += !MOXI_BIT(all->validity, i) || !mx_zero(&run, 0);
+            }
+            if (listed != s.n_entries || there != listed) DIE("a sparse matrix lacks a cell");
+            moxi_free_sparse(f, &s);
+        } else if (rc != MOXI_E_NOMEM && rc != MOXI_E_LIMIT) {
+            DIE("some rows cannot be read as sparse, but all can");
+        }
+    }
+}
+
 static void use_matrix(moxi_file *f, uint32_t no)
 {
     moxi_matrix x;
     moxi_chunk c;
-    moxi_csr csr;
+    moxi_sparse s;
     uint64_t cells, i;
     uint32_t k;
     if (moxi_get_matrix(f, no, &x) != MOXI_OK) DIE("a record is missing");
@@ -154,19 +214,33 @@ static void use_matrix(moxi_file *f, uint32_t no)
     if (x.col_map != MOXI_NONE) use_array(f, x.col_map);
     for (k = 0; k < x.n_chunks; k++)
         if (moxi_get_chunk(f, x.first_chunk + k, &c) != MOXI_OK) DIE("a matrix without its chunks");
-    if (moxi_read_matrix_csr(f, no, &csr, -1.0) == MOXI_OK) {
-        if (csr.offsets[0] != 0 || csr.offsets[csr.n_rows] != csr.n_entries) DIE("CSR offsets");
-        for (i = 0; i < csr.n_entries; i++)
-            if (csr.indices[i] >= csr.n_cols) DIE("a CSR column is out of range");
-        moxi_free_csr(f, &csr);
+    memset(&s, 0, sizeof s);
+    if (moxi_read_matrix_sparse(f, no, 0, MOXI_ALL, &s) == MOXI_OK) {
+        if (s.offsets[0] != 0 || s.offsets[s.n_rows] != s.n_entries) DIE("CSR offsets");
+        for (i = 0; i < s.n_entries; i++)
+            if (s.indices[i] >= s.n_cols) DIE("a CSR column is out of range");
+        moxi_free_sparse(f, &s);
     }
     /* A caller of these allocates the table and so decides on its size. */
     if (mx_mul(x.n_rows, x.n_cols, &cells) && cells <= LIMIT) {
-        double *d = (double *)malloc((size_t)cells * sizeof *d + 1);
-        if (d == NULL) DIE("malloc");
-        moxi_read_matrix_dense_f64(f, no, d, -1.0);
-        moxi_read_matrix_dense_i32(f, no, (int32_t *)(void *)d, -1);
-        free(d);
+        const int32_t low = INT32_MIN;
+        moxi_dense d;
+        memset(&d, 0, sizeof d);
+        d.data = malloc((size_t)cells * 8 + 1);
+        d.validity = (uint8_t *)malloc((size_t)cells / 8 + 1);
+        if (d.data == NULL || d.validity == NULL) DIE("malloc");
+        d.type = MOXI_INT32;
+        d.missing = &low;
+        moxi_read_matrix_dense(f, no, x.n_rows / 2, MOXI_ALL, &d);
+        d.type = 0;
+        d.missing = NULL;
+        if (moxi_read_matrix_dense(f, no, 0, MOXI_ALL, &d) == MOXI_OK && cells > 0 && cells <= 1 << 16) {
+            uint64_t a = x.n_stored % (x.n_rows + 1), b = (x.n_stored * 7 + x.n_cols) % (x.n_rows + 1);
+            compare_rows(f, no, 0, x.n_rows, &d, x.n_cols);
+            compare_rows(f, no, a < b ? a : b, a < b ? b - a : a - b, &d, x.n_cols);
+        }
+        free(d.data);
+        free(d.validity);
     }
 }
 

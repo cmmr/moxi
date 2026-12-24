@@ -129,75 +129,30 @@ void put_owner(strbuf *b, moxi_file *m, uint8_t owner_type, uint32_t no)
 
 /* ---- registered keys (spec 15) ------------------------------------------------ */
 
-enum { K_NONE = 0, K_TEXT, K_TEXTS, K_NUMBER, K_DAY, K_TIME };
-static const char *const CLASS_NAMES[] = {"", "one string", "a sequence of strings", "one number", "one date or datetime", "one datetime"};
-
-static const struct {
-    uint8_t kind; /* OWN_... */
-    uint8_t type;
-    const char *key;
-} KEYS[] = {
-    {OWN_FILE, K_TEXT, "title"},
-    {OWN_FILE, K_TEXT, "description"},
-    {OWN_FILE, K_TEXT, "comment"},
-    {OWN_FILE, K_TEXTS, "data_owner"},
-    {OWN_FILE, K_TEXT, "identifier"},
-    {OWN_FILE, K_TEXT, "data_license"},
-    {OWN_FILE, K_TEXTS, "data_citation"},
-    {OWN_FILE, K_TIME, "file_written"},
-    {OWN_FILE, K_TEXT, "file_writer"},
-    {OWN_FILE, K_TEXTS, "file_author"},
-    {OWN_FILE, K_TEXTS, "derived_from"},
-    {OWN_FILE, K_TEXT, "default"},
-    {OWN_AXIS, K_TEXT, "description"},
-    {OWN_AXIS, K_TEXT, "feature_type"},
-    {OWN_AXIS, K_TEXT, "seq_meth"},
-    {OWN_AXIS, K_TEXT, "target_gene"},
-    {OWN_AXIS, K_TEXT, "target_subfragment"},
-    {OWN_AXIS, K_TEXT, "pcr_primers"},
-    {OWN_AXIS, K_TEXT, "lib_layout"},
-    {OWN_FIELD, K_TEXT, "description"},
-    {OWN_FIELD, K_TEXT, "unit"},
-    {OWN_FIELD, K_TEXT, "ontology"},
-    {OWN_FIELD, K_TEXT, "tz"},
-    {OWN_MATRIX, K_TEXT, "description"},
-    {OWN_MATRIX, K_TEXT, "value_type"},
-    {OWN_MATRIX, K_TEXT, "unit"},
-    {OWN_MATRIX, K_TEXT, "transform"},
-    {OWN_MATRIX, K_TEXT, "normalization"},
-    {OWN_MATRIX, K_NUMBER, "depth"},
-    {OWN_MATRIX, K_TEXT, "method"},
-    {OWN_MATRIX, K_DAY, "run_date"},
-    {OWN_MATRIX, K_TEXT, "companion_of"},
-    {OWN_MATRIX, K_TEXT, "companion_role"},
-    {OWN_TREE, K_TEXT, "description"},
-    {OWN_TREE, K_TEXT, "method"},
-    {OWN_TREE, K_TEXT, "source"},
-    {OWN_HIERARCHY, K_TEXT, "description"},
-    {OWN_HIERARCHY, K_TEXT, "source"},
-    {OWN_HIERARCHY, K_TEXT, "version"},
-    {OWN_HIERARCHY, K_TEXT, "classifier"},
-};
-
-static int class_of(int kind, const char *key)
+/* What the format says about a key, or NULL when it does not register it. The
+ * kinds of owner have the codes of the library, but for the three more kinds of
+ * fields. */
+static const moxi_key *known_key(int kind, const char *key)
 {
-    size_t i;
-    if (kind >= OWN_ROW_FIELD) kind = OWN_FIELD;
-    for (i = 0; i < sizeof KEYS / sizeof KEYS[0]; i++)
-        if (KEYS[i].kind == kind && strcmp(KEYS[i].key, key) == 0) return KEYS[i].type;
-    return K_NONE;
+    return moxi_key_info((uint8_t)(kind >= OWN_ROW_FIELD ? OWN_FIELD : kind), key, strlen(key));
 }
 
-static int fits_class(int k, const vtype *t, int scalar)
+static int has_type(const moxi_key *k, const char *type) { return k != NULL && strcmp(k->type, type) == 0; }
+
+/* The type of a key in words. */
+static const char *in_words(const moxi_key *k)
 {
-    int number = t->kind == T_INTEGER || t->kind == T_NUMBER || (t->kind == T_PLAIN && t->type >= MOXI_INT8 && t->type <= MOXI_FLOAT64);
-    switch (k) {
-    case K_TEXT: return scalar && t->kind == T_PLAIN && t->type == MOXI_STRING;
-    case K_TEXTS: return !scalar && t->kind == T_PLAIN && t->type == MOXI_STRING;
-    case K_NUMBER: return scalar && number;
-    case K_DAY: return scalar && (t->kind == T_DATE || t->kind == T_DATETIME);
-    default: return scalar && t->kind == T_DATETIME;
-    }
+    return has_type(k, "strings") ? "a sequence of strings" : has_type(k, "string") ? "one string" : has_type(k, "number") ? "one number"
+           : has_type(k, "time") ? "one date or datetime" : "one datetime";
+}
+
+static int fits_key(const moxi_key *k, const vtype *t, int scalar)
+{
+    if (scalar == has_type(k, "strings")) return 0;
+    if (has_type(k, "number"))
+        return t->kind == T_INTEGER || t->kind == T_NUMBER || (t->kind == T_PLAIN && t->type >= MOXI_INT8 && t->type <= MOXI_FLOAT64);
+    if (has_type(k, "time") || has_type(k, "datetime")) return t->kind == T_DATETIME || (t->kind == T_DATE && has_type(k, "time"));
+    return t->kind == T_PLAIN && t->type == MOXI_STRING;
 }
 
 /* name or namespace:name, each [a-z][a-z0-9_]* */
@@ -232,7 +187,7 @@ static int is_file_key(const char *key) { return strncmp(key, "file_", 5) == 0 |
 static void add_attribute(builder *b, const owner *o, const char *key, const vtype *type, int scalar, const cell *value, size_t n,
                           const char *path, uint64_t line)
 {
-    int k = class_of(o->kind, key);
+    const moxi_key *k = known_key(o->kind, key);
     attribute *a;
     vtype usual;
     size_t i;
@@ -241,7 +196,7 @@ static void add_attribute(builder *b, const owner *o, const char *key, const vty
     usual.type = MOXI_STRING;
     if (!is_key(key)) bad_input(path, line, "'%s' is not a key; keys are lower-case letters, digits and _, as in lab:run_no", show(key));
     if (o->kind == OWN_FILE && strcmp(key, "sha256") == 0) bad_input(path, line, "the hash of a file is computed and cannot be set");
-    if (k == K_NONE && strchr(key, ':') == NULL) {
+    if (k == NULL && strchr(key, ':') == NULL) {
         if (!b->from_folder)
             bad_input(path, line, "the format has no attribute '%s' for %s; give it a namespace, as in lab:%s", show(key), OWNERS[o->kind].what,
                       show(key));
@@ -250,16 +205,16 @@ static void add_attribute(builder *b, const owner *o, const char *key, const vty
     }
     if (type == NULL) {
         type = &usual;
-        if (k == K_TEXTS) scalar = 0;
-        if (k == K_NUMBER) usual.kind = T_NUMBER;
-        if (k == K_TIME) usual.kind = T_DATETIME;
-        if (k == K_DAY) {
+        if (has_type(k, "strings")) scalar = 0;
+        if (has_type(k, "number")) usual.kind = T_NUMBER;
+        if (has_type(k, "datetime")) usual.kind = T_DATETIME;
+        if (has_type(k, "time")) {
             int32_t day;
             usual.kind = n > 0 && value[0].text != NULL && parse_date(value[0].text, 1, &day) ? T_DATE : T_DATETIME;
         }
-    } else if (k != K_NONE && !fits_class(k, type, scalar)) {
-        if (!b->from_folder) bad_input(path, line, "the attribute '%s' of %s must be %s", show(key), OWNERS[o->kind].what, CLASS_NAMES[k]);
-        warn("the attribute '%s' of %s is kept, although it should be %s", show(key), OWNERS[o->kind].what, CLASS_NAMES[k]);
+    } else if (k != NULL && !fits_key(k, type, scalar)) {
+        if (!b->from_folder) bad_input(path, line, "the attribute '%s' of %s must be %s", show(key), OWNERS[o->kind].what, in_words(k));
+        warn("the attribute '%s' of %s is kept, although it should be %s", show(key), OWNERS[o->kind].what, in_words(k));
     }
     for (i = 0; i < b->n_attrs && (strcmp(b->attrs[i].key, key) != 0 || !same_owner(&b->attrs[i].own, o)); i++) {}
     if (i == b->n_attrs) {
@@ -334,7 +289,7 @@ void attr_option(builder *b, const char *text)
     if (o.kind == OWN_FILE && strcmp(key, "file_writer") == 0) bad_input(path, IN_ARGS, "`file_writer` names this program and cannot be set");
     c = given(s + 1);
     if (typed && !is_text_type(&type)) c.quoted = 0;
-    add_attribute(b, &o, key, typed ? &type : NULL, !sequence && !(typed && class_of(o.kind, key) == K_TEXTS), &c, 1, path, IN_ARGS);
+    add_attribute(b, &o, key, typed ? &type : NULL, !sequence && !(typed && has_type(known_key(o.kind, key), "strings")), &c, 1, path, IN_ARGS);
 }
 
 void type_option(builder *b, const char *text)
@@ -417,7 +372,7 @@ void read_attrs_table(builder *b, const char *path, int sep, int quotes)
             if (!parse_type(text, &type, NULL, err)) die_at(path, t.line, "%s", err);
             if (type.kind == T_REASON) die_at(path, t.line, "an attribute cannot be a reason");
             typed = 1;
-        } else if (class_of(o.kind, key) == K_TEXTS) {
+        } else if (has_type(known_key(o.kind, key), "strings")) {
             scalar = 0;
         }
         if (!b->reencode && o.kind == OWN_FILE && (strcmp(key, "file_written") == 0 || strcmp(key, "file_writer") == 0))

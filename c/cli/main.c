@@ -31,6 +31,7 @@ static const char HELP[] =
     "\n"
     "  moxi help COMMAND     more about a command\n"
     "  moxi help types       the types of columns and attributes\n"
+    "  moxi help keys        the attributes that the format defines\n"
     "  moxi --version        version of this program\n";
 
 static const char HELP_CREATE[] =
@@ -165,6 +166,9 @@ static const char HELP_EXPORT[] =
     "      --biom                a matrix as a classic BIOM table, with a taxonomy\n"
     "                            column when its features have a taxonomy\n"
     "      --samples-in-rows     a matrix with samples in rows\n"
+    "      --rows FROM-TO        only these rows of a matrix as it is stored, counted\n"
+    "                            from 1. They are the samples, also where the text has\n"
+    "                            them in columns, unless both axes are something else\n"
     "      --types               metadata with a line of types, `#moxi:types`, and\n"
     "                            the reasons for missing values, so that nothing is\n"
     "                            lost. QIIME 2 takes the line for a comment\n"
@@ -235,6 +239,20 @@ static const struct {
 } COMMANDS[] = {{"create", HELP_CREATE, HELP_CREATE_2}, {"export", HELP_EXPORT, ""}, {"info", HELP_INFO, ""},
                 {"validate", HELP_VALIDATE, ""}, {"dump", HELP_DUMP, ""}, {"types", HELP_TYPES, ""}};
 
+/* The registered keys (spec 15), as the library has them. */
+static void print_keys(void)
+{
+    static const char *const owners[6] = {"the file", "an axis", "a field", "a matrix", "a tree", "a hierarchy"};
+    uint8_t owner;
+    fputs("Attributes that the format defines. Any other key needs a namespace, as in\nlab:run_no. `strings` is a sequence of text, and `time` a date or a datetime.\n", stdout);
+    for (owner = 0; owner < 6; owner++) {
+        const moxi_key *k;
+        uint32_t i;
+        printf("\nof %s\n", owners[owner]);
+        for (i = 0; (k = moxi_key_at(owner, i)) != NULL; i++) printf("  %-19s %-9s %s\n", k->key, k->type, k->meaning);
+    }
+}
+
 static int print_help(const char *command)
 {
     size_t i;
@@ -248,14 +266,18 @@ static int print_help(const char *command)
             fputs(COMMANDS[i].more, stdout);
             return 0;
         }
+    if (strcmp(command, "keys") == 0) {
+        print_keys();
+        return 0;
+    }
     die_usage(NULL, "there is no command '%s'", show(command));
 }
 
 /* What a status of the library says about a file (spec 17). */
 static const char *verdict(int rc)
 {
-    if (rc == MOXI_E_FORMAT || rc == MOXI_E_CHECKSUM) return "invalid: ";
-    return rc == MOXI_E_VERSION || rc == MOXI_E_UNSUPPORTED ? "unsupported: " : "";
+    const char *what = moxi_status_class(rc);
+    return strcmp(what, "invalid") == 0 || strcmp(what, "unsupported") == 0 ? what : "";
 }
 
 static int cmd_validate(int argc, char **argv)
@@ -274,7 +296,7 @@ static int cmd_validate(int argc, char **argv)
         rc = try_open_moxi(path, &f, err, sizeof err);
         if (rc == MOXI_OK && (rc = moxi_validate(f)) != MOXI_OK) snprintf(err, sizeof err, "%s", moxi_errmsg(f));
         if (rc != MOXI_OK) {
-            fprintf(stderr, "moxi: %s: %s%s\n", path, verdict(rc), err);
+            fprintf(stderr, "moxi: %s: %s%s%s\n", path, verdict(rc), *verdict(rc) != '\0' ? ": " : "", err);
             bad = 1;
         } else {
             printf("%s: valid\n", path);

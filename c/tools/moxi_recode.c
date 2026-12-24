@@ -6,8 +6,8 @@
  *
  *   default  matrices are read whole and handed to the high-level writer,
  *            which chooses the integer width, layout and chunking afresh; the
- *            result is then read back and compared cell by cell. Matrices of
- *            bools are copied as with --raw
+ *            result is then read back and compared cell by cell. Floating-point
+ *            numbers become float64. Matrices of bools are copied as with --raw
  *   --raw    matrices are copied chunk by chunk through the low-level writer
  *   --none   write without compression
  */
@@ -70,15 +70,33 @@ static int copy_array(uint32_t no, uint32_t *out_no)
     return MOXI_OK;
 }
 
-static int same_csr(const moxi_csr *a, const moxi_csr *b)
+/* Reads a matrix in compressed rows, with integers as int64 or uint64 and
+ * everything else as double, so that both files give the same types. */
+static int read_cells(moxi_file *f, uint32_t no, moxi_sparse *s)
+{
+    moxi_matrix m;
+    int rc = moxi_get_matrix(f, no, &m);
+    if (rc != MOXI_OK) return rc;
+    memset(s, 0, sizeof *s);
+    s->type = m.elem_type < MOXI_FLOAT32 ? MOXI_INT64 : MOXI_FLOAT64;
+    rc = moxi_read_matrix_sparse(f, no, 0, MOXI_ALL, s);
+    if (rc != MOXI_E_RANGE) return rc;
+    s->type = MOXI_UINT64;
+    return moxi_read_matrix_sparse(f, no, 0, MOXI_ALL, s);
+}
+
+static int same_cells(const moxi_sparse *a, const moxi_sparse *b)
 {
     uint64_t i;
-    if (a->n_rows != b->n_rows || a->n_cols != b->n_cols || a->n_entries != b->n_entries) return 0;
+    if (a->n_rows != b->n_rows || a->n_cols != b->n_cols || a->n_entries != b->n_entries || a->n_missing != b->n_missing || a->type != b->type) return 0;
     if (memcmp(a->offsets, b->offsets, (size_t)(a->n_rows + 1) * sizeof *a->offsets) != 0) return 0;
     for (i = 0; i < a->n_entries; i++) {
-        int va = a->validity == NULL || MOXI_BIT(a->validity, i), vb = b->validity == NULL || MOXI_BIT(b->validity, i);
-        if (a->indices[i] != b->indices[i] || va != vb) return 0;
-        if (va && a->values[i] != b->values[i] && !(a->values[i] != a->values[i] && b->values[i] != b->values[i])) return 0;
+        const uint64_t *x = (const uint64_t *)a->values + i, *y = (const uint64_t *)b->values + i;
+        if (a->indices[i] != b->indices[i] || (a->validity != NULL && MOXI_BIT(a->validity, i) != MOXI_BIT(b->validity, i))) return 0;
+        if (memcmp(x, y, sizeof *x) != 0) { /* there are many NaNs */
+            const double *u = (const double *)a->values + i, *v = (const double *)b->values + i;
+            if (a->type != MOXI_FLOAT64 || (*u != *v && !(*u != *u && *v != *v))) return 0;
+        }
     }
     return 1;
 }
@@ -115,13 +133,15 @@ int main(int argc, char **argv)
     memset(&oo, 0, sizeof oo);
     oo.errbuf = err;
     oo.errbuf_size = sizeof err;
+    wo.errbuf = err;
+    wo.errbuf_size = sizeof err;
     if ((rc = moxi_open_path(in_path, &oo, &in)) != MOXI_OK) {
         fprintf(stderr, "moxi_recode: %s: %s\n", moxi_strerror(rc), err);
         return 1;
     }
     if ((rc = moxi_validate(in)) != MOXI_OK) return fail_in("validate", rc);
     if ((rc = moxi_writer_open_path(out_path, &wo, &out)) != MOXI_OK) {
-        fprintf(stderr, "moxi_recode: cannot create %s\n", out_path);
+        fprintf(stderr, "moxi_recode: %s\n", err);
         return 1;
     }
     atexit(close_writer);
@@ -162,11 +182,20 @@ int main(int argc, char **argv)
                 if ((rc = moxi_add_chunk(out, mno, c.row_count, v, ix, of)) != MOXI_OK) return fail_out("chunk", rc);
             }
         } else {
-            moxi_csr csr;
-            if ((rc = moxi_read_matrix_csr(in, i, &csr, 0.0)) != MOXI_OK) return fail_in("read matrix", rc);
-            rc = moxi_write_matrix_csr(out, &ms, csr.offsets, csr.indices, csr.values, csr.validity,
-                                       m.elem_type < MOXI_FLOAT32, &mno);
-            moxi_free_csr(in, &csr);
+            moxi_sparse s;
+            moxi_cells c;
+            if ((rc = read_cells(in, i, &s)) != MOXI_OK) return fail_in("read matrix", rc);
+            memset(&c, 0, sizeof c);
+            c.values.data = s.values;
+            c.values.type = s.type;
+            c.values.validity = s.validity;
+            c.offsets = s.offsets;
+            c.offsets_type = MOXI_UINT64;
+            c.indices = s.indices;
+            c.indices_type = MOXI_UINT32;
+            c.n_entries = s.n_entries;
+            rc = moxi_write_matrix(out, &ms, &c, &mno);
+            moxi_free_sparse(in, &s);
             if (rc != MOXI_OK) return fail_out("write matrix", rc);
         }
     }
@@ -232,23 +261,23 @@ int main(int argc, char **argv)
             return 1;
         }
         for (i = 0; i < info.n_matrices; i++) {
-            moxi_csr a, b;
+            moxi_sparse a, b;
             moxi_matrix ma, mb;
-            if (moxi_read_matrix_csr(in, i, &a, 0.0) != MOXI_OK || moxi_read_matrix_csr(back, i, &b, 0.0) != MOXI_OK) {
+            if (read_cells(in, i, &a) != MOXI_OK || read_cells(back, i, &b) != MOXI_OK) {
                 fprintf(stderr, "moxi_recode: cannot read matrix %u back\n", i);
                 return 1;
             }
             moxi_get_matrix(in, i, &ma);
             moxi_get_matrix(back, i, &mb);
-            if (!same_csr(&a, &b)) {
+            if (!same_cells(&a, &b)) {
                 fprintf(stderr, "moxi_recode: matrix %u differs after the round trip\n", i);
                 return 1;
             }
             printf("matrix %u: %llu x %llu, %llu entries; in: type %u layout %u chunks %u; out: type %u layout %u chunks %u\n", i,
                    (unsigned long long)a.n_rows, (unsigned long long)a.n_cols, (unsigned long long)a.n_entries, ma.elem_type,
                    ma.layout, ma.n_chunks, mb.elem_type, mb.layout, mb.n_chunks);
-            moxi_free_csr(in, &a);
-            moxi_free_csr(back, &b);
+            moxi_free_sparse(in, &a);
+            moxi_free_sparse(back, &b);
         }
         moxi_close(back);
     }

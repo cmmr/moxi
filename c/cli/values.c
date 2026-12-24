@@ -440,12 +440,12 @@ static uint32_t add_codes(builder *b, const vtype *t, const cell *c, size_t n, c
 {
     idset own;
     const idset *set = &own;
-    uint64_t *code = (uint64_t *)cli_alloc(n, sizeof *code), limit;
-    void *data;
-    uint8_t *ok = bitmap_new(n), type = t->type;
+    uint64_t *code = (uint64_t *)cli_alloc(n, sizeof *code);
+    uint8_t *ok = bitmap_new(n);
     uint32_t child = MOXI_NONE, a;
+    moxi_values v;
     size_t i, axis_no = 0;
-    whole w = {0, 0};
+    int rc;
 
     memset(&own, 0, sizeof own);
     if (t->kind == T_REF) {
@@ -469,21 +469,20 @@ static uint32_t add_codes(builder *b, const vtype *t, const cell *c, size_t n, c
                       (unsigned long)t->n_levels, show(at->name));
         code[i] = k;
     }
-    if (type == 0)
-        type = t->kind == T_REF ? MOXI_UINT32 : own.n <= 256 ? MOXI_UINT8 : own.n <= 65536 ? MOXI_UINT16 : MOXI_UINT32;
-    limit = type == MOXI_UINT8 ? UINT8_MAX : type == MOXI_UINT16 ? UINT16_MAX : UINT32_MAX;
-    data = cli_alloc(n, elem_size(type));
-    for (i = 0; i < n; i++) {
-        w.mag = code[i];
-        if (w.mag > limit)
-            bad_input(at->path, c[i].line, "the column '%s' has too many levels for codes of %u bits", show(at->name), 8u * (unsigned)elem_size(type));
-        put_int(data, type, i, w);
-    }
+    memset(&v, 0, sizeof v);
+    v.data = code;
+    v.type = MOXI_UINT64;
+    v.store = t->type;
+    v.validity = ok;
     if (t->kind == T_ENUM) W(b, moxi_add_strings(b->w, own.id, NULL, own.n, &child));
-    a = add_plain(b, type, t->kind == T_ENUM ? MOXI_L_ENUM : MOXI_L_REF, data, ok, n, child, (uint32_t)axis_no, t->ordered);
+    if (t->kind == T_ENUM) rc = moxi_add_enum(b->w, &v, n, child, t->ordered, &a);
+    else rc = moxi_add_values(b->w, &v, n, MOXI_L_REF, (uint32_t)axis_no, &a);
+    if (rc == MOXI_E_RANGE)
+        bad_input(at->path, c[first_misfit(&v, n)].line, "the column '%s' has too many levels for codes of %u bits", show(at->name),
+                  8u * (unsigned)elem_size(t->type));
+    W(b, rc);
     ids_free(&own);
     free(code);
-    free(data);
     free(ok);
     return a;
 }
@@ -503,25 +502,28 @@ static uint32_t add_texts(builder *b, const cell *c, size_t n)
 static uint32_t add_wholes(builder *b, uint8_t type, const cell *c, size_t n, const place *at)
 {
     whole *w = (whole *)cli_alloc(n, sizeof *w);
+    uint64_t *data = (uint64_t *)cli_alloc(n, sizeof *data);
     uint8_t *ok = bitmap_new(n);
-    uint64_t low = 0, high = 0;
-    size_t i;
-    void *data;
-    uint32_t a;
+    moxi_values v;
+    size_t i, bad;
+    uint32_t a = MOXI_NONE;
+    int rc = MOXI_E_RANGE;
     for (i = 0; i < n; i++) {
         if (present(&c[i], 0) == NULL) continue;
         SET_BIT(ok, i);
         w[i] = need_whole(&c[i], at);
-        if (w[i].neg && w[i].mag > low) low = w[i].mag;
-        if (!w[i].neg && w[i].mag > high) high = w[i].mag;
     }
-    if (type == 0 && (type = narrowest_int(low, high)) == 0)
+    memset(&v, 0, sizeof v);
+    v.data = data;
+    v.type = hold_wholes(w, ok, n, type, data, &bad);
+    v.store = type;
+    v.validity = ok;
+    if (v.type != 0 && (rc = moxi_add_values(b->w, &v, n, MOXI_L_NONE, 0, &a)) == MOXI_E_RANGE) bad = first_misfit(&v, n);
+    if (rc == MOXI_E_RANGE && type == 0)
         bad_input(at->path, 0, "no integer type holds both the lowest and the highest value of the column '%s'; use float64", show(at->name));
-    data = cli_alloc(n, elem_size(type));
-    for (i = 0; i < n; i++)
-        if (!put_int(data, type, i, w[i]))
-            bad_input(at->path, c[i].line, "%s does not fit the type %s (column '%s')", show(c[i].text), type_name(type), show(at->name));
-    a = add_plain(b, type, MOXI_L_NONE, data, ok, n, MOXI_NONE, 0, 0);
+    if (rc == MOXI_E_RANGE)
+        bad_input(at->path, c[bad].line, "%s does not fit the type %s (column '%s')", show(c[bad].text), moxi_type_name(type), show(at->name));
+    W(b, rc);
     free(w);
     free(ok);
     free(data);
@@ -602,8 +604,7 @@ uint32_t add_values(builder *b, const vtype *t, const cell *c, size_t n, const c
 {
     place at;
     vtype guessed;
-    uint64_t low = 0, high = 0;
-    int any = 0;
+    int any = 0, neg = 0, high = 0;
     size_t i;
     at.path = path;
     at.name = name;
@@ -620,10 +621,11 @@ uint32_t add_values(builder *b, const vtype *t, const cell *c, size_t n, const c
             if (s == NULL) continue;
             if (!parse_whole(s, &w)) return add_reals(b, MOXI_FLOAT64, c, n, &at);
             any = 1;
-            if (w.neg && w.mag > low) low = w.mag;
-            if (!w.neg && w.mag > high) high = w.mag;
+            neg |= w.neg;
+            high |= !w.neg && w.mag > (uint64_t)INT64_MAX;
         }
-        return any && narrowest_int(low, high) != 0 ? add_wholes(b, 0, c, n, &at) : add_reals(b, MOXI_FLOAT64, c, n, &at);
+        /* no integer type has room for both of these */
+        return any && !(neg && high) ? add_wholes(b, 0, c, n, &at) : add_reals(b, MOXI_FLOAT64, c, n, &at);
     case T_ENUM:
     case T_REF: return add_codes(b, t, c, n, &at);
     case T_REASON:
@@ -750,7 +752,7 @@ void put_type(strbuf *b, moxi_file *m, uint32_t array_no)
         put_type(b, m, a.child_array);
         buf_char(b, ')');
     } else {
-        const char *s = a.logical == MOXI_L_DATE ? "date" : a.logical == MOXI_L_DATETIME ? "datetime" : type_name(a.type);
+        const char *s = a.logical == MOXI_L_DATE ? "date" : a.logical == MOXI_L_DATETIME ? "datetime" : moxi_type_name(a.type);
         buf_put(b, s, strlen(s));
     }
 }

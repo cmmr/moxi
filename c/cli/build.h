@@ -187,8 +187,9 @@ void read_axis_fields(builder *b, const char *path, size_t axis_no);
 void read_side_fields(builder *b, const char *path, matrix *m, int which);
 void read_history(builder *b, const char *path);
 
-/* Writes everything into memory, checks the result, and returns it. */
-void build_file(builder *b, strbuf *out);
+/* Writes everything to a file, or for `-` to standard output, once it is complete
+ * and has been checked. */
+void build_file(builder *b, const char *path);
 /* The record number of the owner of an attribute; dies when there is none. */
 void find_owner(const builder *b, const owner *o, const char *path, uint64_t line, uint8_t *type, uint32_t *no);
 

@@ -18,7 +18,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define CLI_VERSION "0.3.0"
+#define CLI_VERSION "0.4.0"
 #define CLI_NONE 0xFFFFFFFFu
 
 #if defined(__GNUC__) && !defined(_WIN32)
@@ -122,15 +122,16 @@ int double_whole(double v, whole *out);      /* a double without a fraction   */
 int whole_double(whole w, double *out);      /* 0 when a double cannot hold it */
 /* The nearest float32. Returns 0 when a finite number is too large for one. */
 int to_float32(double v, float *out);
-/* The narrowest integer type for values from -low to high, unsigned when low
- * is 0. Returns 0 when there is none. */
-uint8_t narrowest_int(uint64_t low, uint64_t high);
-/* Stores a whole number as element i of an array of an integer type. Returns
- * 0 when it does not fit. */
-int put_int(void *data, uint8_t type, size_t i, whole w);
+/* Puts whole numbers into int64, or into uint64 when none is negative, for the
+ * library to store as `type`, or as what fits when that is 0. ok is a bitmap of
+ * those that are present. Returns the type that they have in memory, or 0 when
+ * number *bad has no place there. */
+uint8_t hold_wholes(const whole *w, const uint8_t *ok, size_t n, uint8_t type, uint64_t *out, size_t *bad);
+/* The first of n values, of 8 bytes each, that the library does not store as
+ * v->store. */
+size_t first_misfit(const moxi_values *v, size_t n);
 whole get_int(const void *data, uint8_t type, size_t i);
 size_t elem_size(uint8_t type); /* 1 for bool; 0 for strings and lists */
-const char *type_name(uint8_t type);
 
 /* The shortest text that parse_number turns back into the same value. */
 #define NUMBER_TEXT 40
@@ -282,21 +283,27 @@ int put_value(strbuf *b, const values *v, uint64_t i);
 /* Appends the name of the type of an array, as parse_type reads it. */
 void put_type(strbuf *b, moxi_file *m, uint32_t array_no);
 
-/* ---- matrices with exact values (matrix.c) -------------------------------- */
+/* ---- matrices (matrix.c) --------------------------------------------------- */
 
-/* The cells of a matrix that are not zero, row by row. */
+/* What the text of a cell is. */
 enum { V_MISSING = 0, V_WHOLE, V_NEGATIVE, V_REAL };
+
+/* A matrix as it is to be printed: all cells of one that is stored as dense, and
+ * otherwise those that are not zero. */
 typedef struct sheet {
-    size_t n_rows, n_cols, n;
-    uint64_t *offsets; /* n_rows + 1 */
-    uint32_t *col;
-    uint64_t *bits; /* a magnitude, or the bytes of a double */
-    uint8_t *tag;
+    uint64_t n_rows, n_cols;
+    uint8_t type;
+    const void *values;
+    const uint8_t *validity;
+    moxi_sparse sparse;
+    moxi_dense dense;
 } sheet;
-void sheet_read(moxi_file *m, uint32_t matrix_no, sheet *s); /* symmetric matrices are expanded */
-void sheet_transpose(sheet *s);
-void sheet_free(sheet *s);
-void format_cell(char out[NUMBER_TEXT], const sheet *s, size_t i, int is_float32);
+/* Reads n rows from `first` on, or with n MOXI_ALL the rest. With flip, they are
+ * the columns of the sheet. */
+void sheet_read(moxi_file *m, uint32_t matrix_no, uint64_t first, uint64_t n, int flip, sheet *s);
+void sheet_free(moxi_file *m, sheet *s);
+/* Writes the cells of a row, each after a separator. */
+void put_row(FILE *out, const sheet *s, uint64_t row, int sep);
 
 /* ---- lineages (taxonomy.c) ----------------------------------------------- */
 
