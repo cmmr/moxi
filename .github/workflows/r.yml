@@ -80,7 +80,7 @@ jobs:
           platforms: s390x
       - name: Build and check on s390x
         run: |
-          docker run --rm --platform linux/s390x -v "$PWD:/moxi:ro" -w /tmp s390x/debian:trixie bash -euc '
+          docker run --rm --platform linux/s390x -e LC_ALL=C.UTF-8 -v "$PWD:/moxi:ro" -w /tmp s390x/debian:trixie bash -euc '
             apt-get update -q
             apt-get install -yq --no-install-recommends gcc libc6-dev make r-base-core r-cran-matrix r-cran-tinytest
             Rscript -e "stopifnot(.Platform[[\"endian\"]] == \"big\")"

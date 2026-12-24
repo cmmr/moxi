@@ -77,3 +77,24 @@ jobs:
           python -m build --sdist python
           python -m pip install python/dist/*.tar.gz pytest pandas scipy
           python -m pytest python/tests -q
+
+  # A big-endian machine, emulated and therefore slow: without the largest study.
+  s390x:
+    name: s390x (big-endian, emulated)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: s390x
+      - name: Install and test on s390x
+        run: |
+          docker run --rm --platform linux/s390x -v "$PWD:/moxi" -w /moxi s390x/debian:trixie bash -euc '
+            apt-get update -q
+            apt-get install -yq --no-install-recommends gcc libc6-dev python3-dev python3-pip python3-setuptools \
+              python3-wheel python3-numpy python3-pandas python3-scipy python3-pytest python3-zstandard
+            python3 -c "import sys; assert sys.byteorder == \"big\""
+            python3 -m pip install --break-system-packages --no-build-isolation --no-deps ./python
+            python3 -m pytest python/tests -q -k "not ibadan"
+          '
