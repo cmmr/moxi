@@ -339,6 +339,83 @@ def test_buffers_outlive_the_file(tmp_path):
     m.values[0, 0] = 1  # the array can be written to
 
 
+def some_matrices():
+    """Matrices in every order of memory, whole and compressed, with and without
+    missing cells."""
+    rng = np.random.default_rng(3)
+    for dtype in ("bool", "int8", "int32", "int64", "uint16", "uint64", "float32", "float64"):
+        for few in (False, True):
+            a = rng.integers(0, 100, (9, 7)).astype(dtype)
+            a[rng.random(a.shape) < (0.8 if few else 0.1)] = 0
+            for m in (a, np.ma.masked_array(np.where(a == 3, 0, a).astype(dtype), mask=rng.random(a.shape) < 0.1)):
+                yield f"{dtype} {few}", m
+
+
+def test_order_in_memory(tmp_path):
+    """The bytes of a file do not depend on how the cells lie in memory."""
+    path = tmp_path / "x.moxi"
+
+    def written(values, **options):
+        ds = moxi.Dataset(samples=[f"s{i}" for i in range(9)])
+        ds.add_matrix("m", values, col_ids=[f"f{i}" for i in range(7)])
+        return moxi.write(ds, path, file_written=FIXED, **options)
+
+    for what, a in some_matrices():
+        wide = np.ma.zeros((18, 21), a.dtype) if isinstance(a, np.ma.MaskedArray) else np.zeros((18, 21), a.dtype)
+        wide[::2, ::3] = a
+        ptr = np.concatenate([[0], np.cumsum((np.ma.getmaskarray(a) | (np.ma.getdata(a) != 0)).sum(axis=1))])
+        rows, cols = np.nonzero(np.ma.getmaskarray(a) | (np.ma.getdata(a) != 0))
+        same = [np.asfortranarray(a) if not isinstance(a, np.ma.MaskedArray) else
+                np.ma.masked_array(np.asfortranarray(a.data), mask=np.array(a.mask)), wide[::2, ::3]]
+        for index in (np.int32, np.int64, np.uint32):
+            same.append(moxi.CSR(a[rows, cols], cols.astype(index), ptr.astype(index), a.shape))
+        if a.dtype.itemsize > 1:
+            same.append(a.astype(a.dtype.newbyteorder()))
+        for options in ({}, {"chunk_entries": 10}):
+            want = written(a, **options)
+            assert [written(v, **options) for v in same] == [want] * len(same), what
+
+
+@pytest.mark.parametrize("sparse", [False, True])
+def test_some_rows(tmp_path, sparse):
+    path = tmp_path / "x.moxi"
+    ids = [f"s{i}" for i in range(9)]
+    why = moxi.Enum([-1, 0] + [-1] * 7, ["lost"])
+    for what, a in some_matrices():
+        ds = moxi.Dataset(samples=ids)
+        ds.add_matrix("m", a, col_ids=[f"f{i}" for i in range(7)], row_fields={"run": lists("a", None, *"cdefghi")},
+                      row_field_info={"run": moxi.FieldInfo(reason=why)})
+        moxi.write(ds, path, chunk_entries=20)
+        whole = moxi.read_matrix(path, pandas=False)
+        for rows, at in ((slice(2, 5), [2, 3, 4]), (slice(None, None, 3), [0, 3, 6]), ([8, 1], [8, 1]), (["s4", "s1"], [4, 1]), (3, [3]),
+                         (range(9), list(range(9))), ([], []), (slice(4, 4), []), (np.array([1, 1]), [1, 1])):
+            m = moxi.read_matrix(path, rows=rows, sparse=sparse, pandas=False)
+            values = m.values.toarray() if not isinstance(m.values, np.ndarray) else m.values
+            assert values.tolist() == whole.values[at].tolist(), (what, rows)
+            assert m.values.dtype == whole.values.dtype and m.values.shape == (len(at), 7)
+            assert m.row_ids.tolist() == [ids[i] for i in at] and m.col_ids.tolist() == whole.col_ids.tolist()
+            assert m.row_fields["run"].tolist() == whole.row_fields["run"][at].tolist()
+            assert list(m.row_field_info["run"].reason) == ["lost" if i == 1 else None for i in at]
+    for rows in ([9], [-1], ["s9"], [1.5], ["s1", 2], [True]):
+        with pytest.raises(moxi.UsageError, match="row"):
+            moxi.read_matrix(path, rows=rows)
+
+
+def test_some_rows_of_a_symmetric_matrix(tmp_path):
+    path = tmp_path / "x.moxi"
+    d = np.array([[0, 1, 0, 0], [1, 5, 0, 2 ** 60 + 1], [0, 0, 7, 3], [0, 2 ** 60 + 1, 3, 0]])
+    ds = moxi.Dataset(samples=list("abcd"))
+    ds.add_matrix("d", d, "sample")
+    moxi.write(ds, path, chunk_entries=3)
+    assert moxi.read_matrix(path).symmetric
+    for sparse in (False, True):
+        for rows in ([0], [1, 2], [2, 3], [3, 0]):
+            m = moxi.read_matrix(path, rows=rows, sparse=sparse)
+            assert not m.symmetric
+            assert m.values.toarray().tolist() == d[rows].tolist() if not isinstance(m.values, np.ndarray) else m.values.tolist() == d[rows].tolist()
+        assert moxi.read_matrix(path, rows=slice(None), sparse=sparse).symmetric
+
+
 @pytest.mark.skipif(not HMP50.exists(), reason="no sample file")
 def test_sample_file():
     x = moxi.read(HMP50, pandas=False)

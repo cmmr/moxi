@@ -6,7 +6,8 @@ taxonomies, the processing history and key-value attributes.
 
 Reading
     ``read()`` reads a whole file into a ``Dataset``, ``read_matrix()`` one
-    matrix, ``info()`` lists what is in a file, ``validate()`` checks one.
+    matrix or some of its rows, ``info()`` lists what is in a file,
+    ``validate()`` checks one.
 
 Writing
     ``Dataset()`` puts matrices and metadata together; its ``add_`` methods add
@@ -53,12 +54,19 @@ Attributes
     namespace: ``mylab:batch``.
 
 Errors
-    ``MoxiError``, a ``ValueError``, for files that are not valid and content
-    that cannot be stored; its subclass ``UnsupportedError`` for files that need
-    a newer version of this package; ``OSError`` for files that cannot be opened.
+    ``MoxiError``, a ``ValueError``, with one subclass for each kind of error:
+
+    ``InvalidError``      a file breaks a rule of the format, or is damaged
+    ``UnsupportedError``  a file needs a newer version of this package
+    ``LimitError``        something is too large to be read or written
+    ``UsageError``        an argument is wrong, or content cannot be stored
+
+    ``OSError`` for files that cannot be opened, read or written, such as a
+    ``FileNotFoundError``; it is a ``FileError``, also a ``MoxiError``, only when
+    the system does not say what is wrong. ``MemoryError`` for a lack of memory.
 """
 
-from ._core import MoxiError, UnsupportedError
+from ._core import FileError, InvalidError, LimitError, MoxiError, UnsupportedError, UsageError
 from ._dataset import Axis, Dataset, FieldInfo, Hierarchy, Matrix, Tree
 from ._info import Info
 from ._read import info, read, read_matrix, validate
@@ -68,5 +76,6 @@ from ._write import write
 
 __all__ = [
     "read", "read_matrix", "info", "validate", "write", "Dataset", "Axis", "Matrix", "Tree", "Hierarchy", "FieldInfo",
-    "Info", "Enum", "Ref", "CSR", "MoxiError", "UnsupportedError", "__version__",
+    "Info", "Enum", "Ref", "CSR", "MoxiError", "InvalidError", "UnsupportedError", "LimitError", "UsageError", "FileError",
+    "__version__",
 ]

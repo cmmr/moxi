@@ -1,10 +1,10 @@
 /*
  * core.c - the extension module moxi._core: a thin layer over moxi.h.
  *
- * It hands out records as tuples and decoded arrays as buffers,
- * and passes buffers to the writer. Everything else, from choosing types to
- * putting matrices together, is Python code in src/moxi. NumPy is not needed
- * to compile this file.
+ * It hands out records as tuples and decoded arrays and matrices as buffers,
+ * and passes the memory of arrays to the writer as it is. The library chooses
+ * stored types and layouts; what Python values become is Python code in src/moxi.
+ * NumPy is not needed to compile this file.
  *
  * It compiles against the limited API of Python 3.11 and later (where that
  * API gained the buffer protocol), and against the full API of 3.9 and 3.10;
@@ -28,7 +28,21 @@
 /* The largest block this reader decodes (spec 5.3), 16 GiB. */
 #define CORE_MAX_BLOCK ((uint64_t)1 << 34)
 
-static PyObject *MoxiError, *UnsupportedError;
+static PyObject *MoxiError;
+/* One subclass for each class of error (moxi_status_class), but for the lack of
+ * memory, which is a MemoryError. */
+static struct {
+    const char *kind, *name, *doc;
+    PyObject *type;
+} ERRORS[] = {
+    {"invalid", "moxi.InvalidError", "A file that breaks a rule of the format, or is damaged.", NULL},
+    {"unsupported", "moxi.UnsupportedError",
+     "A file that uses something this version of the package does not know, which a newer one may.", NULL},
+    {"limit", "moxi.LimitError", "Something that is too large to be read or written.", NULL},
+    {"io", "moxi.FileError", "A file that cannot be read or written, when the system does not say why. It is an OSError, too.", NULL},
+    {"usage", "moxi.UsageError", "An argument that is wrong, or content that cannot be stored.", NULL},
+};
+enum { N_ERRORS = sizeof ERRORS / sizeof ERRORS[0] };
 static PyObject *FileType, *BufferType, *WriterType;
 
 /* ---- memory ---------------------------------------------------------------- */
@@ -60,7 +74,17 @@ static PyObject *core_raise(PyObject *type, const char *text)
     return NULL;
 }
 
-static PyObject *core_error(const char *text) { return core_raise(MoxiError, text); }
+/* The exception for a status code. */
+static PyObject *core_type(int rc)
+{
+    const char *kind = moxi_status_class(rc);
+    int i;
+    for (i = 0; i < N_ERRORS; i++)
+        if (strcmp(ERRORS[i].kind, kind) == 0) return ERRORS[i].type;
+    return MoxiError;
+}
+
+static PyObject *core_error(const char *text) { return core_raise(core_type(MOXI_E_ARG), text); }
 
 /* Raises the exception for a status code of the library. After MOXI_E_IO, errno
  * is the error of the operating system behind it, or 0; `path` is the file, or
@@ -70,9 +94,9 @@ static PyObject *core_status(int rc, const char *detail, PyObject *path)
     char msg[512];
     if (rc == MOXI_E_NOMEM) return PyErr_NoMemory();
     if (rc == MOXI_E_IO && errno != 0) return PyErr_SetFromErrnoWithFilenameObject(PyExc_OSError, path);
-    if (rc == MOXI_E_ARG && detail != NULL && detail[0] != '\0') return core_error(detail);
+    if ((rc == MOXI_E_ARG || rc == MOXI_E_RANGE) && detail != NULL && detail[0] != '\0') return core_error(detail);
     snprintf(msg, sizeof msg, "%s: %s", moxi_strerror(rc), detail != NULL ? detail : "");
-    return core_raise(rc == MOXI_E_VERSION || rc == MOXI_E_UNSUPPORTED ? UnsupportedError : MoxiError, msg);
+    return core_raise(core_type(rc), msg);
 }
 
 /* ---- files ------------------------------------------------------------------ */
@@ -267,18 +291,10 @@ static PyObject *rec_matrix(const moxi_file *f, uint32_t i)
 {
     moxi_matrix x;
     moxi_get_matrix(f, i, &x);
-    return Py_BuildValue("(NIIIIKKKIIiiO)", core_str(x.name), x.row_axis, x.col_axis, x.row_map, x.col_map,
+    return Py_BuildValue("(NIIIIKKKiiO)", core_str(x.name), x.row_axis, x.col_axis, x.row_map, x.col_map,
                          (unsigned long long)x.n_rows, (unsigned long long)x.n_cols, (unsigned long long)x.n_stored,
-                         x.first_chunk, x.n_chunks, (int)x.elem_type, (int)x.layout,
+                         (int)x.elem_type, (int)x.layout,
                          (x.flags & MOXI_MATRIX_SYMMETRIC) != 0 ? Py_True : Py_False);
-}
-
-static PyObject *rec_chunk(const moxi_file *f, uint32_t i)
-{
-    moxi_chunk x;
-    moxi_get_chunk(f, i, &x);
-    return Py_BuildValue("(KKIII)", (unsigned long long)x.row_start, (unsigned long long)x.row_count, x.values_array,
-                         x.indices_array, x.offsets_array);
 }
 
 static PyObject *rec_tree(const moxi_file *f, uint32_t i)
@@ -359,7 +375,6 @@ static PyObject *file_directory(PyObject *self, PyObject *unused)
         set_table(d, "axes", f->file, x.n_axes, rec_axis) < 0 ||
         set_table(d, "fields", f->file, x.n_fields, rec_field) < 0 ||
         set_table(d, "matrices", f->file, x.n_matrices, rec_matrix) < 0 ||
-        set_table(d, "chunks", f->file, x.n_chunks, rec_chunk) < 0 ||
         set_table(d, "trees", f->file, x.n_trees, rec_tree) < 0 ||
         set_table(d, "hierarchies", f->file, x.n_hierarchies, rec_hierarchy) < 0 ||
         set_table(d, "levels", f->file, x.n_levels, rec_level) < 0 ||
@@ -475,6 +490,131 @@ static PyObject *file_array_info(PyObject *self, PyObject *number)
                          (unsigned long long)a.length, (unsigned long long)a.null_count);
 }
 
+/* The width of a number in memory; 0 for what is no number. */
+static size_t type_width(int type)
+{
+    switch (type) {
+    case MOXI_INT8: case MOXI_UINT8: return 1;
+    case MOXI_INT16: case MOXI_UINT16: return 2;
+    case MOXI_INT32: case MOXI_UINT32: case MOXI_FLOAT32: return 4;
+    case MOXI_INT64: case MOXI_UINT64: case MOXI_FLOAT64: return 8;
+    default: return 0;
+    }
+}
+
+/* The arguments of the two functions below: (matrix, first row, number of rows,
+ * type), where type 0 is the one of the matrix, and uint8 for bool. */
+static File *matrix_args(PyObject *self, PyObject *args, unsigned int *no, unsigned long long *first, unsigned long long *n, int *type,
+                         moxi_matrix *m)
+{
+    File *f = file_ready(self);
+    if (f == NULL || !PyArg_ParseTuple(args, "IKKi", no, first, n, type)) return NULL;
+    if (moxi_get_matrix(f->file, *no, m) != MOXI_OK) return (File *)core_error("there is no such matrix");
+    if (*type == 0) *type = m->elem_type == MOXI_BOOL ? MOXI_UINT8 : m->elem_type;
+    if (type_width(*type) == 0) return (File *)core_error("unknown type");
+    return f;
+}
+
+/* Turns memory of the library into objects, in a tuple after the type. NULL
+ * pointers become None. On failure all of it is freed. */
+static PyObject *buffers(int type, void *const *ptr, const uint64_t *size, int n)
+{
+    PyObject *out = PyTuple_New(n + 1), *item = PyLong_FromLong(type);
+    int i, bad = out == NULL || item == NULL;
+    if (bad) Py_XDECREF(item);
+    else PyTuple_SetItem(out, 0, item); /* takes over the item */
+    for (i = 0; i < n; i++) {
+        if (bad) {
+            free(ptr[i]);
+            continue;
+        }
+        if (ptr[i] == NULL) {
+            Py_INCREF(Py_None);
+            item = Py_None;
+        } else {
+            item = buffer_new(ptr[i], size[i]);
+        }
+        if (item == NULL) bad = 1;
+        else PyTuple_SetItem(out, i + 1, item);
+    }
+    if (bad) Py_CLEAR(out);
+    return out;
+}
+
+/* dense(matrix, first, n, type) -> (type, cells row by row, validity or None) */
+static PyObject *file_dense(PyObject *self, PyObject *args)
+{
+    unsigned int no;
+    unsigned long long first, n;
+    int type, rc;
+    moxi_matrix m;
+    moxi_dense d;
+    void *ptr[2];
+    uint64_t size[2], cells;
+    File *f = matrix_args(self, args, &no, &first, &n, &type, &m);
+    if (f == NULL) return NULL;
+    if (m.n_cols != 0 && n > (uint64_t)PY_SSIZE_T_MAX / 8 / m.n_cols)
+        return core_raise(core_type(MOXI_E_LIMIT), "it is too large to hold as an ordinary array; read it with sparse=True");
+    cells = n * m.n_cols;
+    size[0] = cells * type_width(type);
+    size[1] = cells / 8 + (cells % 8 != 0);
+    memset(&d, 0, sizeof d);
+    d.type = (uint8_t)type;
+    d.data = ptr[0] = malloc((size_t)size[0] + 1);
+    d.validity = (uint8_t *)(ptr[1] = malloc((size_t)size[1] + 1));
+    if (ptr[0] == NULL || ptr[1] == NULL) {
+        free(ptr[0]);
+        free(ptr[1]);
+        return PyErr_NoMemory();
+    }
+    f->busy = 1;
+    Py_BEGIN_ALLOW_THREADS
+    rc = moxi_read_matrix_dense(f->file, no, first, n, &d);
+    Py_END_ALLOW_THREADS
+    f->busy = 0;
+    if (rc != MOXI_OK || d.n_missing == 0) {
+        free(ptr[1]);
+        ptr[1] = NULL;
+    }
+    if (rc != MOXI_OK) {
+        free(ptr[0]);
+        return core_status(rc, moxi_errmsg(f->file), NULL);
+    }
+    return buffers(type, ptr, size, 2);
+}
+
+/* sparse(matrix, first, n, type) -> (type, offsets as uint64, column numbers as
+ * uint32, values, validity or None), in compressed rows */
+static PyObject *file_sparse(PyObject *self, PyObject *args)
+{
+    unsigned int no;
+    unsigned long long first, n;
+    int type, rc;
+    moxi_matrix m;
+    moxi_sparse s;
+    void *ptr[4];
+    uint64_t size[4];
+    File *f = matrix_args(self, args, &no, &first, &n, &type, &m);
+    if (f == NULL) return NULL;
+    memset(&s, 0, sizeof s);
+    s.type = (uint8_t)type;
+    f->busy = 1;
+    Py_BEGIN_ALLOW_THREADS
+    rc = moxi_read_matrix_sparse(f->file, no, first, n, &s);
+    Py_END_ALLOW_THREADS
+    f->busy = 0;
+    if (rc != MOXI_OK) return core_status(rc, moxi_errmsg(f->file), NULL);
+    ptr[0] = s.offsets;
+    ptr[1] = s.indices;
+    ptr[2] = s.values;
+    ptr[3] = s.validity;
+    size[0] = (s.n_rows + 1) * 8;
+    size[1] = s.n_entries * 4;
+    size[2] = s.n_entries * type_width(type);
+    size[3] = s.n_entries / 8 + (s.n_entries % 8 != 0);
+    return buffers(type, ptr, size, 4);
+}
+
 static PyMethodDef file_methods[] = {
     {"close", file_close, METH_NOARGS, "Closes the file. Arrays that were read stay."},
     {"validate", file_validate, METH_NOARGS, "Checks every rule of the format and the hash."},
@@ -482,6 +622,8 @@ static PyMethodDef file_methods[] = {
     {"array_info", file_array_info, METH_O, "The record of one array."},
     {"array", file_array, METH_O, "Decodes one array."},
     {"strings", file_strings, METH_O, "Decodes one string array into a list."},
+    {"dense", file_dense, METH_VARARGS, "Reads rows of a matrix."},
+    {"sparse", file_sparse, METH_VARARGS, "Reads rows of a matrix in compressed form."},
     {NULL, NULL, 0, NULL},
 };
 
@@ -530,17 +672,19 @@ static Writer *writer_ready(PyObject *self)
 
 static PyObject *writer_fail(Writer *w, int rc) { return core_status(rc, moxi_writer_errmsg(w->w), w->path); }
 
-/* writer_open(path, level, any_key, validate); level 0 writes without
- * compression. */
+/* writer_open(path, level, any_key, validate, chunk_entries); level 0 writes
+ * without compression. */
 static PyObject *writer_open(PyObject *module, PyObject *args)
 {
     PyObject *path, *bytes;
     const char *name;
     int level, any_key, validate, rc;
+    unsigned long long chunk_entries;
+    char err[300] = "";
     moxi_writer_options o;
     Writer *w;
     (void)module;
-    if (!PyArg_ParseTuple(args, "Oipp:open_writer", &path, &level, &any_key, &validate)) return NULL;
+    if (!PyArg_ParseTuple(args, "OippK:open_writer", &path, &level, &any_key, &validate, &chunk_entries)) return NULL;
     name = core_path(path, &bytes);
     if (name == NULL) return NULL;
     w = (Writer *)PyType_GenericAlloc((PyTypeObject *)WriterType, 0);
@@ -557,11 +701,14 @@ static PyObject *writer_open(PyObject *module, PyObject *args)
     else o.level = level;
     o.allow_unregistered_keys = any_key;
     o.validate = validate;
+    o.chunk_entries = chunk_entries;
+    o.errbuf = err;
+    o.errbuf_size = sizeof err;
     errno = 0;
     rc = moxi_writer_open_path(name, &o, &w->w);
     if (rc != MOXI_OK) {
         w->w = NULL;
-        core_status(rc, "cannot start the file", path);
+        core_status(rc, err, path);
         Py_DECREF(w);
         w = NULL;
     }
@@ -577,16 +724,6 @@ static PyObject *writer_close(PyObject *self, PyObject *unused)
     Py_RETURN_NONE;
 }
 
-static size_t type_width(int type)
-{
-    switch (type) {
-    case MOXI_INT8: case MOXI_UINT8: return 1;
-    case MOXI_INT16: case MOXI_UINT16: return 2;
-    case MOXI_INT32: case MOXI_UINT32: case MOXI_FLOAT32: return 4;
-    default: return 8; /* 64-bit numbers, and the offsets of strings and lists */
-    }
-}
-
 /* Gets a contiguous buffer of exactly `size` bytes, aligned for `width`. */
 static int get_buffer(PyObject *obj, Py_buffer *view, uint64_t size, size_t width)
 {
@@ -597,63 +734,178 @@ static int get_buffer(PyObject *obj, Py_buffer *view, uint64_t size, size_t widt
     return -1;
 }
 
-/* add_array(type, logical, flags, child, param, length, validity, data, extra)
- * -> array number. validity and extra may be None. */
-static PyObject *writer_add_array(PyObject *self, PyObject *args)
+/* Numbers in the memory of Python objects, as the library takes them. */
+typedef struct {
+    moxi_values v;
+    Py_buffer data, valid;
+    int have_data, have_valid;
+} Numbers;
+
+static void numbers_release(Numbers *x)
+{
+    if (x->have_data) PyBuffer_Release(&x->data);
+    if (x->have_valid) PyBuffer_Release(&x->valid);
+    x->have_data = x->have_valid = 0;
+}
+
+/* data has n numbers of a type, int8 to float64. store is what to store them as,
+ * see moxi_values. validity is a bitmap or None. */
+static int numbers_get(Numbers *x, PyObject *data, int type, int store, unsigned long long n, PyObject *validity)
+{
+    size_t width = type_width(type);
+    memset(x, 0, sizeof *x);
+    if (width == 0 || store < 0 || store > 255) {
+        core_error("unknown type");
+        return -1;
+    }
+    if (n >= (unsigned long long)PY_SSIZE_T_MAX / 8) {
+        core_error("the array is too long");
+        return -1;
+    }
+    if (get_buffer(data, &x->data, n * width, width) < 0) return -1;
+    x->have_data = 1;
+    if (validity != Py_None) {
+        if (get_buffer(validity, &x->valid, n / 8 + (n % 8 != 0), 1) < 0) {
+            numbers_release(x);
+            return -1;
+        }
+        x->have_valid = 1;
+        x->v.validity = (const uint8_t *)x->valid.buf;
+    }
+    x->v.data = x->data.buf;
+    x->v.type = (uint8_t)type;
+    x->v.store = (uint8_t)store;
+    return 0;
+}
+
+/* stored_type(data, type, store, n) -> the type that the library would store
+ * numbers in, or None when `store` cannot hold them all */
+static PyObject *core_stored_type(PyObject *module, PyObject *args)
+{
+    PyObject *data;
+    int type, store, rc;
+    unsigned long long n;
+    uint8_t found = 0;
+    Numbers x;
+    (void)module;
+    if (!PyArg_ParseTuple(args, "OiiK:stored_type", &data, &type, &store, &n) || numbers_get(&x, data, type, store, n, Py_None) < 0) return NULL;
+    rc = moxi_stored_type(&x.v, n, &found);
+    numbers_release(&x);
+    if (rc == MOXI_E_ARG) return core_error("unknown type");
+    if (rc != MOXI_OK) Py_RETURN_NONE;
+    return PyLong_FromLong(found);
+}
+
+/* key_type(owner_type, key) -> what the format wants the value of a key to be, or
+ * None when it does not register it */
+static PyObject *core_key_type(PyObject *module, PyObject *args)
+{
+    const moxi_key *known;
+    const char *key;
+    Py_ssize_t len;
+    int owner_type;
+    (void)module;
+    if (!PyArg_ParseTuple(args, "is#:key_type", &owner_type, &key, &len)) return NULL;
+    known = moxi_key_info((uint8_t)owner_type, key, (size_t)len);
+    if (known == NULL) Py_RETURN_NONE;
+    return PyUnicode_FromString(known->type);
+}
+
+/* check_tree(parents as uint32, n_tips): raises an error for what is no tree */
+static PyObject *core_check_tree(PyObject *module, PyObject *args)
+{
+    PyObject *parent;
+    unsigned long long n_tips;
+    Py_buffer b;
+    char msg[256];
+    int rc;
+    (void)module;
+    if (!PyArg_ParseTuple(args, "OK:check_tree", &parent, &n_tips)) return NULL;
+    if (PyObject_GetBuffer(parent, &b, PyBUF_SIMPLE) != 0) return NULL;
+    if ((uintptr_t)b.buf % 4 != 0) {
+        PyBuffer_Release(&b);
+        return core_error("a buffer has the wrong size or alignment");
+    }
+    rc = moxi_check_tree((const uint32_t *)b.buf, (uint64_t)b.len / 4, n_tips, msg, sizeof msg);
+    PyBuffer_Release(&b);
+    if (rc == MOXI_E_NOMEM) return PyErr_NoMemory();
+    if (rc != MOXI_OK) return core_raise(core_type(rc), msg);
+    Py_RETURN_NONE;
+}
+
+static PyObject *writer_result(Writer *w, int rc, const uint32_t *no);
+
+/* add_values(data, type, store, n, validity, logical, axis) -> array number */
+static PyObject *writer_add_values(PyObject *self, PyObject *args)
 {
     Writer *w;
-    int type, logical, flags, rc = MOXI_E_ARG, have_valid = 0, have_data = 0, have_extra = 0;
-    unsigned int child, param;
-    unsigned long long length;
-    PyObject *validity, *data, *extra, *out = NULL;
-    Py_buffer vb, db, eb;
-    moxi_array_spec s;
-    uint64_t size;
+    PyObject *data, *validity;
+    int type, store, logical, rc;
+    unsigned int axis;
+    unsigned long long n;
     uint32_t no = MOXI_NONE;
-
-    if (!PyArg_ParseTuple(args, "iiiIIKOOO:add_array", &type, &logical, &flags, &child, &param, &length, &validity,
-                          &data, &extra))
-        return NULL;
-    if ((w = writer_ready(self)) == NULL) return NULL;
-    if (type < MOXI_BOOL || type > MOXI_LIST || logical < 0 || logical > MOXI_L_REF || flags < 0 || flags > 0xFFFF)
-        return core_error("unknown type");
-    if (length >= (unsigned long long)PY_SSIZE_T_MAX / 8) return core_error("the array is too long");
-    size = type == MOXI_BOOL ? length / 8 + (length % 8 != 0)
-           : type >= MOXI_STRING ? (length + 1) * 8 : length * type_width(type);
-
-    if (validity != Py_None) {
-        if (get_buffer(validity, &vb, length / 8 + (length % 8 != 0), 1) < 0) goto done;
-        have_valid = 1;
-    }
-    if (get_buffer(data, &db, size, type == MOXI_BOOL ? 1 : type_width(type)) < 0) goto done;
-    have_data = 1;
-    if (type == MOXI_STRING) {
-        if (get_buffer(extra, &eb, ((const uint64_t *)db.buf)[length], 1) < 0) goto done;
-        have_extra = 1;
-    }
-
-    memset(&s, 0, sizeof s);
-    s.type = (uint8_t)type;
-    s.logical = (uint8_t)logical;
-    s.flags = (uint16_t)flags;
-    s.child_array = child;
-    s.logical_param = param;
-    s.length = length;
-    s.validity = have_valid ? (const uint8_t *)vb.buf : NULL;
-    s.data = db.buf;
-    s.extra = have_extra ? (const uint8_t *)eb.buf : NULL;
+    Numbers x;
+    if (!PyArg_ParseTuple(args, "OiiKOiI:add_values", &data, &type, &store, &n, &validity, &logical, &axis)) return NULL;
+    if ((w = writer_ready(self)) == NULL || numbers_get(&x, data, type, store, n, validity) < 0) return NULL;
     w->busy = 1;
     Py_BEGIN_ALLOW_THREADS
-    rc = moxi_add_array(w->w, &s, &no);
+    rc = moxi_add_values(w->w, &x.v, n, (uint8_t)logical, axis, &no);
     Py_END_ALLOW_THREADS
     w->busy = 0;
-    if (rc != MOXI_OK) writer_fail(w, rc);
-    else out = PyLong_FromUnsignedLong(no);
-done:
-    if (have_valid) PyBuffer_Release(&vb);
-    if (have_data) PyBuffer_Release(&db);
-    if (have_extra) PyBuffer_Release(&eb);
-    return out;
+    numbers_release(&x);
+    return writer_result(w, rc, &no);
+}
+
+/* add_enum(codes, type, store, n, validity, levels, ordered) -> array number */
+static PyObject *writer_add_enum(PyObject *self, PyObject *args)
+{
+    Writer *w;
+    PyObject *data, *validity;
+    int type, store, ordered, rc;
+    unsigned int levels;
+    unsigned long long n;
+    uint32_t no = MOXI_NONE;
+    Numbers x;
+    if (!PyArg_ParseTuple(args, "OiiKOIp:add_enum", &data, &type, &store, &n, &validity, &levels, &ordered)) return NULL;
+    if ((w = writer_ready(self)) == NULL || numbers_get(&x, data, type, store, n, validity) < 0) return NULL;
+    w->busy = 1;
+    Py_BEGIN_ALLOW_THREADS
+    rc = moxi_add_enum(w->w, &x.v, n, levels, ordered, &no);
+    Py_END_ALLOW_THREADS
+    w->busy = 0;
+    numbers_release(&x);
+    return writer_result(w, rc, &no);
+}
+
+/* add_list(offsets as uint64, n, validity, child) -> array number */
+static PyObject *writer_add_list(PyObject *self, PyObject *args)
+{
+    Writer *w;
+    PyObject *offsets, *validity;
+    unsigned int child;
+    unsigned long long n;
+    int rc;
+    uint32_t no = MOXI_NONE;
+    moxi_array_spec s;
+    Numbers x;
+    if (!PyArg_ParseTuple(args, "OKOI:add_list", &offsets, &n, &validity, &child)) return NULL;
+    if ((w = writer_ready(self)) == NULL || numbers_get(&x, offsets, MOXI_UINT64, 0, n + 1, Py_None) < 0) return NULL;
+    memset(&s, 0, sizeof s);
+    if (validity != Py_None) {
+        if (get_buffer(validity, &x.valid, n / 8 + (n % 8 != 0), 1) < 0) {
+            numbers_release(&x);
+            return NULL;
+        }
+        x.have_valid = 1;
+        s.validity = (const uint8_t *)x.valid.buf;
+    }
+    s.type = MOXI_LIST;
+    s.child_array = child;
+    s.length = n;
+    s.data = x.v.data;
+    rc = moxi_add_array(w->w, &s, &no);
+    numbers_release(&x);
+    return writer_result(w, rc, &no);
 }
 
 /* add_strings(sequence of str or None) -> array number */
@@ -698,7 +950,7 @@ done:
     return out;
 }
 
-/* The result of adding a record. `no` is a pointer, since the call that sets
+/* The result of adding something. `no` is a pointer, since the call that sets
  * it may be an argument next to it. */
 static PyObject *writer_result(Writer *w, int rc, const uint32_t *no)
 {
@@ -796,22 +1048,31 @@ static PyObject *writer_add_hierarchy(PyObject *self, PyObject *args)
     return out;
 }
 
-/* begin_matrix(name, row_axis, col_axis, row_map, col_map, n_rows, n_cols,
- * symmetric, elem_type, layout) -> matrix number */
-static PyObject *writer_begin_matrix(PyObject *self, PyObject *args)
+/* add_matrix(name, row_axis, col_axis, row_map, col_map, n_rows, n_cols, symmetric,
+ *            cells, type, store, n, validity, by_column,
+ *            offsets, indices, index_type) -> matrix number
+ *
+ * cells are n numbers: n_rows * n_cols of them, or with offsets, which can be None,
+ * those of compressed rows. */
+static PyObject *writer_add_matrix(PyObject *self, PyObject *args)
 {
     Writer *w;
     Py_ssize_t len;
     unsigned int row_axis, col_axis, row_map, col_map;
-    unsigned long long n_rows, n_cols;
-    int type, layout;
+    unsigned long long n_rows, n_cols, n;
+    PyObject *data, *validity, *offsets, *indices, *out = NULL;
+    int type, store, index_type, by_column, rc, have_offsets = 0, have_indices = 0;
+    Py_buffer ob, ib;
     uint32_t no = MOXI_NONE;
     moxi_matrix_spec m;
+    moxi_cells c;
+    Numbers x;
     memset(&m, 0, sizeof m);
-    if (!PyArg_ParseTuple(args, "s#IIIIKKpii:begin_matrix", &m.name, &len, &row_axis, &col_axis, &row_map, &col_map,
-                          &n_rows, &n_cols, &m.symmetric, &type, &layout))
+    memset(&c, 0, sizeof c);
+    if (!PyArg_ParseTuple(args, "s#IIIIKKpOiiKOpOOi:add_matrix", &m.name, &len, &row_axis, &col_axis, &row_map, &col_map, &n_rows, &n_cols,
+                          &m.symmetric, &data, &type, &store, &n, &validity, &by_column, &offsets, &indices, &index_type))
         return NULL;
-    if ((w = writer_ready(self)) == NULL) return NULL;
+    if ((w = writer_ready(self)) == NULL || numbers_get(&x, data, type, store, n, validity) < 0) return NULL;
     m.name_len = (size_t)len;
     m.row_axis = row_axis;
     m.col_axis = col_axis;
@@ -819,18 +1080,37 @@ static PyObject *writer_begin_matrix(PyObject *self, PyObject *args)
     m.col_map = col_map;
     m.n_rows = n_rows;
     m.n_cols = n_cols;
-    return writer_result(w, moxi_begin_matrix(w->w, &m, (uint8_t)type, (uint8_t)layout, &no), &no);
-}
-
-/* add_chunk(matrix, row_count, values, indices, offsets) */
-static PyObject *writer_add_chunk(PyObject *self, PyObject *args)
-{
-    Writer *w;
-    unsigned int matrix, values, indices, offsets;
-    unsigned long long rows;
-    if (!PyArg_ParseTuple(args, "IKIII:add_chunk", &matrix, &rows, &values, &indices, &offsets)) return NULL;
-    if ((w = writer_ready(self)) == NULL) return NULL;
-    return writer_result(w, moxi_add_chunk(w->w, matrix, rows, values, indices, offsets), NULL);
+    c.values = x.v;
+    c.by_column = by_column;
+    if (offsets != Py_None) {
+        const uint64_t width = type_width(index_type);
+        if (width == 0 || n_rows >= (unsigned long long)PY_SSIZE_T_MAX / 8) {
+            core_error("unknown type");
+            goto done;
+        }
+        if (get_buffer(offsets, &ob, (n_rows + 1) * width, (size_t)width) < 0) goto done;
+        have_offsets = 1;
+        if (get_buffer(indices, &ib, n * width, (size_t)width) < 0) goto done;
+        have_indices = 1;
+        c.offsets = ob.buf;
+        c.indices = ib.buf;
+        c.offsets_type = c.indices_type = (uint8_t)index_type;
+        c.n_entries = n;
+    } else if (n_cols != 0 ? n % n_cols != 0 || n / n_cols != n_rows : n != 0) {
+        core_error("a buffer has the wrong size or alignment");
+        goto done;
+    }
+    w->busy = 1;
+    Py_BEGIN_ALLOW_THREADS
+    rc = moxi_write_matrix(w->w, &m, &c, &no);
+    Py_END_ALLOW_THREADS
+    w->busy = 0;
+    out = writer_result(w, rc, &no);
+done:
+    if (have_offsets) PyBuffer_Release(&ob);
+    if (have_indices) PyBuffer_Release(&ib);
+    numbers_release(&x);
+    return out;
 }
 
 /* finish(file_written, file_writer) -> the hash as text. Closes the file. */
@@ -862,15 +1142,16 @@ static PyObject *writer_finish(PyObject *self, PyObject *args)
 
 static PyMethodDef writer_methods[] = {
     {"close", writer_close, METH_NOARGS, "Closes the writer. An unfinished file is removed."},
-    {"add_array", writer_add_array, METH_VARARGS, "Adds an array from buffers."},
+    {"add_values", writer_add_values, METH_VARARGS, "Adds an array of numbers."},
+    {"add_enum", writer_add_enum, METH_VARARGS, "Adds an array of codes into levels."},
+    {"add_list", writer_add_list, METH_VARARGS, "Adds an array of lists."},
     {"add_strings", writer_add_strings, METH_O, "Adds an array of str or None."},
     {"add_axis", writer_add_axis, METH_VARARGS, "Adds an axis."},
     {"add_field", writer_add_field, METH_VARARGS, "Adds a field."},
     {"add_attr", writer_add_attr, METH_VARARGS, "Adds an attribute."},
     {"add_tree", writer_add_tree, METH_VARARGS, "Adds a tree."},
     {"add_hierarchy", writer_add_hierarchy, METH_VARARGS, "Adds a hierarchy."},
-    {"begin_matrix", writer_begin_matrix, METH_VARARGS, "Starts a matrix."},
-    {"add_chunk", writer_add_chunk, METH_VARARGS, "Adds a chunk to the matrix that was started last."},
+    {"add_matrix", writer_add_matrix, METH_VARARGS, "Adds a whole matrix."},
     {"finish", writer_finish, METH_VARARGS, "Completes the file, checks it if asked to, and gives it its name."},
     {NULL, NULL, 0, NULL},
 };
@@ -889,6 +1170,9 @@ static PyType_Spec writer_spec = {"moxi._core.Writer", sizeof(Writer), 0, Py_TPF
 static PyMethodDef core_methods[] = {
     {"open_file", file_open, METH_O, "Opens a file for reading."},
     {"open_writer", writer_open, METH_VARARGS, "Starts a new file."},
+    {"stored_type", core_stored_type, METH_VARARGS, "The type that numbers would be stored in."},
+    {"key_type", core_key_type, METH_VARARGS, "The type that the format has for the key of an attribute."},
+    {"check_tree", core_check_tree, METH_VARARGS, "Checks the parents of the nodes of a tree."},
     {NULL, NULL, 0, NULL},
 };
 
@@ -897,32 +1181,46 @@ static struct PyModuleDef core_module = {
     NULL, NULL, NULL, NULL,
 };
 
+/* Makes the exceptions, once, and adds them to the module. */
+static int add_errors(PyObject *m)
+{
+    int i;
+    if (MoxiError == NULL)
+        MoxiError = PyErr_NewExceptionWithDoc(
+            "moxi.MoxiError", "Whatever the package moxi finds wrong with a file or with content. Its subclasses say what kind of error it is.",
+            PyExc_ValueError, NULL);
+    if (MoxiError == NULL) return -1;
+    for (i = -1; i < N_ERRORS; i++) {
+        PyObject *type = MoxiError;
+        const char *name = "MoxiError";
+        if (i >= 0) {
+            if (ERRORS[i].type == NULL) {
+                PyObject *bases = strcmp(ERRORS[i].kind, "io") == 0 ? PyTuple_Pack(2, MoxiError, PyExc_OSError) : PyTuple_Pack(1, MoxiError);
+                if (bases == NULL) return -1;
+                ERRORS[i].type = PyErr_NewExceptionWithDoc(ERRORS[i].name, ERRORS[i].doc, bases, NULL);
+                Py_DECREF(bases);
+            }
+            type = ERRORS[i].type;
+            name = ERRORS[i].name + strlen("moxi.");
+        }
+        if (type == NULL) return -1;
+        Py_INCREF(type);
+        if (PyModule_AddObject(m, name, type) < 0) {
+            Py_DECREF(type);
+            return -1;
+        }
+    }
+    return 0;
+}
+
 PyMODINIT_FUNC PyInit__core(void)
 {
     PyObject *m = PyModule_Create(&core_module);
     if (m == NULL) return NULL;
-    if (MoxiError == NULL)
-        MoxiError = PyErr_NewExceptionWithDoc(
-            "moxi.MoxiError",
-            "A file that is not a valid moxi file, or content that cannot be stored in one.", PyExc_ValueError, NULL);
-    if (MoxiError != NULL && UnsupportedError == NULL)
-        UnsupportedError = PyErr_NewExceptionWithDoc(
-            "moxi.UnsupportedError",
-            "A file that uses something this version of the package does not know, which a newer one may.", MoxiError, NULL);
     if (BufferType == NULL) BufferType = PyType_FromSpec(&buffer_spec);
     if (FileType == NULL) FileType = PyType_FromSpec(&file_spec);
     if (WriterType == NULL) WriterType = PyType_FromSpec(&writer_spec);
-    if (MoxiError == NULL || UnsupportedError == NULL || BufferType == NULL || FileType == NULL || WriterType == NULL) goto fail;
-    Py_INCREF(MoxiError);
-    if (PyModule_AddObject(m, "MoxiError", MoxiError) < 0) {
-        Py_DECREF(MoxiError);
-        goto fail;
-    }
-    Py_INCREF(UnsupportedError);
-    if (PyModule_AddObject(m, "UnsupportedError", UnsupportedError) < 0) {
-        Py_DECREF(UnsupportedError);
-        goto fail;
-    }
+    if (BufferType == NULL || FileType == NULL || WriterType == NULL || add_errors(m) < 0) goto fail;
     if (PyModule_AddStringConstant(m, "LIBRARY_VERSION", MOXI_LIBRARY_VERSION) < 0) goto fail;
     return m;
 fail:

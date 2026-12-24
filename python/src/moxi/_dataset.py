@@ -10,7 +10,7 @@ import numpy as np
 from ._attributes import is_hash
 from ._cells import is_scipy, is_symmetric, to_cells, to_float32, to_values, with_type
 from ._columns import Type, fits, pandas_or_none, table_columns
-from ._core import MoxiError
+from ._core import UsageError
 from ._tree import check_parents, parent_array, to_newick
 from ._types import CSR, object_array, quoted
 
@@ -224,10 +224,10 @@ class Dataset:
             if isinstance(v, dict):
                 unknown = [k for k in v if k not in matrices]
                 if unknown:
-                    raise MoxiError(f"{what}: there is no matrix {quoted(unknown)}")
+                    raise UsageError(f"{what}: there is no matrix {quoted(unknown)}")
                 return v
             if len(matrices) != 1:
-                raise MoxiError(f"there are {len(matrices)} matrices, so {what} must be a dict by their names")
+                raise UsageError(f"there are {len(matrices)} matrices, so {what} must be a dict by their names")
             return {next(iter(matrices)): v}
 
         features, taxonomy = by_matrix(features, "features"), by_matrix(taxonomy, "taxonomy")
@@ -236,7 +236,7 @@ class Dataset:
             for name, values in matrices.items():
                 ids = frame_ids(values, 0)
                 if ids is None:
-                    raise MoxiError(f"matrix '{name}': without row names, `samples` must give the identifiers")
+                    raise UsageError(f"matrix '{name}': without row names, `samples` must give the identifiers")
                 samples.update(dict.fromkeys(ids))
             samples = list(samples)
         self.add_axis("sample", samples, role="sample")
@@ -246,7 +246,7 @@ class Dataset:
             if entries is None:
                 entries = frame_ids(values, 1)
                 if entries is None:
-                    raise MoxiError(f"matrix '{name}': without column names, `features` must give the identifiers")
+                    raise UsageError(f"matrix '{name}': without column names, `features` must give the identifiers")
             self.add_axis(axis, entries)
             self.add_matrix(name, values, axis)
         for name, levels in taxonomy.items():
@@ -269,18 +269,18 @@ class Dataset:
         pd = pandas_or_none()
         if isinstance(entries, Axis):
             if fields is not None:
-                raise MoxiError(f"{what}: an Axis has its own fields")
+                raise UsageError(f"{what}: an Axis has its own fields")
             axis = Axis(entries.ids, entries.fields, role, field_info or entries.field_info, attributes or entries.attributes)
         elif pd is not None and isinstance(entries, pd.DataFrame):
             if fields is not None:
-                raise MoxiError(f"{what}: a DataFrame has its own fields")
+                raise UsageError(f"{what}: a DataFrame has its own fields")
             axis = Axis(to_ids(entries.index, what), entries, role, field_info or {}, attributes or {})
         else:
             axis = Axis(to_ids(entries, what), {} if fields is None else fields, role, field_info or {}, attributes or {})
         if role not in ("sample", "feature", "other"):
-            raise MoxiError(f"{what}: the role must be 'sample', 'feature' or 'other'")
+            raise UsageError(f"{what}: the role must be 'sample', 'feature' or 'other'")
         if (not self.axes) != (role == "sample"):
-            raise MoxiError(f"{what}: the first axis, and only the first, has the role 'sample'")
+            raise UsageError(f"{what}: the first axis, and only the first, has the role 'sample'")
         table_columns(axis.fields, len(axis), what)
         self.axes[name] = axis
         return axis
@@ -312,7 +312,7 @@ class Dataset:
         self._new_name(name, self.matrices, "a matrix")
         what = f"matrix '{name}'"
         if not self.axes:
-            raise MoxiError(f"{what}: there is no axis yet")
+            raise UsageError(f"{what}: there is no axis yet")
         row_axis = next(iter(self.axes)) if row_axis is None else self._axis(row_axis)
         if col_axis is None:
             col_axis = name
@@ -320,15 +320,15 @@ class Dataset:
         row_ids = frame_ids(values, 0) if row_ids is None else row_ids
         col_ids = frame_ids(values, 1) if col_ids is None else col_ids
         if col_axis not in self.axes and col_ids is None:
-            raise MoxiError(f"{what}: there is no axis '{col_axis}', and no `col_ids` to make one")
+            raise UsageError(f"{what}: there is no axis '{col_axis}', and no `col_ids` to make one")
 
         if type is not None:
             if type not in ("integer", "float32", "float64"):
-                raise MoxiError(f"{what}: unknown type {type!r}; use 'integer', 'float32' or 'float64'")
+                raise UsageError(f"{what}: unknown type {type!r}; use 'integer', 'float32' or 'float64'")
             if type == "float32" and cells.data.dtype.kind != "b":
                 cells = to_float32(cells, what)
             if not fits(cells.present(), type):
-                raise MoxiError(f"{what}: the type '{type}' cannot hold these values")
+                raise UsageError(f"{what}: the type '{type}' cannot hold these values")
             cells = with_type(cells, type)
         values = to_values(cells)
 
@@ -341,7 +341,7 @@ class Dataset:
         if symmetric is None or symmetric:
             can = row_axis == col_axis and np.array_equal(rows, cols) and is_symmetric(cells)
             if symmetric and not can:
-                raise MoxiError(f"{what}: it is not symmetric")
+                raise UsageError(f"{what}: it is not symmetric")
             symmetric = can and cells.shape[0] > 0
         m = Matrix(values, row_axis, col_axis, rows, cols, bool(symmetric), row_fields, col_fields,
                    row_field_info or {}, col_field_info or {}, dict(attributes or {}))
@@ -376,16 +376,16 @@ class Dataset:
         self._new_name(name, [h.name for h in self.hierarchies if h.axis == axis], f"a hierarchy on axis '{axis}'")
         what = f"hierarchy '{name}'"
         if isinstance(levels, str) or not len(levels):
-            raise MoxiError(f"{what}: `levels` must be the names of at least one field")
+            raise UsageError(f"{what}: `levels` must be the names of at least one field")
         levels = list(levels)
         if confidence is not None:
             confidence = list(confidence)
             if len(confidence) != len(levels):
-                raise MoxiError(f"{what}: `confidence` must have one element per level")
+                raise UsageError(f"{what}: `confidence` must have one element per level")
         present = list(self.axes[axis].fields)
         absent = [f for f in levels + [c for c in confidence or [] if c is not None] if f not in present]
         if absent:
-            raise MoxiError(f"{what}: axis '{axis}' has no field {quoted(absent)}")
+            raise UsageError(f"{what}: axis '{axis}' has no field {quoted(absent)}")
         h = Hierarchy(levels, axis, name, confidence, dict(attributes or {}))
         self.hierarchies.append(h)
         return h
@@ -407,9 +407,9 @@ class Dataset:
             parents = [parents]
         hashes = [p.sha256 if isinstance(p, Dataset) else p for p in parents]
         if any(h is None for h in hashes):
-            raise MoxiError("a dataset that was not read from a file has no hash")
+            raise UsageError("a dataset that was not read from a file has no hash")
         if not hashes or not all(map(is_hash, hashes)):
-            raise MoxiError("a hash must be 64 lower-case hexadecimal digits")
+            raise UsageError("a hash must be 64 lower-case hexadecimal digits")
         for key in ("file_written", "file_writer", "file_author"):
             self.attributes.pop(key, None)
         self.attributes["derived_from"] = object_array(list(dict.fromkeys(hashes)))
@@ -421,7 +421,7 @@ class Dataset:
     def samples(self) -> Axis:
         """The first axis."""
         if not self.axes:
-            raise MoxiError("there are no axes")
+            raise UsageError("there are no axes")
         return next(iter(self.axes.values()))
 
     def matrix(self, name: Optional[str] = None) -> Matrix:
@@ -461,13 +461,13 @@ class Dataset:
     @staticmethod
     def _new_name(name: str, taken: Any, what: str) -> None:
         if not isinstance(name, str) or not name:
-            raise MoxiError(f"the name of {what} must be a string and not empty")
+            raise UsageError(f"the name of {what} must be a string and not empty")
         if name in taken:
-            raise MoxiError(f"there already is {what} named '{name}'")
+            raise UsageError(f"there already is {what} named '{name}'")
 
     def _axis(self, name: str) -> str:
         if name not in self.axes:
-            raise MoxiError(f"there is no axis '{name}'; there is {quoted(self.axes)}")
+            raise UsageError(f"there is no axis '{name}'; there is {quoted(self.axes)}")
         return name
 
     def _feature_axis(self, name: Optional[str]) -> str:
@@ -475,18 +475,18 @@ class Dataset:
             return self._axis(name)
         found = [n for n, a in self.axes.items() if a.role == "feature"]
         if len(found) != 1:
-            raise MoxiError(f"there are {len(found)} feature axes; name the `axis`")
+            raise UsageError(f"there are {len(found)} feature axes; name the `axis`")
         return found[0]
 
     @staticmethod
     def _side(ids: Any, axis: Axis, n: int, what: str) -> np.ndarray:
         if ids is None:
             if n != len(axis):
-                raise MoxiError(f"{what}: there are {n}, but {len(axis)} entries on the axis, and no identifiers")
+                raise UsageError(f"{what}: there are {n}, but {len(axis)} entries on the axis, and no identifiers")
             return axis.ids
         ids = to_ids(ids, what)
         if len(ids) != n:
-            raise MoxiError(f"{what}: there are {n}, but {len(ids)} identifiers")
+            raise UsageError(f"{what}: there are {n}, but {len(ids)} identifiers")
         entry_map(ids, axis.ids, what)
         return ids
 
@@ -497,9 +497,9 @@ class Dataset:
         if len(hits) == 1:
             return hits[0]
         if not objects:
-            raise MoxiError(f"there is no {what}")
+            raise UsageError(f"there is no {what}")
         there = ", ".join(f"'{x.name}' on axis '{x.axis}'" for x in objects)
-        raise MoxiError(f"{'more than one' if hits else 'no'} {what} matches; there is {there}")
+        raise UsageError(f"{'more than one' if hits else 'no'} {what} matches; there is {there}")
 
 
 def frame_ids(values: Any, side: int) -> Any:
@@ -511,12 +511,12 @@ def frame_ids(values: Any, side: int) -> Any:
 def to_ids(values: Any, what: str) -> np.ndarray:
     """Identifiers as an object array of str: unique and not empty."""
     if isinstance(values, str) or not hasattr(values, "__iter__"):
-        raise MoxiError(f"{what}: the identifiers must be a sequence of strings")
+        raise UsageError(f"{what}: the identifiers must be a sequence of strings")
     items = list(values)
     if not all(isinstance(v, str) for v in items):
-        raise MoxiError(f"{what}: the identifiers must be strings")
+        raise UsageError(f"{what}: the identifiers must be strings")
     if len(set(items)) != len(items) or "" in items:
-        raise MoxiError(f"{what}: the identifiers must be unique and not empty")
+        raise UsageError(f"{what}: the identifiers must be unique and not empty")
     return object_array([str(v) for v in items])
 
 
@@ -529,7 +529,7 @@ def entry_map(ids: np.ndarray, axis_ids: np.ndarray, what: str) -> Optional[np.n
     try:
         return np.array([position[v] for v in ids], dtype=np.uint64)
     except KeyError as e:
-        raise MoxiError(f"{what}: '{e.args[0]}' is not on the axis") from None
+        raise UsageError(f"{what}: '{e.args[0]}' is not on the axis") from None
 
 
 def pick_matrix(names: List[str], name: Optional[str], default: Optional[str]) -> str:
@@ -540,8 +540,8 @@ def pick_matrix(names: List[str], name: Optional[str], default: Optional[str]) -
         if len(names) == 1:
             return names[0]
         if not names:
-            raise MoxiError("there are no matrices")
-        raise MoxiError(f"there are {len(names)} matrices and no default; name one of {quoted(names)}")
+            raise UsageError("there are no matrices")
+        raise UsageError(f"there are {len(names)} matrices and no default; name one of {quoted(names)}")
     if name not in names:
-        raise MoxiError(f"there is no matrix '{name}'" + (f"; there is {quoted(names)}" if names else ""))
+        raise UsageError(f"there is no matrix '{name}'" + (f"; there is {quoted(names)}" if names else ""))
     return name

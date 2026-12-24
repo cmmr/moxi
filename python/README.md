@@ -55,13 +55,32 @@ ds.newick()                      # tree, as Newick text
 ds.attributes["title"]
 
 moxi.read_matrix("hmp50.moxi", sparse=True)   # one matrix and nothing else
-moxi.validate("hmp50.moxi")                   # raises moxi.MoxiError if damaged
+moxi.read_matrix("hmp50.moxi", rows=["HMP07", "HMP11"])   # and only some rows of it
+moxi.validate("hmp50.moxi")                   # raises moxi.InvalidError if damaged
 ```
 
 `read()` checks every rule of the format and the hash of the file first;
-`verify=False` skips that. A file that is damaged or breaks a rule raises
-`moxi.MoxiError`; one that uses something this version of the package does not
-know, and a newer one may, raises its subclass `moxi.UnsupportedError`.
+`verify=False` skips that.
+
+`rows` is a slice, or a sequence of positions or identifiers. Only the part of the
+matrix that holds the rows from the first to the last of them is decoded, so a
+few samples of a large file are read quickly.
+
+### Errors
+
+Every error is a `moxi.MoxiError`, which is a `ValueError`, of one of these
+classes:
+
+| Class | Meaning |
+|---|---|
+| `InvalidError` | the file breaks a rule of the format, or is damaged |
+| `UnsupportedError` | the file uses something this version of the package does not know, which a newer one may |
+| `LimitError` | something is too large to be read or written |
+| `UsageError` | an argument is wrong, or content cannot be stored |
+
+Files that cannot be opened, read or written raise the `OSError` of the system,
+such as `FileNotFoundError`, or a `FileError`, which is both, when the system gives
+no reason. A lack of memory is a `MemoryError`.
 
 ## Writing
 
@@ -187,6 +206,10 @@ masked array.
 - Newick text can be written but not read.
 
 ## Development
+
+The C library chooses how numbers are stored: their width, the layout of a matrix
+and its chunks. `c/core.c` hands it the memory of the arrays as it is, row by row
+or column by column, and Python code only turns other objects into arrays.
 
 `c/moxi.c`, `c/moxi.h` and `c/zstd/` are copies of files in `../c`. Do not edit
 them here: run `tools/sync-python.sh` in the repository after changing the

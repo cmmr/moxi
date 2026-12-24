@@ -21,7 +21,12 @@ def test_file(name, result, section, shows, tmp_path):
         for f in (moxi.validate, moxi.read):
             with pytest.raises(moxi.MoxiError) as e:
                 f(path)
-            assert (e.type is moxi.UnsupportedError) == (result == "unsupported"), str(e.value)
+            assert e.type is (moxi.UnsupportedError if result == "unsupported" else moxi.InvalidError), str(e.value)
+        # what a matrix or a tree is made of is checked also when the file is not
+        if section in ("10.1", "10.2", "10.3", "11.2") and name != "invalid/map_repeated.moxi":
+            for sparse in (False, True):
+                with pytest.raises(moxi.InvalidError):
+                    moxi.read(path, verify=False, sparse=sparse)
         return
     moxi.validate(path)
     moxi.info(path)

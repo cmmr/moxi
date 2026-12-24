@@ -1,7 +1,7 @@
 """Vectors of the format, and what they are in Python.
 
-Writing: ``to_column()`` takes any vector and says how to store it, as a
-``Column``. ``add_column()`` hands that to the writer.
+Writing: ``to_column()`` takes any vector and says what it is, as a ``Column``.
+``add_column()`` hands that to the library, which chooses the stored type.
 
 Reading: ``read_vector()`` decodes an array into NumPy arrays, ``Enum`` and
 ``Ref``; ``to_pandas()`` turns that into a column for a DataFrame.
@@ -16,9 +16,10 @@ from typing import Any, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
-from ._core import MoxiError
+from . import _core
+from ._core import MoxiError, UsageError
 from ._types import (
-    FLOAT_TYPES, INTEGER_TYPES, LOGICAL_CODES, LOGICAL_NAMES, NONE, TYPE_CODES, TYPE_NAMES, Enum, Ref,
+    FLOAT_TYPES, INTEGER_TYPES, LOGICAL_CODES, LOGICAL_NAMES, NONE, STORE_CODES, TYPE_CODES, TYPE_NAMES, Enum, Ref,
     object_array, quoted, split_mask, with_mask)
 
 # How a type is written in FieldInfo.type: a name, or for lists a tuple of
@@ -33,9 +34,9 @@ _EPOCH = datetime.datetime(1970, 1, 1)
 
 @dataclass
 class Column:
-    """How to store a vector."""
+    """What a vector is, for the library."""
 
-    type: str                         # physical type
+    type: str                         # that of the data in memory: the name of a dtype, "string" or "list"
     data: Any                         # an array; for strings a list of str or None; for lists the offsets
     missing: Optional[np.ndarray]     # which elements are missing, or None; not used for strings
     logical: str = "none"
@@ -63,8 +64,17 @@ def native(a: np.ndarray) -> np.ndarray:
     return a if a.dtype.isnative else a.astype(a.dtype.newbyteorder("="))
 
 
-def has_negative_zero(a: np.ndarray) -> bool:
-    return a.dtype.kind == "f" and bool(np.any(np.signbit(a) & (a == 0)))
+def in_memory(a: np.ndarray, missing: Optional[np.ndarray], store: str = "") -> tuple:
+    """Numbers as the library takes them: (memory, type, what to store them as,
+    their number, bitmap of those that are present). By default they keep their
+    kind, and integers get the narrowest type that holds them (spec 7.5). A NumPy
+    bool is a byte that is 0 or 1."""
+    if not store and a.dtype.kind == "b":
+        store = "bool"
+    code = TYPE_CODES["uint8" if a.dtype.kind == "b" else a.dtype.name]
+    a = np.require(a, requirements=["C", "A"])
+    valid = None if missing is None or not missing.any() else np.packbits(~missing, bitorder="little")
+    return a, code, STORE_CODES[store], a.size, valid
 
 
 def fits(a: np.ndarray, type: str) -> bool:
@@ -72,34 +82,7 @@ def fits(a: np.ndarray, type: str) -> bool:
     one of them exactly ("bool", "float32", "float64")?"""
     if type == "bool" or a.dtype.kind == "b":
         return type == "bool" and a.dtype.kind == "b"
-    if a.dtype.name == type or a.size == 0:
-        return True
-    if type == "integer":
-        if a.dtype.kind != "f":
-            return True
-        if not np.all(np.isfinite(a)) or np.any(a != np.floor(a)) or has_negative_zero(a):
-            return False
-        lo, hi = float(a.min()), float(a.max())
-        return -2.0 ** 63 <= lo and hi < (2.0 ** 63 if lo < 0 else 2.0 ** 64)
-    if a.dtype.kind == "f":
-        if type == "float64":
-            return True
-        with np.errstate(over="ignore"):
-            return bool(np.all((a.astype(np.float32) == a) | np.isnan(a)))
-    digits = 53 if type == "float64" else 24
-    if max(-int(a.min()), int(a.max())) <= 2 ** digits:
-        return True
-    return [int(v) for v in a.astype(type)] == [int(v) for v in a]
-
-
-def narrowest(a: np.ndarray) -> str:
-    """The narrowest type for these integers, unsigned if none is negative
-    (spec 7.5)."""
-    lo, hi = (int(a.min()), int(a.max())) if a.size > 0 else (0, 0)
-    for t in ("uint8", "uint16", "uint32") if lo >= 0 else ("int8", "int16", "int32"):
-        if int(np.iinfo(t).min) <= lo and hi <= int(np.iinfo(t).max):
-            return t
-    return "uint64" if lo >= 0 else "int64"
+    return _core.stored_type(*in_memory(a, None, type)[:4]) is not None
 
 
 def to_integers(a: np.ndarray) -> np.ndarray:
@@ -137,29 +120,26 @@ def to_column(values: Any, what: str, type: Optional[Type] = None) -> Column:
     """How to store a vector.
 
     ``type`` is a wish: it is granted if the type can hold the values. The kind
-    of numbers is that of the values otherwise, and integers get the narrowest
-    type. ``what`` names the vector in error messages.
+    of numbers is that of the values otherwise. ``what`` names the vector in
+    error messages.
     """
     if isinstance(type, str):
         type = (type,)
     if type and not (all(t in TYPE_WORDS for t in type) and len(type) == 1 + (type[0] == "list") and type[1:] != ("list",)):
-        raise MoxiError(f"{what}: unknown type {type!r}; use one of {quoted(TYPE_WORDS)}, and ('list', TYPE) for lists")
+        raise UsageError(f"{what}: unknown type {type!r}; use one of {quoted(TYPE_WORDS)}, and ('list', TYPE) for lists")
     column = _column(values, what, type)
     if type:
         column = _with_type(column, type)
     c = column.child if column.type == "list" else column
     if c.type == "list":
-        raise MoxiError(f"{what}: the format has no lists of lists")
-    if c.type in INTEGER_TYPES and c.logical == "none":
-        c.type = narrowest(c.present())
-        c.data = cast(c.data, c.type)
+        raise UsageError(f"{what}: the format has no lists of lists")
     return column
 
 
 def _column(values: Any, what: str, type: Optional[Tuple[str, ...]]) -> Column:
     if isinstance(values, Enum):
         if values.ndim != 1:
-            raise MoxiError(f"{what}: an enum with one value is not a vector")
+            raise UsageError(f"{what}: an enum with one value is not a vector")
         data, missing = split_mask(values.codes)
         return Column(data.dtype.name, data, missing, "enum", Column("string", values.levels, None), values.ordered)
     if isinstance(values, Ref):
@@ -171,13 +151,13 @@ def _column(values: Any, what: str, type: Optional[Tuple[str, ...]]) -> Column:
     if isinstance(values, np.ndarray):
         return _from_array(values, what, type)
     if isinstance(values, (str, bytes, dict, set, frozenset)) or not hasattr(values, "__iter__"):
-        raise MoxiError(f"{what}: expected a vector, not {values!r:.60}")
+        raise UsageError(f"{what}: expected a vector, not {values!r:.60}")
     return _from_objects(object_array(list(values)), what, type, False)
 
 
 def _from_array(a: np.ndarray, what: str, type: Optional[Tuple[str, ...]], nan_missing: bool = False) -> Column:
     if a.ndim != 1:
-        raise MoxiError(f"{what}: expected a vector, not an array with {a.ndim} dimensions")
+        raise UsageError(f"{what}: expected a vector, not an array with {a.ndim} dimensions")
     data, missing = split_mask(a)
     kind = data.dtype.kind
     if kind in "biu":
@@ -188,7 +168,7 @@ def _from_array(a: np.ndarray, what: str, type: Optional[Tuple[str, ...]], nan_m
         elif data.dtype.itemsize == 8:
             data = data.astype(np.float64, copy=False)
         elif data.dtype.itemsize != 4:
-            raise MoxiError(f"{what}: numbers of type {data.dtype} cannot be stored; convert them to float64")
+            raise UsageError(f"{what}: numbers of type {data.dtype} cannot be stored; convert them to float64")
         data = native(data)
         if nan_missing:
             nan = np.isnan(data)
@@ -204,13 +184,13 @@ def _from_array(a: np.ndarray, what: str, type: Optional[Tuple[str, ...]], nan_m
             items = items.copy()
             items[missing] = None
         return _from_objects(items, what, type, nan_missing)
-    raise MoxiError(f"{what}: values of type {data.dtype} cannot be stored")
+    raise UsageError(f"{what}: values of type {data.dtype} cannot be stored")
 
 
 def _from_dates(data: np.ndarray, missing: Optional[np.ndarray], what: str) -> Column:
     unit = np.datetime_data(data.dtype)[0]
     if unit in ("Y", "M"):
-        raise MoxiError(f"{what}: a date known only to the month or year is stored as a string")
+        raise UsageError(f"{what}: a date known only to the month or year is stored as a string")
     nat = np.isnat(data)
     missing = nat if missing is None else missing | nat
     is_date = unit in ("W", "D") or (unit == "generic")
@@ -220,7 +200,7 @@ def _from_dates(data: np.ndarray, missing: Optional[np.ndarray], what: str) -> C
         missing = None
     if is_date:
         if out.size > 0 and not fits(out, "int32"):
-            raise MoxiError(f"{what}: a date is out of range")
+            raise UsageError(f"{what}: a date is out of range")
         return Column("int32", out.astype(np.int32), missing, "date")
     return Column("int64", out, missing, "datetime")
 
@@ -235,7 +215,7 @@ def _in_unit(times: np.ndarray, dtype: np.dtype, what: str) -> np.ndarray:
     except OverflowError:
         kept = False
     if not kept:
-        raise MoxiError(f"{what}: a time is out of the range that microseconds can hold")
+        raise UsageError(f"{what}: a time is out of the range that microseconds can hold")
     return out
 
 
@@ -245,7 +225,7 @@ def _from_pandas(pd, values: Any, what: str, type: Optional[Tuple[str, ...]]) ->
     if isinstance(dtype, pd.CategoricalDtype):
         levels = list(dtype.categories)
         if not all(isinstance(v, str) for v in levels):
-            raise MoxiError(f"{what}: the categories must be strings; convert them with "
+            raise UsageError(f"{what}: the categories must be strings; convert them with "
                             f".cat.rename_categories(str)")
         return _column(Enum(s.cat.codes.to_numpy(), levels, bool(dtype.ordered)), what, type)
     if isinstance(dtype, pd.DatetimeTZDtype):
@@ -305,7 +285,7 @@ def _from_objects(items: np.ndarray, what: str, type: Optional[Tuple[str, ...]],
         return _from_lists(items, missing, what, type)
     else:
         found = sorted({v.__class__.__name__ for v in present})
-        raise MoxiError(f"{what}: cannot store values of type {' and '.join(found)}"
+        raise UsageError(f"{what}: cannot store values of type {' and '.join(found)}"
                         + ("; all must have the same type" if len(found) > 1 else ""))
     data[~missing] = present
     return Column(data.dtype.name, data, gone)
@@ -322,7 +302,7 @@ def _number_type(present: Sequence[Any], what: str) -> np.dtype:
     for t in (np.int64, np.uint64):
         if lo >= np.iinfo(t).min and hi <= np.iinfo(t).max:
             return np.dtype(t)
-    raise MoxiError(f"{what}: an integer does not fit 64 bits")
+    raise UsageError(f"{what}: an integer does not fit 64 bits")
 
 
 def _dates(items: np.ndarray, missing: np.ndarray, present: Sequence[Any], what: str) -> np.ndarray:
@@ -333,7 +313,7 @@ def _dates(items: np.ndarray, missing: np.ndarray, present: Sequence[Any], what:
 
     days = [is_day(v) for v in present]
     if any(days) and not all(days):
-        raise MoxiError(f"{what}: dates and times cannot be mixed")
+        raise UsageError(f"{what}: dates and times cannot be mixed")
     unit = "D" if days[0] else "us"
     out = np.full(len(items), np.datetime64("NaT", unit))
     out[~missing] = [to_datetime64(v, what) if not days[0] else np.datetime64(v, "D") for v in present]
@@ -352,7 +332,7 @@ def to_datetime64(v: Any, what: str) -> np.datetime64:
 def _from_lists(items: np.ndarray, missing: np.ndarray, what: str, type: Optional[Tuple[str, ...]]) -> Column:
     lists = [v for v, gone in zip(items, missing) if not gone]
     if any(isinstance(v, (np.ndarray, Enum, Ref)) and v.ndim != 1 for v in lists):
-        raise MoxiError(f"{what}: a list must be a vector")
+        raise UsageError(f"{what}: a list must be a vector")
     lengths = np.zeros(len(items) + 1, dtype=np.uint64)
     lengths[1:][~missing] = [len(v) for v in lists]
     child = _join(lists, what, type[1:] if type and len(type) > 1 and type[0] == "list" else None)
@@ -371,7 +351,7 @@ def _join(lists: List[Any], what: str, type: Optional[Tuple[str, ...]]) -> Colum
             else:
                 same = all(isinstance(v, Ref) and v.axis == first.axis for v in lists)
             if not same:
-                raise MoxiError(f"{what}: all must have the same " + ("levels" if cls is Enum else "axis"))
+                raise UsageError(f"{what}: all must have the same " + ("levels" if cls is Enum else "axis"))
             joined = np.ma.concatenate([getattr(v, part) for v in lists])
             data, missing = split_mask(joined)
             joined = with_mask(data, missing)
@@ -382,7 +362,7 @@ def _join(lists: List[Any], what: str, type: Optional[Tuple[str, ...]]) -> Colum
         # Lists without elements have no type, unless nothing else has one.
         groups = {"number" if v.dtype.kind in "iuf" else v.dtype.kind for v in typed if len(v)}
         if len(groups) > 1:
-            raise MoxiError(f"{what}: all elements must have the same type")
+            raise UsageError(f"{what}: all elements must have the same type")
         used = [v for v in typed if len(v)] or typed[:1]
         if any(isinstance(v, np.ma.MaskedArray) for v in used):
             return _column(np.ma.concatenate(used), what, type)
@@ -440,30 +420,18 @@ def _with_type(c: Column, type: Tuple[str, ...]) -> Column:
 # ---- columns to the file ---------------------------------------------------------
 
 
-def bitmap(flags: np.ndarray) -> np.ndarray:
-    return np.packbits(flags, bitorder="little")
-
-
-def add_array(writer, type: str, data: np.ndarray, missing: Optional[np.ndarray] = None, logical: str = "none",
-              child: int = NONE, param: int = 0, ordered: bool = False, length: Optional[int] = None) -> int:
-    """Adds an array of numbers, or of offsets for a list."""
-    if length is None:
-        length = len(data)
-    if type == "bool":
-        data = bitmap(data)
-    else:
-        data = np.require(data, np.uint64 if type == "list" else np.dtype(type), ["C", "A"])
-    valid = None if missing is None or not missing.any() else bitmap(~missing)
-    return writer.add_array(TYPE_CODES[type], LOGICAL_CODES[logical], int(ordered), child, param, length, valid, data, None)
+def add_numbers(writer, a: np.ndarray, missing: Optional[np.ndarray] = None, store: str = "", logical: str = "none",
+                axis: int = 0) -> int:
+    return writer.add_values(*in_memory(a, missing, store), LOGICAL_CODES[logical], axis)
 
 
 def add_strings(writer, strings: Sequence[Optional[str]], what: str) -> int:
     try:
         return writer.add_strings(strings)
     except UnicodeEncodeError:
-        raise MoxiError(f"{what}: a string holds a lone surrogate, which is not valid text") from None
+        raise UsageError(f"{what}: a string holds a lone surrogate, which is not valid text") from None
     except MoxiError as e:
-        raise MoxiError(f"{what}: {e}") from None
+        raise type(e)(f"{what}: {e}") from None
 
 
 def add_column(writer, c: Column, axes: Sequence[str], what: str) -> int:
@@ -471,17 +439,18 @@ def add_column(writer, c: Column, axes: Sequence[str], what: str) -> int:
     are the names of the axes in the file."""
     if c.type == "string":
         return add_strings(writer, c.data, what)
-    child, param = NONE, 0
-    if c.child is not None:
-        child = add_column(writer, c.child, axes, what)
-    if c.logical == "ref":
-        if c.axis not in axes:
-            raise MoxiError(f"{what}: it refers to an axis '{c.axis}' that does not exist")
-        param = list(axes).index(c.axis)
+    child = add_column(writer, c.child, axes, what) if c.child is not None else NONE
+    if c.logical == "ref" and c.axis not in axes:
+        raise UsageError(f"{what}: it refers to an axis '{c.axis}' that does not exist")
     try:
-        return add_array(writer, c.type, c.data, c.missing, c.logical, child, param, c.ordered, len(c))
+        if c.type == "list":
+            _, _, _, n, valid = in_memory(c.data[1:], c.missing)
+            return writer.add_list(np.require(c.data, np.uint64, ["C", "A"]), n, valid, child)
+        if c.logical == "enum":  # the codes keep the width that they have
+            return writer.add_enum(*in_memory(c.data, c.missing, c.type), child, c.ordered)
+        return add_numbers(writer, c.data, c.missing, "", c.logical, list(axes).index(c.axis) if c.logical == "ref" else 0)
     except MoxiError as e:
-        raise MoxiError(f"{what}: {e}") from None
+        raise type(e)(f"{what}: {e}") from None
 
 
 # ---- reading ------------------------------------------------------------------------
@@ -503,15 +472,19 @@ def from_buffer(buffer, dtype) -> np.ndarray:
     return np.frombuffer(buffer, dtype=dtype)
 
 
+def from_bitmap(buffer, n: int) -> Optional[np.ndarray]:
+    """Which of n elements are missing, from the bitmap of those that are not."""
+    if buffer is None:
+        return None
+    missing = np.unpackbits(from_buffer(buffer, np.uint8), count=n, bitorder="little") == 0
+    return missing if missing.any() else None
+
+
 def read_numbers(file, number: int) -> Tuple[np.ndarray, Optional[np.ndarray]]:
     """An array of numbers or offsets as it is in the file, and which elements
     are missing."""
     type, _, _, _, _, length, validity, data, _ = file.array(number)
-    missing = None
-    if validity is not None:
-        missing = np.unpackbits(from_buffer(validity, np.uint8), count=length, bitorder="little") == 0
-        if not missing.any():
-            missing = None
+    missing = from_bitmap(validity, length)
     if type == TYPE_CODES["bool"]:
         return np.unpackbits(from_buffer(data, np.uint8), count=length, bitorder="little").view(bool), missing
     return from_buffer(data, np.uint64 if type == TYPE_CODES["list"] else TYPE_NAMES[type]), missing
@@ -592,15 +565,15 @@ def table_columns(fields: Any, n: int, what: str) -> List[Tuple[str, Any]]:
     elif isinstance(fields, dict):
         columns = list(fields.items())
     else:
-        raise MoxiError(f"{what}: the fields must be a DataFrame or a dict of vectors")
+        raise UsageError(f"{what}: the fields must be a DataFrame or a dict of vectors")
     names = [name for name, _ in columns]
     if not all(isinstance(name, str) and name for name in names):
-        raise MoxiError(f"{what}: the names of fields must be strings and not empty")
+        raise UsageError(f"{what}: the names of fields must be strings and not empty")
     if len(set(names)) != len(names):
-        raise MoxiError(f"{what}: two fields have the same name: {quoted(sorted(names))}")
+        raise UsageError(f"{what}: two fields have the same name: {quoted(sorted(names))}")
     for name, v in columns:
         if not hasattr(v, "__len__") or isinstance(v, (str, bytes)):
-            raise MoxiError(f"{what}, field '{name}': expected a vector")
+            raise UsageError(f"{what}, field '{name}': expected a vector")
         if len(v) != n:
-            raise MoxiError(f"{what}, field '{name}': it has {len(v)} elements, not {n}")
+            raise UsageError(f"{what}, field '{name}': it has {len(v)} elements, not {n}")
     return columns

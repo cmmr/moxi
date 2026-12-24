@@ -6,7 +6,7 @@ from typing import Any, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from ._core import MoxiError
+from ._core import UsageError
 
 NONE = 0xFFFFFFFF  # "no such object" in a record
 
@@ -16,6 +16,9 @@ TYPE_CODES = {
     "uint32": 8, "uint64": 9, "float32": 10, "float64": 11, "string": 12, "list": 13,
 }
 TYPE_NAMES = {code: name for name, code in TYPE_CODES.items()}
+# What the library can be asked to store numbers as: the kind that they have, or a
+# type, or integers of the narrowest type.
+STORE_CODES = {"": 0, "integer": 64, **TYPE_CODES}
 LOGICAL_CODES = {"none": 0, "enum": 1, "date": 2, "datetime": 3, "ref": 4}
 LOGICAL_NAMES = {code: name for name, code in LOGICAL_CODES.items()}
 ROLE_CODES = {"sample": 1, "feature": 2, "other": 3}
@@ -67,7 +70,7 @@ def _numbers(values: Any, what: str) -> Tuple[np.ndarray, Optional[np.ndarray]]:
         a = a.astype(np.uint8)
     data, missing = split_mask(a)
     if data.dtype.kind not in "iu" or data.ndim > 1:
-        raise MoxiError(f"{what} must be a vector of integers")
+        raise UsageError(f"{what} must be a vector of integers")
     if data.dtype.kind == "i":
         negative = data < 0
         if missing is not None:
@@ -92,12 +95,12 @@ class Enum:
     def __init__(self, codes: Any, levels: Sequence[str], ordered: bool = False):
         self.levels: List[str] = [str(v) if isinstance(v, str) else v for v in levels]
         if not all(isinstance(v, str) for v in self.levels):
-            raise MoxiError("the levels of an enum must be strings")
+            raise UsageError("the levels of an enum must be strings")
         if len(set(self.levels)) != len(self.levels):
-            raise MoxiError("the levels of an enum must be unique")
+            raise UsageError("the levels of an enum must be unique")
         data, missing = _numbers(codes, "the codes of an enum")
         if data.size > 0 and int(data.max()) >= len(self.levels) and not (missing is not None and missing.all()):
-            raise MoxiError("a code of an enum is not below the number of levels")
+            raise UsageError("a code of an enum is not below the number of levels")
         if data.dtype.name not in CODE_TYPES:
             data = data.astype(code_type(len(self.levels)))
         self.codes = with_mask(data, missing)
@@ -114,7 +117,7 @@ class Enum:
         try:
             codes = [-1 if v is None else number[v] for v in values]
         except KeyError as e:
-            raise MoxiError(f"{e.args[0]!r} is not a level of the enum") from None
+            raise UsageError(f"{e.args[0]!r} is not a level of the enum") from None
         return cls(np.array(codes, dtype=np.int64), levels, ordered)
 
     @property
@@ -171,7 +174,7 @@ class Ref:
     def __init__(self, index: Any, axis: str):
         data, missing = _numbers(index, "the entries of a ref")
         if data.size > 0 and int(data.max()) >= NONE:
-            raise MoxiError("an entry of a ref is beyond the end of any axis")
+            raise UsageError("an entry of a ref is beyond the end of any axis")
         data = data.astype(np.uint32)
         self.index = with_mask(data, missing)
         self.axis = axis
@@ -238,7 +241,7 @@ class CSR:
             step[starts[(starts > 0) & (starts < n)].astype(np.int64) - 1] = True  # a new row starts
             ok = ok and bool(step.all())
         if not ok:
-            raise MoxiError("invalid sparse matrix: indptr, indices, data and shape do not fit together")
+            raise UsageError("invalid sparse matrix: indptr, indices, data and shape do not fit together")
 
     def rows(self) -> np.ndarray:
         """The row number of every stored cell."""

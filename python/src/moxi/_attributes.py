@@ -1,4 +1,4 @@
-"""Attributes: the registered keys, and values from and to Python."""
+"""Attributes: values from and to Python, and what registered keys must be."""
 
 from __future__ import annotations
 
@@ -9,27 +9,11 @@ from typing import Any, Dict, Sequence, Tuple
 import numpy as np
 
 from ._columns import INTEGER_TYPES, Column, pandas_or_none, read_vector, to_column
-from ._core import MoxiError
-from ._types import FLOAT_TYPES, Enum, Ref, object_array
+from . import _core
+from ._core import UsageError
+from ._types import FLOAT_TYPES, OWNER_CODES, Enum, Ref, object_array
 
-# The keys that the format registers, by owner, with the type each must have
-# (spec 15.1 to 15.5). "strings" is a sequence, the rest are single values.
-REGISTERED = {
-    "file": {
-        "title": "string", "description": "string", "comment": "string", "data_owner": "strings",
-        "identifier": "string", "data_license": "string", "data_citation": "strings", "file_written": "datetime",
-        "file_writer": "string", "file_author": "strings", "derived_from": "strings", "default": "string"},
-    "axis": {
-        "description": "string", "feature_type": "string", "seq_meth": "string", "target_gene": "string",
-        "target_subfragment": "string", "pcr_primers": "string", "lib_layout": "string"},
-    "field": {"description": "string", "unit": "string", "ontology": "string", "tz": "string"},
-    "matrix": {
-        "description": "string", "value_type": "string", "unit": "string", "transform": "string",
-        "normalization": "string", "depth": "number", "method": "string", "run_date": "time",
-        "companion_of": "string", "companion_role": "string"},
-    "tree": {"description": "string", "method": "string", "source": "string"},
-    "hierarchy": {"description": "string", "source": "string", "version": "string", "classifier": "string"},
-}
+# The library knows the keys that the format registers, and what each must be.
 WANTED = {
     "string": "one string", "strings": "a sequence of strings", "number": "one number",
     "datetime": "one date with a time", "time": "one date, with or without a time",
@@ -67,12 +51,12 @@ def as_vector(v: Any) -> Any:
 
 def attribute_column(owner: str, key: str, value: Any, what: str) -> Tuple[Column, bool]:
     """How to store the value of an attribute, and whether it is a single one."""
-    wanted = REGISTERED[owner].get(key)
+    wanted = _core.key_type(OWNER_CODES[owner], key)
     if wanted == "strings" and isinstance(value, str):
         value = [value]
     scalar = is_scalar(value)
     if scalar and isinstance(value, (set, frozenset, dict, bytes, datetime.timedelta)):
-        raise MoxiError(f"{what}: cannot store a value of type {type(value).__name__}")
+        raise UsageError(f"{what}: cannot store a value of type {type(value).__name__}")
     c = to_column(as_vector(value) if scalar else value, what, MISSING_TYPE.get(wanted))
     plain = c.logical == "none"
     good = {
@@ -84,11 +68,11 @@ def attribute_column(owner: str, key: str, value: Any, what: str) -> Tuple[Colum
         "time": scalar and c.logical in ("date", "datetime"),
     }[wanted]
     if not good:
-        raise MoxiError(f"{what}: the format wants {WANTED[wanted]}")
+        raise UsageError(f"{what}: the format wants {WANTED[wanted]}")
     if owner == "file" and key == "identifier" and c.data[0] == "":
-        raise MoxiError(f"{what}: it must not be empty")
+        raise UsageError(f"{what}: it must not be empty")
     if owner == "file" and key == "derived_from" and not all(map(is_hash, c.data)):
-        raise MoxiError(f"{what}: every element must be the sha256 of a moxi file")
+        raise UsageError(f"{what}: every element must be the sha256 of a moxi file")
     return c, scalar
 
 

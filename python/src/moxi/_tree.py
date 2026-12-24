@@ -7,7 +7,8 @@ from typing import Any, List, Optional
 
 import numpy as np
 
-from ._core import MoxiError
+from . import _core
+from ._core import MoxiError, UsageError
 from ._types import NONE, split_mask
 
 # Strict readers turn a plain underscore into a blank, so it is quoted too.
@@ -19,9 +20,9 @@ def parent_array(parent: Any, what: str) -> np.ndarray:
     negative number and len(parent) both mean none."""
     p = np.asarray(parent)
     if p.ndim != 1 or p.dtype.kind not in "iu" or isinstance(parent, np.ma.MaskedArray):
-        raise MoxiError(f"{what}: `parent` must be a vector of integers")
+        raise UsageError(f"{what}: `parent` must be a vector of integers")
     if len(p) > 0 and int(p.max()) > len(p):
-        raise MoxiError(f"{what}: a parent is out of range")
+        raise UsageError(f"{what}: a parent is out of range")
     p = p.astype(np.int64)
     return np.where((p < 0) | (p == len(p)), -1, p)
 
@@ -37,20 +38,10 @@ def from_file_parents(p: np.ndarray) -> np.ndarray:
 
 def check_parents(p: np.ndarray, n: int, what: str) -> None:
     """Checks the shape of a tree over n axis entries (spec 11.2)."""
-    total = len(p)
-    if total < n:
-        raise MoxiError(f"{what}: `parent` must have at least one node per entry of the axis")
-    node = np.arange(total)
-    none = p < 0
-    if np.any(~none & ((p >= total) | (p < n) | (p <= node))):
-        raise MoxiError(f"{what}: a parent is not an internal node that comes after its child")
-    if np.any(none[n:-1]):
-        raise MoxiError(f"{what}: an internal node before the last one has no parent")
-    if total > n:
-        has_child = np.zeros(total, dtype=bool)
-        has_child[p[~none]] = True
-        if not has_child[n:].all():
-            raise MoxiError(f"{what}: an internal node has no children")
+    try:
+        _core.check_tree(np.ascontiguousarray(file_parents(p)), n)
+    except MoxiError as e:
+        raise type(e)(f"{what}: {e}") from None
 
 
 def _name(text: str, force: bool = False) -> str:
@@ -90,11 +81,11 @@ def to_newick(tree: Any, ids: np.ndarray) -> str:
     check_parents(p, n, what)
     total = len(p)
     if total == n:
-        raise MoxiError(f"{what}: no entry of the axis is in this tree")
+        raise UsageError(f"{what}: no entry of the axis is in this tree")
 
     def per_node(v, count, name):
         if len(v) != count:
-            raise MoxiError(f"{what}: `{name}` must have {count} elements")
+            raise UsageError(f"{what}: `{name}` must have {count} elements")
         return v
 
     labels = [None] * (total - n) if tree.label is None else per_node(tree.label, total - n, "label")

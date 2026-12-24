@@ -52,6 +52,24 @@ def without_storage(d):
     return d
 
 
+def test_registered_keys():
+    """The table in the library is the one that the reference has from the
+    specification."""
+    spec = importlib.util.spec_from_file_location("moxiref", REFERENCE)
+    moxiref = importlib.util.module_from_spec(spec)
+    sys.modules["moxiref"] = moxiref
+    spec.loader.exec_module(moxiref)
+    from moxi import _core
+    from moxi._types import OWNER_CODES
+
+    words = {"string*": "strings", "date or datetime": "time"}
+    every = {key for keys in moxiref.REGISTERED.values() for key in keys} | {"nonsense", ""}
+    for owner, keys in moxiref.REGISTERED.items():
+        for key in every:
+            want = keys.get(key)
+            assert _core.key_type(OWNER_CODES[owner], key) == words.get(want, want), (owner, key)
+
+
 @pytest.mark.parametrize("options", [{}, {"level": None}, {"chunk_entries": 7}], ids=str)
 def test_full_dataset(tmp_path, options):
     path = tmp_path / "full.moxi"

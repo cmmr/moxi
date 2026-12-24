@@ -83,73 +83,39 @@ def test_damaged(good, tmp_path, sparse):
                 pass
 
 
-def test_bad_arrays(tmp_path):
-    """Files whose checksums are right but whose arrays break the rules, which
-    only the writer behind the package can make."""
-    from moxi import _core
-
-    path = str(tmp_path / "x.moxi")
-    N = 0xFFFFFFFF
-
-    def make(offsets, columns, symmetric=False, parent=None, row_map=None):
-        w = _core.open_writer(path, 9, False, False)
-        n = len(offsets) - 1
-        ids = w.add_strings([f"s{i}" for i in range(n)])
-        w.add_axis("sample", 1, ids)
-        w.add_axis("f", 2, w.add_strings(["a", "b", "c"]))
-        m = N if row_map is None else w.add_array(8, 0, 0, N, 0, n, None, np.array(row_map, np.uint32), None)
-        number = w.begin_matrix("m", 0, 0 if symmetric else 1, m, N, n, n if symmetric else 3, symmetric, 6, 2)
-        v = w.add_array(6, 0, 0, N, 0, len(columns), None, np.ones(len(columns), np.uint8), None)
-        i = w.add_array(8, 0, 0, N, 0, len(columns), None, np.array(columns, np.uint32), None)
-        o = w.add_array(9, 0, 0, N, 0, len(offsets), None, np.array(offsets, np.uint64), None)
-        w.add_chunk(number, n, v, i, o)
-        if parent is not None:
-            p = w.add_array(8, 0, 0, N, 0, len(parent), None, np.array(parent, np.uint32), None)
-            w.add_tree("t", 1, True, len(parent), p, N, N, N)
-        w.finish(0, "test")
-
-    make([0, 1, 3], [2, 0, 1], parent=[3, 3, 3, N])
-    assert moxi.read(path).matrix().values.tolist() == [[0, 0, 1], [1, 1, 0]]
-    for offsets, columns in (([0, 1, 3], [3, 0, 1]), ([0, 1, 3], [2, 1, 0]), ([0, 1, 3], [2, 1, 1]), ([1, 1, 3], [2, 0, 1]),
-                             ([0, 4, 3], [2, 0, 1]), ([0, 1, 2], [2, 0, 1]), ([0, 2 ** 64 - 1, 3], [2, 0, 1]),
-                             ([0, 1, 3], [2 ** 32 - 1, 0, 1])):
-        make(offsets, columns)
-        for sparse in (False, True):
-            with fails("offsets|column"):
-                moxi.read(path, verify=False, sparse=sparse)
-            with fails("offsets|column"):
-                moxi.read(path, sparse=sparse)
-    make([0, 1, 2], [1, 1], symmetric=True)
-    with fails("column"):
-        moxi.read(path, verify=False)
-    make([0, 1, 3], [2, 0, 1], row_map=[0, 2])
-    with fails("map"):
-        moxi.read(path, verify=False)
-    for parent in ([3, 3, 3, 3], [N, 3, 3, 9], [2, 3, 3, N], [4, 4, 4, 3, N], [4, 4, 4, N, N], [3, 3, 3, N, N], [3, 3, 3, 4]):
-        make([0, 1, 3], [2, 0, 1], parent=parent)
-        with fails("tree|parent|node"):
-            moxi.read(path, verify=False)
-
-
 def test_core_checks_buffers(tmp_path):
     """The extension module trusts no size that it is given."""
     from moxi import _core
 
     N = 0xFFFFFFFF
-    w = _core.open_writer(str(tmp_path / "x.moxi"), 0, False, False)
-    eight = np.arange(1, dtype=np.uint64)
-    for args in [(4, 0, 0, N, 0, 3, None, np.zeros(2, np.int32), None), (4, 0, 0, N, 0, 1, None, np.zeros(2, np.int32), None),
-                 (4, 0, 0, N, 0, 1, np.zeros(2, np.uint8), np.zeros(1, np.int32), None),
-                 (12, 0, 0, N, 0, 1, None, eight, b""), (12, 0, 0, N, 0, 1, None, np.array([0, 5], np.uint64), b"abc"),
-                 (13, 0, 0, 7, 0, 0, None, eight, None), (0, 0, 0, N, 0, 0, None, b"", None), (99, 0, 0, N, 0, 0, None, b"", None),
-                 (4, 0, 0, N, 0, 2 ** 62, None, b"", None), (4, 0, 0, N, 0, 1, None, np.zeros(9, np.uint8)[1:5], None),
-                 (6, 1, 0, 9, 0, 1, None, b"\0", None), (8, 4, 0, N, 5, 1, None, np.zeros(1, np.uint32), None)]:
+    w = _core.open_writer(str(tmp_path / "x.moxi"), 0, False, False, 0)
+    i32, u64, bits = np.zeros(2, np.int32), np.array([0, 2, 1], np.uint64), np.zeros(2, np.uint8)
+    for args in [(i32, 4, 0, 3, None, 0, 0), (i32, 4, 0, 1, None, 0, 0), (i32[:1], 4, 0, 1, bits, 0, 0), (b"", 0, 0, 0, None, 0, 0),
+                 (b"", 1, 0, 0, None, 0, 0), (b"", 12, 0, 0, None, 0, 0), (b"", 99, 0, 0, None, 0, 0), (b"", 4, 0, 2 ** 62, None, 0, 0),
+                 (np.zeros(9, np.uint8)[1:5], 4, 0, 1, None, 0, 0), (i32, 4, 13, 2, None, 0, 0), (i32, 4, 300, 2, None, 0, 0),
+                 (i32, 4, 0, 2, None, 1, 0), (i32, 4, 0, 2, None, 9, 0), (i32, 4, 0, 2, None, 4, 5)]:
         with fails("."):
-            w.add_array(*args)
+            w.add_values(*args)
+    for args in [(i32, 4, 0, 2, None, 9, False), (i32, 4, 0, 3, None, 0, False)]:
+        with fails("."):
+            w.add_enum(*args)
+    for args in [(u64[:2], 1, None, 7), (u64, 1, None, 0), (u64, 2, None, 0), (u64[:2], 1, bits, 0)]:
+        with fails("."):
+            w.add_list(*args)
+    cells = (np.zeros(6, np.float64), 11, 0, 6, None, False)
+    ptr, idx = np.array([0, 1, 2], np.int32), np.array([0, 1], np.int32)
+    two = (np.ones(2, np.uint8), 6, 0, 2, None, False)
+    for shape, rest in [((2, 2), (*cells, None, None, 0)), ((3, 3), (*cells, None, None, 0)), ((0, 0), (*cells, None, None, 0)),
+                        ((2 ** 63, 2), (*cells, None, None, 0)), ((3, 2), (*two, ptr, idx, 4)), ((2, 2), (*two, ptr, idx[:1], 4)),
+                        ((2, 2), (*two, ptr, idx, 5)), ((2, 2), (*two, ptr, idx, 0)), ((2, 1), (*two, ptr, idx, 4)),
+                        ((2, 2), (*two, ptr[::-1].copy(), idx, 4)), ((2, 2), (*two, ptr, -idx, 4)), ((2 ** 62, 2), (*two, ptr, idx, 4)),
+                        ((2, 2), (*two, ptr + 1, idx, 4)), ((2, 2), (np.array([1, 2], np.uint8), 6, 1, 2, None, False, ptr, idx, 4))]:
+        with pytest.raises(moxi.UsageError):
+            w.add_matrix("m", 0, 0, N, N, *shape, False, *rest)
     with pytest.raises(TypeError):
-        w.add_array(4, 0, 0, N, 0, 1, None, "text", None)
-    with pytest.raises(BufferError if sys.version_info < (3, 0) else (BufferError, ValueError)):
-        w.add_array(4, 0, 0, N, 0, 2, None, np.zeros(4, np.int32)[::2], None)
+        w.add_values("text", 4, 0, 1, None, 0, 0)
+    with pytest.raises((BufferError, ValueError)):
+        w.add_values(np.zeros(4, np.int32)[::2], 4, 0, 2, None, 0, 0)
     with pytest.raises(TypeError):
         w.add_strings([1])
     with fails("array"):
@@ -170,6 +136,48 @@ def test_core_checks_buffers(tmp_path):
         if cls is type(w):
             with fails("closed"):
                 empty.add_strings([])
+
+
+def test_core_reads_only_what_is_there(good):
+    from moxi import _core
+
+    file = _core.open_file(str(good))
+    n = file.directory()["matrices"][0][5]
+    for read in (file.dense, file.sparse):
+        for args in [(99, 0, n, 0), (0, 0, n + 1, 0), (0, n + 1, 0, 0), (0, 1, 2 ** 64 - 2, 0), (0, 0, n, 1), (0, 0, n, 12), (0, 0, n, -1)]:
+            with fails("."):
+                read(*args)
+        assert read(0, n, 0, 0)[0] > 0
+    for parent, n_tips in (([1], 5), ([0, 0], 1)):
+        with pytest.raises(moxi.InvalidError):
+            _core.check_tree(np.array(parent, np.uint32), n_tips)
+    file.close()
+
+
+def test_kinds(good, tmp_path):
+    """Every kind of error has a class of its own."""
+    assert all(issubclass(c, moxi.MoxiError) for c in (moxi.InvalidError, moxi.UnsupportedError, moxi.LimitError, moxi.UsageError, moxi.FileError))
+    assert issubclass(moxi.MoxiError, ValueError) and issubclass(moxi.FileError, OSError)
+    data = bytearray(good.read_bytes())
+    path = tmp_path / "x.moxi"
+    data[12] ^= 1
+    path.write_bytes(data)
+    for f in (moxi.read, moxi.validate):
+        with pytest.raises(moxi.InvalidError, match="x.moxi"):
+            f(path)
+    data[10] = 77
+    path.write_bytes(data)
+    for f in (moxi.read, moxi.validate, moxi.info, moxi.read_matrix):
+        with pytest.raises(moxi.UnsupportedError, match="x.moxi"):
+            f(path)
+    with pytest.raises(moxi.UsageError):
+        moxi.read_matrix(good, "nothing")
+    ds = small()
+    ds.attributes["nonsense"] = "x"
+    with pytest.raises(moxi.UsageError):
+        moxi.write(ds, path)
+    with pytest.raises(moxi.UsageError):
+        small().add_axis("asv", ["x"])
 
 
 def test_failed_write(tmp_path):
@@ -295,6 +303,7 @@ def test_building():
         "2 identifiers|2, but 1": lambda: ds.add_matrix("new", a, "asv", row_ids=["a"]),
         "unique|twice": lambda: ds.add_matrix("new", a, "asv", row_ids=["a", "a"]),
         "cannot hold": lambda: ds.add_matrix("new", a + 0.5, "asv", type="integer"),
+        "'float64' cannot hold": lambda: ds.add_matrix("new", a.astype(np.int64) + 2 ** 53 + 1, "asv", type="float64"),
         "unknown type": lambda: ds.add_matrix("new", a, "asv", type="string"),
         "too large": lambda: ds.add_matrix("new", a + 1e300, "asv", type="float32"),
         "not symmetric": lambda: ds.add_matrix("new", a, "asv", symmetric=True),
@@ -303,9 +312,9 @@ def test_building():
         "at least one": lambda: ds.add_hierarchy("Genus"),
         "one element per level": lambda: ds.add_hierarchy(["Genus"], confidence=[]),
         "vector of integers": lambda: ds.add_tree([0.5, 1]),
-        "at least one node": lambda: ds.add_tree([2, 2]),
+        "fewer nodes": lambda: ds.add_tree([2, 2]),
         "no children": lambda: ds.add_tree([4, 4, 4, 4, -1]),
-        "after its child": lambda: ds.add_tree([3, 3, 3, 0]),
+        "comes after it": lambda: ds.add_tree([3, 3, 3, 0]),
         "out of range": lambda: ds.add_tree([3, 3, 9, -1]),
         "has no parent": lambda: ds.add_tree([3, 3, 4, -1, -1]),
         "no hash": ds.derive,

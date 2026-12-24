@@ -1,17 +1,16 @@
-"""The cells of a matrix: from any kind of matrix to chunks, and back."""
+"""The cells of a matrix: from any kind of matrix to the library, and back."""
 
 from __future__ import annotations
 
 import sys
 from dataclasses import dataclass
-from typing import Any, Iterator, List, Optional, Tuple
+from typing import Any, Optional, Tuple
 
 import numpy as np
 
-from ._columns import (
-    _from_pandas, add_array, cast, fits, host_type, narrowest, native, pandas_or_none, read_numbers, to_integers)
-from ._core import MoxiError
-from ._types import CELL_TYPES, CSR, DENSE, NONE, SPARSE, TYPE_NAMES, split_mask, with_mask
+from ._columns import _from_pandas, cast, fits, from_bitmap, from_buffer, in_memory, native, pandas_or_none, to_integers
+from ._core import MoxiError, UsageError
+from ._types import CELL_TYPES, CSR, FLOAT_TYPES, SPARSE, TYPE_CODES, TYPE_NAMES, split_mask, with_mask
 
 
 @dataclass
@@ -49,7 +48,7 @@ def to_cells(values: Any, what: str) -> Cells:
         return _from_frame(pd, values, what)
     if is_scipy(values):
         if len(values.shape) != 2:
-            raise MoxiError(f"{what}: the values must have two dimensions")
+            raise UsageError(f"{what}: the values must have two dimensions")
         m = values.tocsr()
         if not m.has_canonical_format:
             m = m.copy()
@@ -59,17 +58,19 @@ def to_cells(values: Any, what: str) -> Cells:
         try:
             values.check()
         except MoxiError as e:
-            raise MoxiError(f"{what}: {e}") from None
+            raise UsageError(f"{what}: {e}") from None
         data, missing = split_mask(values.data)
-        return Cells(values.shape, _numeric(data, what), missing, values.indices.astype(np.int64),
-                     values.indptr.astype(np.int64))
+        # the library takes both of one integer type
+        index = np.int32 if values.indices.dtype == values.indptr.dtype == np.int32 else np.int64
+        return Cells(values.shape, _numeric(data, what), missing, values.indices.astype(index, copy=False),
+                     values.indptr.astype(index, copy=False))
     if not isinstance(values, np.ndarray):
         try:
             values = np.asarray(values)
         except ValueError as e:
-            raise MoxiError(f"{what}: the values are not a matrix: {e}") from None
+            raise UsageError(f"{what}: the values are not a matrix: {e}") from None
     if values.ndim != 2:
-        raise MoxiError(f"{what}: the values must have two dimensions, not {values.ndim}")
+        raise UsageError(f"{what}: the values must have two dimensions, not {values.ndim}")
     data, missing = split_mask(values)
     return Cells(data.shape, _numeric(data, what), missing)
 
@@ -81,7 +82,7 @@ def _numeric(a: np.ndarray, what: str) -> np.ndarray:
         a = a.astype(np.float64, copy=False)
     a = native(a)
     if a.dtype.name not in CELL_TYPES:
-        raise MoxiError(f"{what}: the values must be numbers or booleans, not {a.dtype}")
+        raise UsageError(f"{what}: the values must be numbers or booleans, not {a.dtype}")
     return a
 
 
@@ -90,15 +91,15 @@ def _from_frame(pd, frame: Any, what: str) -> Cells:
     for i in range(frame.shape[1]):
         c = _from_pandas(pd, frame.iloc[:, i], f"{what}, column '{frame.columns[i]}'", None)
         if c.logical != "none" or c.type not in CELL_TYPES:
-            raise MoxiError(f"{what}: column '{frame.columns[i]}' does not hold numbers")
+            raise UsageError(f"{what}: column '{frame.columns[i]}' does not hold numbers")
         columns.append(c)
     if not columns:
         return Cells(frame.shape, np.zeros(frame.shape), None)
     if len({c.type == "bool" for c in columns}) > 1:
-        raise MoxiError(f"{what}: numbers and booleans cannot be mixed")
+        raise UsageError(f"{what}: numbers and booleans cannot be mixed")
     dtype = np.result_type(*(c.data.dtype for c in columns))
     if dtype.kind == "f" and not all(fits(c.present(), dtype.name) for c in columns):
-        raise MoxiError(f"{what}: no number type holds the values of all columns")
+        raise UsageError(f"{what}: no number type holds the values of all columns")
     data = np.empty(frame.shape, dtype=dtype)
     missing = np.zeros(frame.shape, dtype=bool)
     for i, c in enumerate(columns):
@@ -167,196 +168,58 @@ def to_float32(c: Cells, what: str) -> Cells:
         data = c.data.astype(np.float32)
     present = c.present()
     if np.any(np.isfinite(present) & ~np.isfinite(data if c.missing is None else data[~c.missing])):
-        raise MoxiError(f"{what}: a value is too large for float32")
+        raise UsageError(f"{what}: a value is too large for float32")
     return Cells(c.shape, data, c.missing, c.indices, c.indptr)
 
 
-def choose_type(c: Cells) -> str:
-    """The stored type: that of the array for floats and booleans, also when
-    all floats are whole, and the narrowest one for integers (spec 7.5)."""
-    return narrowest(c.present()) if c.data.dtype.kind in "iu" else c.data.dtype.name
+# ---- to the file and back ----------------------------------------------------------
 
 
-# ---- to the file -------------------------------------------------------------------
-
-
-def write_cells(writer, c: Cells, type: str, symmetric: bool, chunk_entries: int, begin) -> None:
-    """Writes the cells as chunks. ``begin(layout)`` starts the matrix and
-    returns its number; the layout follows the rule of spec 10.2."""
-    n_rows, n_cols = c.shape
+def write_cells(writer, name: str, axes: Tuple[int, int], maps: Tuple[int, int], symmetric: bool, c: Cells) -> int:
+    """Hands the cells to the library, which chooses the type, the layout and
+    the chunks. Returns the number of the matrix."""
+    data, missing, by_column = c.data, c.missing, False
+    if data.ndim == 2 and data.flags.f_contiguous and not data.flags.c_contiguous:
+        # its memory is that of the transposed array, row by row
+        data, missing, by_column = data.T, None if missing is None else missing.T, True
+    numbers = in_memory(data, missing)
+    offsets = indices = None
+    index = 0
     if c.is_sparse:
-        kept = c.data != 0
-        if c.missing is not None:
-            kept |= c.missing
-        rows = c.rows()
-        if symmetric:
-            kept &= c.indices <= rows
-        count = np.bincount(rows[kept], minlength=n_rows).astype(np.int64)
+        offsets, indices = np.ascontiguousarray(c.indptr), np.ascontiguousarray(c.indices)
+        index = TYPE_CODES[offsets.dtype.name]
+    return writer.add_matrix(name, *axes, *maps, *c.shape, symmetric, *numbers, by_column, offsets, indices, index)
+
+
+def read_cells(file, number: int, record: tuple, first: int, n_rows: int, sparse: bool, float32: bool = False) -> Any:
+    """Some rows of a matrix as an array or, if the file has it as sparse and that
+    is wanted, as compressed rows. Integers come as int64, or as uint64 if one is
+    too large for that, and floats as float64 unless float32 is to stay."""
+    n_cols, elem_type, layout = record
+    elem = TYPE_NAMES[elem_type]
+    if elem in ("bool", "uint64"):
+        want = 0
     else:
-        kept = c.data != 0
-        if c.missing is not None:
-            kept |= c.missing
-        if symmetric:
-            kept &= np.tri(n_rows, dtype=bool)
-        count = np.count_nonzero(kept, axis=1).astype(np.int64) if n_cols > 0 else np.zeros(n_rows, dtype=np.int64)
-
-    width = np.dtype(type).itemsize
-    n_dense = n_rows * (n_rows + 1) // 2 if symmetric else n_rows * n_cols
-    sparse = int(count.sum()) * (width + 4) + 8 * (n_rows + 1) < n_dense * width
-    number = begin(SPARSE if sparse else DENSE)
-    if not sparse:
-        count = np.arange(1, n_rows + 1) if symmetric else np.full(n_rows, n_cols, dtype=np.int64)
-
-    for r0, r1 in _runs(count, chunk_entries):
-        indices = offsets = values = NONE
-        if sparse:
-            if c.is_sparse:
-                at = slice(int(c.indptr[r0]), int(c.indptr[r1]))
-                keep = kept[at]
-                cols = c.indices[at][keep]
-            else:
-                at = slice(r0, r1)
-                keep = kept[at]
-                cols = np.nonzero(keep)[1]
-            data = c.data[at][keep]
-            missing = None if c.missing is None else c.missing[at][keep]
-            ends = np.zeros(r1 - r0 + 1, dtype=np.uint64)
-            ends[1:] = np.cumsum(count[r0:r1])
-        else:
-            block, holes = _dense_rows(c, r0, r1)
-            keep = np.tri(r1 - r0, n_cols, r0, dtype=bool) if symmetric else np.ones(block.shape, dtype=bool)
-            data = block[keep] if symmetric else block.reshape(-1)
-            missing = None if holes is None else holes[keep] if symmetric else holes.reshape(-1)
-        some_missing = missing is not None and bool(missing.any())
-        # Every entry of a sparse bool matrix is true, so its values say
-        # nothing unless some are missing (spec 10.3).
-        if not (sparse and type == "bool" and not some_missing):
-            if some_missing:
-                data = np.where(missing, np.zeros((), data.dtype), data)
-            values = add_array(writer, type, cast(data, type), missing)
-        if sparse:
-            indices = add_array(writer, "uint32", cols.astype(np.uint32))
-            offsets = add_array(writer, "uint64", ends)
-        writer.add_chunk(number, r1 - r0, values, indices, offsets)
-
-
-def _runs(count: np.ndarray, limit: int) -> Iterator[Tuple[int, int]]:
-    """Runs of whole rows with at most ``limit`` entries, but at least one row."""
-    ends = np.cumsum(count)
-    r0 = 0
-    while r0 < len(count):
-        before = int(ends[r0 - 1]) if r0 > 0 else 0
-        r1 = max(int(np.searchsorted(ends, before + limit, side="right")), r0 + 1)
-        yield r0, r1
-        r0 = r1
-
-
-def _dense_rows(c: Cells, r0: int, r1: int) -> Tuple[np.ndarray, Optional[np.ndarray]]:
-    if not c.is_sparse:
-        return c.data[r0:r1], None if c.missing is None else c.missing[r0:r1]
-    at = slice(int(c.indptr[r0]), int(c.indptr[r1]))
-    cell = (np.repeat(np.arange(r1 - r0), np.diff(c.indptr[r0:r1 + 1])), c.indices[at])
-    block = np.zeros((r1 - r0, c.shape[1]), dtype=c.data.dtype)
-    block[cell] = c.data[at]
-    if c.missing is None:
-        return block, None
-    holes = np.zeros(block.shape, dtype=bool)
-    holes[cell] = c.missing[at]
-    return block, holes
-
-
-# ---- from the file -----------------------------------------------------------------
-
-
-def _bad(name: str) -> MoxiError:
-    return MoxiError(f"matrix '{name}': the file is not valid: its column numbers or offsets are out of range or out of order")
-
-
-def _read_sparse_chunk(file, chunk, n_cols: int, symmetric: bool, name: str):
-    """The rows, columns, values and missing marks of the cells of a chunk."""
-    row_start, row_count, values_no, indices_no, offsets_no = chunk
-    ends, _ = read_numbers(file, offsets_no)
-    cols, _ = read_numbers(file, indices_no)
-    n = len(cols)
-    # The library has checked the lengths, but not what is in these arrays
-    # unless the file was verified.
-    if len(ends) != row_count + 1 or int(ends[0]) != 0 or int(ends[-1]) != n or np.any(ends[1:] < ends[:-1]):
-        raise _bad(name)
-    rows = np.repeat(np.arange(row_start, row_start + row_count), np.diff(ends).astype(np.int64))
-    if n > 0:
-        if int(cols.max()) >= n_cols or np.any((cols[1:] <= cols[:-1]) & (rows[1:] == rows[:-1])):
-            raise _bad(name)
-        if symmetric and np.any(cols > rows):
-            raise _bad(name)
-    if values_no == NONE:
-        return rows, cols, np.ones(n, dtype=bool), None
-    data, missing = read_numbers(file, values_no)
-    return rows, cols, data, missing
-
-
-def read_cells(file, name: str, record: tuple, chunks: List[tuple], sparse: bool, float32: bool = False) -> Any:
-    """The values of a matrix as an array, or as compressed rows. See
-    host_type() for ``float32``."""
-    n_rows, n_cols, elem_type, layout, symmetric = record
-    dtype = np.dtype(TYPE_NAMES[elem_type])
-    if layout == SPARSE and sparse:
-        return _read_csr(file, name, record, chunks, dtype, float32)
-    if n_rows * n_cols * 8 > sys.maxsize:
-        raise MoxiError(f"matrix '{name}' is too large to hold as an ordinary array; read it with sparse=True")
-
-    if layout == DENSE and not symmetric and len(chunks) == 1:
-        data, missing = read_numbers(file, chunks[0][2])
+        want = TYPE_CODES["int64" if elem not in FLOAT_TYPES else elem if float32 else "float64"]
+    is_sparse = sparse and layout == SPARSE
+    type, *parts = (file.sparse if is_sparse else file.dense)(number, first, n_rows, want)
+    data = from_buffer(parts[-2], "bool" if elem == "bool" else TYPE_NAMES[type])
+    missing = from_bitmap(parts[-1], len(data))
+    if elem == "uint64":
+        data = to_integers(data)
+    if not is_sparse:
         shape = (n_rows, n_cols)
-        return with_mask(host_type(data.reshape(shape), float32), None if missing is None else missing.reshape(shape))
-
-    out = np.zeros((n_rows, n_cols), dtype=dtype)
-    holes = None
-    for chunk in chunks:
-        r0, r1 = chunk[0], chunk[0] + chunk[1]
-        if layout == DENSE:
-            data, missing = read_numbers(file, chunk[2])
-            if not symmetric:
-                out[r0:r1] = data.reshape(r1 - r0, n_cols)
-                if missing is not None:
-                    holes = np.zeros(out.shape, dtype=bool) if holes is None else holes
-                    holes[r0:r1] = missing.reshape(r1 - r0, n_cols)
-                continue
-            rows, cols = np.nonzero(np.tri(r1 - r0, n_cols, r0, dtype=bool))
-            rows += r0
-        else:
-            rows, cols, data, missing = _read_sparse_chunk(file, chunk, n_cols, symmetric, name)
-        out[rows, cols] = data
-        if symmetric:
-            out[cols, rows] = data
-        if missing is not None:
-            holes = np.zeros(out.shape, dtype=bool) if holes is None else holes
-            holes[rows, cols] = missing
-            if symmetric:
-                holes[cols, rows] = missing
-    return with_mask(host_type(out, float32), holes)
+        return with_mask(data.reshape(shape), None if missing is None else missing.reshape(shape))
+    indptr, indices = from_buffer(parts[0], np.uint64), from_buffer(parts[1], np.uint32)
+    index = np.int32 if max(n_rows, n_cols, len(data)) <= np.iinfo(np.int32).max else np.int64
+    return to_values(Cells((n_rows, n_cols), data, missing, indices.astype(index), indptr.astype(index)))
 
 
-def _read_csr(file, name: str, record: tuple, chunks: List[tuple], dtype: np.dtype, float32: bool) -> Any:
-    n_rows, n_cols, _, _, symmetric = record
-    parts = [_read_sparse_chunk(file, chunk, n_cols, symmetric, name) for chunk in chunks]
-    if parts:
-        rows, cols, data = (np.concatenate([p[k] for p in parts]) for k in range(3))
-    else:
-        rows, cols, data = np.empty(0, np.int64), np.empty(0, np.uint32), np.empty(0, dtype)
-    missing = None
-    if any(p[3] is not None for p in parts):
-        missing = np.concatenate([np.zeros(len(p[2]), dtype=bool) if p[3] is None else p[3] for p in parts])
-    cols = cols.astype(np.int64)
-    if symmetric:
-        mirror = cols < rows
-        rows, cols = np.concatenate([rows, cols[mirror]]), np.concatenate([cols, rows[mirror]])
-        order = np.lexsort((cols, rows))
-        rows, cols = rows[order], cols[order]
-        data = np.concatenate([data, data[mirror]])[order]
-        if missing is not None:
-            missing = np.concatenate([missing, missing[mirror]])[order]
-    indptr = np.zeros(n_rows + 1, dtype=np.int64)
-    indptr[1:] = np.cumsum(np.bincount(rows, minlength=n_rows))
-    if max(n_rows, n_cols, len(cols)) <= np.iinfo(np.int32).max:
-        cols, indptr = cols.astype(np.int32), indptr.astype(np.int32)
-    return to_values(Cells((n_rows, n_cols), host_type(data, float32), missing, cols, indptr))
+def take_rows(values: Any, rows: np.ndarray) -> Any:
+    """Rows of what read_cells() returns, in any order."""
+    if not isinstance(values, CSR):
+        return values[rows]
+    count = np.diff(values.indptr)[rows]
+    indptr = np.concatenate([[0], np.cumsum(count)]).astype(values.indptr.dtype)
+    at = np.repeat(values.indptr[rows] - indptr[:-1], count) + np.arange(indptr[-1])
+    return CSR(values.data[at], values.indices[at], indptr, (len(rows), values.shape[1]))

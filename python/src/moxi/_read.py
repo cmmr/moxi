@@ -11,9 +11,9 @@ import numpy as np
 
 from . import _core
 from ._attributes import read_attributes
-from ._cells import read_cells
+from ._cells import read_cells, take_rows
 from ._columns import read_numbers, read_strings, read_vector, to_pandas, type_of
-from ._core import MoxiError
+from ._core import InvalidError, MoxiError, UsageError
 from ._dataset import Axis, Dataset, FieldInfo, Hierarchy, Matrix, Tree, pick_matrix
 from ._info import AxisInfo, HierarchyInfo, Info, MatrixInfo, TreeInfo
 from ._tree import check_parents, from_file_parents
@@ -62,20 +62,25 @@ def read(path: Any, *, verify: bool = True, sparse: bool = False, pandas: Option
         return ds
 
 
-def read_matrix(path: Any, name: Optional[str] = None, *, sparse: bool = False,
+def read_matrix(path: Any, name: Optional[str] = None, *, rows: Any = None, sparse: bool = False,
                 pandas: Optional[bool] = None, float32: bool = False) -> Matrix:
     """Reads one matrix of a file, and nothing else.
 
     Without ``name`` it is the matrix that the file attribute ``default`` names,
     or else the only one there is. The file is not verified. See read() for the
     other arguments.
+
+    ``rows`` are the rows to return: a slice, or a sequence of positions from 0 or
+    of identifiers, in any order. Only the part of the matrix that holds the rows
+    from the first to the last of them is decoded, so that some samples of a large
+    file are read quickly. There is no such way to a few columns.
     """
     with _open(path) as file:
         reader = _Reader(file, _pandas(pandas), float32)
         names = [m[0] for m in reader.directory["matrices"]]
         default = reader.directory["default_matrix"]
         name = pick_matrix(names, name, None if default == NONE else names[default])
-        return reader.matrix(names.index(name), sparse)
+        return reader.matrix(names.index(name), sparse, rows)
 
 
 def info(path: Any) -> Info:
@@ -98,8 +103,8 @@ def info(path: Any) -> Info:
             attributes=reader.attributes("file", 0),
             axes=[AxisInfo(name, ROLE_NAMES[role], length, len(reader.owned("fields", "axis", i)))
                   for i, (name, role, _, length) in enumerate(axes)],
-            matrices=[MatrixInfo(m[0], names[m[1]], names[m[2]], m[5], m[6], TYPE_NAMES[m[10]],
-                                 "dense" if m[11] == 1 else "sparse", m[12], m[7]) for m in matrices],
+            matrices=[MatrixInfo(m[0], names[m[1]], names[m[2]], m[5], m[6], TYPE_NAMES[m[8]],
+                                 "dense" if m[9] == 1 else "sparse", m[10], m[7]) for m in matrices],
             trees=[TreeInfo(t[0], names[t[1]], t[2], t[3] - axes[t[1]][3]) for t in d["trees"]],
             hierarchies=[HierarchyInfo(name, names[axis], [fields[f][0] for f, _ in d["levels"][first:first + n]])
                          for name, axis, first, n in d["hierarchies"]],
@@ -108,9 +113,9 @@ def info(path: Any) -> Info:
 
 def validate(path: Any) -> None:
     """Checks a file: every rule of the format, and the hash that covers all of
-    its bytes, so that any damage is found. Raises MoxiError if it is not valid:
-    an UnsupportedError if it uses something that this version of the package
-    does not know, and a newer one may."""
+    its bytes, so that any damage is found. Raises InvalidError if it is not
+    valid, and UnsupportedError if it uses something that this version of the
+    package does not know, and a newer one may."""
     with _open(path) as file:
         file.validate()
 
@@ -173,8 +178,10 @@ class _Reader:
         records = [self.directory["attributes"][i] for i in self.owned("attributes", owner_type, owner)]
         return read_attributes(self.file, records, self.axis_names, self.float32)
 
-    def table(self, owner_type: str, owner: int, ids: Optional[np.ndarray]) -> Tuple[Any, Dict[str, FieldInfo]]:
-        """The fields of one owner, and what a column cannot say."""
+    def table(self, owner_type: str, owner: int, ids: Optional[np.ndarray],
+              rows: Optional[np.ndarray] = None) -> Tuple[Any, Dict[str, FieldInfo]]:
+        """The fields of one owner, all rows or some, and what a column cannot
+        say."""
         columns, infos = {}, {}
         for i in self.owned("fields", owner_type, owner):
             name, _, _, array, reason = self.directory["fields"][i]
@@ -182,6 +189,9 @@ class _Reader:
             info = FieldInfo(type=self._type_hint(array, v), attributes=self.attributes("field", i))
             if reason != NONE:
                 info.reason = self.vector(reason)
+            if rows is not None:
+                v = v[rows]
+                info.reason = info.reason if info.reason is None else info.reason[rows]
             if self.pd is not None:
                 if isinstance(v, Ref):
                     info.ref = v.axis
@@ -201,14 +211,24 @@ class _Reader:
         type, _, _, child, _, _, _ = self.file.array_info(number)
         return ("list", type_of(self.file, child)) if type == TYPE_CODES["list"] else None
 
-    def matrix(self, i: int, sparse: bool) -> Matrix:
-        d = self.directory
-        name, row_axis, col_axis, row_map, col_map, n_rows, n_cols, _, first, n_chunks, elem, layout, symmetric = d["matrices"][i]
+    def matrix(self, i: int, sparse: bool, wanted: Any = None) -> Matrix:
+        name, row_axis, col_axis, row_map, col_map, n_rows, n_cols, _, elem, layout, symmetric = self.directory["matrices"][i]
         rows = self._side(row_axis, row_map, name)
         cols = rows if (row_axis, row_map) == (col_axis, col_map) else self._side(col_axis, col_map, name)
-        values = read_cells(self.file, name, (n_rows, n_cols, elem, layout, symmetric), d["chunks"][first:first + n_chunks], sparse,
-                            self.float32)
-        row_fields, row_info = self.table("matrix_rows", i, rows) if self.owned("fields", "matrix_rows", i) else (None, {})
+        at = None if wanted is None else _positions(wanted, rows, f"matrix '{name}'")
+        first, n = 0, n_rows
+        if at is not None:
+            first, n = (int(at.min()), int(at.max() - at.min()) + 1) if len(at) else (0, 0)
+        try:
+            values = read_cells(self.file, i, (n_cols, elem, layout), first, n, sparse, self.float32)
+        except MoxiError as e:
+            raise type(e)(f"matrix '{name}': {e}") from None
+        if at is not None:
+            rows = rows[at]
+            symmetric = symmetric and np.array_equal(at, np.arange(n_rows))
+            if not np.array_equal(at, np.arange(first, first + n)):
+                values = take_rows(values, at - first)
+        row_fields, row_info = self.table("matrix_rows", i, rows, at) if self.owned("fields", "matrix_rows", i) else (None, {})
         col_fields, col_info = self.table("matrix_cols", i, cols) if self.owned("fields", "matrix_cols", i) else (None, {})
         return Matrix(values, self.axis_names[row_axis], self.axis_names[col_axis], rows, cols, symmetric,
                       row_fields, col_fields, row_info, col_info, self.attributes("matrix", i))
@@ -219,7 +239,7 @@ class _Reader:
             return ids
         entries, _ = read_numbers(self.file, map_array)
         if len(entries) > 0 and int(entries.max()) >= len(ids):
-            raise MoxiError(f"matrix '{name}': a map points past the end of its axis")
+            raise InvalidError(f"matrix '{name}': a map points past the end of its axis")
         return ids[entries.astype(np.int64)]
 
     def tree(self, i: int) -> Tree:
@@ -238,3 +258,19 @@ class _Reader:
         return Hierarchy([d["fields"][f][0] for f, _ in levels], self.axis_names[axis], name,
                          confidence if any(c is not None for c in confidence) else None,
                          attributes=self.attributes("hierarchy", i))
+
+
+def _positions(wanted: Any, ids: np.ndarray, what: str) -> np.ndarray:
+    """The rows that are asked for, as positions from 0."""
+    if isinstance(wanted, slice):
+        return np.arange(len(ids))[wanted]
+    items = [wanted] if isinstance(wanted, (str, int, np.integer)) else list(wanted)
+    if items and all(isinstance(v, str) for v in items):
+        position = {v: k for k, v in enumerate(ids)}
+        absent = [v for v in items if v not in position]
+        if absent:
+            raise UsageError(f"{what}: there is no row '{absent[0]}'")
+        items = [position[v] for v in items]
+    if not all(isinstance(v, (int, np.integer)) and not isinstance(v, bool) and 0 <= v < len(ids) for v in items):
+        raise UsageError(f"{what}: `rows` must be a slice, identifiers of rows, or numbers from 0 to {len(ids) - 1}")
+    return np.array(items, dtype=np.int64)
