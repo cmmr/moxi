@@ -67,7 +67,33 @@ static const char *mxw_text(SEXP x)
     return Rf_translateCharUTF8(STRING_ELT(x, 0));
 }
 
-SEXP moxi_r_writer_open(SEXP path, SEXP level, SEXP chunk_entries, SEXP any_key)
+/* A file name for the library, which wants UTF-8 on Windows and elsewhere the
+ * bytes of the name. */
+static const char *mxw_path(SEXP path)
+{
+    const char *p;
+    if (TYPEOF(path) != STRSXP || XLENGTH(path) != 1 || STRING_ELT(path, 0) == NA_STRING)
+        Rf_error("the file name must be one string");
+#ifdef _WIN32
+    p = Rf_translateCharUTF8(STRING_ELT(path, 0));
+    if (p[0] == '~') { /* only R can expand it, in the encoding of the session */
+        SEXP full = PROTECT(Rf_mkChar(R_ExpandFileName(Rf_translateChar(STRING_ELT(path, 0)))));
+        const char *u = Rf_translateCharUTF8(full);
+        char *copy = R_alloc(strlen(u) + 1, 1);
+        p = strcpy(copy, u);
+        UNPROTECT(1);
+    }
+    return p;
+#else
+    p = R_ExpandFileName(Rf_translateChar(STRING_ELT(path, 0)));
+    return p;
+#endif
+}
+
+/* The file gets its name when moxi_r_writer_finish succeeds, and until then
+ * stands next to it under a temporary one. With `validate`, it is checked
+ * before that. */
+SEXP moxi_r_writer_open(SEXP path, SEXP level, SEXP chunk_entries, SEXP any_key, SEXP validate)
 {
     SEXP ptr = PROTECT(R_MakeExternalPtr(NULL, R_NilValue, R_NilValue));
     moxi_writer_options o;
@@ -76,13 +102,12 @@ SEXP moxi_r_writer_open(SEXP path, SEXP level, SEXP chunk_entries, SEXP any_key)
     int lv = Rf_asInteger(level);
     mxw *h;
     int rc;
-    if (TYPEOF(path) != STRSXP || XLENGTH(path) != 1 || STRING_ELT(path, 0) == NA_STRING)
-        Rf_error("the file name must be one string");
-    p = R_ExpandFileName(Rf_translateChar(STRING_ELT(path, 0)));
+    p = mxw_path(path);
     moxi_writer_options_init(&o);
     if (lv == NA_INTEGER) o.codec = MOXI_CODEC_NONE;
     else o.level = lv;
     o.allow_unregistered_keys = Rf_asLogical(any_key) == TRUE;
+    o.validate = Rf_asLogical(validate) == TRUE;
     R_RegisterCFinalizerEx(ptr, mxw_finalize, TRUE);
     h = (mxw *)calloc(1, sizeof *h);
     if (h == NULL) Rf_error("out of memory");

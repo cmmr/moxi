@@ -5,7 +5,7 @@
 #include <Rinternals.h>
 
 SEXP moxi_r_library_version(void);
-SEXP moxi_r_writer_open(SEXP path, SEXP level, SEXP chunk_entries, SEXP any_key);
+SEXP moxi_r_writer_open(SEXP path, SEXP level, SEXP chunk_entries, SEXP any_key, SEXP validate);
 SEXP moxi_r_writer_close(SEXP ptr);
 SEXP moxi_r_writer_finish(SEXP ptr, SEXP written, SEXP program);
 SEXP moxi_r_fits(SEXP x, SEXP type);

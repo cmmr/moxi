@@ -765,17 +765,6 @@ void read_text(const char *path, char **base, char **text, size_t *n)
     if (all.n >= 3 && memcmp(all.p, "\xEF\xBB\xBF", 3) == 0) *text += 3, *n -= 3;
 }
 
-#if defined(_WIN32)
-/* moxi_open_path takes its path in the local code page, so files are opened
- * here and handed over as a source. The FILE stays open until exit. */
-static int source_read(void *ctx, uint64_t offset, void *buf, size_t n)
-{
-    FILE *f = (FILE *)ctx;
-    if (offset > INT64_MAX || _fseeki64(f, (long long)offset, SEEK_SET) != 0) return 1;
-    return fread(buf, 1, n, f) == n ? 0 : 1;
-}
-#endif
-
 moxi_file *try_open_moxi(const char *path, char *err, size_t err_size)
 {
     moxi_open_options oo;
@@ -784,24 +773,7 @@ moxi_file *try_open_moxi(const char *path, char *err, size_t err_size)
     oo.errbuf = err;
     oo.errbuf_size = err_size;
     err[0] = '\0';
-#if defined(_WIN32)
-    {
-        moxi_source src;
-        long long size;
-        FILE *f = open_path(path, "rb");
-        if (f == NULL || _fseeki64(f, 0, SEEK_END) != 0 || (size = _ftelli64(f)) < 0) {
-            snprintf(err, err_size, "cannot open the file");
-            return NULL;
-        }
-        src.read_at = source_read;
-        src.ctx = f;
-        src.size = (uint64_t)size;
-        if (moxi_open(&src, &oo, &m) == MOXI_OK) return m;
-        fclose(f);
-    }
-#else
     if (moxi_open_path(path, &oo, &m) == MOXI_OK) return m;
-#endif
     if (err[0] == '\0') snprintf(err, err_size, "cannot open the file");
     return NULL;
 }

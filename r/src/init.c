@@ -18,7 +18,7 @@ static const R_CallMethodDef call_methods[] = {
     ENTRY(moxi_r_matrix, 3),
     ENTRY(moxi_r_validate, 1),
     ENTRY(moxi_r_library_version, 0),
-    ENTRY(moxi_r_writer_open, 4),
+    ENTRY(moxi_r_writer_open, 5),
     ENTRY(moxi_r_writer_close, 1),
     ENTRY(moxi_r_writer_finish, 3),
     ENTRY(moxi_r_fits, 2),

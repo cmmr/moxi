@@ -1,5 +1,6 @@
 """Builds the extension module. Everything else is in pyproject.toml."""
 
+import os
 import sys
 import sysconfig
 
@@ -11,8 +12,6 @@ from setuptools.command.build_ext import build_ext
 limited = sys.version_info >= (3, 11) and not sysconfig.get_config_var("Py_GIL_DISABLED")
 
 macros = [
-    # core.c opens the files itself, which handles any file name on Windows.
-    ("MOXI_NO_STDIO", "1"),
     # zstd marks its functions as visible; these undo that, so that this
     # module exports its init function only and cannot clash with another zstd.
     ("ZSTDLIB_VISIBLE", ""),
@@ -20,6 +19,20 @@ macros = [
 ]
 if limited:
     macros.append(("Py_LIMITED_API", "0x030B0000"))
+
+sources = ["c/core.c", "c/moxi.c"]
+depends = ["c/moxi.h"]
+include_dirs = ["c"]
+libraries = []
+# MOXI_SYSTEM_ZSTD=1 links the zstd of the system, 1.4.0 or later, instead of
+# compiling the copy in c/zstd. CFLAGS and LDFLAGS can say where it is.
+if os.environ.get("MOXI_SYSTEM_ZSTD", "0") not in ("", "0"):
+    macros.append(("MOXI_SYSTEM_ZSTD", "1"))
+    libraries.append("zstd")
+else:
+    sources.append("c/zstd/zstd.c")
+    depends += ["c/zstd/zstd.h", "c/zstd/zstd_errors.h"]
+    include_dirs.append("c/zstd")
 
 
 class BuildExt(build_ext):
@@ -34,9 +47,10 @@ setup(
     ext_modules=[
         Extension(
             "moxi._core",
-            sources=["c/core.c", "c/moxi.c", "c/zstd/zstd.c"],
-            depends=["c/moxi.h", "c/zstd/zstd.h", "c/zstd/zstd_errors.h"],
-            include_dirs=["c", "c/zstd"],
+            sources=sources,
+            depends=depends,
+            include_dirs=include_dirs,
+            libraries=libraries,
             define_macros=macros,
             py_limited_api=limited,
         )

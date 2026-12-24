@@ -255,11 +255,27 @@ static int mxr_try_open(mxr_ctx *x, const char *path, char *msg, size_t msg_size
     return rc;
 }
 
+/* A file name for the library, which wants UTF-8 on Windows and elsewhere the
+ * bytes of the name. */
 static const char *mxr_path(SEXP path)
 {
+    const char *p;
     if (TYPEOF(path) != STRSXP || XLENGTH(path) != 1 || STRING_ELT(path, 0) == NA_STRING)
         Rf_error("the file name must be one string");
-    return R_ExpandFileName(Rf_translateChar(STRING_ELT(path, 0)));
+#ifdef _WIN32
+    p = Rf_translateCharUTF8(STRING_ELT(path, 0));
+    if (p[0] == '~') { /* only R can expand it, in the encoding of the session */
+        SEXP full = PROTECT(Rf_mkChar(R_ExpandFileName(Rf_translateChar(STRING_ELT(path, 0)))));
+        const char *u = Rf_translateCharUTF8(full);
+        char *copy = R_alloc(strlen(u) + 1, 1);
+        p = strcpy(copy, u);
+        UNPROTECT(1);
+    }
+    return p;
+#else
+    p = R_ExpandFileName(Rf_translateChar(STRING_ELT(path, 0)));
+    return p;
+#endif
 }
 
 static void mxr_open(mxr_ctx *x, SEXP path)

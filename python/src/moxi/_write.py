@@ -5,7 +5,6 @@ from __future__ import annotations
 import datetime
 import errno
 import os
-import uuid
 from typing import Any, Dict, List, Optional
 
 import numpy as np
@@ -72,32 +71,18 @@ def write(dataset: Dataset, path: Any, *, level: Optional[int] = 9, file_written
     folder = os.path.dirname(path)
     if folder and not os.path.isdir(folder):
         raise FileNotFoundError(errno.ENOENT, "there is no such folder", folder)
-    # A new file next to the target, so that moving it into place is one step.
-    temp = os.path.join(folder, f".moxi-{uuid.uuid4().hex}.tmp")
-    writer = None
+    # The C library writes to a temporary file next to the target, and moves it
+    # into place at the end of finish(). close() before that removes it.
+    writer = _core.open_writer(path, level or 0, allow_unregistered, validate)
     try:
-        writer = _core.open_writer(temp, level or 0, allow_unregistered)
         _Writing(writer, dataset, int(chunk_entries)).run()
         written = int(to_datetime64(file_written, "`file_written`").astype(np.int64))
         try:
-            sha256 = writer.finish(written, file_writer)
+            return writer.finish(written, file_writer)
         except UnicodeEncodeError:
             raise MoxiError("`file_writer` is not valid text") from None
-        if validate:
-            file = _core.open_file(temp)
-            try:
-                file.validate()
-            except MoxiError as e:
-                raise MoxiError(f"the content does not make a valid moxi file: {e}") from None
-            finally:
-                file.close()
-        os.replace(temp, path)
     finally:
-        if writer is not None:
-            writer.close()
-            if os.path.exists(temp):
-                os.remove(temp)
-    return sha256
+        writer.close()
 
 
 class _Writing:

@@ -10,6 +10,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+static void remove_utf8(const char *path)
+{
+    wchar_t wide[64];
+    MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, 64);
+    DeleteFileW(wide);
+}
+#else
+static void remove_utf8(const char *path) { remove(path); }
+#endif
 
 static int n_checks = 0, n_failed = 0;
 
@@ -1021,7 +1032,12 @@ static void test_same_bytes(void)
     }
     parent[C] = C + 1;
     for (i = 0; i < R; i++) map[i] = (uint32_t)(i * 2);
-    for (k = 0; k < 2; k++) {
+#ifdef MOXI_NO_ZSTD
+    enum { FIRST = 1 };
+#else
+    enum { FIRST = 0 };
+#endif
+    for (k = FIRST; k < 2; k++) {
         membuf m;
         moxi_writer *w = open_writer(&m, k == 0 ? MOXI_CODEC_ZSTD : MOXI_CODEC_NONE, 5000);
         moxi_file *f = NULL;
@@ -1069,7 +1085,10 @@ static void test_same_bytes(void)
         moxi_writer_close(w);
         moxi_sha256_text(sha, text);
         printf("  %u bytes, sha256 %s\n", (unsigned)m.n, text);
-        CHECK(FLIPPED || strcmp(text, want[k]) == 0);
+#ifdef MOXI_SYSTEM_ZSTD
+        if (k == 0) text[0] = '\0'; /* see spec 16: another zstd may write other bytes */
+#endif
+        CHECK(FLIPPED || text[0] == '\0' || strcmp(text, want[k]) == 0);
         CHECK_OK(moxi_open_memory(m.p, m.n, NULL, &f));
         if (f != NULL) {
             CHECK_OK(moxi_validate(f));
@@ -1281,6 +1300,272 @@ static void test_unowned_records(void)
     free(good.p);
 }
 
+/* Record `i` of directory table `table` in an uncompressed file. */
+static uint8_t *record(const membuf *m, unsigned table, uint32_t i)
+{
+    uint8_t *dir = m->p + rd64(m->p + m->n - 80), *e = dir + 8 + 24 * (size_t)(table - 1);
+    return dir + rd64(e + 16) + (size_t)i * (e[4] | (size_t)e[5] << 8);
+}
+
+/* Makes the CRC of an uncompressed directory right again. */
+static void fix_directory(const membuf *m)
+{
+    uint8_t *tail = m->p + m->n - 80;
+    wr64(tail + 24, crc32_ref(m->p + rd64(tail), (size_t)rd64(tail + 8)) | (uint64_t)1 << 48);
+}
+
+/* A small file whose matrix has no columns and claims 2^40 rows. Nothing but
+ * the identifiers is large, and reading the matrix does not need those, so
+ * neither time nor memory may depend on the number. */
+static void test_many_rows(void)
+{
+    static const char *const one[1] = {"x"};
+    const uint64_t rows = (uint64_t)1 << 40;
+    membuf m;
+    moxi_writer *w = open_writer(&m, MOXI_CODEC_NONE, 0);
+    moxi_file *f = NULL;
+    moxi_matrix_spec ms;
+    moxi_csr csr;
+    uint32_t ids, none, ids_block;
+    double cell;
+    int32_t whole;
+    CHECK_OK(moxi_add_strings(w, one, NULL, 1, &ids));
+    CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
+    CHECK_OK(moxi_add_strings(w, NULL, NULL, 0, &none));
+    CHECK_OK(moxi_add_axis(w, "nothing", 7, MOXI_ROLE_FEATURE, none, NULL));
+    memset(&ms, 0, sizeof ms);
+    ms.name = "m";
+    ms.name_len = 1;
+    ms.col_axis = 1;
+    ms.row_map = ms.col_map = MOXI_NONE;
+    ms.n_rows = 1;
+    CHECK_OK(moxi_write_matrix_dense(w, &ms, NULL, NULL, 0, NULL));
+    CHECK_OK(moxi_writer_finish(w));
+    moxi_writer_close(w);
+    CHECK(record(&m, 6, 0)[57] == MOXI_LAYOUT_DENSE);
+    ids_block = record(&m, 3, ids)[8];
+    record(&m, 2, ids_block)[28] = MOXI_CODEC_ZSTD; /* so that the two sizes may differ */
+    wr64(record(&m, 2, ids_block) + 16, 8 * (rows + 1));
+    wr64(record(&m, 3, ids) + 24, rows);
+    wr64(record(&m, 4, 0) + 16, rows);
+    wr64(record(&m, 6, 0) + 24, rows);
+    wr64(record(&m, 7, 0) + 8, rows);
+    fix_directory(&m);
+    CHECK_OK(moxi_open_memory(m.p, m.n, NULL, &f));
+    if (f != NULL) {
+        CHECK_OK(moxi_read_matrix_dense_f64(f, 0, &cell, 0));
+        CHECK_OK(moxi_read_matrix_dense_i32(f, 0, &whole, 0));
+        CHECK(moxi_read_matrix_csr(f, 0, &csr, 0) == MOXI_E_LIMIT);
+        CHECK(moxi_validate(f) == MOXI_E_LIMIT);
+        moxi_close(f);
+    }
+    free(m.p);
+}
+
+#ifndef MOXI_NO_ZSTD
+
+/* What reading a block of 4000 zero bytes gives when it is stored as this
+ * zstd frame. */
+static int read_frame(const char *frame, size_t n)
+{
+    static const char *const one[1] = {"x"};
+    membuf m;
+    moxi_writer *w = open_writer(&m, MOXI_CODEC_NONE, 0);
+    moxi_file *f = NULL;
+    moxi_array_spec as;
+    moxi_array a;
+    uint32_t ids, no;
+    uint8_t *rec;
+    int rc;
+    CHECK_OK(moxi_add_strings(w, one, NULL, 1, &ids));
+    CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
+    memset(&as, 0, sizeof as);
+    as.type = MOXI_UINT8;
+    as.child_array = MOXI_NONE;
+    as.length = n;
+    as.data = frame;
+    CHECK_OK(moxi_add_array(w, &as, &no));
+    CHECK_OK(moxi_writer_finish(w));
+    moxi_writer_close(w);
+    rec = record(&m, 3, no);
+    wr64(rec + 24, 4000);
+    rec = record(&m, 2, rec[8]);
+    wr64(rec + 16, 4000);
+    rec[28] = MOXI_CODEC_ZSTD;
+    fix_directory(&m);
+    CHECK_OK(moxi_open_memory(m.p, m.n, NULL, &f));
+    rc = moxi_read_array(f, no, &a);
+    if (rc == MOXI_OK) {
+        uint32_t i, sum = 0;
+        for (i = 0; i < a.length; i++) sum += ((const uint8_t *)a.data)[i];
+        CHECK(a.length == 4000 && sum == 0);
+        moxi_free_array(f, &a);
+    }
+    moxi_close(f);
+    free(m.p);
+    return rc;
+}
+
+/* The header of a zstd frame, against RFC 8878 and spec 5.2. */
+static void test_zstd_frames(void)
+{
+#define MAGIC "\x28\xB5\x2F\xFD"
+#define ZEROS "\x03\x7D\x00\x00" /* one block: 4000 times the byte 0 */
+#define FRAME(header) read_frame(MAGIC header ZEROS, sizeof(MAGIC header ZEROS) - 1)
+    /* window of 8 KiB; without a content size, and with one of each width */
+    CHECK_OK(FRAME("\x00\x18"));
+    CHECK_OK(FRAME("\x40\x18\xA0\x0E"));
+    CHECK_OK(FRAME("\x80\x18\xA0\x0F\x00\x00"));
+    CHECK_OK(FRAME("\xC0\x18\xA0\x0F\x00\x00\x00\x00\x00\x00"));
+    CHECK_OK(FRAME("\x60\xA0\x0E")); /* a single segment */
+    CHECK_OK(FRAME("\x03\x18\x00\x00\x00\x00")); /* dictionary 0 is none */
+    CHECK_OK(FRAME("\x00\x88")); /* exactly 2^27 */
+    CHECK(FRAME("\x00\x89") == MOXI_E_FORMAT); /* an eighth more */
+    CHECK(FRAME("\x00\xFF") == MOXI_E_FORMAT);
+    CHECK(FRAME("\xE0\x01\x00\x00\x08\x00\x00\x00\x00") == MOXI_E_FORMAT); /* 2^27 + 1, one segment */
+    CHECK(FRAME("\x40\x18\xA1\x0E") == MOXI_E_FORMAT); /* 4001 */
+    CHECK(FRAME("\x20\xA0") == MOXI_E_FORMAT);         /* 160 */
+    CHECK(FRAME("\xC0\x18\xA0\x0F\x00\x00\x01\x00\x00\x00") == MOXI_E_FORMAT);
+    CHECK(FRAME("\x01\x18\x05") == MOXI_E_FORMAT); /* dictionaries */
+    CHECK(FRAME("\x02\x18\x00\x01") == MOXI_E_FORMAT);
+    CHECK(FRAME("\x03\x18\x00\x00\x00\x01") == MOXI_E_FORMAT);
+    CHECK(FRAME("\x08\x18") == MOXI_E_FORMAT); /* the reserved bit */
+    CHECK(read_frame(MAGIC "\x00\x18" ZEROS ZEROS, 14) == MOXI_E_FORMAT); /* data after the frame */
+    CHECK(read_frame(MAGIC "\x00\x18\x03\x7D\x00", 9) == MOXI_E_FORMAT); /* cut short */
+    CHECK(read_frame(MAGIC "\xC3\x18\x00\x00\x00\x00\xA0\x0F\x00\x00\x00\x00\x00", 17) == MOXI_E_FORMAT);
+    CHECK(read_frame(MAGIC "\x00", 5) == MOXI_E_FORMAT);
+    CHECK(read_frame(MAGIC, 4) == MOXI_E_FORMAT);
+    CHECK(read_frame("\x50\x2A\x4D\x18\x04\x00\x00\x00" ZEROS, 12) == MOXI_E_FORMAT); /* a skippable frame */
+    CHECK(read_frame("\x27\xB5\x2F\xFD\x00\x18" ZEROS, 10) == MOXI_E_FORMAT); /* the format of zstd 0.7 */
+#undef FRAME
+#undef ZEROS
+#undef MAGIC
+}
+#endif
+
+#ifndef MOXI_NO_STDIO
+/* ---- files --------------------------------------------------------------- */
+
+/* The size of a file, or -1 when there is none. */
+static long file_size(const char *path)
+{
+    moxi_file *f = NULL;
+    moxi_info info;
+    FILE *fp = fopen(path, "rb"); /* the plain names in these tests only */
+    long n;
+    if (fp == NULL) return -1;
+    fseek(fp, 0, SEEK_END);
+    n = ftell(fp);
+    fclose(fp);
+    if (moxi_open_path(path, NULL, &f) == MOXI_OK) {
+        moxi_get_info(f, &info);
+        CHECK(info.file_size == (uint64_t)n);
+        moxi_close(f);
+    }
+    return n;
+}
+
+/* Starts a small file at a path. With `bad`, its identifiers repeat, which
+ * only moxi_validate finds. */
+static moxi_writer *start_path(const char *path, int validate, int bad)
+{
+    const char *const ids[2] = {"a", bad ? "a" : "b"};
+    moxi_writer_options o;
+    moxi_writer *w = NULL;
+    uint32_t a;
+    moxi_writer_options_init(&o);
+    o.validate = validate;
+    CHECK_OK(moxi_writer_open_path(path, &o, &w));
+    if (w == NULL) return NULL;
+    CHECK_OK(moxi_add_strings(w, ids, NULL, 2, &a));
+    CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, a, NULL));
+    return w;
+}
+
+static void test_paths(void)
+{
+    /* "e-acute, CJK", in UTF-8: not in any one Windows code page */
+    static const char *const name = "test_moxi-\xC3\xA9-\xE6\x97\xA5.moxi";
+    static const char *const plain = "test_moxi-tmp.moxi";
+    static const char old[] = "an older file";
+    moxi_writer *w;
+    moxi_file *f = NULL;
+    FILE *fp;
+    long n;
+    int again;
+
+    remove(plain);
+    /* nothing has the name before the end */
+    w = start_path(plain, 0, 0);
+    if (w == NULL) return;
+    CHECK(file_size(plain) == -1);
+    CHECK_OK(moxi_writer_finish(w));
+    n = file_size(plain);
+    CHECK(n > 0);
+    moxi_writer_close(w);
+    CHECK(file_size(plain) == n);
+
+    /* an older file is replaced by a complete one only */
+    fp = fopen(plain, "wb");
+    CHECK(fp != NULL && fwrite(old, 1, sizeof old, fp) == sizeof old);
+    if (fp != NULL) fclose(fp);
+    w = start_path(plain, 0, 0); /* abandoned */
+    CHECK(file_size(plain) == (long)sizeof old);
+    moxi_writer_close(w);
+    CHECK(file_size(plain) == (long)sizeof old);
+    w = start_path(plain, 0, 0); /* refused by finish */
+    CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "nonsense", 8, 0, 0));
+    CHECK(moxi_writer_finish(w) == MOXI_E_ARG);
+    moxi_writer_close(w);
+    CHECK(file_size(plain) == (long)sizeof old);
+    w = start_path(plain, 1, 1); /* refused by the validation */
+    CHECK(moxi_writer_finish(w) == MOXI_E_ARG);
+    CHECK(strstr(moxi_writer_errmsg(w), "the same") != NULL);
+    CHECK(moxi_writer_finish(w) == MOXI_E_ARG);
+    moxi_writer_close(w);
+    CHECK(file_size(plain) == (long)sizeof old);
+    w = start_path(plain, 1, 0);
+    CHECK_OK(moxi_writer_finish(w));
+    CHECK(file_size(plain) == n);
+    moxi_writer_close(w);
+    CHECK(remove(plain) == 0);
+
+    /* any name, on any system, and a second time over the first file */
+    for (again = 0; again < 2; again++) {
+        w = start_path(name, 1, 0);
+        if (w == NULL) return;
+        CHECK_OK(moxi_writer_finish(w));
+        moxi_writer_close(w);
+        CHECK_OK(moxi_open_path(name, NULL, &f));
+        if (f != NULL) CHECK_OK(moxi_validate(f));
+        moxi_close(f);
+        f = NULL;
+    }
+    remove_utf8(name);
+    CHECK(moxi_open_path(name, NULL, &f) == MOXI_E_IO && f == NULL);
+
+    CHECK(moxi_writer_open_path("no-such-folder/x.moxi", NULL, &w) == MOXI_E_IO && w == NULL);
+    CHECK(moxi_writer_open_path(".", NULL, &w) == MOXI_E_IO && w == NULL);
+    CHECK(moxi_writer_open_path("", NULL, &w) == MOXI_E_ARG && w == NULL);
+#ifndef _WIN32
+    /* not a regular file: written directly, and still there afterwards */
+    w = start_path("/dev/null", 1, 0);
+    CHECK_OK(moxi_writer_finish(w));
+    moxi_writer_close(w);
+    CHECK(file_size("/dev/null") == 0);
+    CHECK(system("ln -s test_moxi-tmp.moxi test_moxi-link.moxi && : > test_moxi-tmp.moxi && chmod 600 test_moxi-tmp.moxi") == 0);
+    w = start_path("test_moxi-link.moxi", 1, 0);
+    CHECK_OK(moxi_writer_finish(w));
+    moxi_writer_close(w);
+    CHECK(file_size(plain) == n);
+    CHECK(system("test -h test_moxi-link.moxi && ls -l test_moxi-tmp.moxi | grep -q '^-rw-------'") == 0);
+    remove("test_moxi-link.moxi");
+    remove(plain);
+    CHECK(system("ls -a | grep -q '^[.]moxi-'") != 0); /* no temporary file is left */
+#endif
+}
+#endif
+
 int main(void)
 {
     membuf m;
@@ -1315,6 +1600,16 @@ int main(void)
     printf("directory damage\n");
     test_directory_damage();
     test_unowned_records();
+    test_many_rows();
+#ifndef MOXI_NO_ZSTD
+    printf("zstd frames\n");
+    test_zstd_frames();
+#endif
+
+#ifndef MOXI_NO_STDIO
+    printf("files\n");
+    test_paths();
+#endif
 
     printf("%d checks, %d failed\n", n_checks, n_failed);
     return n_failed == 0 ? 0 : 1;

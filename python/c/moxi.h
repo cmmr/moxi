@@ -148,6 +148,8 @@ typedef struct moxi_open_options {
 int moxi_open(const moxi_source *source, const moxi_open_options *options, moxi_file **out);
 int moxi_open_memory(const void *data, size_t size, const moxi_open_options *options, moxi_file **out);
 #ifndef MOXI_NO_STDIO
+/* path is UTF-8 on Windows, and the bytes of the file name elsewhere. After
+ * MOXI_E_IO, errno tells what the system refused. */
 int moxi_open_path(const char *path, const moxi_open_options *options, moxi_file **out);
 #endif
 void moxi_close(moxi_file *file);
@@ -375,6 +377,11 @@ typedef struct moxi_writer_options {
     /* Non-zero lets keys without a namespace through even when the format
      * does not register them. Only for programs that copy a file (spec 13). */
     int allow_unregistered_keys;
+    /* For moxi_writer_open_path: non-zero makes moxi_writer_finish read the
+     * new file back and run moxi_validate on it before it gets its name. The
+     * writer itself does not check rules that need decoded arrays, such as
+     * unique identifiers or the shape of a tree. */
+    int validate;
 } moxi_writer_options;
 
 /* Sets every member of options to its default. */
@@ -384,12 +391,18 @@ void moxi_writer_options_init(moxi_writer_options *options);
  * written by moxi_writer_finish. options may be NULL. */
 int moxi_writer_open(const moxi_sink *sink, const moxi_writer_options *options, moxi_writer **out);
 #ifndef MOXI_NO_STDIO
+/* path as for moxi_open_path. The file is written under a temporary name in
+ * the same folder and gets its own name, replacing a file that has it, when
+ * moxi_writer_finish succeeds. When that fails, or the writer is closed
+ * without it, the temporary file is removed and nothing else has changed. A
+ * path that is not a regular file, such as a pipe, is written directly and is
+ * not read back. */
 int moxi_writer_open_path(const char *path, const moxi_writer_options *options, moxi_writer **out);
 #endif
 /* Checks the whole directory, then writes it and the trailer. After a
- * failure anywhere, the output is not a valid file. */
+ * failure anywhere, the output of a sink is not a valid file. */
 int moxi_writer_finish(moxi_writer *writer);
-/* Frees the writer. Closes the file when it was opened by path. */
+/* Frees the writer. An unfinished file that was opened by path is removed. */
 void moxi_writer_close(moxi_writer *writer);
 const char *moxi_writer_errmsg(const moxi_writer *writer);
 

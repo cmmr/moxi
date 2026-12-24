@@ -186,6 +186,11 @@ pip install ./python pytest
 pytest python/tests
 ```
 
+With `MOXI_SYSTEM_ZSTD=1` in the environment, the build links the zstd library of
+the system (1.4.0 or later) instead of compiling the copy in `c/zstd`. Files are
+then compressed by another version of zstd, which may give other bytes, and
+another hash, for the same content.
+
 Tests that need pandas, SciPy, the test data of the repository or `zstandard` (for
 the independent implementation in `tools/pyref`) are skipped without them.
 

@@ -92,7 +92,7 @@ def test_bad_arrays(tmp_path):
     N = 0xFFFFFFFF
 
     def make(offsets, columns, symmetric=False, parent=None, row_map=None):
-        w = _core.open_writer(path, 9, False)
+        w = _core.open_writer(path, 9, False, False)
         n = len(offsets) - 1
         ids = w.add_strings([f"s{i}" for i in range(n)])
         w.add_axis("sample", 1, ids)
@@ -136,7 +136,7 @@ def test_core_checks_buffers(tmp_path):
     from moxi import _core
 
     N = 0xFFFFFFFF
-    w = _core.open_writer(str(tmp_path / "x.moxi"), 0, False)
+    w = _core.open_writer(str(tmp_path / "x.moxi"), 0, False, False)
     eight = np.arange(1, dtype=np.uint64)
     for args in [(4, 0, 0, N, 0, 3, None, np.zeros(2, np.int32), None), (4, 0, 0, N, 0, 1, None, np.zeros(2, np.int32), None),
                  (4, 0, 0, N, 0, 1, np.zeros(2, np.uint8), np.zeros(1, np.int32), None),
@@ -189,6 +189,20 @@ def test_failed_write(tmp_path):
         moxi.write(ds, path)
     assert sorted(os.listdir(tmp_path)) == ["x.moxi", "y.moxi"]
     assert moxi.read(path).sha256 == sha256
+    with pytest.raises(OSError):
+        moxi.write(small(), tmp_path)
+    for f in (moxi.read, lambda name: moxi.write(small(), name)):
+        with pytest.raises(ValueError):
+            f(str(tmp_path / "zero\0byte.moxi"))
+
+
+def test_file_names(tmp_path):
+    for name in ("d\u00e9j\u00e0.moxi", "\u65e5\u672c \u0436.moxi", "\U0001f9ec.moxi"):
+        for _ in range(2):  # the second time over the first file
+            sha256 = moxi.write(small(), tmp_path / name)
+        assert moxi.read(tmp_path / name).sha256 == sha256
+        assert os.listdir(tmp_path) == [name]
+        os.remove(tmp_path / name)
 
 
 def test_arguments(tmp_path):

@@ -1,7 +1,7 @@
 /*
  * core.c - the extension module moxi._core: a thin layer over moxi.h.
  *
- * It opens files, hands out records as tuples and decoded arrays as buffers,
+ * It hands out records as tuples and decoded arrays as buffers,
  * and passes buffers to the writer. Everything else, from choosing types to
  * putting matrices together, is Python code in src/moxi. NumPy is not needed
  * to compile this file.
@@ -60,16 +60,14 @@ static PyObject *core_error(const char *text)
     return NULL;
 }
 
-/* Raises the exception for a status code of the library. io_errno is the
- * error of the operating system behind MOXI_E_IO, or 0. */
-static PyObject *core_status(int rc, const char *detail, int io_errno)
+/* Raises the exception for a status code of the library. After MOXI_E_IO, errno
+ * is the error of the operating system behind it, or 0; `path` is the file, or
+ * NULL. */
+static PyObject *core_status(int rc, const char *detail, PyObject *path)
 {
     char msg[512];
     if (rc == MOXI_E_NOMEM) return PyErr_NoMemory();
-    if (rc == MOXI_E_IO && io_errno != 0) {
-        errno = io_errno;
-        return PyErr_SetFromErrno(PyExc_OSError);
-    }
+    if (rc == MOXI_E_IO && errno != 0) return PyErr_SetFromErrnoWithFilenameObject(PyExc_OSError, path);
     if (rc == MOXI_E_ARG && detail != NULL && detail[0] != '\0') return core_error(detail);
     snprintf(msg, sizeof msg, "%s: %s", moxi_strerror(rc), detail != NULL ? detail : "");
     return core_error(msg);
@@ -77,53 +75,24 @@ static PyObject *core_status(int rc, const char *detail, int io_errno)
 
 /* ---- files ------------------------------------------------------------------ */
 
-/* Opens a file by its Python name. On failure an OSError is set. */
-static FILE *core_fopen(PyObject *path, int writing)
+/* The name of a file as moxi.h wants it, in a new bytes object: UTF-8 on
+ * Windows and the encoding of the file system elsewhere. */
+static const char *core_path(PyObject *path, PyObject **bytes)
 {
-    FILE *fp;
+    char *name;
+    *bytes = NULL;
 #ifdef _WIN32
-    wchar_t *name = PyUnicode_AsWideCharString(path, NULL);
-    if (name == NULL) return NULL;
-    fp = _wfopen(name, writing ? L"wb" : L"rb");
-    PyMem_Free(name);
+    if (!PyUnicode_Check(path)) PyErr_SetString(PyExc_TypeError, "the file name must be a str");
+    else *bytes = PyUnicode_AsUTF8String(path);
 #else
-    PyObject *bytes = NULL;
-    if (!PyUnicode_FSConverter(path, &bytes)) return NULL;
-    fp = fopen(PyBytes_AsString(bytes), writing ? "wb" : "rb");
-    Py_DECREF(bytes);
+    if (!PyUnicode_FSConverter(path, bytes)) *bytes = NULL;
 #endif
-    if (fp == NULL) PyErr_SetFromErrnoWithFilenameObject(PyExc_OSError, path);
-    return fp;
-}
-
-static int core_seek(FILE *fp, uint64_t offset, int whence)
-{
-#ifdef _WIN32
-    return _fseeki64(fp, (long long)offset, whence);
-#else
-    return fseeko(fp, (off_t)offset, whence);
-#endif
-}
-
-static int core_read_at(void *ctx, uint64_t offset, void *buf, size_t n)
-{
-    FILE *fp = (FILE *)ctx;
-    if (core_seek(fp, offset, SEEK_SET) != 0) return 1;
-    return fread(buf, 1, n, fp) == n ? 0 : 1;
-}
-
-static int core_file_size(FILE *fp, uint64_t *size)
-{
-    long long pos;
-    if (core_seek(fp, 0, SEEK_END) != 0) return 1;
-#ifdef _WIN32
-    pos = _ftelli64(fp);
-#else
-    pos = (long long)ftello(fp);
-#endif
-    if (pos < 0) return 1;
-    *size = (uint64_t)pos;
-    return 0;
+    if (*bytes == NULL) return NULL;
+    if (PyBytes_AsStringAndSize(*bytes, &name, NULL) != 0) { /* a zero byte in the name */
+        Py_CLEAR(*bytes);
+        return NULL;
+    }
+    return name;
 }
 
 /* ---- Buffer: a block of decoded memory ---------------------------------------- */
@@ -187,16 +156,13 @@ static PyType_Spec buffer_spec = {"moxi._core.Buffer", sizeof(Buffer), 0, Py_TPF
 typedef struct {
     PyObject_HEAD
     moxi_file *file;
-    FILE *fp;
     int busy; /* a call that released the GIL is running */
 } File;
 
 static void file_release(File *f)
 {
     if (f->file != NULL) moxi_close(f->file);
-    if (f->fp != NULL) fclose(f->fp);
     f->file = NULL;
-    f->fp = NULL;
 }
 
 static void file_dealloc(PyObject *self)
@@ -210,46 +176,47 @@ static File *file_ready(PyObject *self)
     File *f = (File *)self;
     if (f->busy) core_error("the file is in use by another thread");
     else if (f->file == NULL) core_error("the file is closed");
-    else return f;
+    else {
+        errno = 0;
+        return f;
+    }
     return NULL;
 }
 
 static PyObject *file_open(PyObject *module, PyObject *path)
 {
-    moxi_source src;
     moxi_open_options oo;
     char err[256] = "";
-    File *f = (File *)PyType_GenericAlloc((PyTypeObject *)FileType, 0);
-    int rc, sized;
+    PyObject *bytes;
+    const char *name = core_path(path, &bytes);
+    File *f;
+    int rc;
     (void)module;
-    if (f == NULL) return NULL;
-    f->fp = core_fopen(path, 0);
-    if (f->fp == NULL) {
-        Py_DECREF(f);
+    if (name == NULL) return NULL;
+    f = (File *)PyType_GenericAlloc((PyTypeObject *)FileType, 0);
+    if (f == NULL) {
+        Py_DECREF(bytes);
         return NULL;
     }
-    memset(&src, 0, sizeof src);
     memset(&oo, 0, sizeof oo);
-    src.read_at = core_read_at;
-    src.ctx = f->fp;
     oo.allocator.alloc = core_alloc;
     oo.allocator.release = core_release;
     oo.max_block_size = CORE_MAX_BLOCK;
     oo.errbuf = err;
     oo.errbuf_size = sizeof err;
-    rc = MOXI_E_IO;
     f->busy = 1;
+    errno = 0;
     Py_BEGIN_ALLOW_THREADS
-    sized = core_file_size(f->fp, &src.size) == 0;
-    if (sized) rc = moxi_open(&src, &oo, &f->file);
+    rc = moxi_open_path(name, &oo, &f->file);
     Py_END_ALLOW_THREADS
     f->busy = 0;
     if (rc != MOXI_OK) {
         f->file = NULL;
-        core_status(rc, sized ? err : "cannot find the size of the file", 0);
+        core_status(rc, err, path);
         Py_DECREF(f);
-        return NULL;
+        f = NULL;
     }
+    Py_DECREF(bytes);
     return (PyObject *)f;
 }
 
@@ -272,7 +239,7 @@ static PyObject *file_validate(PyObject *self, PyObject *unused)
     rc = moxi_validate(f->file);
     Py_END_ALLOW_THREADS
     f->busy = 0;
-    if (rc != MOXI_OK) return core_status(rc, moxi_errmsg(f->file), 0);
+    if (rc != MOXI_OK) return core_status(rc, moxi_errmsg(f->file), NULL);
     Py_RETURN_NONE;
 }
 
@@ -417,7 +384,7 @@ static int file_decode(File *f, PyObject *number, moxi_array *a)
     Py_END_ALLOW_THREADS
     f->busy = 0;
     if (rc != MOXI_OK) {
-        core_status(rc, moxi_errmsg(f->file), 0);
+        core_status(rc, moxi_errmsg(f->file), NULL);
         return -1;
     }
     return 0;
@@ -530,26 +497,15 @@ static PyType_Spec file_spec = {"moxi._core.File", sizeof(File), 0, Py_TPFLAGS_D
 typedef struct {
     PyObject_HEAD
     moxi_writer *w;
-    FILE *fp;
-    int io_errno; /* why the last write failed */
+    PyObject *path; /* for messages */
     int busy;
 } Writer;
-
-static int writer_sink(void *ctx, const void *buf, size_t n)
-{
-    Writer *w = (Writer *)ctx;
-    errno = 0;
-    if (fwrite(buf, 1, n, w->fp) == n) return 0;
-    w->io_errno = errno;
-    return 1;
-}
 
 static void writer_release(Writer *w)
 {
     if (w->w != NULL) moxi_writer_close(w->w);
-    if (w->fp != NULL) fclose(w->fp);
     w->w = NULL;
-    w->fp = NULL;
+    Py_CLEAR(w->path);
 }
 
 static void writer_dealloc(PyObject *self)
@@ -563,44 +519,51 @@ static Writer *writer_ready(PyObject *self)
     Writer *w = (Writer *)self;
     if (w->busy) core_error("the writer is in use by another thread");
     else if (w->w == NULL) core_error("the writer is closed");
-    else return w;
+    else {
+        errno = 0;
+        return w;
+    }
     return NULL;
 }
 
-static PyObject *writer_fail(Writer *w, int rc) { return core_status(rc, moxi_writer_errmsg(w->w), w->io_errno); }
+static PyObject *writer_fail(Writer *w, int rc) { return core_status(rc, moxi_writer_errmsg(w->w), w->path); }
 
-/* writer_open(path, level, any_key); level 0 writes without compression. */
+/* writer_open(path, level, any_key, validate); level 0 writes without
+ * compression. */
 static PyObject *writer_open(PyObject *module, PyObject *args)
 {
-    PyObject *path;
-    int level, any_key, rc;
+    PyObject *path, *bytes;
+    const char *name;
+    int level, any_key, validate, rc;
     moxi_writer_options o;
-    moxi_sink sink;
     Writer *w;
     (void)module;
-    if (!PyArg_ParseTuple(args, "Oip:open_writer", &path, &level, &any_key)) return NULL;
+    if (!PyArg_ParseTuple(args, "Oipp:open_writer", &path, &level, &any_key, &validate)) return NULL;
+    name = core_path(path, &bytes);
+    if (name == NULL) return NULL;
     w = (Writer *)PyType_GenericAlloc((PyTypeObject *)WriterType, 0);
-    if (w == NULL) return NULL;
-    w->fp = core_fopen(path, 1);
-    if (w->fp == NULL) {
-        Py_DECREF(w);
+    if (w == NULL) {
+        Py_DECREF(bytes);
         return NULL;
     }
+    Py_INCREF(path);
+    w->path = path;
     moxi_writer_options_init(&o);
     o.allocator.alloc = core_alloc;
     o.allocator.release = core_release;
     if (level == 0) o.codec = MOXI_CODEC_NONE;
     else o.level = level;
     o.allow_unregistered_keys = any_key;
-    sink.write = writer_sink;
-    sink.ctx = w;
-    rc = moxi_writer_open(&sink, &o, &w->w);
+    o.validate = validate;
+    errno = 0;
+    rc = moxi_writer_open_path(name, &o, &w->w);
     if (rc != MOXI_OK) {
         w->w = NULL;
-        core_status(rc, "cannot start the file", w->io_errno);
+        core_status(rc, "cannot start the file", path);
         Py_DECREF(w);
-        return NULL;
+        w = NULL;
     }
+    Py_DECREF(bytes);
     return (PyObject *)w;
 }
 
@@ -876,7 +839,7 @@ static PyObject *writer_finish(PyObject *self, PyObject *args)
     const char *program;
     uint8_t sha[32];
     char text[65];
-    int rc, bad;
+    int rc;
     if (!PyArg_ParseTuple(args, "Ls:finish", &written, &program)) return NULL;
     if ((w = writer_ready(self)) == NULL) return NULL;
     rc = moxi_set_file_written(w->w, (int64_t)written);
@@ -890,16 +853,13 @@ static PyObject *writer_finish(PyObject *self, PyObject *args)
     }
     if (rc == MOXI_OK) rc = moxi_writer_sha256(w->w, sha);
     if (rc != MOXI_OK) return writer_fail(w, rc);
-    bad = fclose(w->fp);
-    w->fp = NULL;
-    if (bad != 0) return PyErr_SetFromErrno(PyExc_OSError);
     writer_release(w);
     moxi_sha256_text(sha, text);
     return PyUnicode_FromString(text);
 }
 
 static PyMethodDef writer_methods[] = {
-    {"close", writer_close, METH_NOARGS, "Closes the file, finished or not."},
+    {"close", writer_close, METH_NOARGS, "Closes the writer. An unfinished file is removed."},
     {"add_array", writer_add_array, METH_VARARGS, "Adds an array from buffers."},
     {"add_strings", writer_add_strings, METH_O, "Adds an array of str or None."},
     {"add_axis", writer_add_axis, METH_VARARGS, "Adds an axis."},
@@ -909,7 +869,7 @@ static PyMethodDef writer_methods[] = {
     {"add_hierarchy", writer_add_hierarchy, METH_VARARGS, "Adds a hierarchy."},
     {"begin_matrix", writer_begin_matrix, METH_VARARGS, "Starts a matrix."},
     {"add_chunk", writer_add_chunk, METH_VARARGS, "Adds a chunk to the matrix that was started last."},
-    {"finish", writer_finish, METH_VARARGS, "Writes the directory and closes the file."},
+    {"finish", writer_finish, METH_VARARGS, "Completes the file, checks it if asked to, and gives it its name."},
     {NULL, NULL, 0, NULL},
 };
 

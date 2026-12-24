@@ -82,25 +82,15 @@ moxi_write <- function (x, file, ..., file_written = NULL, file_writer = NULL, v
 
   file <- path.expand(file)
   if (!dir.exists(dirname(file))) fail("there is no folder '", dirname(file), "'")
-  temp <- tempfile("moxi-", tmpdir = dirname(file), fileext = ".tmp")
-  out  <- list(ptr = .Call(C_moxi_r_writer_open, temp, as.integer(level), as.double(chunk_entries), allow_unregistered),
-               axes = names(x$axes))
-  on.exit({
-    .Call(C_moxi_r_writer_close, out$ptr)
-    unlink(temp)
-  })
+  # The library writes to a temporary file and gives it its name at the end.
+  # Closing the writer before that removes it.
+  out <- list(ptr = .Call(C_moxi_r_writer_open, file, as.integer(level), as.double(chunk_entries), allow_unregistered,
+                          validate),
+              axes = names(x$axes))
+  on.exit(.Call(C_moxi_r_writer_close, out$ptr))
 
   write_content(out, x)
-  sha <- .Call(C_moxi_r_writer_finish, out$ptr, to_microseconds(file_written), enc2utf8(file_writer))
-  .Call(C_moxi_r_writer_close, out$ptr)
-
-  if (validate) {
-    msg <- .Call(C_moxi_r_validate, temp)
-    if (!is.null(msg)) fail("the content does not make a valid moxi file: ", msg)
-  }
-  if (!suppressWarnings(file.rename(temp, file)) && !file.copy(temp, file, overwrite = TRUE))
-    fail("cannot write '", file, "'")
-  invisible(sha)
+  invisible(.Call(C_moxi_r_writer_finish, out$ptr, to_microseconds(file_written), enc2utf8(file_writer)))
 }
 
 

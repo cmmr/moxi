@@ -6,7 +6,15 @@
 #   make moxi       build only the command-line program, ../build/moxi
 #   make test-cli   run its tests; PYTHON=... adds the checks by tools/pyref,
 #                   also of 300 random files
+#   make fuzz       run the reader on RUNS damaged files (100000), or, with
+#                   SECONDS=..., for a time; best with CC and CFLAGS that turn
+#                   on sanitizers, see .github/workflows/c.yml
+#   make libfuzzer  build ../build/libfuzzer (needs clang) and its first
+#                   inputs, ../build/seeds
 #   make clean
+#
+# SYSTEM_ZSTD=1 links the zstd of the system (1.4.0 or later) in place of the
+# vendored one. Run `make clean` when changing it.
 #
 # zstd is compiled once into its own object; that is the slow part.
 
@@ -15,7 +23,15 @@ CC       = gcc
 endif
 CFLAGS  ?= -O2
 WARN     = -std=c99 -Wall -Wextra -pedantic
+ifeq ($(SYSTEM_ZSTD),1)
+INC      = -I. -DMOXI_SYSTEM_ZSTD
+ZSTD     =
+LIBS     = -lzstd -lm
+else
 INC      = -I. -Ivendor/zstd
+ZSTD     = $(B)/zstd.o
+LIBS     = -lm
+endif
 B        = ../build
 EXE      =
 ifeq ($(OS),Windows_NT)
@@ -37,22 +53,22 @@ $(B)/zstd.o: vendor/zstd/zstd.c | $(B)
 $(B)/moxi.o: moxi.c moxi.h | $(B)
 	$(CC) $(CFLAGS) $(WARN) $(INC) -c $< -o $@
 
-$(B)/test_moxi$(EXE): tests/test_moxi.c $(B)/moxi.o $(B)/zstd.o
-	$(CC) $(CFLAGS) $(WARN) $(INC) $^ -lm -o $@
+$(B)/test_moxi$(EXE): tests/test_moxi.c $(B)/moxi.o $(ZSTD)
+	$(CC) $(CFLAGS) $(WARN) $(INC) $^ $(LIBS) -o $@
 
 $(B)/moxi_flip.o: moxi.c moxi.h | $(B)
 	$(CC) $(CFLAGS) $(WARN) $(INC) -DMOXI_TEST_FLIP_ORDER -c $< -o $@
 
-$(B)/test_moxi_flip$(EXE): tests/test_moxi.c $(B)/moxi_flip.o $(B)/zstd.o
-	$(CC) $(CFLAGS) $(WARN) $(INC) -DMOXI_TEST_FLIP_ORDER $^ -lm -o $@
+$(B)/test_moxi_flip$(EXE): tests/test_moxi.c $(B)/moxi_flip.o $(ZSTD)
+	$(CC) $(CFLAGS) $(WARN) $(INC) -DMOXI_TEST_FLIP_ORDER $^ $(LIBS) -o $@
 
-$(B)/moxi$(EXE): $(CLI) $(wildcard cli/*.h) moxi.h $(B)/moxi.o $(B)/zstd.o
-	$(CC) $(CFLAGS) $(WARN) $(INC) $(CLI) $(B)/moxi.o $(B)/zstd.o -lm -o $@
+$(B)/moxi$(EXE): $(CLI) $(wildcard cli/*.h) moxi.h $(B)/moxi.o $(ZSTD)
+	$(CC) $(CFLAGS) $(WARN) $(INC) $(CLI) $(B)/moxi.o $(ZSTD) $(LIBS) -o $@
 
 $(B)/moxi_dump$(EXE): cli/dump.c
 
-$(B)/%$(EXE): tools/%.c $(B)/moxi.o $(B)/zstd.o
-	$(CC) $(CFLAGS) $(WARN) $(INC) $< $(B)/moxi.o $(B)/zstd.o -o $@
+$(B)/%$(EXE): tools/%.c $(B)/moxi.o $(ZSTD)
+	$(CC) $(CFLAGS) $(WARN) $(INC) $< $(B)/moxi.o $(ZSTD) $(LIBS) -o $@
 
 test: $(B)/test_moxi$(EXE) $(B)/test_moxi_flip$(EXE)
 	$(B)/test_moxi$(EXE)
@@ -66,7 +82,32 @@ ifneq ($(PYTHON),)
 	$(PYTHON) cli/tests/check_roundtrip.py $(B)/moxi$(EXE)
 endif
 
-clean:
-	rm -f $(B)/moxi.o $(B)/moxi_flip.o $(B)/zstd.o $(BINS)
+# The first inputs of the fuzzer: small files that hold one of everything, with
+# and without compression, a real one, and what earlier runs have found.
+$(B)/seeds: $(B)/moxi$(EXE) $(B)/moxi_example$(EXE) $(wildcard tests/fuzz/*.moxi)
+	rm -rf $@
+	mkdir -p $@
+	$(B)/moxi_example$(EXE) $@/example.moxi
+	$(B)/moxi_example$(EXE) $@/example-none.moxi --none
+	$(B)/moxi$(EXE) create --from cli/tests/data/everything --chunk-cells 5 -o $@/everything.moxi
+	$(B)/moxi$(EXE) create --from cli/tests/data/everything --compression none -o $@/everything-none.moxi
+	cp ../testdata/moxi/hmp50.moxi $(wildcard tests/fuzz/*.moxi) $@/
 
-.PHONY: all moxi test test-cli clean
+$(B)/fuzz_moxi$(EXE): tests/fuzz/fuzz_moxi.c moxi.c moxi.h $(ZSTD) | $(B)
+	$(CC) $(CFLAGS) $(WARN) $(INC) $< $(ZSTD) $(LIBS) -o $@
+
+RUNS    ?= 100000
+fuzz: $(B)/fuzz_moxi$(EXE) $(B)/seeds
+	$(B)/fuzz_moxi$(EXE) $(if $(SECONDS),--seconds $(SECONDS),--runs $(RUNS)) --seed $(or $(SEED),1) $(B)/seeds/*.moxi
+
+# Checksums are most of the work, and not what is looked for: they run without
+# the sanitizers here (they have them in `make fuzz`).
+FUZZSAN  = -O2 -g -fsanitize-ignorelist=tests/fuzz/checksums.txt -fsanitize-coverage-ignorelist=tests/fuzz/checksums.txt -fno-omit-frame-pointer -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined
+libfuzzer: $(B)/seeds
+	clang $(FUZZSAN) $(WARN) $(INC) -DMOXI_LIBFUZZER tests/fuzz/fuzz_moxi.c $(if $(ZSTD),vendor/zstd/zstd.c) $(LIBS) -o $(B)/libfuzzer$(EXE)
+
+clean:
+	rm -f $(B)/moxi.o $(B)/moxi_flip.o $(B)/zstd.o $(BINS) $(B)/fuzz_moxi$(EXE) $(B)/libfuzzer$(EXE)
+	rm -rf $(B)/seeds
+
+.PHONY: all moxi test test-cli fuzz libfuzzer clean

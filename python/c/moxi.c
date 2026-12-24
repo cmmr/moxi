@@ -6,17 +6,61 @@
  *
  * SPDX-License-Identifier: MIT
  */
+#if defined(_WIN32)
+#ifndef _CRT_SECURE_NO_WARNINGS
+#define _CRT_SECURE_NO_WARNINGS /* MSVC would have other names for fopen and the like */
+#endif
+#elif !defined(MOXI_NO_STDIO)
+/* For the functions on files that C99 does not have. */
+#ifndef _XOPEN_SOURCE
+#define _XOPEN_SOURCE 700
+#endif
+#ifndef _FILE_OFFSET_BITS
+#define _FILE_OFFSET_BITS 64
+#endif
+#endif
+
 #include "moxi.h"
 
-#include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
+#ifndef MOXI_NO_STDIO
+#include <errno.h>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#ifndef MOXI_NO_WRITER
+#include <fcntl.h>
+#include <io.h>
+#include <sys/stat.h>
+#endif
+#else
+#include <sys/types.h>
+#ifndef MOXI_NO_WRITER
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+#endif
+#endif
+
+/* Only the stable functions of zstd 1.4.0 and later are used, so that
+ * MOXI_SYSTEM_ZSTD can take the library of any current system. */
 #ifndef MOXI_NO_ZSTD
+#ifdef MOXI_SYSTEM_ZSTD
+#include <zstd.h>
+#else
 #include "zstd.h"
+#endif
+#if ZSTD_VERSION_NUMBER < 10400
+#error "moxi needs zstd 1.4.0 or later"
+#endif
 #endif
 
 /* ======================================================================== */
@@ -1335,6 +1379,44 @@ static void mx_parse_block(const uint8_t *p, moxi_block_info *b)
     b->item_size = p[30];
 }
 
+#ifndef MOXI_NO_ZSTD
+/* Checks the header of a zstd frame (RFC 8878, 3.1.1.1) against section 5.2:
+ * an ordinary frame, no dictionary, a window of at most 2^27 bytes, and the
+ * right content size when it gives one. Decoding in one call does not enforce
+ * a window limit, and no stable function of zstd reports the window. */
+static int mx_zstd_header(const uint8_t *p, uint64_t n, uint64_t decoded_size, mx_err *e)
+{
+    static const uint8_t dict_bytes[4] = {0, 1, 2, 4}, size_bytes[4] = {0, 2, 4, 8};
+    uint64_t window = 0, content = 0;
+    unsigned desc, single, nd, nc, at = 5;
+    if (n < 5 || mx_rd32(p) != 0xFD2FB528u)
+        return mx_fail(e, MOXI_E_FORMAT, "a zstd block must be one ordinary frame (5.2)");
+    desc = p[4];
+    single = (desc >> 5) & 1u;
+    nd = dict_bytes[desc & 3u];
+    nc = size_bytes[desc >> 6];
+    if (nc == 0 && single) nc = 1;
+    if ((desc & 8u) != 0 || n - at < (single ? 0u : 1u) + nd + nc)
+        return mx_fail(e, MOXI_E_FORMAT, "the header of a zstd frame is invalid (5.2)");
+    if (!single) {
+        window = (uint64_t)1 << (10 + (p[at] >> 3));
+        window += window / 8 * (p[at] & 7u);
+        at++;
+    }
+    if (mx_rdn(p + at, nd) != 0) return mx_fail(e, MOXI_E_FORMAT, "a zstd frame must not use a dictionary (5.2)");
+    at += nd;
+    if (nc > 0) {
+        content = mx_rdn(p + at, nc) + (nc == 2 ? 256u : 0u);
+        if (content != decoded_size)
+            return mx_fail(e, MOXI_E_FORMAT, "a zstd frame disagrees with decoded_size (5.2)");
+        if (single) window = content;
+    }
+    if (window > (uint64_t)1 << MX_WINDOW_LOG_MAX)
+        return mx_fail(e, MOXI_E_FORMAT, "a zstd frame needs a window larger than 2^27 bytes (5.2)");
+    return MOXI_OK;
+}
+#endif
+
 static int mx_zstd_decode(moxi_file *f, const uint8_t *src, uint64_t n, uint8_t *dst, uint64_t dn)
 {
 #ifdef MOXI_NO_ZSTD
@@ -1346,30 +1428,16 @@ static int mx_zstd_decode(moxi_file *f, const uint8_t *src, uint64_t n, uint8_t 
 #else
     ZSTD_DCtx *d = (ZSTD_DCtx *)f->dctx;
     size_t r;
-    unsigned long long content;
+    int rc = mx_zstd_header(src, n, dn, &f->err);
+    if (rc != MOXI_OK) return rc;
     if (d == NULL) {
         d = ZSTD_createDCtx();
         if (d == NULL) return mx_fail(&f->err, MOXI_E_NOMEM, "out of memory");
         f->dctx = d;
-        ZSTD_DCtx_setParameter(d, ZSTD_d_windowLogMax, MX_WINDOW_LOG_MAX);
     }
     r = ZSTD_findFrameCompressedSize(src, (size_t)n);
     if (ZSTD_isError(r) || r != n)
         return mx_fail(&f->err, MOXI_E_FORMAT, "a zstd block must be exactly one frame (5.2)");
-    if (ZSTD_getDictID_fromFrame(src, (size_t)n) != 0)
-        return mx_fail(&f->err, MOXI_E_FORMAT, "a zstd frame must not use a dictionary (5.2)");
-    {
-        /* One-shot decoding does not enforce a window limit, so check it. */
-        ZSTD_FrameHeader h;
-        if (ZSTD_getFrameHeader(&h, src, (size_t)n) != 0 || h.frameType != ZSTD_frame)
-            return mx_fail(&f->err, MOXI_E_FORMAT, "a zstd block must be one ordinary frame (5.2)");
-        if (h.windowSize > ((unsigned long long)1 << MX_WINDOW_LOG_MAX))
-            return mx_fail(&f->err, MOXI_E_FORMAT, "a zstd frame needs a window larger than 2^27 bytes (5.2)");
-    }
-    content = ZSTD_getFrameContentSize(src, (size_t)n);
-    if (content == ZSTD_CONTENTSIZE_ERROR ||
-        (content != ZSTD_CONTENTSIZE_UNKNOWN && content != dn))
-        return mx_fail(&f->err, MOXI_E_FORMAT, "a zstd frame disagrees with decoded_size (5.2)");
     r = ZSTD_decompressDCtx(d, dst, (size_t)dn, src, (size_t)n);
     if (ZSTD_isError(r))
         return mx_fail(&f->err, MOXI_E_FORMAT, "zstd: %s (5.2)", ZSTD_getErrorName(r));
@@ -1754,6 +1822,32 @@ int moxi_open_memory(const void *data, size_t size, const moxi_open_options *opt
 }
 
 #ifndef MOXI_NO_STDIO
+#ifdef _WIN32
+/* A UTF-8 path as Windows wants it. The C library's own functions would read
+ * the path in the local code page. */
+static wchar_t *mx_wide(const moxi_allocator *a, const char *path)
+{
+    int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
+    wchar_t *wide = n > 0 ? (wchar_t *)mx_alloc(a, (uint64_t)n * sizeof *wide) : NULL;
+    if (wide != NULL) MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, n);
+    else errno = ENOENT;
+    return wide;
+}
+#endif
+
+static FILE *mx_open_read(const moxi_allocator *a, const char *path)
+{
+#ifdef _WIN32
+    wchar_t *wide = mx_wide(a, path);
+    FILE *fp = wide != NULL ? _wfopen(wide, L"rb") : NULL;
+    mx_free(a, wide);
+    return fp;
+#else
+    (void)a;
+    return fopen(path, "rb");
+#endif
+}
+
 static int mx_file_read(void *ctx, uint64_t offset, void *buf, size_t n)
 {
     moxi_file *f = (moxi_file *)ctx;
@@ -1761,7 +1855,7 @@ static int mx_file_read(void *ctx, uint64_t offset, void *buf, size_t n)
 #if defined(_WIN32)
     if (_fseeki64(f->fp, (long long)offset, SEEK_SET) != 0) return 1;
 #else
-    if (offset > (uint64_t)LONG_MAX || fseek(f->fp, (long)offset, SEEK_SET) != 0) return 1;
+    if (fseeko(f->fp, (off_t)offset, SEEK_SET) != 0) return 1;
 #endif
     return fread(buf, 1, n, f->fp) == n ? 0 : 1;
 }
@@ -1773,9 +1867,9 @@ static int mx_file_size(FILE *fp, uint64_t *size)
     if (_fseeki64(fp, 0, SEEK_END) != 0) return 1;
     pos = _ftelli64(fp);
 #else
-    long pos;
-    if (fseek(fp, 0, SEEK_END) != 0) return 1;
-    pos = ftell(fp);
+    off_t pos;
+    if (fseeko(fp, 0, SEEK_END) != 0) return 1;
+    pos = ftello(fp);
 #endif
     if (pos < 0) return 1;
     *size = (uint64_t)pos;
@@ -1790,7 +1884,7 @@ int moxi_open_path(const char *path, const moxi_open_options *options, moxi_file
     if (path == NULL) return MOXI_E_ARG;
     f = mx_new_file(options);
     if (f == NULL) return MOXI_E_NOMEM;
-    f->fp = fopen(path, "rb");
+    f->fp = mx_open_read(&f->al, path);
     if (f->fp == NULL || mx_file_size(f->fp, &f->src.size) != 0) {
         if (options != NULL && options->errbuf != NULL && options->errbuf_size > 0)
             snprintf(options->errbuf, options->errbuf_size, "cannot open %.200s", path);
@@ -2099,7 +2193,9 @@ static int mx_foreach_entry(moxi_file *f, uint32_t number, int all_cells, int mi
             rc = moxi_read_array(f, c->indices_array, &idx);
             if (rc == MOXI_OK) rc = moxi_read_array(f, c->offsets_array, &off);
         }
-        if (rc == MOXI_OK && x->layout == MOXI_LAYOUT_DENSE) {
+        if (rc == MOXI_OK && x->layout == MOXI_LAYOUT_DENSE && x->n_cols == 0) {
+            /* no cells, but the file can claim any number of rows */
+        } else if (rc == MOXI_OK && x->layout == MOXI_LAYOUT_DENSE) {
             for (r = c->row_start; r < c->row_start + c->row_count && rc == MOXI_OK; r++) {
                 uint64_t width = sym ? r + 1 : x->n_cols;
                 for (j = 0; j < width && rc == MOXI_OK; j++, pos++) {
@@ -2260,6 +2356,8 @@ int moxi_read_matrix_csr(moxi_file *f, uint32_t number, moxi_csr *out, double na
     x = &f->m.matrices[number];
     if (x->n_cols > ((uint64_t)1 << 32))
         return mx_fail(&f->err, MOXI_E_RANGE, "matrix %u has too many columns for 32-bit column numbers", number);
+    if (x->n_rows >= f->max_block / 8) /* as many identifiers would be beyond the limit, too (5.3) */
+        return mx_fail(&f->err, MOXI_E_LIMIT, "matrix %u has %llu rows, which exceeds the limit", number, MX_U(x->n_rows));
     memset(&s, 0, sizeof s);
     s.csr = out;
     s.na = na;
@@ -2574,9 +2672,11 @@ struct moxi_writer {
     int broken;   /* an output or memory failure left the stream unusable */
     int finished;
 #ifndef MOXI_NO_STDIO
-    FILE *fp;
+    FILE *fp;    /* moxi_writer_open_path */
+    char *path;  /* the file to make */
+    char *temp;  /* what is written until it is complete; NULL: path itself */
 #endif
-    int codec, level, any_key;
+    int codec, level, any_key, validate;
     uint64_t chunk_entries;
     uint64_t pos;
     void *cctx;
@@ -2828,6 +2928,7 @@ int moxi_writer_open(const moxi_sink *sink, const moxi_writer_options *options, 
     w->level = (options != NULL && options->level != 0) ? options->level : MX_DEFAULT_LEVEL;
     w->chunk_entries = (options != NULL && options->chunk_entries != 0) ? options->chunk_entries : MX_DEFAULT_CHUNK_ENTRIES;
     w->any_key = options != NULL && options->allow_unregistered_keys;
+    w->validate = options != NULL && options->validate;
     w->open_matrix = MOXI_NONE;
     mx_sha256_init(&w->sha);
     memset(head, 0, sizeof head);
@@ -2848,24 +2949,217 @@ static int mx_fp_write(void *ctx, const void *buf, size_t n)
     return fwrite(buf, 1, n, (FILE *)ctx) == n ? 0 : 1;
 }
 
+/* A file is written under another name in the folder of its path, and gets
+ * its own name only once it is complete. An older file of that name is left as
+ * it was until then, and for good when writing fails. The four functions below
+ * are all that differs between systems. They set errno when they fail. */
+
+static char *mx_copy_text(const moxi_allocator *a, const char *s)
+{
+    size_t n = strlen(s) + 1;
+    char *copy = (char *)mx_alloc(a, n);
+    if (copy != NULL) memcpy(copy, s, n);
+    return copy;
+}
+
+#ifdef _WIN32
+/* Makes *path ready to be written: 0, or 1 when it is not a file of a disk and
+ * has to be written directly, or -1 when it cannot be written. */
+static int mx_target(const moxi_allocator *a, char **path)
+{
+    wchar_t *wide = mx_wide(a, *path);
+    DWORD attr;
+    if (wide == NULL) return -1;
+    attr = GetFileAttributesW(wide);
+    mx_free(a, wide);
+    if (attr != INVALID_FILE_ATTRIBUTES && (attr & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_READONLY)) != 0) {
+        errno = EACCES;
+        return -1;
+    }
+    return 0;
+}
+
+/* Creates a file that does not exist yet; or, with `direct`, opens path. */
+static FILE *mx_create(const moxi_allocator *a, const char *path, int direct)
+{
+    wchar_t *wide = mx_wide(a, path);
+    FILE *fp = NULL;
+    int fd = -1;
+    if (wide != NULL && direct) fp = _wfopen(wide, L"wb");
+    else if (wide != NULL) fd = _wopen(wide, _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY, _S_IREAD | _S_IWRITE);
+    if (fd >= 0 && (fp = _fdopen(fd, "wb")) == NULL) _close(fd);
+    mx_free(a, wide);
+    return fp;
+}
+
+static int mx_move(const moxi_allocator *a, const char *from, const char *to)
+{
+    wchar_t *wfrom = mx_wide(a, from), *wto = mx_wide(a, to);
+    int ok = 0, tries;
+    for (tries = 0; wfrom != NULL && wto != NULL && !ok && tries < 10; tries++) {
+        DWORD why;
+        if (tries > 0) Sleep(50); /* virus scanners and the like hold new files for a moment */
+        ok = MoveFileExW(wfrom, wto, MOVEFILE_REPLACE_EXISTING) != 0;
+        why = ok ? 0 : GetLastError();
+        if (why != ERROR_ACCESS_DENIED && why != ERROR_SHARING_VIOLATION) break;
+    }
+    mx_free(a, wfrom);
+    mx_free(a, wto);
+    if (!ok) errno = EACCES;
+    return ok ? 0 : -1;
+}
+
+static void mx_delete(const moxi_allocator *a, const char *path)
+{
+    wchar_t *wide = mx_wide(a, path);
+    if (wide != NULL) _wremove(wide);
+    mx_free(a, wide);
+}
+#else
+/* As above. A symbolic link stays; the file it leads to is replaced. */
+static int mx_target(const moxi_allocator *a, char **path)
+{
+    struct stat st;
+    char *real, *copy;
+    if (stat(*path, &st) != 0) return errno == ENOENT ? 0 : -1;
+    if (S_ISDIR(st.st_mode)) {
+        errno = EISDIR;
+        return -1;
+    }
+    if (!S_ISREG(st.st_mode)) return 1;
+    if (access(*path, W_OK) != 0) return -1;
+    real = realpath(*path, NULL);
+    if (real == NULL) return -1;
+    copy = mx_copy_text(a, real);
+    if (copy != NULL) {
+        mx_free(a, *path);
+        *path = copy;
+    }
+    free(real);
+    if (copy == NULL) errno = ENOMEM;
+    return copy != NULL ? 0 : -1;
+}
+
+static FILE *mx_create(const moxi_allocator *a, const char *path, int direct)
+{
+    FILE *fp;
+    int fd;
+    (void)a;
+    if (direct) return fopen(path, "wb");
+    fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0666);
+    if (fd < 0) return NULL;
+    fp = fdopen(fd, "wb");
+    if (fp == NULL) close(fd);
+    return fp;
+}
+
+static int mx_move(const moxi_allocator *a, const char *from, const char *to)
+{
+    struct stat st;
+    (void)a;
+    if (stat(to, &st) == 0) (void)chmod(from, st.st_mode & 0777); /* the new file is as private as the old one */
+    return rename(from, to);
+}
+
+static void mx_delete(const moxi_allocator *a, const char *path)
+{
+    (void)a;
+    remove(path);
+}
+#endif
+
 int moxi_writer_open_path(const char *path, const moxi_writer_options *options, moxi_writer **out)
 {
+    moxi_allocator al;
     moxi_sink sink;
-    FILE *fp;
-    int rc;
+    FILE *fp = NULL;
+    char *target, *temp = NULL;
+    size_t len, dir;
+    int rc = MOXI_E_IO, kind, tries, why;
     if (out == NULL) return MOXI_E_ARG;
     *out = NULL;
-    if (path == NULL) return MOXI_E_ARG;
-    fp = fopen(path, "wb");
-    if (fp == NULL) return MOXI_E_IO;
-    sink.write = mx_fp_write;
-    sink.ctx = fp;
-    rc = moxi_writer_open(&sink, options, out);
-    if (rc != MOXI_OK) {
-        fclose(fp);
-        return rc;
+    if (path == NULL || path[0] == '\0') return MOXI_E_ARG;
+    memset(&al, 0, sizeof al);
+    if (options != NULL) al = options->allocator;
+    target = mx_copy_text(&al, path);
+    if (target == NULL) return MOXI_E_NOMEM;
+    errno = 0;
+    kind = mx_target(&al, &target);
+    if (kind == 1) fp = mx_create(&al, target, 1);
+    if (kind == 0) {
+        len = strlen(target);
+        for (dir = len; dir > 0 && target[dir - 1] != '/'; dir--) {
+#ifdef _WIN32
+            if (target[dir - 1] == '\\' || target[dir - 1] == ':') break;
+#endif
+        }
+        temp = (char *)mx_alloc(&al, (uint64_t)dir + 32);
+        if (temp == NULL) rc = MOXI_E_NOMEM;
+        for (tries = 0; temp != NULL && fp == NULL && tries < 100; tries++) {
+            /* Any name will do that is not taken; O_EXCL finds out. */
+            uint64_t id = ((uint64_t)time(NULL) << 20) ^ ((uint64_t)clock() << 40) ^ (uint64_t)(size_t)target ^ (uint64_t)tries;
+            memcpy(temp, target, dir);
+            snprintf(temp + dir, 32, ".moxi-%016llx.tmp", MX_U(id * 0x9E3779B97F4A7C15u));
+            errno = 0;
+            fp = mx_create(&al, temp, 0);
+            if (fp == NULL && errno != EEXIST) break;
+        }
     }
-    (*out)->fp = fp;
+    if (fp != NULL) {
+        sink.write = mx_fp_write;
+        sink.ctx = fp;
+        rc = moxi_writer_open(&sink, options, out);
+        if (rc == MOXI_OK) {
+            (*out)->fp = fp;
+            (*out)->path = target;
+            (*out)->temp = temp;
+            return MOXI_OK;
+        }
+    }
+    why = errno;
+    if (fp != NULL) {
+        fclose(fp);
+        if (temp != NULL) mx_delete(&al, temp);
+    }
+    mx_free(&al, temp);
+    mx_free(&al, target);
+    errno = why;
+    return rc;
+}
+
+/* Closes a complete file and gives it its name. */
+static int mx_w_place(moxi_writer *w)
+{
+    int bad = fflush(w->fp) != 0 || ferror(w->fp) != 0;
+    bad = fclose(w->fp) != 0 || bad;
+    w->fp = NULL;
+    if (bad) return mx_w_fail(w, MOXI_E_IO, "cannot write the end of the file");
+    if (w->validate && w->temp != NULL) {
+        moxi_open_options oo;
+        moxi_file *f = NULL;
+        char msg[MX_ERRLEN] = "";
+        int rc;
+        memset(&oo, 0, sizeof oo);
+        oo.allocator = w->al;
+        oo.max_block_size = UINT64_MAX;
+        oo.errbuf = msg;
+        oo.errbuf_size = sizeof msg;
+        rc = moxi_open_path(w->temp, &oo, &f);
+        if (rc == MOXI_OK && (rc = moxi_validate(f)) != MOXI_OK) snprintf(msg, sizeof msg, "%s", moxi_errmsg(f));
+        moxi_close(f);
+        if (rc != MOXI_OK) {
+            mx_w_fail(w, rc == MOXI_E_NOMEM || rc == MOXI_E_IO ? rc : MOXI_E_ARG,
+                      "the content does not make a valid moxi file: %.200s", msg);
+            w->broken = 1;
+            return w->err.code;
+        }
+    }
+    if (w->temp != NULL) {
+        if (mx_move(&w->al, w->temp, w->path) != 0)
+            return mx_w_fail(w, MOXI_E_IO, "the file is complete but cannot be moved to its place: %s", strerror(errno));
+        mx_free(&w->al, w->temp);
+        w->temp = NULL;
+    }
     return MOXI_OK;
 }
 #endif
@@ -2881,6 +3175,9 @@ void moxi_writer_close(moxi_writer *w)
 #endif
 #ifndef MOXI_NO_STDIO
     if (w->fp != NULL) fclose(w->fp);
+    if (w->temp != NULL) mx_delete(&al, w->temp); /* never finished */
+    mx_free(&al, w->temp);
+    mx_free(&al, w->path);
 #endif
     for (i = 0; i < w->n_names; i++) mx_free(&al, w->names[i]);
     mx_free(&al, w->names);
@@ -4100,7 +4397,7 @@ int moxi_writer_finish(moxi_writer *w)
     if (w->sink.write(w->sink.ctx, tail, sizeof tail) != 0) return mx_w_fail(w, MOXI_E_IO, "cannot write the trailer");
     w->pos += sizeof tail;
 #ifndef MOXI_NO_STDIO
-    if (w->fp != NULL && fflush(w->fp) != 0) return mx_w_fail(w, MOXI_E_IO, "cannot flush the file");
+    if (w->fp != NULL && (rc = mx_w_place(w)) != MOXI_OK) return rc;
 #endif
     w->finished = 1;
     w->err.msg[0] = '\0';

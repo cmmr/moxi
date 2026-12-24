@@ -67,7 +67,20 @@ if (isTRUE(l10n_info()$`UTF-8`)) {
   f <- file.path(folder, paste0("d", e_acute, "j", e_acute, ".moxi"))
   moxi_write(x, f)
   expect_true(moxi_validate(f))
+  expect_true(basename(f) %in% enc2utf8(list.files(folder)))
 }
+
+# content that only the validation refuses: an empty string as a taxon
+f <- file.path(folder, "x.moxi")
+hash <- moxi_write(x, f)
+bad <- moxi_new(matrix(1:2, 1, dimnames = list("a", c("c", "d"))), taxonomy = "Phylum",
+                features = data.frame(Phylum = c("A", NA), row.names = c("c", "d")))
+bad$axes[[2]]$fields$Phylum[1] <- ""
+expect_error(moxi_write(bad, f), "does not make a valid moxi file")
+expect_equal(moxi_info(f)$sha256, hash)
+expect_false(any(grepl("tmp$", list.files(folder, all.files = TRUE))))
+moxi_write(bad, f, validate = FALSE)
+expect_error(moxi_validate(f), "empty string")
 
 # every exported name starts with moxi_, so that nothing else is masked
 expect_true(all(grepl("^moxi_", getNamespaceExports("moxi"))))

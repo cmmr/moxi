@@ -1002,7 +1002,10 @@ and the same settings: the same tables, records and array contents, in the
 same order. The input includes `file_written`; a caller that wants
 repeatable output supplies it (section 15.1). Built from the same zstd
 version, the implementation MUST also produce the same bytes, and therefore
-the same hash. To that end:
+the same hash. Another version of zstd may compress the same data at the same
+level to other bytes: 1.4.0, 1.5.4 and 1.6.0 do. The files then hold the same
+content and have different hashes. Only a file written without compression
+has the same bytes whatever the version of zstd. To that end:
 
 - Blocks are written in the order of the BLOCK table, each at the first
   multiple of 8 at or after the end of the block before it. The first block
