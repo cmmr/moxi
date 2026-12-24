@@ -18,6 +18,7 @@ import zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import make_corpus                                              # noqa: E402
 import moxiref as mx                                            # noqa: E402
 from moxiref import MoxiError, MoxiLimit, MoxiUnsupported, array  # noqa: E402
 
@@ -1041,7 +1042,7 @@ class TestCorruptDirectory(Base):
             (i8, "7.1", "no BLOCK record", (4, "I", 1000)),
             (i8, "7.1", "no BLOCK record", (8, "I", 1000)),
             (i8, "7.1", "is NONE", (8, "I", NONE)),
-            (text, "7.1", "is NONE", (12, "I", NONE)),
+            (text, "7.2", "without an extra_block", (12, "I", NONE)),
             (full, "7.2", "extra_block on type", (12, "I", 7)),
             (full, "7.2", "child_array on type", (16, "I", 4)),
             (enum, "7.2", "is NONE", (16, "I", NONE)),
@@ -1813,6 +1814,49 @@ class TestCanonical(Base):
             with self.assertRaises(MoxiError) as e:
                 mx.loads(x.done(), canonical=True)
             self.assertIn(text, str(e.exception))
+
+
+class TestCorpus(Base):
+    """The files of section 19."""
+
+    def test_files_are_up_to_date(self):
+        """build() has also checked the results and sections."""
+        new, old = make_corpus.build(), make_corpus.existing()
+        self.assertEqual(sorted(new), sorted(old))
+        for path in new:
+            self.assertEqual(new[path], old[path], path)
+
+    def test_valid_files_use_everything(self):
+        used, desc = set(), []
+        for path, data in make_corpus.existing().items():
+            if not path.startswith("valid/") or path.endswith(".json"):
+                continue
+            r = mx._Reader(data, 1 << 24, None, None)
+            m = r.read_model()
+            r.verify()
+            desc += [r.dir_desc, *r.tables[BLOCK]]
+            for a in r.arrays:
+                used |= {a.type, a.logical, "ordered" if a.ordered else None}
+            for x in m["axes"]:
+                used.add(x["role"])
+            for x in m["fields"] + m["attributes"]:
+                used.add((x["owner_type"], "scalar" in x, x.get("scalar")))
+            for x in m["matrices"]:
+                used.add((x["elem_type"], x["layout"]))
+                used.add((x["symmetric"], x["layout"]))
+            for x in m["trees"]:
+                used.add(("rooted", x["rooted"]))
+        elem = [t for t in mx.TYPE_CODES if mx.TYPE_CODES[t] <= 11]
+        want = {*mx.TYPE_CODES, *mx.LOGICAL_CODES, "ordered", *mx.ROLE_CODES,
+                *((t, y) for t in elem for y in mx.LAYOUT_CODES),
+                *((s, y) for s in (True, False) for y in mx.LAYOUT_CODES),
+                *((o, False, None) for o in mx.FIELD_OWNERS),
+                *((o, True, True) for o in mx.ATTR_OWNERS),
+                ("file", True, False), ("rooted", True), ("rooted", False)}
+        self.assertEqual(want - used, set())
+        self.assertEqual({(d[4], d[5]) for d in desc},
+                         {(c, f) for c in range(2) for f in range(3)})
+        self.assertEqual({d[6] for d in desc}, {1, 2, 4, 8})
 
 
 class TestCommandLine(Base):

@@ -1,0 +1,51 @@
+{
+  "version": [0,2],
+  "sha256": "5df8338e837bda7228ee0d13d9d5681ded6466692de1f1635972afa15283e975",
+  "axes": [
+    {
+      "name": "sample",
+      "role": "sample",
+      "ids": ["S1","S2"]
+    }
+  ],
+  "fields": [
+    {
+      "name": "a",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "int8",
+        "logical": "none",
+        "data": [1,null]
+      },
+      "reason": null
+    }
+  ],
+  "matrices": [],
+  "trees": [],
+  "hierarchies": [],
+  "attributes": [
+    {
+      "key": "file_writer",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["make_corpus 1"]
+      }
+    },
+    {
+      "key": "file_written",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int64",
+        "logical": "datetime",
+        "data": [1766448000000000]
+      }
+    }
+  ]
+}

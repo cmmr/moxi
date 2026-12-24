@@ -1,0 +1,143 @@
+{
+  "version": [0,2],
+  "sha256": "489afdd90b8c403de7e1c031b283b5234a8c3e896c5eb8336f9e63b88a70f1f9",
+  "axes": [
+    {
+      "name": "sample",
+      "role": "sample",
+      "ids": ["S1","S2","S3","S4","S5"]
+    },
+    {
+      "name": "gene",
+      "role": "feature",
+      "ids": ["F1","F2","F3"]
+    }
+  ],
+  "fields": [
+    {
+      "name": "enum8",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "uint8",
+        "logical": "enum",
+        "ordered": false,
+        "levels": ["b","a","c","unused",""],
+        "data": [0,2,null,0,1]
+      },
+      "reason": null
+    },
+    {
+      "name": "enum16",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "uint16",
+        "logical": "enum",
+        "ordered": false,
+        "levels": ["x","y"],
+        "data": [1,0,null,1,1]
+      },
+      "reason": null
+    },
+    {
+      "name": "enum32",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "uint32",
+        "logical": "enum",
+        "ordered": true,
+        "levels": ["low","high"],
+        "data": [1,0,null,1,1]
+      },
+      "reason": null
+    },
+    {
+      "name": "no levels",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "uint8",
+        "logical": "enum",
+        "ordered": false,
+        "levels": [],
+        "data": [null,null,null,null,null]
+      },
+      "reason": null
+    },
+    {
+      "name": "date",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "int32",
+        "logical": "date",
+        "data": [0,-719529,20445,null,-1]
+      },
+      "reason": null
+    },
+    {
+      "name": "datetime",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "int64",
+        "logical": "datetime",
+        "data": [0,-1,1766448000123456,null,-4611686018427387904]
+      },
+      "reason": null
+    },
+    {
+      "name": "same axis",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "uint32",
+        "logical": "ref",
+        "axis": 0,
+        "data": [4,3,null,1,0]
+      },
+      "reason": null
+    },
+    {
+      "name": "other axis",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "uint32",
+        "logical": "ref",
+        "axis": 1,
+        "data": [2,2,null,0,1]
+      },
+      "reason": null
+    }
+  ],
+  "matrices": [],
+  "trees": [],
+  "hierarchies": [],
+  "attributes": [
+    {
+      "key": "file_writer",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["make_corpus 1"]
+      }
+    },
+    {
+      "key": "file_written",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int64",
+        "logical": "datetime",
+        "data": [1766448000000000]
+      }
+    }
+  ]
+}

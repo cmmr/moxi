@@ -676,6 +676,9 @@ class _Reader:
         if a.type != "string":
             _need(extra == NONE, "7.2", "%s: extra_block on type %s", what,
                   a.type)
+        else:
+            _need(extra != NONE, "7.2", "%s: a string array without an "
+                  "extra_block", what)
         a.child = None
         if a.type == "list" or a.logical == "enum":
             a.child = self.record(T_ARRAY, child, "7.2",
@@ -864,6 +867,7 @@ class _Reader:
                 self.record(T_MATRIX, owner, "9.2", what + ": owner")
                 length = self.tables[T_MATRIX][owner][
                     4 if kind == "matrix_rows" else 5]
+            self.record(T_ARRAY, values, "9.1", what + ": array")
             a = self.array(values, "9.3", what + ": array", logical=None,
                            length=length)
             if kind == "history":

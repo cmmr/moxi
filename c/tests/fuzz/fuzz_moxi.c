@@ -545,19 +545,43 @@ static void change_names(parts *x, unsigned id, uint64_t before, int more)
     x->dir.n = to + n + len;
 }
 
-/* One change of the directory, mostly at a place where a number is. */
-static void change_directory(parts *x)
+/* Puts an odd value into one field of record `no` of a table. */
+static void change_field(parts *x, unsigned id, uint64_t no)
 {
     /* the widths of the fields of each record, in order; 3 is padding */
     static const char *const fields[MX_N_TABLES + 1] = {
         "", "1", /* BLOCK */ "8884111", /* ARRAY */ "1124444488", /* AXIS */ "1348", /* FIELD */ "13444",
         /* MATRIX */ "4444888441124", /* CHUNK */ "884444", /* TREE */ "4484444", /* HIERARCHY */ "4444",
         /* LEVEL */ "44", /* ATTR */ "112444"};
-    unsigned id = 2 + rnd(MX_N_TABLES - 1), width = 1, at = 0;
     uint8_t *e = find_table(x, id), *rec;
+    unsigned width, at = 0;
+    uint64_t count, start;
+    uint32_t size, i;
+    const char *w;
+    if (e == NULL) return;
+    count = mx_rd64(e + 8);
+    size = mx_rd32(e + 4);
+    start = mx_rd64(e + 16);
+    for (w = fields[id]; *w != '\0'; w++) at += (unsigned)(*w - '0');
+    if (MX_REC_SIZE[id] - at > 1) DIE("the table of fields is out of date"); /* BLOCK ends with a byte that is reserved */
+    w = fields[id];
+    for (at = 0, i = rnd((uint32_t)strlen(w)); i > 0; i--) at += (unsigned)(*w++ - '0');
+    width = *w == '3' ? 1u : (unsigned)(*w - '0');
+    if (no >= count || at + width > size) return;
+    rec = x->dir.p + start + no * size + at;
+    if (rnd(4) == 0) memmove(rec, x->dir.p + start + (uint64_t)rnd((uint32_t)count) * size + at, width); /* that of another record */
+    else mx_wrn(rec, width, odd_value(x, mx_rdn(rec, width), width));
+}
+
+/* One change of the directory, mostly at a place where a number is. */
+static void change_directory(parts *x)
+{
+    unsigned id = 0, width = 1, at = 0;
+    uint8_t *e = NULL, *rec;
     uint64_t count, start;
     uint32_t size, i, j;
-    const char *w;
+    for (i = 0; i < 8 && (e == NULL || mx_rd64(e + 8) == 0); i++) /* small files have many empty tables */
+        e = find_table(x, id = 2 + rnd(MX_N_TABLES - 1));
     if (e == NULL || rnd(16) == 0) { /* the entries, or anything */
         size_t to = 8 + 24 * (size_t)MX_N_TABLES;
         at = rnd((uint32_t)(rnd(2) && to < x->dir.n ? to : x->dir.n));
@@ -584,6 +608,7 @@ static void change_directory(parts *x)
             mx_wr64(e + 16, to);
             x->dir.n = to + n + size;
             change_names(x, id, count, 1);
+            if (rnd(2)) change_field(x, id, count);
         }
         return;
     case 1: /* two records change places, or one overwrites the other */
@@ -601,20 +626,7 @@ static void change_directory(parts *x)
         return;
     default: break;
     }
-    if (count == 0) return;
-    w = fields[id];
-    for (at = 0, i = 0; w[i] != '\0'; i++) at += (unsigned)(w[i] - '0');
-    if (MX_REC_SIZE[id] - at > 1) DIE("the table of fields is out of date"); /* BLOCK ends with a byte that is reserved */
-    at = 0;
-    for (i = rnd((uint32_t)strlen(w)); i > 0; i--) at += (unsigned)(*w++ - '0');
-    width = *w == '3' ? 1u : (unsigned)(*w - '0');
-    if (at + width > size) return;
-    rec = x->dir.p + start + (uint64_t)rnd((uint32_t)count) * size + at;
-    if (rnd(4) == 0) { /* the same field of another record */
-        memmove(rec, x->dir.p + start + (uint64_t)rnd((uint32_t)count) * size + at, width);
-        return;
-    }
-    mx_wrn(rec, width, odd_value(x, mx_rdn(rec, width), width));
+    if (count > 0) change_field(x, id, rnd((uint32_t)count));
 }
 
 /* Changes a file of n bytes in place; there is room for max. Returns its new

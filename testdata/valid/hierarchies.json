@@ -1,0 +1,131 @@
+{
+  "version": [0,2],
+  "sha256": "20500d7454a86a61ac0294475e06d284d1a5f59f278504748eda9ec2eed06d99",
+  "axes": [
+    {
+      "name": "sample",
+      "role": "sample",
+      "ids": ["S1"]
+    },
+    {
+      "name": "asv",
+      "role": "feature",
+      "ids": ["F1","F2","F3","F4"]
+    }
+  ],
+  "fields": [
+    {
+      "name": "k",
+      "owner_type": "axis",
+      "owner": 1,
+      "values": {
+        "type": "uint8",
+        "logical": "enum",
+        "ordered": false,
+        "levels": ["Bacteria","Archaea"],
+        "data": [0,0,1,null]
+      },
+      "reason": null
+    },
+    {
+      "name": "f",
+      "owner_type": "axis",
+      "owner": 1,
+      "values": {
+        "type": "string",
+        "logical": "none",
+        "data": ["X",null,null,null]
+      },
+      "reason": null
+    },
+    {
+      "name": "g",
+      "owner_type": "axis",
+      "owner": 1,
+      "values": {
+        "type": "string",
+        "logical": "none",
+        "data": ["Xa","Yb",null,null]
+      },
+      "reason": null
+    },
+    {
+      "name": "kc",
+      "owner_type": "axis",
+      "owner": 1,
+      "values": {
+        "type": "float32",
+        "logical": "none",
+        "data": [1,0.5,0.25,null]
+      },
+      "reason": null
+    },
+    {
+      "name": "gc",
+      "owner_type": "axis",
+      "owner": 1,
+      "values": {
+        "type": "uint8",
+        "logical": "none",
+        "data": [100,50,null,null]
+      },
+      "reason": null
+    }
+  ],
+  "matrices": [],
+  "trees": [],
+  "hierarchies": [
+    {
+      "name": "taxonomy",
+      "axis": 1,
+      "levels": [
+        {
+          "field": 0,
+          "confidence": 3
+        },
+        {
+          "field": 1,
+          "confidence": null
+        },
+        {
+          "field": 2,
+          "confidence": 4
+        }
+      ]
+    },
+    {
+      "name": "short",
+      "axis": 1,
+      "levels": [
+        {
+          "field": 0,
+          "confidence": null
+        }
+      ]
+    }
+  ],
+  "attributes": [
+    {
+      "key": "file_writer",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["make_corpus 1"]
+      }
+    },
+    {
+      "key": "file_written",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int64",
+        "logical": "datetime",
+        "data": [1766448000000000]
+      }
+    }
+  ]
+}

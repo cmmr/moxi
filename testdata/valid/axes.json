@@ -1,0 +1,80 @@
+{
+  "version": [0,2],
+  "sha256": "1d5f3eb61b18a027f6cdda504e85d1d95ebf3d6f911cd498ad341e76fd0b593d",
+  "axes": [
+    {
+      "name": "sample",
+      "role": "sample",
+      "ids": ["S1","S2"]
+    },
+    {
+      "name": "gene",
+      "role": "feature",
+      "ids": ["F1","F2"]
+    },
+    {
+      "name": "component",
+      "role": "other",
+      "ids": ["PC1"]
+    },
+    {
+      "name": "empty",
+      "role": "other",
+      "ids": []
+    },
+    {
+      "name": "Gene",
+      "role": "feature",
+      "ids": ["F1","F2"]
+    }
+  ],
+  "fields": [],
+  "matrices": [
+    {
+      "name": "gene",
+      "row_axis": 0,
+      "col_axis": 1,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 2,
+      "n_cols": 2,
+      "elem_type": "uint8",
+      "layout": "dense",
+      "symmetric": false,
+      "chunks": [
+        {
+          "row_count": 2,
+          "offsets": null,
+          "indices": null,
+          "values": [1,2,3,4]
+        }
+      ]
+    }
+  ],
+  "trees": [],
+  "hierarchies": [],
+  "attributes": [
+    {
+      "key": "file_writer",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["make_corpus 1"]
+      }
+    },
+    {
+      "key": "file_written",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int64",
+        "logical": "datetime",
+        "data": [1766448000000000]
+      }
+    }
+  ]
+}

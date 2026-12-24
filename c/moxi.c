@@ -758,7 +758,7 @@ static int mx_check_arrays(const mx_model *m, mx_err *e)
         default: break;
         }
         if (a->logical != MOXI_L_REF && a->logical_param != 0)
-            return mx_fail(e, MOXI_E_FORMAT, "array %u: logical_param must be zero (7.4)", i);
+            return mx_fail(e, MOXI_E_FORMAT, "array %u: logical_param must be zero (7.1)", i);
         if (a->null_count > a->length)
             return mx_fail(e, MOXI_E_FORMAT, "array %u: null_count exceeds length (7.3)", i);
         if (a->validity_block == MOXI_NONE) {
@@ -860,7 +860,8 @@ static int mx_check_matrices(const mx_model *m, mx_key *keys, mx_err *e)
             return mx_fail(e, MOXI_E_FORMAT, "matrix %u: axis out of range (10.1)", i);
         if (x->elem_type > MOXI_LIST)
             return mx_fail(e, MOXI_E_UNSUPPORTED, "matrix %u: unknown elem_type %u (17)", i, x->elem_type);
-        if (x->elem_type < MOXI_BOOL || x->elem_type > MOXI_FLOAT64)
+        if (x->elem_type == 0) return mx_fail(e, MOXI_E_FORMAT, "matrix %u: elem_type 0 is never valid (17)", i);
+        if (x->elem_type > MOXI_FLOAT64)
             return mx_fail(e, MOXI_E_FORMAT, "matrix %u: elem_type must be bool or a number (10.1)", i);
         if (x->layout == 0) return mx_fail(e, MOXI_E_FORMAT, "matrix %u: layout 0 is never valid (17)", i);
         if (x->layout > MOXI_LAYOUT_SPARSE)
@@ -884,7 +885,7 @@ static int mx_check_matrices(const mx_model *m, mx_key *keys, mx_err *e)
             return mx_fail(e, MOXI_E_FORMAT, "matrix %u: a symmetric matrix needs the same axis, map and size on both sides (10.1)", i);
         /* Chunks: consecutive records that cover the rows exactly once. */
         if (x->first_chunk != next_chunk || x->n_chunks > m->n_chunks - next_chunk)
-            return mx_fail(e, MOXI_E_FORMAT, "matrix %u: its chunks must follow those of the matrix before it (10.3)", i);
+            return mx_fail(e, MOXI_E_FORMAT, "matrix %u: its chunks must follow those of the matrix before it (10.1)", i);
         next_chunk += x->n_chunks;
         for (k = 0; k < x->n_chunks; k++) {
             const moxi_chunk *c = &m->chunks[x->first_chunk + k];
@@ -956,10 +957,11 @@ static int mx_check_fields(const mx_model *m, mx_key *keys, mx_err *e)
             len = history_len;
         } else if (f->owner_type != MOXI_OWNER_AXIS && f->owner_type != MOXI_OWNER_MATRIX_ROWS &&
                    f->owner_type != MOXI_OWNER_MATRIX_COLS) {
-            return mx_fail(e, f->owner_type > MOXI_OWNER_HISTORY ? MOXI_E_UNSUPPORTED : MOXI_E_FORMAT,
-                           "field %u: owner code %u cannot own fields (9.2)", i, f->owner_type);
+            if (f->owner_type > MOXI_OWNER_HISTORY)
+                return mx_fail(e, MOXI_E_UNSUPPORTED, "field %u: unknown owner code %u (17)", i, f->owner_type);
+            return mx_fail(e, MOXI_E_FORMAT, "field %u: owner code %u cannot own fields (9.2)", i, f->owner_type);
         } else if (!mx_owner_length(m, f->owner_type, f->owner, &len)) {
-            return mx_fail(e, MOXI_E_FORMAT, "field %u: owner out of range (9.1)", i);
+            return mx_fail(e, MOXI_E_FORMAT, "field %u: owner out of range (9.2)", i);
         }
         if (a->length != len)
             return mx_fail(e, MOXI_E_FORMAT, "field %u: its length differs from its owner's (9.3)", i);
@@ -1088,9 +1090,10 @@ static int mx_check_attrs(const mx_model *m, mx_err *e)
         const moxi_attr *t = &m->attrs[i];
         const moxi_array_info *a = mx_arr(m, t->array);
         uint32_t limit;
+        if (t->owner_type > MOXI_OWNER_HISTORY)
+            return mx_fail(e, MOXI_E_UNSUPPORTED, "attribute %u: unknown owner code %u (17)", i, t->owner_type);
         if (t->owner_type > MOXI_OWNER_HIERARCHY)
-            return mx_fail(e, t->owner_type > MOXI_OWNER_HISTORY ? MOXI_E_UNSUPPORTED : MOXI_E_FORMAT,
-                           "attribute %u: owner code %u cannot own attributes (9.2)", i, t->owner_type);
+            return mx_fail(e, MOXI_E_FORMAT, "attribute %u: owner code %u cannot own attributes (9.2)", i, t->owner_type);
         switch (t->owner_type) {
         case MOXI_OWNER_FILE: limit = 1; break;
         case MOXI_OWNER_AXIS: limit = m->n_axes; break;
@@ -1361,7 +1364,7 @@ static int mx_check_content(const moxi_array_info *a, const uint8_t *validity, c
             if (validity != NULL && !MOXI_BIT(validity, i) && off[i + 1] != off[i])
                 return mx_fail(e, MOXI_E_FORMAT, "missing element %llu is not empty (7.3)", MX_U(i));
             if (a->type == MOXI_STRING && !mx_utf8_ok(extra + off[i], off[i + 1] - off[i]))
-                return mx_fail(e, MOXI_E_FORMAT, "element %llu is not valid UTF-8 (7.2)", MX_U(i));
+                return mx_fail(e, MOXI_E_FORMAT, "element %llu is not valid UTF-8 without zero bytes (2)", MX_U(i));
         }
         if (off[n] != end) return mx_fail(e, MOXI_E_FORMAT, "the last offset does not match the data it indexes (7.2)");
         return MOXI_OK;
@@ -1786,7 +1789,7 @@ static int mx_open_impl(moxi_file *f)
     int rc;
 
     if (f->src.size < MX_HEADER_SIZE + MX_TRAILER_SIZE)
-        return mx_fail(e, MOXI_E_FORMAT, "too short to be a moxi file");
+        return mx_fail(e, MOXI_E_FORMAT, "too short to be a moxi file (4)");
     if (f->src.read_at(f->src.ctx, 0, head, sizeof head) != 0)
         return mx_fail(e, MOXI_E_IO, "cannot read the header");
     if (memcmp(head, MX_MAGIC, sizeof MX_MAGIC) != 0)
@@ -2281,7 +2284,9 @@ static int mx_foreach_entry(moxi_file *f, uint32_t number, int all_cells, int mi
                     uint64_t col = ((const uint32_t *)idx.data)[j];
                     int valid = v == NULL ? 1 : MOXI_IS_VALID(&val, j);
                     double value = v == NULL ? 1.0 : v[j];
-                    if (col >= x->n_cols || (j > o[r] && col <= prev) || (sym && col > row))
+                    if (sym && col > row && col < x->n_cols)
+                        rc = mx_fail(&f->err, MOXI_E_FORMAT, "matrix %u, chunk %u: a cell above the diagonal is stored in row %llu (10.2)", number, k, MX_U(row));
+                    else if (col >= x->n_cols || (j > o[r] && col <= prev))
                         rc = mx_fail(&f->err, MOXI_E_FORMAT, "matrix %u, chunk %u: column numbers are out of range or out of order in row %llu (10.3)", number, k, MX_U(row));
                     else if (valid && value == 0.0)
                         rc = mx_fail(&f->err, MOXI_E_FORMAT, "matrix %u, chunk %u: a zero is stored explicitly in row %llu (10.2)", number, k, MX_U(row));
@@ -2463,7 +2468,8 @@ static int mx_null_cb(void *ctx, uint64_t r, uint64_t c, double v, int valid)
 
 /* Are the elements of a decoded string array all distinct (and, when asked,
  * non-empty)? */
-static int mx_strings_distinct(moxi_file *f, const moxi_array *a, int need_nonempty, const char *what, uint32_t no)
+static int mx_strings_distinct(moxi_file *f, const moxi_array *a, int need_nonempty, const char *what, uint32_t no,
+                               const char *section)
 {
     const uint64_t *off = (const uint64_t *)a->data;
     mx_key *keys;
@@ -2474,13 +2480,13 @@ static int mx_strings_distinct(moxi_file *f, const moxi_array *a, int need_nonem
     for (i = 0; i < a->length && rc == MOXI_OK; i++) {
         uint64_t len = off[i + 1] - off[i];
         if (len > 0xFFFFFFFFu) rc = mx_fail(&f->err, MOXI_E_UNSUPPORTED, "%s %u: an element is longer than 4 GiB", what, no);
-        else if (need_nonempty && len == 0) rc = mx_fail(&f->err, MOXI_E_FORMAT, "%s %u: element %llu is empty", what, no, MX_U(i));
+        else if (need_nonempty && len == 0) rc = mx_fail(&f->err, MOXI_E_FORMAT, "%s %u: element %llu is empty (%s)", what, no, MX_U(i), section);
         keys[i].group = 0;
         keys[i].ptr = (const char *)a->extra + off[i];
         keys[i].len = (uint32_t)len;
     }
     if (rc == MOXI_OK && !mx_keys_unique(keys, a->length))
-        rc = mx_fail(&f->err, MOXI_E_FORMAT, "%s %u: two elements are the same", what, no);
+        rc = mx_fail(&f->err, MOXI_E_FORMAT, "%s %u: two elements are the same (%s)", what, no, section);
     mx_free(&f->al, keys);
     return rc;
 }
@@ -2620,7 +2626,7 @@ int moxi_validate(moxi_file *f)
         if (rc == MOXI_OK && a.logical == MOXI_L_ENUM) {
             moxi_array lv;
             rc = moxi_read_array(f, a.child_array, &lv);
-            if (rc == MOXI_OK) rc = mx_strings_distinct(f, &lv, 0, "enum levels of array", i);
+            if (rc == MOXI_OK) rc = mx_strings_distinct(f, &lv, 0, "enum levels of array", i, "7.4");
             moxi_free_array(f, &lv);
         }
         moxi_free_array(f, &a);
@@ -2628,7 +2634,7 @@ int moxi_validate(moxi_file *f)
     for (i = 0; i < m->n_axes && rc == MOXI_OK; i++) {
         moxi_array ids;
         rc = moxi_read_array(f, m->axes[i].ids_array, &ids);
-        if (rc == MOXI_OK) rc = mx_strings_distinct(f, &ids, 1, "identifiers of axis", i);
+        if (rc == MOXI_OK) rc = mx_strings_distinct(f, &ids, 1, "identifiers of axis", i, "8.1");
         moxi_free_array(f, &ids);
     }
     for (i = 0; i < m->n_matrices && rc == MOXI_OK; i++) {

@@ -1,0 +1,84 @@
+{
+  "version": [0,2],
+  "sha256": "8da3cf627599fb49cbff676ab8d02c13cd5c4337de74149015bc1f0362ac55cf",
+  "axes": [
+    {
+      "name": "sample",
+      "role": "sample",
+      "ids": ["S1","S2","S3","🧬","S5","S6","S7","S8"]
+    }
+  ],
+  "fields": [
+    {
+      "name": "text",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "string",
+        "logical": "none",
+        "data": ["","a",null,"tab\u0009line\u000aend","\"quoted\" \\","é漢🧬","\u0001","xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"]
+      },
+      "reason": null
+    },
+    {
+      "name": "all missing",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "string",
+        "logical": "none",
+        "data": [null,null,null,null,null,null,null,null]
+      },
+      "reason": null
+    },
+    {
+      "name": "all empty",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "string",
+        "logical": "none",
+        "data": ["","","","","","","",""]
+      },
+      "reason": null
+    },
+    {
+      "name": "漢 é",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "string",
+        "logical": "none",
+        "data": ["a","b","c","d","e","f","g","h"]
+      },
+      "reason": null
+    }
+  ],
+  "matrices": [],
+  "trees": [],
+  "hierarchies": [],
+  "attributes": [
+    {
+      "key": "file_writer",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["make_corpus 1"]
+      }
+    },
+    {
+      "key": "file_written",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int64",
+        "logical": "datetime",
+        "data": [1766448000000000]
+      }
+    }
+  ]
+}

@@ -4,8 +4,9 @@
 #   make test       run the unit tests, twice: the second time with the bytes
 #                   of array data reversed, as on a host of the other byte order
 #   make moxi       build only the command-line program, ../build/moxi
-#   make test-cli   run its tests; PYTHON=... adds the checks by tools/pyref,
-#                   also of 300 random files
+#   make test-cli   run its tests, and it on the files of ../testdata/manifest.tsv;
+#                   PYTHON=... adds the checks by tools/pyref, also of 300
+#                   random files
 #   make fuzz       run the reader on RUNS damaged files (100000), or, with
 #                   SECONDS=..., for a time; best with CC and CFLAGS that turn
 #                   on sanitizers, see .github/workflows/c.yml
@@ -77,13 +78,15 @@ test: $(B)/test_moxi$(EXE) $(B)/test_moxi_flip$(EXE)
 moxi: $(B)/moxi$(EXE)
 
 test-cli: moxi
+	bash tests/run_corpus.sh $(B)/moxi$(EXE)
 	bash cli/tests/run_tests.sh $(B)/moxi$(EXE) $(PYTHON)
 ifneq ($(PYTHON),)
 	$(PYTHON) cli/tests/check_roundtrip.py $(B)/moxi$(EXE)
 endif
 
 # The first inputs of the fuzzer: small files that hold one of everything, with
-# and without compression, a real one, and what earlier runs have found. The
+# and without compression, a real one, the valid test files, and what earlier
+# runs have found. The
 # program does not free what it holds when it ends, which is no leak.
 $(B)/seeds: $(B)/moxi$(EXE) $(B)/moxi_example$(EXE) $(wildcard tests/fuzz/*.moxi)
 	rm -rf $@
@@ -92,7 +95,7 @@ $(B)/seeds: $(B)/moxi$(EXE) $(B)/moxi_example$(EXE) $(wildcard tests/fuzz/*.moxi
 	$(B)/moxi_example$(EXE) $@/example-none.moxi --none
 	ASAN_OPTIONS=detect_leaks=0 $(B)/moxi$(EXE) create --from cli/tests/data/everything --chunk-cells 5 -o $@/everything.moxi
 	ASAN_OPTIONS=detect_leaks=0 $(B)/moxi$(EXE) create --from cli/tests/data/everything --compression none -o $@/everything-none.moxi
-	cp ../testdata/moxi/hmp50.moxi $(wildcard tests/fuzz/*.moxi) $@/
+	cp ../testdata/moxi/hmp50.moxi ../testdata/valid/*.moxi $(wildcard tests/fuzz/*.moxi) $@/
 
 $(B)/fuzz_moxi$(EXE): tests/fuzz/fuzz_moxi.c moxi.c moxi.h $(ZSTD) | $(B)
 	$(CC) $(CFLAGS) $(WARN) $(INC) $< $(ZSTD) $(LIBS) -o $@

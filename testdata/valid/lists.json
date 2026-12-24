@@ -1,0 +1,155 @@
+{
+  "version": [0,2],
+  "sha256": "fb9d8c41cd88c36365b447b2c928e1cb2c79342fed7a0647f12f4499035639a6",
+  "axes": [
+    {
+      "name": "sample",
+      "role": "sample",
+      "ids": ["S1","S2","S3","S4"]
+    }
+  ],
+  "fields": [
+    {
+      "name": "int16",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "list",
+        "logical": "none",
+        "data": [2,null,0,1],
+        "child": {
+          "type": "int16",
+          "logical": "none",
+          "data": [1,null,-3]
+        }
+      },
+      "reason": null
+    },
+    {
+      "name": "string",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "list",
+        "logical": "none",
+        "data": [2,null,0,1],
+        "child": {
+          "type": "string",
+          "logical": "none",
+          "data": ["a",null,""]
+        }
+      },
+      "reason": null
+    },
+    {
+      "name": "bool",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "list",
+        "logical": "none",
+        "data": [2,null,0,1],
+        "child": {
+          "type": "bool",
+          "logical": "none",
+          "data": [true,null,false]
+        }
+      },
+      "reason": null
+    },
+    {
+      "name": "enum",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "list",
+        "logical": "none",
+        "data": [2,null,0,1],
+        "child": {
+          "type": "uint8",
+          "logical": "enum",
+          "ordered": false,
+          "levels": ["p","q"],
+          "data": [1,0,null]
+        }
+      },
+      "reason": null
+    },
+    {
+      "name": "date",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "list",
+        "logical": "none",
+        "data": [2,null,0,1],
+        "child": {
+          "type": "int32",
+          "logical": "date",
+          "data": [1,2,3]
+        }
+      },
+      "reason": null
+    },
+    {
+      "name": "ref",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "list",
+        "logical": "none",
+        "data": [2,null,0,1],
+        "child": {
+          "type": "uint32",
+          "logical": "ref",
+          "axis": 0,
+          "data": [3,null,0]
+        }
+      },
+      "reason": null
+    },
+    {
+      "name": "no items",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "list",
+        "logical": "none",
+        "data": [null,0,0,null],
+        "child": {
+          "type": "float32",
+          "logical": "none",
+          "data": []
+        }
+      },
+      "reason": null
+    }
+  ],
+  "matrices": [],
+  "trees": [],
+  "hierarchies": [],
+  "attributes": [
+    {
+      "key": "file_writer",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["make_corpus 1"]
+      }
+    },
+    {
+      "key": "file_written",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int64",
+        "logical": "datetime",
+        "data": [1766448000000000]
+      }
+    }
+  ]
+}

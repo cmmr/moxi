@@ -1,0 +1,61 @@
+{
+  "version": [0,2],
+  "sha256": "a8be1dd760982a6de491fe012aef9d3e2d823dd61d5493bb8d8b5db42875035b",
+  "axes": [
+    {
+      "name": "sample",
+      "role": "sample",
+      "ids": ["S1"]
+    }
+  ],
+  "fields": [],
+  "matrices": [],
+  "trees": [],
+  "hierarchies": [],
+  "attributes": [
+    {
+      "key": "file_writer",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["make_corpus 1"]
+      }
+    },
+    {
+      "key": "file_written",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int64",
+        "logical": "datetime",
+        "data": [1766448000000000]
+      }
+    },
+    {
+      "key": "from_the_future",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int8",
+        "logical": "none",
+        "data": [1]
+      }
+    },
+    {
+      "key": "title",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int8",
+        "logical": "none",
+        "data": [1]
+      }
+    }
+  ]
+}

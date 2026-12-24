@@ -1,0 +1,57 @@
+{
+  "version": [0,2],
+  "sha256": "61a88331578e013453bc7a3a66d2184cdfbc5e079c3931c9623a83bf12fc1d33",
+  "axes": [
+    {
+      "name": "sample",
+      "role": "sample",
+      "ids": ["S1","S2","S3","S4"]
+    }
+  ],
+  "fields": [
+    {
+      "name": "age",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "int8",
+        "logical": "none",
+        "data": [34,null,null,null]
+      },
+      "reason": {
+        "type": "uint8",
+        "logical": "enum",
+        "ordered": false,
+        "levels": ["not_collected","restricted_access"],
+        "data": [null,0,1,null]
+      }
+    }
+  ],
+  "matrices": [],
+  "trees": [],
+  "hierarchies": [],
+  "attributes": [
+    {
+      "key": "file_writer",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["make_corpus 1"]
+      }
+    },
+    {
+      "key": "file_written",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int64",
+        "logical": "datetime",
+        "data": [1766448000000000]
+      }
+    }
+  ]
+}

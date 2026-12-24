@@ -1,0 +1,103 @@
+{
+  "version": [0,2],
+  "sha256": "ce55905298bff6a31919df6c2456bed03cd345c75fa64c4e43e2ff72a7ef6f49",
+  "axes": [
+    {
+      "name": "sample",
+      "role": "sample",
+      "ids": ["S1","S2"]
+    },
+    {
+      "name": "run",
+      "role": "other",
+      "ids": ["S1_a","S1_b","S2_a"]
+    },
+    {
+      "name": "metabolite",
+      "role": "feature",
+      "ids": ["M1","M2"]
+    }
+  ],
+  "fields": [
+    {
+      "name": "sample",
+      "owner_type": "axis",
+      "owner": 1,
+      "values": {
+        "type": "uint32",
+        "logical": "ref",
+        "axis": 0,
+        "data": [0,0,1]
+      },
+      "reason": null
+    }
+  ],
+  "matrices": [
+    {
+      "name": "intensity",
+      "row_axis": 1,
+      "col_axis": 2,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 3,
+      "n_cols": 2,
+      "elem_type": "float64",
+      "layout": "dense",
+      "symmetric": false,
+      "chunks": [
+        {
+          "row_count": 3,
+          "offsets": null,
+          "indices": null,
+          "values": [1.5,2,1.25,2.5,0,3]
+        }
+      ]
+    },
+    {
+      "name": "mean",
+      "row_axis": 0,
+      "col_axis": 2,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 2,
+      "n_cols": 2,
+      "elem_type": "float64",
+      "layout": "dense",
+      "symmetric": false,
+      "chunks": [
+        {
+          "row_count": 2,
+          "offsets": null,
+          "indices": null,
+          "values": [1.375,2.25,0,3]
+        }
+      ]
+    }
+  ],
+  "trees": [],
+  "hierarchies": [],
+  "attributes": [
+    {
+      "key": "file_writer",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["make_corpus 1"]
+      }
+    },
+    {
+      "key": "file_written",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int64",
+        "logical": "datetime",
+        "data": [1766448000000000]
+      }
+    }
+  ]
+}

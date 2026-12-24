@@ -1,0 +1,241 @@
+file	result	section	shows
+valid/minimal.moxi	valid	8.1	a sample axis with one entry, and the two attributes that every file has
+valid/no_samples.moxi	valid	8.1	an axis without entries
+valid/numbers.moxi	valid	7.2	every numeric type and bool, with the smallest and largest values, missing values, NaN, infinities and negative zeros
+valid/strings.moxi	valid	7.2	text: empty, missing, long, control characters, and characters of one to four bytes, also in a name and an identifier
+valid/logical_types.moxi	valid	7.4	enums with codes of each width, ordered, with unused and with no levels; dates and times before 1970; refs to the same and to another axis
+valid/lists.moxi	valid	7.2	lists of numbers, strings, bools, enums, dates and refs; empty and missing lists, and missing items
+valid/missing.moxi	valid	7.3	all elements missing, only the last one, and a validity bitmap although nothing is missing
+valid/reasons.moxi	valid	9.4	reasons for missing values, and a value that is missing for no given reason
+valid/axes.moxi	valid	8.1	axes of every role, one without entries, names that differ only in case, and a matrix with the name of an axis
+valid/dense.moxi	valid	10.2	dense matrices of every element type, with missing cells, a NaN and a row of zeros
+valid/sparse.moxi	valid	10.2	sparse matrices of every element type, with missing cells, a NaN and a row of zeros
+valid/chunks.moxi	valid	10.3	matrices in one chunk per row and in chunks of different length
+valid/symmetric.moxi	valid	10.2	symmetric matrices, dense and sparse, with a missing cell and in chunks; one over some of the samples, whose two maps are one array; and a matrix that is not symmetric over the same axis twice
+valid/maps.moxi	valid	10.1	matrices over some entries of their axes, in another order; a map that says nothing and an empty one; fields of the rows and columns of a matrix
+valid/empty_matrices.moxi	valid	10.3	matrices without rows, which have no chunks, without columns, which have some, and without both
+valid/trees.moxi	valid	11.2	trees with several children, with one child, unrooted, without internal nodes, and with tips left out; lengths, labels and support values, also missing; one name on two axes
+valid/hierarchies.moxi	valid	12	levels that are strings and enums, with and without confidence; an entry with a genus but no family; a field in two hierarchies
+valid/attributes.moxi	valid	13	attributes of every kind of owner; single values, sequences of none, one and several, lists, and missing values; the attribute `default`
+valid/unknown_keys.moxi	valid	13	a key without a namespace that is not registered, and a registered one with another type: a reader accepts both
+valid/history.moxi	valid	14	a history of two steps
+valid/replicates.moxi	valid	10.1	technical replicates: an axis of runs with a ref to the samples, and a matrix of means over the samples
+valid/filters.moxi	valid	5.2	filters without a codec: shuffled items of 2 and 8 bytes, and differences of items of 1, 4 and 8
+valid/zstd.moxi	valid	5.2	zstd frames made by hand, also for the directory: with and without a content size, a content checksum, one segment, the largest window that is allowed, and dictionary 0
+valid/later_minor_version.moxi	valid	6.1	what a later minor version may add, and a reader skips: an unknown table without the critical bit, and fields at the end of records. The tables are in another order than their entries
+valid/reserved_bytes.moxi	valid	2	reserved bytes that are not zero, in the header and in records: a reader ignores them
+valid/unused_arrays.moxi	valid	7.1	arrays that nothing refers to
+valid/empty_block.moxi	valid	5.1	an empty block that points into another one, which is not an overlap
+invalid/magic.moxi	invalid	3	the first bytes are wrong
+invalid/line_ends.moxi	invalid	3	a transfer turned CR LF into LF
+invalid/end_magic.moxi	invalid	4	the end magic is wrong
+invalid/cut_short.moxi	invalid	4	the last 8 bytes are lost
+invalid/only_a_header.moxi	invalid	4	nothing follows the header
+invalid/trailing_bytes.moxi	invalid	4	8 bytes follow the file
+invalid/file_size.moxi	invalid	4	file_size is 8 less than the length
+invalid/hash.moxi	invalid	4.1	one bit of the hash is wrong
+invalid/changed_byte.moxi	invalid	4.1	a reserved byte of the header was changed after the hash was computed
+invalid/block_not_aligned.moxi	invalid	5.1	the offset of a block is not a multiple of 8
+invalid/block_in_the_header.moxi	invalid	5.1	a block begins in the header
+invalid/block_outside.moxi	invalid	5.1	a block ends after the end of the file
+invalid/block_size_overflow.moxi	invalid	5.1	the end of a block does not fit in 64 bits
+invalid/blocks_overlap.moxi	invalid	5.1	two blocks overlap
+invalid/block_checksum.moxi	invalid	5.1	the CRC-32 of a block is wrong
+invalid/item_size.moxi	invalid	5.1	item_size is 3
+invalid/item_size_without_filter.moxi	invalid	5.1	item_size is 4 without a filter
+invalid/items_do_not_fit.moxi	invalid	5.1	decoded_size is not a multiple of item_size
+invalid/sizes_differ_without_codec.moxi	invalid	5.2	stored_size and decoded_size differ without a codec
+invalid/empty_block_with_codec.moxi	invalid	5.1	a block with decoded_size 0 has a codec
+invalid/gap_between_blocks.moxi	invalid	5.1	there are 8 bytes between two blocks
+invalid/zstd_garbage.moxi	invalid	5.2	a zstd block is not a zstd frame
+invalid/zstd_cut_short.moxi	invalid	5.2	a zstd frame is cut short
+invalid/zstd_two_frames.moxi	invalid	5.2	a zstd block has two frames
+invalid/zstd_skippable.moxi	invalid	5.2	a zstd block is a skippable frame
+invalid/zstd_dictionary.moxi	invalid	5.2	a zstd frame needs a dictionary
+invalid/zstd_window.moxi	invalid	5.2	a zstd frame has a window of more than 2^27 bytes
+invalid/zstd_content_size.moxi	invalid	5.2	the content size of a zstd frame is not decoded_size
+invalid/zstd_length.moxi	invalid	5.2	a zstd frame decodes to fewer bytes than decoded_size
+invalid/table_repeated.moxi	invalid	6.1	two table entries have the same id
+invalid/table_not_aligned.moxi	invalid	6.1	a table does not begin at a multiple of 8
+invalid/table_outside.moxi	invalid	6.1	a table ends after the end of the directory
+invalid/table_size_overflow.moxi	invalid	6.1	the size of a table does not fit in 64 bits
+invalid/tables_overlap.moxi	invalid	6.1	two tables overlap
+invalid/record_too_small.moxi	invalid	6.1	the records of a table are too short, although there are none
+invalid/record_size_odd.moxi	invalid	6.1	the record size of a table is not a multiple of 8
+invalid/table_not_critical.moxi	invalid	6.2	a known table does not have the critical bit
+invalid/table_absent.moxi	invalid	6.2	there is no table ATTR
+invalid/too_few_names.moxi	invalid	6.3	NAMES has one name less than there are records
+invalid/too_many_names.moxi	invalid	6.3	NAMES has one name more than there are records
+invalid/last_name_not_ended.moxi	invalid	6.3	the last name has no zero byte after it
+invalid/major_version.moxi	unsupported	17	the next major version
+invalid/minor_version.moxi	unsupported	17	the next minor version of major version 0
+invalid/older_version.moxi	unsupported	17	version 0.1
+invalid/codec.moxi	unsupported	17	codec 2
+invalid/filter.moxi	unsupported	17	filter 3
+invalid/array_type.moxi	unsupported	17	physical type 14
+invalid/logical_type.moxi	unsupported	17	logical type 5
+invalid/array_flag.moxi	unsupported	17	bit 1 of the flags of an array
+invalid/role.moxi	unsupported	17	role 4
+invalid/field_owner.moxi	unsupported	17	a field with owner code 9
+invalid/attribute_owner.moxi	unsupported	17	an attribute with owner code 9
+invalid/elem_type.moxi	unsupported	17	a matrix with element type 14
+invalid/layout.moxi	unsupported	17	a matrix with layout 3
+invalid/matrix_flag.moxi	unsupported	17	bit 1 of the flags of a matrix
+invalid/tree_flag.moxi	unsupported	17	bit 31 of the flags of a tree
+invalid/attribute_flag.moxi	unsupported	17	bit 1 of the flags of an attribute
+invalid/table_flag.moxi	unsupported	17	bit 1 of the flags of a table entry
+invalid/critical_table.moxi	unsupported	17	an unknown table with the critical bit
+invalid/array_type_0.moxi	invalid	17	code 0, which is never valid here
+invalid/role_0.moxi	invalid	17	code 0, which is never valid here
+invalid/elem_type_0.moxi	invalid	17	code 0, which is never valid here
+invalid/layout_0.moxi	invalid	17	code 0, which is never valid here
+invalid/name_not_utf8.moxi	invalid	2	a name is not valid UTF-8
+invalid/string_not_utf8.moxi	invalid	2	an element of a string array is not valid UTF-8
+invalid/string_with_zero_byte.moxi	invalid	2	an element of a string array has a zero byte
+invalid/character_across_elements.moxi	invalid	2	the two bytes of a character are in two elements
+invalid/bitmap_padding.moxi	invalid	2	an unused bit of a validity bitmap is set
+invalid/bool_padding.moxi	invalid	2	an unused bit of a bool array is set
+invalid/block_used_twice.moxi	invalid	7.1	two arrays use one block. Many arrays that do would make a small file decode to a very large one
+invalid/array_used_twice.moxi	invalid	7.1	two fields use one array
+invalid/no_such_block.moxi	invalid	7.1	data_block is not the number of a block
+invalid/no_data_block.moxi	invalid	7.1	data_block is NONE
+invalid/ordered_without_enum.moxi	invalid	7.1	the ordered flag on an array of numbers
+invalid/logical_param.moxi	invalid	7.1	logical_param is 1 for an array of numbers
+invalid/string_without_text.moxi	invalid	7.2	a string array has no extra_block
+invalid/extra_block_on_numbers.moxi	invalid	7.2	an array of numbers has an extra_block
+invalid/child_on_numbers.moxi	invalid	7.2	an array of numbers has a child
+invalid/list_without_child.moxi	invalid	7.2	a list array has no child
+invalid/no_such_child.moxi	invalid	7.2	child_array is not the number of an array
+invalid/list_of_lists.moxi	invalid	7.2	the child of a list is a list
+invalid/data_size.moxi	invalid	7.2	the data block is too short for the length
+invalid/data_size_overflow.moxi	invalid	7.2	the size of the data does not fit in 64 bits
+invalid/first_offset.moxi	invalid	7.2	the first offset of a string array is not 0
+invalid/offsets_decrease.moxi	invalid	7.2	the offsets of a string array decrease
+invalid/last_offset.moxi	invalid	7.2	the last offset is less than the length of the text
+invalid/offset_past_the_text.moxi	invalid	7.2	an offset is greater than the length of the text
+invalid/list_past_its_child.moxi	invalid	7.2	the last offset of a list array is not the length of the child
+invalid/null_count.moxi	invalid	7.3	null_count is not the number of clear bits
+invalid/null_count_without_bitmap.moxi	invalid	7.3	null_count is 1 without a validity block
+invalid/bitmap_size.moxi	invalid	7.3	a validity block has 6 bytes for 3 elements
+invalid/number_under_missing.moxi	invalid	7.3	the number under a missing element is not zero
+invalid/nan_under_missing.moxi	invalid	7.3	a NaN under a missing element
+invalid/text_under_missing.moxi	invalid	7.3	a missing string is not empty
+invalid/enum_code.moxi	invalid	7.4	an enum code has no level
+invalid/enum_on_int8.moxi	invalid	7.4	enum codes of type int8
+invalid/enum_level_repeated.moxi	invalid	7.4	two levels of an enum are the same
+invalid/enum_level_missing.moxi	invalid	7.4	a level of an enum is missing
+invalid/enum_levels_are_numbers.moxi	invalid	7.4	the levels of an enum are not strings
+invalid/date_on_int64.moxi	invalid	7.4	a date of type int64
+invalid/datetime_on_int32.moxi	invalid	7.4	a datetime of type int32
+invalid/ref_on_uint64.moxi	invalid	7.4	a ref of type uint64
+invalid/ref_value.moxi	invalid	7.4	a ref is not less than the length of the axis
+invalid/ref_axis.moxi	invalid	7.4	a ref points into an axis that does not exist
+invalid/no_axis.moxi	invalid	8.1	there is no axis
+invalid/first_axis_not_samples.moxi	invalid	8.1	axis 0 is not the sample axis
+invalid/two_sample_axes.moxi	invalid	8.1	axis 1 is a sample axis too
+invalid/axis_name_empty.moxi	invalid	8.1	the name of an axis is empty
+invalid/axis_name_repeated.moxi	invalid	8.1	two axes have the same name
+invalid/id_repeated.moxi	invalid	8.1	two identifiers are the same
+invalid/id_empty.moxi	invalid	8.1	an identifier is empty
+invalid/id_missing.moxi	invalid	8.1	an identifier is missing
+invalid/axis_length.moxi	invalid	8.1	the length of an axis is not the number of its identifiers
+invalid/axis_too_long.moxi	invalid	8.1	an axis with 2^32 - 1 entries, one more than there are numbers for
+invalid/field_of_the_file.moxi	invalid	9.2	a field that belongs to the file
+invalid/field_owner_range.moxi	invalid	9.2	a field of an axis that does not exist
+invalid/history_owner.moxi	invalid	9.2	a field of the history whose owner is not 0
+invalid/fields_not_sorted.moxi	invalid	9.3	a field of the history comes before one of an axis
+invalid/field_name_empty.moxi	invalid	9.3	the name of a field is empty
+invalid/field_name_repeated.moxi	invalid	9.3	two fields of one axis have the same name
+invalid/field_length.moxi	invalid	9.3	a field has 2 values for 3 entries
+invalid/history_lengths.moxi	invalid	9.3	two fields of the history have different lengths
+invalid/no_such_array.moxi	invalid	9.1	a field refers to an array that does not exist
+invalid/reason_not_enum.moxi	invalid	9.4	the reasons for missing values are strings
+invalid/reason_length.moxi	invalid	9.4	there are 2 reasons for 3 values
+invalid/reason_for_a_value.moxi	invalid	9.4	there is a reason for a value that is not missing
+invalid/matrix_name_empty.moxi	invalid	10.1	the name of a matrix is empty
+invalid/matrix_name_repeated.moxi	invalid	10.1	two matrices have the same name
+invalid/matrix_axis_range.moxi	invalid	10.1	row_axis is not the number of an axis
+invalid/matrix_shape.moxi	invalid	10.1	a matrix without a map has fewer rows than the axis has entries
+invalid/map_length.moxi	invalid	10.1	a map has 2 values for 3 rows
+invalid/map_repeated.moxi	invalid	10.1	a map names an entry twice
+invalid/map_range.moxi	invalid	10.1	a map names an entry that the axis does not have
+invalid/map_missing.moxi	invalid	10.1	a value of a map is missing
+invalid/map_on_uint64.moxi	invalid	10.1	a map of type uint64
+invalid/elem_type_string.moxi	invalid	10.1	the element type of a matrix is string
+invalid/n_stored.moxi	invalid	10.1	n_stored is not the number of stored entries
+invalid/first_chunk.moxi	invalid	10.1	first_chunk does not follow the chunks of the matrix before
+invalid/symmetric_over_two_axes.moxi	invalid	10.1	a symmetric matrix over two axes
+invalid/symmetric_maps.moxi	invalid	10.1	the two maps of a symmetric matrix are not the same array, though they are equal
+invalid/chunk_without_matrix.moxi	invalid	10.1	the last CHUNK record belongs to no matrix
+invalid/stored_zero.moxi	invalid	10.2	a sparse matrix stores a zero
+invalid/stored_negative_zero.moxi	invalid	10.2	a sparse matrix stores a negative zero
+invalid/above_the_diagonal.moxi	invalid	10.2	a symmetric matrix stores a cell above the diagonal
+invalid/chunk_row_start.moxi	invalid	10.3	the first chunk does not begin at row 0
+invalid/chunks_do_not_cover.moxi	invalid	10.3	a matrix with rows has no chunks
+invalid/chunk_without_rows.moxi	invalid	10.3	a chunk has no rows
+invalid/chunk_past_the_end.moxi	invalid	10.3	a chunk has more rows than the matrix
+invalid/values_type.moxi	invalid	10.3	the values are not of the type of the matrix
+invalid/sparse_without_values.moxi	invalid	10.3	a sparse matrix of numbers has no values
+invalid/sparse_without_indices.moxi	invalid	10.3	a sparse matrix has no column numbers
+invalid/dense_with_offsets.moxi	invalid	10.3	a chunk of a dense matrix has offsets
+invalid/dense_length.moxi	invalid	10.3	a dense matrix has one value too few
+invalid/values_length.moxi	invalid	10.3	there are more column numbers than values
+invalid/offsets_length.moxi	invalid	10.3	offsets_array has not one element more than there are rows
+invalid/offsets_first.moxi	invalid	10.3	the first offset of a chunk is not 0
+invalid/offsets_fall.moxi	invalid	10.3	the offsets of a chunk decrease
+invalid/offsets_last.moxi	invalid	10.3	the last offset of a chunk is not the number of its entries
+invalid/indices_type.moxi	invalid	10.3	column numbers of type int32
+invalid/columns_not_increasing.moxi	invalid	10.3	the column numbers of a row decrease
+invalid/column_repeated.moxi	invalid	10.3	a row stores a cell twice
+invalid/column_range.moxi	invalid	10.3	a column number is not less than n_cols
+invalid/tree_name_empty.moxi	invalid	11.1	the name of a tree is empty
+invalid/tree_name_repeated.moxi	invalid	11.1	two trees over one axis have the same name
+invalid/tree_axis_range.moxi	invalid	11.1	a tree over an axis that does not exist
+invalid/tree_too_few_nodes.moxi	invalid	11.2	a tree has fewer nodes than the axis has entries
+invalid/parent_is_a_tip.moxi	invalid	11.2	the parent of a node is a tip
+invalid/parent_range.moxi	invalid	11.2	a parent is not the number of a node
+invalid/parent_is_itself.moxi	invalid	11.2	a node is its own parent
+invalid/parent_comes_first.moxi	invalid	11.2	a parent has a smaller number than its child
+invalid/two_roots.moxi	invalid	11.2	two internal nodes have no parent
+invalid/node_without_children.moxi	invalid	11.2	an internal node has no children
+invalid/parent_missing.moxi	invalid	11.2	an element of parent_array is missing
+invalid/parent_on_uint64.moxi	invalid	11.2	parents of type uint64
+invalid/length_on_float32.moxi	invalid	11.3	branch lengths of type float32
+invalid/length_length.moxi	invalid	11.3	there is one branch length too few
+invalid/length_of_absent_tip.moxi	invalid	11.3	a tip that is not in the tree has a branch length
+invalid/label_length.moxi	invalid	11.3	there are more labels than internal nodes
+invalid/support_on_float32.moxi	invalid	11.3	support values of type float32
+invalid/hierarchy_name_empty.moxi	invalid	12	the name of a hierarchy is empty
+invalid/hierarchy_axis_range.moxi	invalid	12	a hierarchy over an axis that does not exist
+invalid/no_levels.moxi	invalid	12	a hierarchy has no levels
+invalid/level_is_a_number.moxi	invalid	12	a level is a field of numbers
+invalid/level_repeated.moxi	invalid	12	a field is two levels of one hierarchy
+invalid/level_of_another_axis.moxi	invalid	12	a level is a field of another axis
+invalid/level_range.moxi	invalid	12	a level is not the number of a field
+invalid/level_empty_text.moxi	invalid	12	an unassigned level is an empty text and not a missing value
+invalid/confidence_is_text.moxi	invalid	12	the confidence of a level is text
+invalid/confidence_is_a_date.moxi	invalid	12	the confidence of a level is a date
+invalid/level_without_hierarchy.moxi	invalid	12	the last LEVEL record belongs to no hierarchy, and refers to no field
+invalid/first_level.moxi	invalid	12	first_level does not follow the levels of the hierarchy before
+invalid/hierarchy_name_repeated.moxi	invalid	12	two hierarchies over one axis have the same name
+invalid/key_empty.moxi	invalid	13	the key of an attribute is ``
+invalid/key_upper_case.moxi	invalid	13	the key of an attribute is `lab:X`
+invalid/key_two_colons.moxi	invalid	13	the key of an attribute is `lab:x:y`
+invalid/key_digit.moxi	invalid	13	the key of an attribute is `lab:1x`
+invalid/key_repeated.moxi	invalid	13	an owner has two attributes with one key
+invalid/attributes_not_sorted.moxi	invalid	13	the attributes are not sorted by key
+invalid/scalar_length.moxi	invalid	13	a single value has two elements
+invalid/attribute_owner_range.moxi	invalid	13	an attribute of a tree that does not exist
+invalid/attribute_file_owner.moxi	invalid	13	an attribute of the file whose owner is not 0
+invalid/attribute_of_history.moxi	invalid	9.2	an attribute that belongs to the history
+invalid/no_file_written.moxi	invalid	15.1	there is no `file_written`
+invalid/no_file_writer.moxi	invalid	15.1	there is no `file_writer`
+invalid/file_writer_empty.moxi	invalid	15.1	`file_writer` is empty
+invalid/file_writer_missing.moxi	invalid	15.1	`file_writer` is a missing value
+invalid/file_written_is_a_date.moxi	invalid	15.1	`file_written` is a date and not a datetime
+invalid/file_written_sequence.moxi	invalid	15.1	`file_written` is a sequence
+invalid/identifier_empty.moxi	invalid	15.1	`identifier` is empty
+invalid/default_absent.moxi	invalid	15.1	`default` names a matrix that does not exist
+invalid/default_is_a_number.moxi	invalid	15.1	`default` is not a string
+invalid/run_date_is_a_number.moxi	invalid	15.4	the field `run_date` of the rows of a matrix is neither a date nor a datetime
+invalid/run_date_twice.moxi	invalid	15.4	a matrix has `run_date` as a field and as an attribute, whose value is missing

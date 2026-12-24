@@ -1,0 +1,126 @@
+{
+  "version": [0,2],
+  "sha256": "675bdcd853debbf79f046ee5c20d28ae0a22fbccc6053b55b208daa17a159a75",
+  "axes": [
+    {
+      "name": "sample",
+      "role": "sample",
+      "ids": ["S1","S2","S3","S4"]
+    },
+    {
+      "name": "asv",
+      "role": "feature",
+      "ids": ["F1","F2","F3","F4","F5"]
+    }
+  ],
+  "fields": [],
+  "matrices": [],
+  "trees": [
+    {
+      "name": "full",
+      "axis": 1,
+      "rooted": true,
+      "parent": {
+        "type": "uint32",
+        "logical": "none",
+        "data": [5,5,6,6,4294967295,7,7,4294967295]
+      },
+      "length": {
+        "type": "float64",
+        "logical": "none",
+        "data": [1,null,0,2,null,-1,0.5,3]
+      },
+      "label": {
+        "type": "string",
+        "logical": "none",
+        "data": ["n1","",null]
+      },
+      "support": {
+        "type": "float64",
+        "logical": "none",
+        "data": [95,null,null]
+      }
+    },
+    {
+      "name": "star",
+      "axis": 1,
+      "rooted": false,
+      "parent": {
+        "type": "uint32",
+        "logical": "none",
+        "data": [5,5,5,5,5,4294967295]
+      },
+      "length": null,
+      "label": null,
+      "support": null
+    },
+    {
+      "name": "one child",
+      "axis": 1,
+      "rooted": true,
+      "parent": {
+        "type": "uint32",
+        "logical": "none",
+        "data": [4294967295,5,4294967295,4294967295,4294967295,6,4294967295]
+      },
+      "length": null,
+      "label": null,
+      "support": null
+    },
+    {
+      "name": "no nodes",
+      "axis": 1,
+      "rooted": true,
+      "parent": {
+        "type": "uint32",
+        "logical": "none",
+        "data": [4294967295,4294967295,4294967295,4294967295,4294967295]
+      },
+      "length": {
+        "type": "float64",
+        "logical": "none",
+        "data": [null,0,null,0,0]
+      },
+      "label": null,
+      "support": null
+    },
+    {
+      "name": "full",
+      "axis": 0,
+      "rooted": true,
+      "parent": {
+        "type": "uint32",
+        "logical": "none",
+        "data": [4,4,5,5,6,6,4294967295]
+      },
+      "length": null,
+      "label": null,
+      "support": null
+    }
+  ],
+  "hierarchies": [],
+  "attributes": [
+    {
+      "key": "file_writer",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["make_corpus 1"]
+      }
+    },
+    {
+      "key": "file_written",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int64",
+        "logical": "datetime",
+        "data": [1766448000000000]
+      }
+    }
+  ]
+}

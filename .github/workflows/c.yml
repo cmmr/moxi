@@ -82,6 +82,7 @@ jobs:
       - name: Test the command-line program
         shell: bash
         run: |
+          bash c/tests/run_corpus.sh build/moxi.exe
           bash c/cli/tests/run_tests.sh build/moxi.exe
           python c/cli/tests/check_roundtrip.py build/moxi.exe --count 50
 

@@ -11,6 +11,7 @@ speed, holds whole files in memory, and is not meant for production use.
 | `test_moxiref.py` | tests (unittest) |
 | `build_fixtures.py` | builds `testdata/moxi/*.moxi` from `testdata/source` |
 | `check_fixtures.py` | compares those files with `testdata/source` |
+| `make_corpus.py` | writes the files of section 19, `testdata/valid`, `testdata/invalid` and `testdata/manifest.tsv` |
 | `SPEC-ISSUES.md` | points at which the specification was ambiguous, and how each was settled |
 
 ## Running it
@@ -32,6 +33,7 @@ python -m venv .venv
 .venv/Scripts/python tools/pyref/test_moxiref.py
 .venv/Scripts/python tools/pyref/build_fixtures.py [STUDY ...]
 .venv/Scripts/python tools/pyref/check_fixtures.py [STUDY ...]
+.venv/Scripts/python tools/pyref/make_corpus.py [--check]
 ```
 
 - `check` validates a file. It prints `FILE: valid` and exits with 0, or prints
@@ -323,6 +325,21 @@ The matrices have no `run_date`, because BIOM records when its file was made
 sequence, count and attribute with the dump, and the hash with its own
 computation. Trees are compared without node
 numbers, as sets of (parent clade, child clade, length) and (clade, label).
+
+## Test files
+
+`make_corpus.py` writes the small files that section 19 of the specification
+describes, and the expected content of the valid ones, as `dump` prints it. It
+checks that `moxiref` says of each file what the manifest says, with the same
+section. `--check` compares the result with what is there and writes nothing.
+
+An invalid file is made from a model that breaks a rule, or by changing bytes of
+a correct file and making its checksums right again. The files are not
+compressed, and the zstd frames in a few of them are made by hand, so running the
+program again gives the same bytes on every machine and with every version of
+zstd. To add a file, call `valid()`, `invalid()` or `unsupported()` in it. The
+tests of the C library, the R package and the Python package read the manifest
+and need no change.
 
 ## Specification issues
 

@@ -1,0 +1,273 @@
+{
+  "version": [0,2],
+  "sha256": "ac9114cea851054e93e58d06c75c5c0a5e793135136dda05f77d635c6c87680c",
+  "axes": [
+    {
+      "name": "sample",
+      "role": "sample",
+      "ids": ["S1","S2","S3"]
+    },
+    {
+      "name": "asv",
+      "role": "feature",
+      "ids": ["F1","F2","F3","F4"]
+    }
+  ],
+  "fields": [
+    {
+      "name": "age",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "int8",
+        "logical": "none",
+        "data": [34,null,61]
+      },
+      "reason": {
+        "type": "uint8",
+        "logical": "enum",
+        "ordered": false,
+        "levels": ["not_collected"],
+        "data": [null,0,null]
+      }
+    },
+    {
+      "name": "site",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "uint8",
+        "logical": "enum",
+        "ordered": false,
+        "levels": ["gut","skin"],
+        "data": [0,1,0]
+      },
+      "reason": null
+    },
+    {
+      "name": "phylum",
+      "owner_type": "axis",
+      "owner": 1,
+      "values": {
+        "type": "string",
+        "logical": "none",
+        "data": ["Bacillota","Bacillota",null,"Bacteroidota"]
+      },
+      "reason": null
+    },
+    {
+      "name": "genus",
+      "owner_type": "axis",
+      "owner": 1,
+      "values": {
+        "type": "string",
+        "logical": "none",
+        "data": ["Bacillus",null,null,"Bacteroides"]
+      },
+      "reason": null
+    },
+    {
+      "name": "conf",
+      "owner_type": "axis",
+      "owner": 1,
+      "values": {
+        "type": "float64",
+        "logical": "none",
+        "data": [0.5,1,null,0.75]
+      },
+      "reason": null
+    },
+    {
+      "name": "batch",
+      "owner_type": "matrix_rows",
+      "owner": 0,
+      "values": {
+        "type": "int8",
+        "logical": "none",
+        "data": [1,1,2]
+      },
+      "reason": null
+    },
+    {
+      "name": "tool",
+      "owner_type": "history",
+      "owner": 0,
+      "values": {
+        "type": "string",
+        "logical": "none",
+        "data": ["a","b"]
+      },
+      "reason": null
+    }
+  ],
+  "matrices": [
+    {
+      "name": "counts",
+      "row_axis": 0,
+      "col_axis": 1,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 3,
+      "n_cols": 4,
+      "elem_type": "uint8",
+      "layout": "sparse",
+      "symmetric": false,
+      "chunks": [
+        {
+          "row_count": 2,
+          "offsets": [0,2,2],
+          "indices": [1,2],
+          "values": [5,null]
+        },
+        {
+          "row_count": 1,
+          "offsets": [0,2],
+          "indices": [0,3],
+          "values": [1,7]
+        }
+      ]
+    },
+    {
+      "name": "dist",
+      "row_axis": 0,
+      "col_axis": 0,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 3,
+      "n_cols": 3,
+      "elem_type": "uint8",
+      "layout": "dense",
+      "symmetric": true,
+      "chunks": [
+        {
+          "row_count": 3,
+          "offsets": null,
+          "indices": null,
+          "values": [0,1,0,2,3,0]
+        }
+      ]
+    }
+  ],
+  "trees": [
+    {
+      "name": "phylogeny",
+      "axis": 1,
+      "rooted": true,
+      "parent": {
+        "type": "uint32",
+        "logical": "none",
+        "data": [4,4,5,4294967295,5,4294967295]
+      },
+      "length": {
+        "type": "float64",
+        "logical": "none",
+        "data": [0.10000000000000001,0.20000000000000001,0.29999999999999999,null,0.050000000000000003,null]
+      },
+      "label": {
+        "type": "string",
+        "logical": "none",
+        "data": ["n1",null]
+      },
+      "support": {
+        "type": "float64",
+        "logical": "none",
+        "data": [0.90000000000000002,null]
+      }
+    }
+  ],
+  "hierarchies": [
+    {
+      "name": "taxonomy",
+      "axis": 1,
+      "levels": [
+        {
+          "field": 2,
+          "confidence": null
+        },
+        {
+          "field": 3,
+          "confidence": 4
+        }
+      ]
+    }
+  ],
+  "attributes": [
+    {
+      "key": "file_writer",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["make_corpus 1"]
+      }
+    },
+    {
+      "key": "file_written",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int64",
+        "logical": "datetime",
+        "data": [1766448000000000]
+      }
+    },
+    {
+      "key": "feature_type",
+      "owner_type": "axis",
+      "owner": 1,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["asv"]
+      }
+    },
+    {
+      "key": "unit",
+      "owner_type": "field",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["years"]
+      }
+    },
+    {
+      "key": "value_type",
+      "owner_type": "matrix",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["count"]
+      }
+    },
+    {
+      "key": "method",
+      "owner_type": "tree",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["by hand"]
+      }
+    },
+    {
+      "key": "source",
+      "owner_type": "hierarchy",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["none"]
+      }
+    }
+  ]
+}

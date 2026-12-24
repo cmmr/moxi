@@ -1,0 +1,73 @@
+{
+  "version": [0,2],
+  "sha256": "7aaaa4645fbf4eaa58c596ef6686e8c3644806e43d0e87032d9b2353b213d010",
+  "axes": [
+    {
+      "name": "sample",
+      "role": "sample",
+      "ids": ["S1"]
+    }
+  ],
+  "fields": [
+    {
+      "name": "time",
+      "owner_type": "history",
+      "owner": 0,
+      "values": {
+        "type": "int64",
+        "logical": "datetime",
+        "data": [1766448000000000,null]
+      },
+      "reason": null
+    },
+    {
+      "name": "tool",
+      "owner_type": "history",
+      "owner": 0,
+      "values": {
+        "type": "string",
+        "logical": "none",
+        "data": ["a",null]
+      },
+      "reason": null
+    },
+    {
+      "name": "lab step",
+      "owner_type": "history",
+      "owner": 0,
+      "values": {
+        "type": "int8",
+        "logical": "none",
+        "data": [1,2]
+      },
+      "reason": null
+    }
+  ],
+  "matrices": [],
+  "trees": [],
+  "hierarchies": [],
+  "attributes": [
+    {
+      "key": "file_writer",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["make_corpus 1"]
+      }
+    },
+    {
+      "key": "file_written",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int64",
+        "logical": "datetime",
+        "data": [1766448000000000]
+      }
+    }
+  ]
+}

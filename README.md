@@ -4,8 +4,9 @@
 multi-omics datasets (amplicon and shotgun sequencing, protein expression,
 metabolites, and similar), with a reference reader and writer in plain C.
 
-> **Status: draft, version 0.1.** The format may still change in ways that
-> break files. The specification is [spec/moxi-format.md](spec/moxi-format.md);
+> **Status: draft, version 0.2.** The format may still change in ways that
+> break files, and files of version 0.1 are not read any more. The
+> specification is [spec/moxi-format.md](spec/moxi-format.md);
 > the reasoning behind it is in [docs/design.md](docs/design.md). A C reader
 > and writer and an independent Python implementation exist and agree with
 > each other on the test files. On top of the C library there are a
@@ -22,9 +23,9 @@ leave something out, and the binary ones need HDF5 to read. moxi aims for:
 - **Everything that belongs with the data.** Sample and feature metadata,
   trees, taxonomic and other hierarchies, missing values, and key-value
   annotations on the file, the axes, the fields and the matrices.
-- **Typed, compact storage.** Integers and floats in the narrowest type that
-  fits, sparse or dense chosen by the writer, strings, enums, and built-in
-  compression.
+- **Typed, compact storage.** Integers stay integers, in the narrowest type
+  that fits, and floating-point numbers stay floating point; sparse or dense
+  chosen by the writer, strings, enums, and built-in compression.
 - **No dependencies.** A small C99 library that can be copied into the `src/`
   directory of an R package, a Python extension, or anything else that can
   call C. It runs on little-endian and big-endian machines, and a file has the
@@ -34,13 +35,13 @@ leave something out, and the binary ones need HDF5 to read. moxi aims for:
 
 | Path | Contents |
 |---|---|
-| `spec/moxi-format.md` | Specification of the file format, version 0.1 (draft) |
+| `spec/moxi-format.md` | Specification of the file format, version 0.2 (draft) |
 | `docs/design.md` | Design decisions, their reasons, and open questions |
 | `c/moxi.h`, `c/moxi.c` | The reference reader and writer, plain C99 |
 | `c/vendor/zstd/` | Zstandard 1.6.0 as one source file (BSD-3-Clause) |
 | `c/tests/` | Unit tests, including damaged-file tests, and a fuzzer of the reader (`fuzz/`) |
 | `c/tools/` | `moxi_dump` (file to JSON), `moxi_recode` (read and rewrite), `moxi_example` |
-| `c/cli/` | `moxi`, the command-line program: `create` (from delimited tables, classic tabular BIOM, metadata, taxonomy and Newick trees, or from a folder that `export --all` wrote), `export`, `info`, `validate`, `dump`. It can make and write out everything a file can hold |
+| `c/cli/` | `moxi`, the command-line program: `create` (from delimited tables, classic tabular BIOM, metadata, taxonomy and Newick trees, or from a folder that `export --all` wrote), `export`, `info`, `validate`, `dump`. It can make and write out everything a file can hold. `docs/` describes how it reads Newick trees ([newick.md](c/cli/docs/newick.md)) and the folder of text files that holds a whole dataset ([text-form.md](c/cli/docs/text-form.md)) |
 | `python/` | The `moxi` Python package: `moxi.read()`, `moxi.write()` and `Dataset`, with NumPy and optionally pandas and SciPy. `tools/sync-python.sh` keeps its copies of the C core in step |
 | `r/` | The `moxi` R package: `moxi_read()`, `moxi_write()` and helpers. Its `src/` holds copies of the C core, kept in step by `tools/sync-r.sh` |
 | `tools/pyref/` | A second implementation in pure Python, written from the specification alone, with the builder and checker for the test files |
@@ -49,6 +50,7 @@ leave something out, and the binary ones need HDF5 to read. moxi aims for:
 | `testdata/biom/` | Ten published BIOM tables from five studies, with their licences |
 | `testdata/source/` | The same data as plain text |
 | `testdata/moxi/` | The five studies as `.moxi` files |
+| `testdata/valid/`, `testdata/invalid/` | Some 200 small files for testing a reader: valid ones for every construct, each with its content as JSON, and ones that break one rule each. `testdata/manifest.tsv` says what a reader must report for each |
 
 ## Building and testing
 
@@ -56,11 +58,21 @@ leave something out, and the binary ones need HDF5 to read. moxi aims for:
 cd c
 make            # library object, tests and tools, into ../build
 make test       # unit tests
-make test-cli   # tests of the command-line program
+make test-cli   # tests of the command-line program, also on the test files
 make fuzz       # read 100,000 damaged files
 cd ..
 bash tools/crosscheck.sh
 ```
+
+A file ends with the SHA-256 of all the bytes before it, so tools that every
+system has can check it, without this library:
+
+```sh
+[ "$(head -c -32 FILE | sha256sum | cut -c1-64)" = "$(tail -c 32 FILE | od -An -v -tx1 | tr -d ' \n')" ] && echo good
+```
+
+[Section 4.1](spec/moxi-format.md#41-the-file-hash) of the specification has a
+variant for macOS.
 
 The cross-check needs Python with zstd support; see
 [tools/pyref/README.md](tools/pyref/README.md). To use the library elsewhere,

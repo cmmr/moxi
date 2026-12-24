@@ -1,0 +1,106 @@
+{
+  "version": [0,2],
+  "sha256": "947aac9161e4d7aa3e52a3b0d5bf3dc035aabb9f852b427e59d69204a299a9ae",
+  "axes": [
+    {
+      "name": "sample",
+      "role": "sample",
+      "ids": ["S1","S2","S3","S4","S5"]
+    }
+  ],
+  "fields": [
+    {
+      "name": "rle",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "uint8",
+        "logical": "none",
+        "data": [7,7,7,7,7]
+      },
+      "reason": null
+    },
+    {
+      "name": "raw",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "uint16",
+        "logical": "none",
+        "data": [1,2,3,4,5]
+      },
+      "reason": null
+    },
+    {
+      "name": "one segment",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "uint32",
+        "logical": "none",
+        "data": [1,2,3,4,500]
+      },
+      "reason": null
+    },
+    {
+      "name": "checksum",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "int16",
+        "logical": "none",
+        "data": [5,4,3,2,1]
+      },
+      "reason": null
+    },
+    {
+      "name": "window",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "uint8",
+        "logical": "none",
+        "data": [1,2,3,4,5]
+      },
+      "reason": null
+    },
+    {
+      "name": "dictionary 0",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "uint8",
+        "logical": "none",
+        "data": [1,2,3,4,5]
+      },
+      "reason": null
+    }
+  ],
+  "matrices": [],
+  "trees": [],
+  "hierarchies": [],
+  "attributes": [
+    {
+      "key": "file_writer",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["make_corpus 1"]
+      }
+    },
+    {
+      "key": "file_written",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int64",
+        "logical": "datetime",
+        "data": [1766448000000000]
+      }
+    }
+  ]
+}
