@@ -161,7 +161,8 @@ Species, Strain]`. The members are called levels.
 
 - Magic number in the style of PNG, which also detects text-mode transfer
   damage: `\x89MOXI\r\n\x1a\n`.
-- Little-endian throughout. Blocks aligned to 8 bytes. 64-bit offsets.
+- Little-endian throughout. Blocks aligned to 8 bytes. 64-bit offsets. The C
+  library swaps bytes when it runs on a big-endian host.
 - A binary table of contents in a footer, so a writer can stream blocks and
   write the index last.
 - Format version as major and minor numbers.

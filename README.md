@@ -27,7 +27,8 @@ leave something out, and the binary ones need HDF5 to read. moxi aims for:
   compression.
 - **No dependencies.** A small C99 library that can be copied into the `src/`
   directory of an R package, a Python extension, or anything else that can
-  call C.
+  call C. It runs on little-endian and big-endian machines, and a file has the
+  same bytes whichever wrote it.
 
 ## Layout of this repository
 

@@ -41,6 +41,8 @@ where everything is.
 ## 2. Conventions
 
 - All multi-byte integers and floats are little-endian. Floats are IEEE 754.
+  An implementation on a big-endian host converts them on reading and on
+  writing; a file does not depend on the byte order of the host that wrote it.
 - `u8`, `u16`, `u32`, `u64` are unsigned integers of that many bits.
 - File offsets are absolute, counted in bytes from the start of the file.
 - Counting starts at zero everywhere: rows, columns, array elements, table
