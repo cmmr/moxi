@@ -9,6 +9,7 @@
 #include "moxi.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define OK(expr)                                                                         \
@@ -28,6 +29,13 @@ static int str_attr(uint8_t owner_type, uint32_t owner, const char *key, const c
     int rc = moxi_add_strings(w, &value, NULL, 1, &a);
     if (rc != MOXI_OK) return rc;
     return moxi_add_attr(w, owner_type, owner, key, strlen(key), a, 1);
+}
+
+/* On every way out: a file that is not finished is removed. */
+static void close_writer(void)
+{
+    moxi_writer_close(w);
+    w = NULL;
 }
 
 int main(int argc, char **argv)
@@ -61,6 +69,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "moxi_example: cannot create %s\n", argv[1]);
         return 1;
     }
+    atexit(close_writer);
 
     OK(moxi_add_strings(w, samples, NULL, NS, &a));
     OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, a, &sample_axis));
@@ -273,6 +282,6 @@ int main(int argc, char **argv)
         OK(moxi_add_field(w, MOXI_OWNER_HISTORY, 0, "version", 7, a, MOXI_NONE, NULL));
     }
     OK(moxi_writer_finish(w));
-    moxi_writer_close(w);
+    close_writer();
     return 0;
 }

@@ -394,9 +394,9 @@ int moxi_writer_open(const moxi_sink *sink, const moxi_writer_options *options, 
 /* path as for moxi_open_path. The file is written under a temporary name in
  * the same folder and gets its own name, replacing a file that has it, when
  * moxi_writer_finish succeeds. When that fails, or the writer is closed
- * without it, the temporary file is removed and nothing else has changed. A
- * path that is not a regular file, such as a pipe, is written directly and is
- * not read back. */
+ * without it, the temporary file (.moxi-*.tmp) is removed and nothing else has
+ * changed; only a program that is killed leaves it behind. A path that is not
+ * a regular file, such as a pipe, is written directly and is not read back. */
 int moxi_writer_open_path(const char *path, const moxi_writer_options *options, moxi_writer **out);
 #endif
 /* Checks the whole directory, then writes it and the trailer. After a

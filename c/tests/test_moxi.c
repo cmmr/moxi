@@ -1555,6 +1555,7 @@ static void test_paths(void)
     CHECK(file_size("/dev/null") == 0);
     CHECK(system("ln -s test_moxi-tmp.moxi test_moxi-link.moxi && : > test_moxi-tmp.moxi && chmod 600 test_moxi-tmp.moxi") == 0);
     w = start_path("test_moxi-link.moxi", 1, 0);
+    CHECK(system("ls -la | grep '[.]moxi-' | grep -q '^-rw-------'") == 0); /* private from the start */
     CHECK_OK(moxi_writer_finish(w));
     moxi_writer_close(w);
     CHECK(file_size(plain) == n);

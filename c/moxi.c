@@ -2963,8 +2963,8 @@ static char *mx_copy_text(const moxi_allocator *a, const char *s)
 }
 
 #ifdef _WIN32
-/* Makes *path ready to be written: 0, or 1 when it is not a file of a disk and
- * has to be written directly, or -1 when it cannot be written. */
+/* May *path be written? 0: yes, by way of a temporary file; -1: no; and 1, on
+ * other systems only: yes, but directly, since it is not a regular file. */
 static int mx_target(const moxi_allocator *a, char **path)
 {
     wchar_t *wide = mx_wide(a, *path);
@@ -2979,13 +2979,14 @@ static int mx_target(const moxi_allocator *a, char **path)
     return 0;
 }
 
-/* Creates a file that does not exist yet; or, with `direct`, opens path. */
-static FILE *mx_create(const moxi_allocator *a, const char *path, int direct)
+/* Creates a file that does not exist yet and that is to replace `target`; or,
+ * when that is NULL, opens path. */
+static FILE *mx_create(const moxi_allocator *a, const char *path, const char *target)
 {
     wchar_t *wide = mx_wide(a, path);
     FILE *fp = NULL;
     int fd = -1;
-    if (wide != NULL && direct) fp = _wfopen(wide, L"wb");
+    if (wide != NULL && target == NULL) fp = _wfopen(wide, L"wb");
     else if (wide != NULL) fd = _wopen(wide, _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY, _S_IREAD | _S_IWRITE);
     if (fd >= 0 && (fp = _fdopen(fd, "wb")) == NULL) _close(fd);
     mx_free(a, wide);
@@ -3040,14 +3041,17 @@ static int mx_target(const moxi_allocator *a, char **path)
     return copy != NULL ? 0 : -1;
 }
 
-static FILE *mx_create(const moxi_allocator *a, const char *path, int direct)
+static FILE *mx_create(const moxi_allocator *a, const char *path, const char *target)
 {
+    struct stat st;
     FILE *fp;
-    int fd;
+    int fd, old;
     (void)a;
-    if (direct) return fopen(path, "wb");
-    fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0666);
+    if (target == NULL) return fopen(path, "wb");
+    old = stat(target, &st) == 0; /* the new file is as private as the old one, from the start */
+    fd = open(path, O_CREAT | O_EXCL | O_WRONLY, old ? st.st_mode & 0777 : 0666);
     if (fd < 0) return NULL;
+    if (old) (void)!fchmod(fd, st.st_mode & 0777);
     fp = fdopen(fd, "wb");
     if (fp == NULL) close(fd);
     return fp;
@@ -3055,9 +3059,7 @@ static FILE *mx_create(const moxi_allocator *a, const char *path, int direct)
 
 static int mx_move(const moxi_allocator *a, const char *from, const char *to)
 {
-    struct stat st;
     (void)a;
-    if (stat(to, &st) == 0) (void)chmod(from, st.st_mode & 0777); /* the new file is as private as the old one */
     return rename(from, to);
 }
 
@@ -3085,7 +3087,7 @@ int moxi_writer_open_path(const char *path, const moxi_writer_options *options, 
     if (target == NULL) return MOXI_E_NOMEM;
     errno = 0;
     kind = mx_target(&al, &target);
-    if (kind == 1) fp = mx_create(&al, target, 1);
+    if (kind == 1) fp = mx_create(&al, target, NULL);
     if (kind == 0) {
         len = strlen(target);
         for (dir = len; dir > 0 && target[dir - 1] != '/'; dir--) {
@@ -3101,7 +3103,7 @@ int moxi_writer_open_path(const char *path, const moxi_writer_options *options, 
             memcpy(temp, target, dir);
             snprintf(temp + dir, 32, ".moxi-%016llx.tmp", MX_U(id * 0x9E3779B97F4A7C15u));
             errno = 0;
-            fp = mx_create(&al, temp, 0);
+            fp = mx_create(&al, temp, target);
             if (fp == NULL && errno != EEXIST) break;
         }
     }

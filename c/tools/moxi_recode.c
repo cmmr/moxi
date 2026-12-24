@@ -82,6 +82,13 @@ static int same_csr(const moxi_csr *a, const moxi_csr *b)
     return 1;
 }
 
+/* On every way out: a file that is not finished is removed. */
+static void close_writer(void)
+{
+    moxi_writer_close(out);
+    out = NULL;
+}
+
 int main(int argc, char **argv)
 {
     moxi_open_options oo;
@@ -116,6 +123,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "moxi_recode: cannot create %s\n", out_path);
         return 1;
     }
+    atexit(close_writer);
     moxi_get_info(in, &info);
     amap = (uint32_t *)malloc((size_t)(info.n_arrays + 1) * sizeof *amap);
     if (amap == NULL) return 1;
@@ -208,7 +216,7 @@ int main(int argc, char **argv)
             return fail_out("attribute", rc);
     }
     if ((rc = moxi_writer_finish(out)) != MOXI_OK) return fail_out("finish", rc);
-    moxi_writer_close(out);
+    close_writer();
 
     /* Read the result back and compare every matrix with the input. */
     {
