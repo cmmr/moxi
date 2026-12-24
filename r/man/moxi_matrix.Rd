@@ -4,7 +4,7 @@
 \alias{moxi_matrix}
 \title{Get one matrix}
 \usage{
-moxi_matrix(x, name = NULL, sparse = FALSE)
+moxi_matrix(x, name = NULL, sparse = FALSE, rows = NULL)
 }
 \arguments{
 \item{x}{An object of class \code{"moxi"}, or the name of a file. From a
@@ -18,6 +18,12 @@ error.}
 \item{sparse}{When \code{x} is the name of a file: return the matrix as a sparse
 matrix of the Matrix package if it is stored as sparse. See
 \code{\link[=moxi_read]{moxi_read()}}.}
+
+\item{rows}{The rows to return, as numbers or names, in any order. The
+default is all of them. From a file, only the part of the matrix
+that holds the rows from the first to the last of them is
+decoded, so that some samples of a large file are read quickly.
+There is no such way to a few columns.}
 }
 \value{
 A matrix with identifiers as dimnames. Rows are entries of the row
@@ -29,4 +35,5 @@ Get one matrix
 \examples{
 file <- system.file("extdata", "hmp50.moxi", package = "moxi")
 moxi_matrix(file)[1:3, 1:4]
+moxi_matrix(file, rows = 11:12)[, 1:4]
 }

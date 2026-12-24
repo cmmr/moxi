@@ -1,3 +1,15 @@
+# moxi 0.3.0
+
+- `moxi_matrix(rows = )` reads some rows of a matrix, for example a few samples,
+  and decodes only the part of the file that holds them.
+- Every error has a class that says what kind it is: `moxi_invalid`,
+  `moxi_unsupported`, `moxi_limit`, `moxi_memory`, `moxi_io` or `moxi_usage`, all
+  of them with the class `moxi_error` as well. Errors that R raises itself, such
+  as those about its own memory, have none of them.
+- Types, layouts and registered keys are now chosen and known by the C library
+  alone. Matrices are handed to it as they are in memory, also sparse ones. Files
+  are the same as before.
+
 # moxi 0.2.0
 
 - Reads and writes version 0.2 of the format. Files of version 0.1 cannot be read

@@ -82,7 +82,7 @@ moxi_write <- function (x, file, ..., file_written = NULL, file_writer = NULL, v
     fail("`file_writer` must be one string")
 
   file <- path.expand(file)
-  if (!dir.exists(dirname(file))) fail("there is no folder '", dirname(file), "'")
+  if (!dir.exists(dirname(file))) fail("there is no folder '", dirname(file), "'", class = "moxi_io")
   # The library writes to a temporary file and gives it its name at the end.
   # Closing the writer before that removes it.
   out <- list(ptr = .Call(C_moxi_r_writer_open, file, as.integer(level), as.double(chunk_entries), allow_unregistered,
@@ -147,7 +147,7 @@ write_content <- function (out, x) {
       add_array(out, describe(v, what, NULL))
     }
     arrays <- c(
-      .Call(C_moxi_r_add_array, out$ptr, parent, type_codes[["uint32"]], 0L, FALSE, NA, NA),
+      add_numbers(out, parent),
       node_data(t$length, nodes, "length"),
       node_data(t$label, nodes - n, "label"),
       node_data(t$support, nodes - n, "support"))
@@ -261,14 +261,11 @@ write_matrix <- function (out, number, name, m, ids) {
 
   cells <- matrix_cells(values)
   if (!is.null(m$type)) check_type(m$type, paste0(what, ": `type`"))
-  code  <- type_codes[[number_type(cells$x, m$type)]]
-
-  map_array <- function (map) if (is.null(map)) NA_integer_ else
-    .Call(C_moxi_r_add_array, out$ptr, map - 1L, type_codes[["uint32"]], 0L, FALSE, NA, NA)
-  row_map <- map_array(maps[[1L]])
-  col_map <- if (symmetric) row_map else map_array(maps[[2L]])
-  .Call(C_moxi_r_add_matrix, out$ptr, name, c(row_no, col_no, row_map, col_map), dim(values), symmetric, code,
-        cells$x, cells$p, cells$j)
+  # A symmetric matrix has one map for both sides.
+  if (symmetric) maps[2L] <- list(NULL)
+  maps  <- vapply(maps, function (map) if (is.null(map)) NA_integer_ else add_numbers(out, map - 1L), 0L)
+  .Call(C_moxi_r_add_matrix, out$ptr, name, c(row_no, col_no, maps), dim(values), symmetric,
+        store_code(cells$x, m$type), cells$x, cells$p, cells$i)
 
   write_table(out, "matrix_rows", number, m$row_fields, m$row_field_info, nrow(values), paste0(what, ", rows"))
   write_table(out, "matrix_cols", number, m$col_fields, m$col_field_info, ncol(values), paste0(what, ", columns"))
@@ -288,10 +285,10 @@ plain_matrix <- function (x, what) {
 
 # The values of a matrix as moxi_r_add_matrix() takes them.
 matrix_cells <- function (x) {
-  if (!is_sparse(x)) return(list(x = x, p = NULL, j = NULL))
+  if (!is_sparse(x)) return(list(x = x, p = NULL, i = NULL))
   need_matrix()
-  x <- methods::as(methods::as(Matrix::t(x), "generalMatrix"), "CsparseMatrix")
-  list(x = if (methods::is(x, "nsparseMatrix")) rep(TRUE, length(x@i)) else x@x, p = as.double(x@p), j = x@i)
+  x <- methods::as(methods::as(x, "generalMatrix"), "CsparseMatrix")
+  list(x = if (methods::is(x, "nsparseMatrix")) rep(TRUE, length(x@i)) else x@x, p = x@p, i = x@i)
 }
 
 is_symmetric <- function (x) {

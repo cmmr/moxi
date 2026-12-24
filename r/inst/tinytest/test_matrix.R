@@ -142,6 +142,11 @@ for (v in list(fill(cases$uint16), fill(1:63), fill(cases$bool), fill(sqrt(1:63)
   w <- matrix(if (is.logical(v)) FALSE else if (is.integer(v)) 0L else 0, 9, 7)
   w[cbind(rep(1:9, diff(s$p)), s$j + 1L)] <- s$x
   expect_identical(w, unname(v))
+  s <- .Call(moxi:::C_moxi_r_matrix_rows, file, 0L, 3L, 3, 5) # rows 3 to 7 by column
+  expect_identical(s$dim, c(5L, 7L))
+  w[] <- vector(typeof(w), 1L)
+  w[cbind(s$j + 3L, rep(1:7, diff(s$p)))] <- s$x
+  expect_identical(w[3:7, ], unname(v)[3:7, ])
 }
 
 # an int32 matrix with -2^31, which R's integer cannot hold, in a later chunk
@@ -155,6 +160,32 @@ v[2, 2] <- NA
 got <- trip(v, type = "integer", chunk_entries = 7)
 expect_equal(got$layout, "sparse")
 expect_identical(got$values, v)
+
+# some rows, from a file and from an object
+for (v in list(d, band)) {
+  got <- trip(v, col_axis = "sample", chunk_entries = 4)
+  for (rows in list(1:9, 3:5, 9, c(7, 2, 9), c("s8", "s3"), integer())) {
+    expect_identical(moxi_matrix(got$file, rows = rows), v[rows, , drop = FALSE])
+    expect_identical(moxi_matrix(got$object, rows = rows), v[rows, , drop = FALSE])
+  }
+}
+for (v in cases) for (chunk in list(NULL, 1, 10)) {
+  got <- trip(fill(v), chunk_entries = chunk)
+  for (rows in list(2:4, c(9, 1), 5)) expect_identical(moxi_matrix(got$file, rows = rows), fill(v)[rows, , drop = FALSE])
+}
+expect_error(moxi_matrix(got$file, rows = 10), "from 1 to 9")
+expect_error(moxi_matrix(got$file, rows = 1.5), "from 1 to 9")
+expect_error(moxi_matrix(got$file, rows = "s10"), "no row 's10'")
+part <- fill(1:63)[c(7, 2, 9), c(5, 1)]
+got  <- trip(part)
+expect_identical(moxi_matrix(got$file, rows = c("s9", "s7")), part[c("s9", "s7"), ])
+# whether a value fits an R integer is asked of the rows that are read
+v <- fill(1:63) * 1000
+v[9, 1] <- 2^31
+got <- trip(v, type = "integer", chunk_entries = 7)
+expect_true(is.double(moxi_matrix(got$file)))
+expect_true(is.integer(moxi_matrix(got$file, rows = 1:8)))
+expect_identical(moxi_matrix(got$file, rows = 1:8), `storage.mode<-`(v[1:8, ], "integer"))
 
 # the default matrix
 counts <- fill(1:63)
@@ -206,6 +237,12 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
   # an explicit zero is not stored
   m@x[2] <- 0
   expect_equal(trip(m)$stored, 4)
+  # some rows
+  got <- trip(s, col_axis = "sample", type = "integer", chunk_entries = 3)
+  part <- moxi_matrix(got$file, sparse = TRUE, rows = c(5, 9, 2))
+  expect_inherits(part, "dgCMatrix")
+  expect_equal(as.matrix(part), band[c(5, 9, 2), ])
+  expect_equal(dimnames(moxi_matrix(got$file, sparse = TRUE, rows = 2:3)), dimnames(band[2:3, ]))
   # dense ones stay dense
   file <- trip(fill(1:63))$file
   expect_identical(moxi_matrix(file, sparse = TRUE), fill(1:63))

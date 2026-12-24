@@ -9,13 +9,28 @@
  *     SEXP moxi_r_directory(SEXP path, SEXP verify, SEXP arrays);   3 args
  *     SEXP moxi_r_matrix(SEXP path, SEXP number, SEXP form);        3 args
  *     SEXP moxi_r_validate(SEXP path);                              1 arg
+ *     SEXP moxi_r_matrix_rows(SEXP path, SEXP number, SEXP form,
+ *                             SEXP first, SEXP count);              5 args
+ *
+ * A package registers those that it uses.
  *
  * ==========================================================================
  *  Interface
  * ==========================================================================
  *
  * Conventions
- *   - `path` is one string. A file that cannot be read raises an R error.
+ *   - `path` is one string.
+ *   - Whatever goes wrong here raises an R error whose condition has the class
+ *     "moxi_error" and before that one of these, so that a caller need not look
+ *     at the message:
+ *       moxi_invalid      the file breaks a rule of the format
+ *       moxi_unsupported  the file needs a newer reader
+ *       moxi_limit        something is too large, for this reader or for R
+ *       moxi_memory       the library got no memory
+ *       moxi_io           the file cannot be opened or read
+ *       moxi_usage        an argument is wrong
+ *     Errors that R raises itself, such as "cannot allocate vector of size ...",
+ *     have none of these classes: they say nothing about the file.
  *   - Numbers of records (axes, fields, matrices) are kept as stored: they
  *     count from 0, and NA stands for "none". To index one of the lists
  *     below, add 1.
@@ -97,6 +112,11 @@
  *       type          see "Types"
  *       logical       see "Types"
  *       value         vector, see "Values"
+ *       key_type      what the format wants the value to be, when it registers the
+ *                     key for this kind of owner: "string", "strings" (a
+ *                     sequence, also when it has one element), "number",
+ *                     "datetime" or "time" (a date or a datetime). "" when it does
+ *                     not
  *
  * moxi_r_matrix(path, number, form)
  *   The cells of matrix `number` (from 0). Missing cells are NA. Symmetric
@@ -114,14 +134,22 @@
  *                x     value of each entry, NA when missing; never zero
  *              p, j and x are also the slots p, i and x of a "dgCMatrix" of
  *              n_cols by n_rows (with x made double).
+ *   form = 3   the same with compressed columns: p has n_cols + 1 offsets, and j is
+ *              the row of each entry. These are the slots of a "dgCMatrix" of
+ *              n_rows by n_cols
  *   No form has dimnames.
+ *
+ * moxi_r_matrix_rows(path, number, form, first, count)
+ *   The same for `count` rows from row `first` (from 1) on; NA for count means all
+ *   that follow. Only the chunks that hold these rows are decoded. n_rows in the
+ *   description above is then count.
  *
  * moxi_r_validate(path)
  *   NULL when the file is valid (moxi_validate), otherwise one string that
- *   says what is wrong. Its attribute "result" is "invalid" when the file
- *   breaks a rule, "unsupported" when it needs a newer reader (spec 17), and
- *   "error" when nothing can be said about the file. Raises no error for a bad
- *   or absent file.
+ *   says what is wrong. Its attribute "result" is the class of the error without
+ *   "moxi_": "invalid" when the file breaks a rule, "unsupported" when it needs a
+ *   newer reader (spec 17), and "limit", "memory" or "io" when nothing can be said
+ *   about the file. Raises no error for a bad or absent file.
  *
  * Types
  *   `type` names the physical type: "bool", "int8", "int16", "int32",
@@ -174,7 +202,45 @@
 
 SEXP moxi_r_directory(SEXP path, SEXP verify, SEXP arrays);
 SEXP moxi_r_matrix(SEXP path, SEXP number, SEXP form);
+SEXP moxi_r_matrix_rows(SEXP path, SEXP number, SEXP form, SEXP first, SEXP count);
 SEXP moxi_r_validate(SEXP path);
+NORET void moxi_r_stop(int status, const char *message);
+
+/* ---- errors --------------------------------------------------------------- */
+
+/* A list with the given names, which end with NULL. */
+static SEXP mxr_list(const char *const *names)
+{
+    SEXP out, nm;
+    int n = 0, i;
+    while (names[n] != NULL) n++;
+    out = PROTECT(Rf_allocVector(VECSXP, n));
+    nm = PROTECT(Rf_allocVector(STRSXP, n));
+    for (i = 0; i < n; i++) SET_STRING_ELT(nm, i, Rf_mkChar(names[i]));
+    Rf_setAttrib(out, R_NamesSymbol, nm);
+    UNPROTECT(2);
+    return out;
+}
+
+/* Raises an R error with the class of a status of the library, as in "Conventions"
+ * above. Release what is held before. */
+NORET void moxi_r_stop(int status, const char *message)
+{
+    static const char *const names[] = {"message", "call", NULL};
+    char kind[32];
+    SEXP condition = PROTECT(mxr_list(names)), cl = PROTECT(Rf_allocVector(STRSXP, 4)), text, call;
+    snprintf(kind, sizeof kind, "moxi_%s", moxi_status_class(status));
+    text = PROTECT(Rf_mkCharCE(message, CE_UTF8));
+    SET_VECTOR_ELT(condition, 0, Rf_ScalarString(text));
+    SET_STRING_ELT(cl, 0, Rf_mkChar(kind));
+    SET_STRING_ELT(cl, 1, Rf_mkChar("moxi_error"));
+    SET_STRING_ELT(cl, 2, Rf_mkChar("error"));
+    SET_STRING_ELT(cl, 3, Rf_mkChar("condition"));
+    Rf_setAttrib(condition, R_ClassSymbol, cl);
+    call = PROTECT(Rf_lang2(Rf_install("stop"), condition));
+    Rf_eval(call, R_BaseEnv);
+    Rf_error("%s", message); /* stop() does not return */
+}
 
 /* ---- resources ----------------------------------------------------------- */
 
@@ -184,8 +250,7 @@ typedef struct mxr_ctx {
     moxi_file *file;
     moxi_array held[MXR_MAX_HELD];
     int n_held;
-    moxi_csr csr;
-    void *buf;
+    moxi_sparse sparse;
     int rounded; /* a 64-bit integer may have lost digits */
 } mxr_ctx;
 
@@ -193,12 +258,10 @@ static void mxr_release(mxr_ctx *x)
 {
     while (x->n_held > 0) moxi_free_array(x->file, &x->held[--x->n_held]);
     if (x->file != NULL) {
-        moxi_free_csr(x->file, &x->csr);
+        moxi_free_sparse(x->file, &x->sparse);
         moxi_close(x->file);
         x->file = NULL;
     }
-    free(x->buf);
-    x->buf = NULL;
 }
 
 static void mxr_finalize(SEXP guard)
@@ -217,7 +280,7 @@ static SEXP mxr_guard(void)
     mxr_ctx *x;
     R_RegisterCFinalizerEx(guard, mxr_finalize, TRUE);
     x = (mxr_ctx *)calloc(1, sizeof *x);
-    if (x == NULL) Rf_error("out of memory");
+    if (x == NULL) moxi_r_stop(MOXI_E_NOMEM, "out of memory");
     R_SetExternalPtrAddr(guard, x);
     UNPROTECT(1);
     return guard;
@@ -229,13 +292,13 @@ NORET static void mxr_fail(mxr_ctx *x, int rc)
     char msg[512];
     snprintf(msg, sizeof msg, "%s: %s", moxi_strerror(rc), moxi_errmsg(x->file));
     mxr_release(x);
-    Rf_error("%s", msg);
+    moxi_r_stop(rc, msg);
 }
 
-NORET static void mxr_stop(mxr_ctx *x, const char *what)
+NORET static void mxr_stop(mxr_ctx *x, int rc, const char *what)
 {
     mxr_release(x);
-    Rf_error("%s", what);
+    moxi_r_stop(rc, what);
 }
 
 /* Opens the file. On failure msg says why. */
@@ -262,7 +325,7 @@ static const char *mxr_path(SEXP path)
 {
     const char *p;
     if (TYPEOF(path) != STRSXP || XLENGTH(path) != 1 || STRING_ELT(path, 0) == NA_STRING)
-        Rf_error("the file name must be one string");
+        moxi_r_stop(MOXI_E_ARG, "the file name must be one string");
 #ifdef _WIN32
     p = Rf_translateCharUTF8(STRING_ELT(path, 0));
     if (p[0] == '~') { /* only R can expand it, in the encoding of the session */
@@ -282,13 +345,14 @@ static const char *mxr_path(SEXP path)
 static void mxr_open(mxr_ctx *x, SEXP path)
 {
     char msg[512];
-    if (mxr_try_open(x, mxr_path(path), msg, sizeof msg) != MOXI_OK) mxr_stop(x, msg);
+    int rc = mxr_try_open(x, mxr_path(path), msg, sizeof msg);
+    if (rc != MOXI_OK) mxr_stop(x, rc, msg);
 }
 
 static moxi_array *mxr_hold(mxr_ctx *x, uint32_t number)
 {
     int rc;
-    if (x->n_held >= MXR_MAX_HELD) mxr_stop(x, "arrays are nested too deeply");
+    if (x->n_held >= MXR_MAX_HELD) mxr_stop(x, MOXI_E_FORMAT, "arrays are nested too deeply");
     rc = moxi_read_array(x->file, number, &x->held[x->n_held]);
     if (rc != MOXI_OK) mxr_fail(x, rc);
     return &x->held[x->n_held++];
@@ -300,7 +364,7 @@ static void mxr_drop(mxr_ctx *x) { moxi_free_array(x->file, &x->held[--x->n_held
 
 static SEXP mxr_char(moxi_str s)
 {
-    if (s.len > (uint32_t)INT_MAX) Rf_error("a string is longer than R allows");
+    if (s.len > (uint32_t)INT_MAX) moxi_r_stop(MOXI_E_LIMIT, "a string is longer than R allows");
     return Rf_mkCharLenCE(s.len > 0 ? s.ptr : "", (int)s.len, CE_UTF8);
 }
 
@@ -315,31 +379,10 @@ static SEXP mxr_number(uint32_t no) { return Rf_ScalarInteger(no > (uint32_t)INT
 
 static SEXP mxr_count(uint64_t n) { return Rf_ScalarReal((double)n); }
 
-/* A list with the given names, which end with NULL. */
-static SEXP mxr_list(const char *const *names)
-{
-    SEXP out, nm;
-    int n = 0, i;
-    while (names[n] != NULL) n++;
-    out = PROTECT(Rf_allocVector(VECSXP, n));
-    nm = PROTECT(Rf_allocVector(STRSXP, n));
-    for (i = 0; i < n; i++) SET_STRING_ELT(nm, i, Rf_mkChar(names[i]));
-    Rf_setAttrib(out, R_NamesSymbol, nm);
-    UNPROTECT(2);
-    return out;
-}
-
 static R_xlen_t mxr_length(mxr_ctx *x, uint64_t n)
 {
-    if (n > (uint64_t)R_XLEN_T_MAX) mxr_stop(x, "an array is longer than R allows");
+    if (n > (uint64_t)R_XLEN_T_MAX) mxr_stop(x, MOXI_E_LIMIT, "an array is longer than R allows");
     return (R_xlen_t)n;
-}
-
-static const char *mxr_type_name(uint8_t t)
-{
-    static const char *const names[14] = {"unknown", "bool", "int8", "int16", "int32", "int64", "uint8", "uint16",
-                                          "uint32", "uint64", "float32", "float64", "string", "list"};
-    return names[t <= 13 ? t : 0];
 }
 
 static const char *mxr_logical_name(uint8_t t)
@@ -361,12 +404,12 @@ static SEXP mxr_types(mxr_ctx *x, uint32_t number, int logical)
     moxi_array_info a;
     SEXP out;
     int i, n;
-    if (moxi_get_array(x->file, number, &a) != MOXI_OK) mxr_stop(x, "broken array reference");
+    if (moxi_get_array(x->file, number, &a) != MOXI_OK) mxr_stop(x, MOXI_E_FORMAT, "broken array reference");
     n = a.type == MOXI_LIST ? 2 : 1;
     out = PROTECT(Rf_allocVector(STRSXP, n));
     for (i = 0; i < n; i++) {
-        SET_STRING_ELT(out, i, Rf_mkChar(logical ? mxr_logical_name(a.logical) : mxr_type_name(a.type)));
-        if (i + 1 < n && moxi_get_array(x->file, a.child_array, &a) != MOXI_OK) mxr_stop(x, "broken array reference");
+        SET_STRING_ELT(out, i, Rf_mkChar(logical ? mxr_logical_name(a.logical) : moxi_type_name(a.type)));
+        if (i + 1 < n && moxi_get_array(x->file, a.child_array, &a) != MOXI_OK) mxr_stop(x, MOXI_E_FORMAT, "broken array reference");
     }
     UNPROTECT(1);
     return out;
@@ -377,56 +420,49 @@ static SEXP mxr_type_or_na(mxr_ctx *x, uint32_t number)
 {
     moxi_array_info a;
     if (number == MOXI_NONE || moxi_get_array(x->file, number, &a) != MOXI_OK) return Rf_ScalarString(NA_STRING);
-    return Rf_mkString(mxr_type_name(a.type));
+    return Rf_mkString(moxi_type_name(a.type));
 }
 
 /* ---- arrays to R vectors -------------------------------------------------- */
 
-/* Which R type holds bool and numeric values. R's integer has no -2^31. */
-static SEXPTYPE mxr_storage(const moxi_array *a)
+static const int mxr_na_int = INT_MIN; /* NA_INTEGER and NA_LOGICAL */
+
+/* The R type to try first for numbers of a physical type. */
+static SEXPTYPE mxr_storage(uint8_t type)
 {
-    uint64_t i;
-/* Zero under a missing element, so the bitmap need not be looked at. */
-#define MXR_ALL(T, TEST)                                                       \
-    for (i = 0; i < a->length; i++) {                                          \
-        const T v = ((const T *)a->data)[i];                                   \
-        if (!(TEST)) return REALSXP;                                           \
-    }                                                                          \
-    return INTSXP
-    switch (a->type) {
-    case MOXI_BOOL: return LGLSXP;
-    case MOXI_INT8:
-    case MOXI_INT16:
-    case MOXI_UINT8:
-    case MOXI_UINT16: return INTSXP;
-    case MOXI_INT32: MXR_ALL(int32_t, v != INT32_MIN);
-    case MOXI_UINT32: MXR_ALL(uint32_t, v <= INT32_MAX);
-    case MOXI_INT64: MXR_ALL(int64_t, v > INT32_MIN && v <= INT32_MAX);
-    case MOXI_UINT64: MXR_ALL(uint64_t, v <= INT32_MAX);
-    default: return REALSXP;
-    }
-#undef MXR_ALL
+    if (type == MOXI_BOOL) return LGLSXP;
+    return type >= MOXI_FLOAT32 || type == MOXI_INT64 || type == MOXI_UINT64 ? REALSXP : INTSXP;
 }
 
-static void mxr_fill_int(mxr_ctx *x, const moxi_array *a, int *out)
+/* Doubles that were 64-bit integers: as R integers, when all of them fit. R's
+ * integer has no -2^31. Takes a protected vector and returns an unprotected one. */
+static SEXP mxr_narrow(mxr_ctx *x, SEXP v, uint8_t type)
 {
-    int rc = a->length > 0 ? moxi_array_as_i32(a, (int32_t *)out, NA_INTEGER) : MOXI_OK;
-    if (rc != MOXI_OK) mxr_stop(x, moxi_strerror(rc));
+    const R_xlen_t n = XLENGTH(v);
+    const double *d = TYPEOF(v) == REALSXP ? REAL(v) : NULL;
+    R_xlen_t i;
+    int fits = 1;
+    if (type != MOXI_INT64 && type != MOXI_UINT64) return v;
+    for (i = 0; i < n; i++) {
+        if (d[i] <= (double)INT32_MIN || d[i] > (double)INT32_MAX) fits = 0;
+        if (d[i] >= MXR_2_53 || d[i] <= -MXR_2_53) x->rounded = 1;
+    }
+    return fits ? Rf_coerceVector(v, INTSXP) : v;
 }
 
-static void mxr_fill_double(mxr_ctx *x, const moxi_array *a, double *out)
+/* The numbers of an array as a vector of the given type, or as doubles when an
+ * integer vector has no room for one. */
+static SEXP mxr_numbers(mxr_ctx *x, const moxi_array *a, SEXPTYPE st)
 {
-    uint64_t i;
-    int rc = a->length > 0 ? moxi_array_as_f64(a, out, NA_REAL) : MOXI_OK;
-    if (rc != MOXI_OK) mxr_stop(x, moxi_strerror(rc));
-    if (a->type == MOXI_FLOAT32 || a->type == MOXI_FLOAT64) {
-        /* One NaN payload means NA in R, so give every stored NaN the plain one. */
-        for (i = 0; i < a->length; i++)
-            if (out[i] != out[i] && MOXI_IS_VALID(a, i)) out[i] = R_NaN;
-    } else if (a->type == MOXI_INT64 || a->type == MOXI_UINT64) {
-        for (i = 0; i < a->length; i++)
-            if (out[i] >= MXR_2_53 || out[i] <= -MXR_2_53) x->rounded = 1;
-    }
+    const double na = NA_REAL;
+    const R_xlen_t n = mxr_length(x, a->length);
+    SEXP out = PROTECT(Rf_allocVector(st, n));
+    int rc = st == REALSXP ? moxi_array_copy(a, MOXI_FLOAT64, REAL(out), &na)
+                           : moxi_array_copy(a, MOXI_INT32, st == LGLSXP ? LOGICAL(out) : INTEGER(out), &mxr_na_int);
+    UNPROTECT(1);
+    if (rc == MOXI_E_RANGE && st == INTSXP) return mxr_numbers(x, a, REALSXP);
+    if (rc != MOXI_OK) mxr_stop(x, rc, moxi_strerror(rc));
+    return out;
 }
 
 static void mxr_set_class(SEXP v, const char *first, const char *second)
@@ -448,7 +484,7 @@ static SEXP mxr_strings(mxr_ctx *x, const moxi_array *a)
             SET_STRING_ELT(out, i, NA_STRING);
             continue;
         }
-        if (moxi_array_string(a, (uint64_t)i, &s) != MOXI_OK) mxr_stop(x, "a string is longer than R allows");
+        if (moxi_array_string(a, (uint64_t)i, &s) != MOXI_OK) mxr_stop(x, MOXI_E_LIMIT, "a string is longer than R allows");
         SET_STRING_ELT(out, i, mxr_char(s));
     }
     UNPROTECT(1);
@@ -464,8 +500,7 @@ static SEXP mxr_vector(mxr_ctx *x, uint32_t number)
 
     if (a->logical == MOXI_L_ENUM) {
         SEXP levels;
-        out = PROTECT(Rf_allocVector(INTSXP, n));
-        mxr_fill_int(x, a, INTEGER(out));
+        out = PROTECT(mxr_numbers(x, a, INTSXP));
         for (i = 0; i < n; i++)
             if (INTEGER(out)[i] != NA_INTEGER) INTEGER(out)[i]++;
         levels = PROTECT(mxr_vector(x, a->child_array));
@@ -474,8 +509,7 @@ static SEXP mxr_vector(mxr_ctx *x, uint32_t number)
         else mxr_set_class(out, "factor", NULL);
         UNPROTECT(1);
     } else if (a->logical == MOXI_L_DATE) {
-        out = PROTECT(Rf_allocVector(REALSXP, n));
-        mxr_fill_double(x, a, REAL(out));
+        out = PROTECT(mxr_numbers(x, a, REALSXP));
         mxr_set_class(out, "Date", NULL);
     } else if (a->logical == MOXI_L_DATETIME) {
         const int64_t *us = (const int64_t *)a->data;
@@ -489,15 +523,12 @@ static SEXP mxr_vector(mxr_ctx *x, uint32_t number)
     } else if (a->logical == MOXI_L_REF) {
         moxi_axis ax;
         SEXP name;
-        if (moxi_get_axis(x->file, a->logical_param, &ax) != MOXI_OK) mxr_stop(x, "a ref points at no axis");
-        out = PROTECT(Rf_allocVector(REALSXP, n));
-        mxr_fill_double(x, a, REAL(out));
-        for (i = 0; i < n; i++)
-            if (MOXI_IS_VALID(a, (uint64_t)i)) REAL(out)[i] += 1.0;
-        if (ax.length <= (uint64_t)INT_MAX) {
-            SEXP narrow = Rf_coerceVector(out, INTSXP);
-            UNPROTECT(1);
-            out = PROTECT(narrow);
+        if (moxi_get_axis(x->file, a->logical_param, &ax) != MOXI_OK) mxr_stop(x, MOXI_E_FORMAT, "a ref points at no axis");
+        out = PROTECT(mxr_numbers(x, a, ax.length <= (uint64_t)INT_MAX ? INTSXP : REALSXP));
+        for (i = 0; i < n; i++) {
+            if (!MOXI_IS_VALID(a, (uint64_t)i)) continue;
+            if (TYPEOF(out) == INTSXP) INTEGER(out)[i]++;
+            else REAL(out)[i] += 1.0;
         }
         name = PROTECT(mxr_string(ax.name));
         Rf_setAttrib(out, Rf_install("moxi_ref"), name);
@@ -538,10 +569,11 @@ static SEXP mxr_vector(mxr_ctx *x, uint32_t number)
         UNPROTECT(2);
         PROTECT(out);
     } else {
-        SEXPTYPE st = mxr_storage(a);
-        out = PROTECT(Rf_allocVector(st, n));
-        if (st == REALSXP) mxr_fill_double(x, a, REAL(out));
-        else mxr_fill_int(x, a, st == LGLSXP ? LOGICAL(out) : INTEGER(out));
+        SEXP narrow;
+        out = PROTECT(mxr_numbers(x, a, mxr_storage(a->type)));
+        narrow = mxr_narrow(x, out, a->type);
+        UNPROTECT(1);
+        out = PROTECT(narrow);
     }
     mxr_drop(x);
     UNPROTECT(1);
@@ -566,7 +598,7 @@ static SEXP mxr_index(mxr_ctx *x, uint32_t number, uint64_t limit)
     out = PROTECT(Rf_allocVector(limit <= (uint64_t)INT_MAX ? INTSXP : REALSXP, n));
     for (i = 0; i < n; i++) {
         uint32_t v = ((const uint32_t *)a->data)[i];
-        if (v >= limit) mxr_stop(x, "a map points past the end of its axis (10.1)");
+        if (v >= limit) mxr_stop(x, MOXI_E_FORMAT, "a map points past the end of its axis (10.1)");
         if (TYPEOF(out) == INTSXP) INTEGER(out)[i] = (int)v + 1;
         else REAL(out)[i] = (double)v + 1.0;
     }
@@ -634,7 +666,7 @@ static SEXP mxr_matrix_record(mxr_ctx *x, uint32_t i, int arrays)
     SET_VECTOR_ELT(out, 7, mxr_count(r.n_rows));
     SET_VECTOR_ELT(out, 8, mxr_count(r.n_cols));
     SET_VECTOR_ELT(out, 9, mxr_count(r.n_stored));
-    SET_VECTOR_ELT(out, 10, Rf_mkString(mxr_type_name(r.elem_type)));
+    SET_VECTOR_ELT(out, 10, Rf_mkString(moxi_type_name(r.elem_type)));
     SET_VECTOR_ELT(out, 11, Rf_mkString(r.layout == MOXI_LAYOUT_DENSE ? "dense" : "sparse"));
     SET_VECTOR_ELT(out, 12, Rf_ScalarLogical((r.flags & MOXI_MATRIX_SYMMETRIC) != 0));
     SET_VECTOR_ELT(out, 13, mxr_count(r.n_chunks));
@@ -647,16 +679,17 @@ static SEXP mxr_matrix_record(mxr_ctx *x, uint32_t i, int arrays)
 static SEXP mxr_parents(mxr_ctx *x, const moxi_tree *t, uint64_t n_tips)
 {
     moxi_array *a = mxr_hold(x, t->parent_array);
+    const uint32_t *parent = (const uint32_t *)a->data;
     R_xlen_t i, n = mxr_length(x, a->length);
-    SEXP out = PROTECT(Rf_allocVector(t->n_nodes <= (uint64_t)INT_MAX ? INTSXP : REALSXP, n));
+    char msg[256];
+    int rc = moxi_check_tree(parent, a->length, n_tips, msg, sizeof msg);
+    SEXP out;
+    if (rc != MOXI_OK) mxr_stop(x, rc, msg);
+    out = PROTECT(Rf_allocVector(t->n_nodes <= (uint64_t)INT_MAX ? INTSXP : REALSXP, n));
     for (i = 0; i < n; i++) {
-        uint32_t v = ((const uint32_t *)a->data)[i];
-        int none = v == MOXI_NONE;
-        if (!none && (v >= t->n_nodes || v < n_tips || v <= (uint64_t)i))
-            mxr_stop(x, "a tree has a parent that is out of range or does not follow its child (11.2)");
-        if (none && (uint64_t)i >= n_tips && i != n - 1) mxr_stop(x, "a tree has more than one root (11.2)");
-        if (TYPEOF(out) == INTSXP) INTEGER(out)[i] = none ? NA_INTEGER : (int)v + 1;
-        else REAL(out)[i] = none ? NA_REAL : (double)v + 1.0;
+        const int none = parent[i] == MOXI_NONE;
+        if (TYPEOF(out) == INTSXP) INTEGER(out)[i] = none ? NA_INTEGER : (int)parent[i] + 1;
+        else REAL(out)[i] = none ? NA_REAL : (double)parent[i] + 1.0;
     }
     mxr_drop(x);
     UNPROTECT(1);
@@ -710,8 +743,9 @@ static SEXP mxr_hierarchy_record(mxr_ctx *x, uint32_t i, int arrays)
 
 static SEXP mxr_attr_record(mxr_ctx *x, uint32_t i, int arrays)
 {
-    static const char *const names[] = {"owner_type", "owner", "key", "scalar", "type", "logical", "value", NULL};
+    static const char *const names[] = {"owner_type", "owner", "key", "scalar", "type", "logical", "value", "key_type", NULL};
     moxi_attr r;
+    const moxi_key *known;
     SEXP out = PROTECT(mxr_list(names));
     (void)arrays;
     moxi_get_attr(x->file, i, &r);
@@ -722,6 +756,8 @@ static SEXP mxr_attr_record(mxr_ctx *x, uint32_t i, int arrays)
     SET_VECTOR_ELT(out, 4, mxr_types(x, r.array, 0));
     SET_VECTOR_ELT(out, 5, mxr_types(x, r.array, 1));
     SET_VECTOR_ELT(out, 6, mxr_vector(x, r.array));
+    known = moxi_key_info(r.owner_type, r.key.ptr, r.key.len);
+    SET_VECTOR_ELT(out, 7, Rf_mkString(known != NULL ? known->type : ""));
     UNPROTECT(1);
     return out;
 }
@@ -779,144 +815,79 @@ SEXP moxi_r_directory(SEXP path, SEXP verify, SEXP arrays)
 
 /* ---- matrices --------------------------------------------------------------- */
 
-/* Reads the compressed rows. *st is the R type that holds the values. */
-static void mxr_read_csr(mxr_ctx *x, uint32_t number, const moxi_matrix *m, SEXPTYPE *st)
-{
-    uint64_t i;
-    int rc = moxi_read_matrix_csr(x->file, number, &x->csr, 0.0);
-    if (rc != MOXI_OK) mxr_fail(x, rc);
-    *st = m->elem_type == MOXI_BOOL ? LGLSXP : m->elem_type >= MOXI_FLOAT32 ? REALSXP : INTSXP;
-    for (i = 0; i < x->csr.n_entries && *st == INTSXP; i++) /* as mxr_storage() */
-        if (x->csr.values[i] <= (double)INT32_MIN || x->csr.values[i] > (double)INT32_MAX) *st = REALSXP;
-    if (m->elem_type == MOXI_INT64 || m->elem_type == MOXI_UINT64)
-        for (i = 0; i < x->csr.n_entries; i++)
-            if (x->csr.values[i] >= MXR_2_53 || x->csr.values[i] <= -MXR_2_53) x->rounded = 1;
-}
+/* Rows of a matrix that are to be read. */
+typedef struct mxr_rows {
+    uint32_t number;
+    moxi_matrix m;
+    uint64_t first, count;
+} mxr_rows;
 
-static double mxr_csr_double(const moxi_csr *c, uint64_t i)
-{
-    if (c->validity != NULL && !MOXI_BIT(c->validity, i)) return NA_REAL;
-    return c->values[i] != c->values[i] ? R_NaN : c->values[i];
-}
-
-static int mxr_csr_int(const moxi_csr *c, uint64_t i)
-{
-    if (c->validity != NULL && !MOXI_BIT(c->validity, i)) return NA_INTEGER;
-    return (int)c->values[i];
-}
-
-static SEXP mxr_matrix_sparse(mxr_ctx *x, uint32_t number, const moxi_matrix *m)
+static SEXP mxr_matrix_sparse(mxr_ctx *x, const mxr_rows *q, int by_column)
 {
     static const char *const names[] = {"dim", "p", "j", "x", NULL};
+    const double na = NA_REAL;
+    const uint8_t type = q->m.elem_type;
+    SEXPTYPE st = mxr_storage(type);
     SEXP out = PROTECT(mxr_list(names)), dim, p, j, v;
-    SEXPTYPE st;
-    const moxi_csr *c = &x->csr;
-    uint64_t i;
-    mxr_read_csr(x, number, m, &st);
-    mxr_length(x, c->n_entries);
+    moxi_sparse *s = &x->sparse;
+    uint64_t i, n_major;
+    int rc;
+    for (;;) {
+        s->type = st == REALSXP ? MOXI_FLOAT64 : MOXI_INT32;
+        s->missing = st == REALSXP ? (const void *)&na : (const void *)&mxr_na_int;
+        s->by_column = by_column;
+        rc = moxi_read_matrix_sparse(x->file, q->number, q->first, q->count, s);
+        if (rc != MOXI_E_RANGE || st != INTSXP) break;
+        st = REALSXP; /* a value does not fit an R integer */
+    }
+    if (rc != MOXI_OK) mxr_fail(x, rc);
+    mxr_length(x, s->n_entries);
+    n_major = by_column ? s->n_cols : s->n_rows;
     SET_VECTOR_ELT(out, 0, dim = Rf_allocVector(INTSXP, 2));
-    INTEGER(dim)[0] = (int)m->n_rows;
-    INTEGER(dim)[1] = (int)m->n_cols;
-    SET_VECTOR_ELT(out, 1, p = Rf_allocVector(c->n_entries <= (uint64_t)INT_MAX ? INTSXP : REALSXP, (R_xlen_t)m->n_rows + 1));
-    for (i = 0; i <= m->n_rows; i++) {
-        if (TYPEOF(p) == INTSXP) INTEGER(p)[i] = (int)c->offsets[i];
-        else REAL(p)[i] = (double)c->offsets[i];
+    INTEGER(dim)[0] = (int)s->n_rows;
+    INTEGER(dim)[1] = (int)s->n_cols;
+    SET_VECTOR_ELT(out, 1, p = Rf_allocVector(s->n_entries <= (uint64_t)INT_MAX ? INTSXP : REALSXP, (R_xlen_t)n_major + 1));
+    for (i = 0; i <= n_major; i++) {
+        if (TYPEOF(p) == INTSXP) INTEGER(p)[i] = (int)s->offsets[i];
+        else REAL(p)[i] = (double)s->offsets[i];
     }
-    SET_VECTOR_ELT(out, 2, j = Rf_allocVector(INTSXP, (R_xlen_t)c->n_entries));
-    for (i = 0; i < c->n_entries; i++) INTEGER(j)[i] = (int)c->indices[i];
-    SET_VECTOR_ELT(out, 3, v = Rf_allocVector(st, (R_xlen_t)c->n_entries));
-    if (st == REALSXP)
-        for (i = 0; i < c->n_entries; i++) REAL(v)[i] = mxr_csr_double(c, i);
-    else {
-        int *vi = st == LGLSXP ? LOGICAL(v) : INTEGER(v);
-        for (i = 0; i < c->n_entries; i++) vi[i] = mxr_csr_int(c, i);
+    SET_VECTOR_ELT(out, 2, j = Rf_allocVector(INTSXP, (R_xlen_t)s->n_entries));
+    for (i = 0; i < s->n_entries; i++) INTEGER(j)[i] = (int)s->indices[i];
+    SET_VECTOR_ELT(out, 3, v = Rf_allocVector(st, (R_xlen_t)s->n_entries));
+    if (s->n_entries > 0) {
+        if (st == REALSXP) memcpy(REAL(v), s->values, (size_t)s->n_entries * sizeof(double));
+        else memcpy(st == LGLSXP ? LOGICAL(v) : INTEGER(v), s->values, (size_t)s->n_entries * sizeof(int));
     }
+    SET_VECTOR_ELT(out, 3, mxr_narrow(x, v, type));
     UNPROTECT(1);
     return out;
 }
 
-/* Position of cell (r, c) in the R matrix. */
-#define MXR_AT(r, c) (flip ? (R_xlen_t)(r) * nc + (R_xlen_t)(c) : (R_xlen_t)(c) * nr + (R_xlen_t)(r))
-
-static SEXP mxr_matrix_full(mxr_ctx *x, uint32_t number, const moxi_matrix *m, int flip)
+static SEXP mxr_matrix_full(mxr_ctx *x, const mxr_rows *q, int flip)
 {
-    const R_xlen_t nr = (R_xlen_t)m->n_rows, nc = (R_xlen_t)m->n_cols;
-    const int sym = (m->flags & MOXI_MATRIX_SYMMETRIC) != 0;
-    R_xlen_t cells, r, c;
+    const double na = NA_REAL;
+    const R_xlen_t nr = (R_xlen_t)q->count, nc = (R_xlen_t)q->m.n_cols;
+    SEXPTYPE st = mxr_storage(q->m.elem_type);
     SEXP out, dim;
-    SEXPTYPE st;
-    PROTECT_INDEX ipx;
-
-    if (nr > 0 && nc > R_XLEN_T_MAX / nr) mxr_stop(x, "the matrix has more cells than R allows");
-    cells = nr * nc;
-
-    if (m->layout == MOXI_LAYOUT_SPARSE) {
-        const moxi_csr *s = &x->csr;
-        uint64_t i;
-        mxr_read_csr(x, number, m, &st);
-        PROTECT_WITH_INDEX(out = Rf_allocVector(st, cells), &ipx);
-        if (st == REALSXP) {
-            double *d = REAL(out);
-            for (r = 0; r < cells; r++) d[r] = 0.0;
-            for (r = 0; r < nr; r++)
-                for (i = s->offsets[r]; i < s->offsets[r + 1]; i++) d[MXR_AT(r, s->indices[i])] = mxr_csr_double(s, i);
-        } else {
-            int *d = st == LGLSXP ? LOGICAL(out) : INTEGER(out);
-            for (r = 0; r < cells; r++) d[r] = 0;
-            for (r = 0; r < nr; r++)
-                for (i = s->offsets[r]; i < s->offsets[r + 1]; i++) d[MXR_AT(r, s->indices[i])] = mxr_csr_int(s, i);
-        }
-    } else {
-        uint32_t k;
-        st = m->elem_type == MOXI_BOOL ? LGLSXP : m->elem_type >= MOXI_FLOAT32 ? REALSXP : INTSXP;
-        PROTECT_WITH_INDEX(out = Rf_allocVector(st, cells), &ipx);
-        if (st == INTSXP && cells > 0) memset(INTEGER(out), 0, (size_t)cells * sizeof(int)); /* it may be coerced half full */
-        for (k = 0; k < m->n_chunks; k++) {
-            moxi_chunk ch;
-            const moxi_array *a;
-            R_xlen_t first, last, at = 0;
-            int direct = flip && !sym;
-            moxi_get_chunk(x->file, m->first_chunk + k, &ch);
-            a = mxr_hold(x, ch.values_array);
-            first = (R_xlen_t)ch.row_start;
-            last = first + (R_xlen_t)ch.row_count;
-            if (st == INTSXP && mxr_storage(a) == REALSXP) { /* a value does not fit an R integer */
-                st = REALSXP;
-                REPROTECT(out = Rf_coerceVector(out, REALSXP), ipx);
-            }
-            if (a->length == 0) {
-                mxr_drop(x);
-                continue;
-            }
-            if (!direct) {
-                size_t width = st == REALSXP ? sizeof(double) : sizeof(int);
-                x->buf = a->length <= SIZE_MAX / width ? malloc((size_t)a->length * width) : NULL;
-                if (x->buf == NULL) mxr_stop(x, "out of memory");
-            }
-            if (st == REALSXP) {
-                double *d = REAL(out), *b = direct ? d + first * nc : (double *)x->buf;
-                mxr_fill_double(x, a, b);
-                if (!direct)
-                    for (r = first; r < last; r++)
-                        for (c = 0; c < (sym ? r + 1 : nc); c++, at++) {
-                            d[MXR_AT(r, c)] = b[at];
-                            if (sym) d[MXR_AT(c, r)] = b[at];
-                        }
-            } else {
-                int *d = st == LGLSXP ? LOGICAL(out) : INTEGER(out), *b = direct ? d + first * nc : (int *)x->buf;
-                mxr_fill_int(x, a, b);
-                if (!direct)
-                    for (r = first; r < last; r++)
-                        for (c = 0; c < (sym ? r + 1 : nc); c++, at++) {
-                            d[MXR_AT(r, c)] = b[at];
-                            if (sym) d[MXR_AT(c, r)] = b[at];
-                        }
-            }
-            free(x->buf);
-            x->buf = NULL;
-            mxr_drop(x);
-        }
+    moxi_dense d;
+    int rc;
+    if (nr > 0 && nc > R_XLEN_T_MAX / nr) mxr_stop(x, MOXI_E_LIMIT, "the matrix has more cells than R allows");
+    for (;;) {
+        out = PROTECT(Rf_allocVector(st, nr * nc));
+        memset(&d, 0, sizeof d);
+        d.type = st == REALSXP ? MOXI_FLOAT64 : MOXI_INT32;
+        d.missing = st == REALSXP ? (const void *)&na : (const void *)&mxr_na_int;
+        d.data = st == REALSXP ? (void *)REAL(out) : st == LGLSXP ? (void *)LOGICAL(out) : (void *)INTEGER(out);
+        d.by_column = !flip;
+        rc = moxi_read_matrix_dense(x->file, q->number, q->first, q->count, &d);
+        if (rc != MOXI_E_RANGE || st != INTSXP) break;
+        st = REALSXP; /* a value does not fit an R integer */
+        UNPROTECT(1);
     }
+    if (rc != MOXI_OK) mxr_fail(x, rc);
+    out = mxr_narrow(x, out, q->m.elem_type);
+    UNPROTECT(1);
+    PROTECT(out);
     dim = PROTECT(Rf_allocVector(INTSXP, 2));
     INTEGER(dim)[0] = (int)(flip ? nc : nr);
     INTEGER(dim)[1] = (int)(flip ? nr : nc);
@@ -925,24 +896,38 @@ static SEXP mxr_matrix_full(mxr_ctx *x, uint32_t number, const moxi_matrix *m, i
     return out;
 }
 
-SEXP moxi_r_matrix(SEXP path, SEXP number, SEXP form)
+SEXP moxi_r_matrix_rows(SEXP path, SEXP number, SEXP form, SEXP first, SEXP count)
 {
     SEXP guard = PROTECT(mxr_guard()), out;
     mxr_ctx *x = (mxr_ctx *)R_ExternalPtrAddr(guard);
-    int no = Rf_asInteger(number), how = Rf_asInteger(form), rounded;
-    moxi_matrix m;
+    const int no = Rf_asInteger(number), how = Rf_asInteger(form);
+    const double from = Rf_asReal(first), n = Rf_asReal(count);
+    mxr_rows q;
+    int rounded;
 
-    if (how == NA_INTEGER || how < 0 || how > 2) Rf_error("form must be 0, 1 or 2");
+    if (how == NA_INTEGER || how < 0 || how > 3) moxi_r_stop(MOXI_E_ARG, "form must be 0, 1, 2 or 3");
     mxr_open(x, path);
-    if (no == NA_INTEGER || no < 0 || moxi_get_matrix(x->file, (uint32_t)no, &m) != MOXI_OK)
-        mxr_stop(x, "the file has no such matrix");
-    if (m.n_rows > (uint64_t)INT_MAX || m.n_cols > (uint64_t)INT_MAX)
-        mxr_stop(x, "the matrix has more rows or columns than R allows");
-    if (how == 2) out = PROTECT(mxr_matrix_sparse(x, (uint32_t)no, &m));
-    else out = PROTECT(mxr_matrix_full(x, (uint32_t)no, &m, how == 1));
+    memset(&q, 0, sizeof q);
+    q.number = (uint32_t)no;
+    if (no == NA_INTEGER || no < 0 || moxi_get_matrix(x->file, q.number, &q.m) != MOXI_OK)
+        mxr_stop(x, MOXI_E_ARG, "the file has no such matrix");
+    if (!(from >= 1.0 && from - 1.0 <= (double)q.m.n_rows) || (!ISNAN(n) && !(n >= 0.0 && n <= (double)q.m.n_rows - (from - 1.0))))
+        mxr_stop(x, MOXI_E_ARG, "the matrix has no such rows");
+    q.first = (uint64_t)(from - 1.0);
+    q.count = ISNAN(n) ? q.m.n_rows - q.first : (uint64_t)n;
+    if (q.count > (uint64_t)INT_MAX || q.m.n_cols > (uint64_t)INT_MAX)
+        mxr_stop(x, MOXI_E_LIMIT, "the matrix has more rows or columns than R allows");
+    out = PROTECT(how >= 2 ? mxr_matrix_sparse(x, &q, how == 3) : mxr_matrix_full(x, &q, how == 1));
     rounded = x->rounded;
     mxr_release(x);
     mxr_warn_rounded(rounded);
+    UNPROTECT(2);
+    return out;
+}
+
+SEXP moxi_r_matrix(SEXP path, SEXP number, SEXP form)
+{
+    SEXP first = PROTECT(Rf_ScalarReal(1.0)), count = PROTECT(Rf_ScalarReal(NA_REAL)), out = moxi_r_matrix_rows(path, number, form, first, count);
     UNPROTECT(2);
     return out;
 }
@@ -963,8 +948,7 @@ SEXP moxi_r_validate(SEXP path)
     if (rc != MOXI_OK) {
         SEXP result;
         out = PROTECT(Rf_ScalarString(PROTECT(Rf_mkCharCE(msg, CE_UTF8))));
-        result = PROTECT(Rf_mkString(rc == MOXI_E_FORMAT || rc == MOXI_E_CHECKSUM ? "invalid"
-                                     : rc == MOXI_E_VERSION || rc == MOXI_E_UNSUPPORTED ? "unsupported" : "error"));
+        result = PROTECT(Rf_mkString(moxi_status_class(rc)));
         Rf_setAttrib(out, Rf_install("result"), result);
         UNPROTECT(3);
     }

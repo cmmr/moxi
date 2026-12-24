@@ -12,8 +12,9 @@ moxi_validate(file)
 \value{
 \code{TRUE}, invisibly. Otherwise it is an error, and the message says what
 is wrong. The condition has the class \code{"moxi_invalid"} when the file breaks
-a rule of the format, and \code{"moxi_unsupported"} when it uses something that
-this version of the package does not know, which a newer one may.
+a rule of the format, \code{"moxi_unsupported"} when it uses something that
+this version of the package does not know, which a newer one may, and another
+one when nothing can be said about the file; see \emph{Errors} in \link{moxi-package}.
 }
 \description{
 Decodes everything in a file and checks every rule of the format. This

@@ -1,26 +1,7 @@
-# The attribute keys that the format registers, by owner, with the type each
-# must have (spec 15.1 to 15.5). "strings" is a sequence, the rest are scalars.
-registered_keys <- list(
-  file = c(
-    title = "string", description = "string", comment = "string", data_owner = "strings", identifier = "string",
-    data_license = "string", data_citation = "strings", file_written = "datetime", file_writer = "string",
-    file_author = "strings", derived_from = "strings", default = "string"),
-  axis = c(
-    description = "string", feature_type = "string", seq_meth = "string", target_gene = "string",
-    target_subfragment = "string", pcr_primers = "string", lib_layout = "string"),
-  field = c(description = "string", unit = "string", ontology = "string", tz = "string"),
-  matrix = c(
-    description = "string", value_type = "string", unit = "string", transform = "string",
-    normalization = "string", depth = "number", method = "string", run_date = "time",
-    companion_of = "string", companion_role = "string"),
-  tree = c(description = "string", method = "string", source = "string"),
-  hierarchy = c(description = "string", source = "string", version = "string", classifier = "string"))
-
-# The registered type of a key, or "" when it is not registered.
-key_type <- function (owner_type, key) {
-  type <- registered_keys[[owner_type]][key]
-  if (is.na(type)) "" else type[[1L]]
-}
+# What the format wants the value of a key to be: "string", "strings" (a sequence),
+# "number", "datetime" or "time" (a Date or a POSIXct); "" when it does not register
+# the key for this kind of owner.
+key_type <- function (owner_type, key) .Call(C_moxi_r_key_type, owner_codes[[owner_type]], key)
 
 # Checks one attribute and says whether it is stored as a scalar.
 check_attribute <- function (owner_type, key, value, what) {

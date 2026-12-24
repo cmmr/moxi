@@ -82,6 +82,37 @@ expect_false(any(grepl("tmp$", list.files(folder, all.files = TRUE))))
 moxi_write(bad, f, validate = FALSE)
 expect_error(moxi_validate(f), "empty string")
 
+# the class of an error says what kind it is
+kind <- function (expr) tryCatch({ expr; "none" }, error = function (e) {
+  if (inherits(e, "moxi_error")) paste(class(e), collapse = " ") else "other"
+})
+is_a <- function (x) paste0("moxi_", x, " moxi_error error condition")
+f <- file.path(folder, "kinds.moxi")
+expect_equal(kind(moxi_read(f)), is_a("io"))
+writeBin(flipped, f)
+expect_equal(kind(moxi_read(f)), is_a("invalid"))
+expect_equal(kind(moxi_validate(f)), is_a("invalid"))
+newer <- bytes
+newer[10] <- as.raw(9)
+writeBin(newer, f)
+expect_equal(kind(moxi_read(f)), is_a("unsupported"))
+expect_equal(kind(moxi_info(f)), is_a("unsupported"))
+expect_equal(kind(moxi_matrix(f)), is_a("unsupported"))
+expect_equal(kind(moxi_validate(f)), is_a("unsupported"))
+expect_equal(kind(moxi_read(tempdir())), is_a("io"))
+expect_equal(kind(moxi_matrix(file, rows = 0)), is_a("usage"))
+expect_equal(kind(moxi_write(bad, f)), is_a("usage"))
+expect_equal(kind(moxi_write(bad, file.path(folder, "no", "x.moxi"))), is_a("io"))
+expect_equal(kind(.Call(moxi:::C_moxi_r_matrix, file, 7L, 0L)), is_a("usage"))
+expect_equal(kind(.Call(moxi:::C_moxi_r_matrix, file, 0L, 9L)), is_a("usage"))
+expect_equal(kind(.Call(moxi:::C_moxi_r_matrix_rows, file, 0L, 0L, 51, 1)), is_a("usage"))
+expect_equal(kind(.Call(moxi:::C_moxi_r_directory, tempfile(), TRUE, 2L)), is_a("io"))
+expect_equal(kind(.Call(moxi:::C_moxi_r_directory, 1, TRUE, 2L)), is_a("usage"))
+expect_equal(attr(.Call(moxi:::C_moxi_r_validate, tempfile()), "result"), "io")
+expect_equal(kind(moxi_add_axis(moxi_new(samples = "a"), "sample", "b")), is_a("usage"))
+# the message is that of the library, and the writer is closed after an error
+expect_error(.Call(moxi:::C_moxi_r_writer_open, folder, 9L, 1, FALSE, TRUE), "cannot create")
+
 # every exported name starts with moxi_, so that nothing else is masked
 expect_true(all(grepl("^moxi_", getNamespaceExports("moxi"))))
 unlink(folder, recursive = TRUE)

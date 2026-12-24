@@ -140,6 +140,24 @@ has the field attribute \code{tz} for it.
 }
 }
 
+\section{Errors}{
+
+The condition of every error of this package has the class \code{"moxi_error"}, and
+before that one of these, for use with \code{\link[=tryCatch]{tryCatch()}}:
+
+\tabular{ll}{
+\code{moxi_invalid} \tab the file breaks a rule of the format, or is damaged \cr
+\code{moxi_unsupported} \tab the file needs a newer version of the package \cr
+\code{moxi_limit} \tab something is too large, for the package or for R \cr
+\code{moxi_memory} \tab there is not enough memory \cr
+\code{moxi_io} \tab a file cannot be opened, read or written \cr
+\code{moxi_usage} \tab an argument is wrong, or an object cannot be stored
+}
+
+Errors that R itself raises on the way, for example because it cannot
+allocate a vector, have none of these classes.
+}
+
 \seealso{
 Useful links:
 \itemize{

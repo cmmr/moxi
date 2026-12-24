@@ -1,15 +1,15 @@
-# Codes of the format (spec 7.2, 7.4, 8.1, 9.2).
-type_codes <- c(
-  bool = 1L, int8 = 2L, int16 = 3L, int32 = 4L, int64 = 5L, uint8 = 6L, uint16 = 7L,
-  uint32 = 8L, uint64 = 9L, float32 = 10L, float64 = 11L, string = 12L, list = 13L)
-logical_codes <- c(none = 0L, enum = 1L, date = 2L, datetime = 3L, ref = 4L)
+# Codes of the format (spec 7.4, 8.1, 9.2), and of what moxi_type() can ask for.
+store_codes   <- c(uint32 = 8L, float32 = 10L, integer = 64L)
+logical_codes <- c(none = 0L, date = 2L, datetime = 3L, ref = 4L)
 role_codes    <- c(sample = 1L, feature = 2L, other = 3L)
 owner_codes   <- c(
   file = 0L, axis = 1L, field = 2L, matrix = 3L, tree = 4L, hierarchy = 5L,
   matrix_rows = 6L, matrix_cols = 7L, history = 8L)
 
 
-fail <- function(...) stop(paste0(...), call. = FALSE)
+# Every error has the class "moxi_error" and before that its kind, as those that
+# come from the library do; see moxi_r_read.c.
+fail <- function(..., class = "moxi_usage") stop(errorCondition(paste0(...), class = c(class, "moxi_error")))
 
 
 #' Say what kind of numbers a vector holds
@@ -44,7 +44,7 @@ moxi_type <- function (x, type) {
     if (is.object(x) || !is.numeric(x)) fail("only numbers can have a type")
     if (type == "integer") {
       if (is.integer(x)) return(x)
-      if (number_type(x, type) == "float64") fail("the values are not all integers, or no integer type holds them all")
+      if (store_code(x, type) == 0L) fail("the values are not all integers, or no integer type holds them all")
     } else {
       if (is.integer(x)) x[] <- as.double(x)
       x <- .Call(C_moxi_r_as_float32, x)
@@ -59,19 +59,16 @@ check_type <- function (type, what) {
 }
 
 
-# The physical type for a vector without a class. `type` is what moxi_type()
-# takes, or NULL. It is ignored when the values do not fit it any more.
-number_type <- function (x, type = NULL) {
-  code <- type_codes[["float64"]]
-  if (identical(type, "integer") && is.double(x)) code <- .Call(C_moxi_r_auto_type, x, TRUE)
-  if (identical(type, "float32") && .Call(C_moxi_r_is_float32, x)) return("float32")
-  if (code == type_codes[["float64"]]) code <- .Call(C_moxi_r_auto_type, x, FALSE)
-  names(type_codes)[[code]]
+# What to ask the library to store numbers as. `type` is what moxi_type() takes, or
+# NULL. 0 leaves it to the kind that the vector has, also when the values do not
+# fit the type any more.
+store_code <- function (x, type = NULL) {
+  if (is.null(type) || !is.double(x)) return(0L)
+  code <- store_codes[[type]]
+  if (.Call(C_moxi_r_can_store, x, code)) code else 0L
 }
 
-enum_type <- function (n_levels) if (n_levels <= 256L) "uint8" else if (n_levels <= 65536L) "uint16" else "uint32"
-
-integer_types <- names(type_codes)[2:9]
+integer_types <- paste0(c("", "u"), "int", rep(c(8L, 16L, 32L, 64L), each = 2L))
 
 
 # Says of a vector that was read that it holds integers, when it is a double
@@ -124,9 +121,9 @@ to_microseconds <- function (x) {
 }
 
 
-# Describes how to store a vector: what moxi_r_add_array() needs. `type` is a
-# wish, see number_type().
-#   values, type, logical, ordered, axis (name), child (another description)
+# Describes how to store a vector, for add_array(). `type` is a wish, see
+# store_code().
+#   values, store, logical, ordered, axis (name), child (another description)
 describe <- function (x, what, type = attr(x, "moxi_type", exact = TRUE)) {
   if (inherits(x, "AsIs")) {
     cls <- setdiff(oldClass(x), "AsIs")
@@ -148,34 +145,30 @@ describe <- function (x, what, type = attr(x, "moxi_type", exact = TRUE)) {
   }
 
   if (!is.null(type)) check_type(type, paste0(what, ": `moxi_type`"))
-  out <- list(values = x, type = NULL, logical = "none", ordered = FALSE, axis = NULL, child = NULL)
+  out <- list(values = x, store = 0L, logical = "none", ordered = FALSE, axis = NULL, child = NULL)
   ref <- attr(x, "moxi_ref", exact = TRUE)
   if (is.factor(x)) {
-    out$type    <- enum_type(nlevels(x))
     out$logical <- "enum"
     out$ordered <- is.ordered(x)
     out$values  <- as.integer(x) - 1L
     out$child   <- describe(as.character(levels(x)), what)
   } else if (inherits(x, "Date")) {
-    out$type    <- "int32"
     out$logical <- "date"
     out$values  <- floor(as.double(unclass(x)))
   } else if (inherits(x, "POSIXct")) {
-    out$type    <- "int64"
     out$logical <- "datetime"
     out$values  <- to_microseconds(x)
   } else if (is.list(x)) {
-    out$type   <- "list"
-    out$child  <- describe(list_child(x, what), what, type)
-    out$values <- vapply(x, function (e) if (is.null(e)) NA_real_ else as.double(length(e)), 0)
+    out$logical <- "list"
+    out$child   <- describe(list_child(x, what), what, type)
+    out$values  <- vapply(x, function (e) if (is.null(e)) NA_real_ else as.double(length(e)), 0)
   } else if (!is.null(ref)) {
     if (!is.numeric(x)) fail(what, ": numbers of axis entries must be numeric")
-    out$type    <- "uint32"
     out$logical <- "ref"
     out$axis    <- ref
     out$values  <- x - 1
   } else {
-    out$type <- number_type(x, type)
+    out$store <- store_code(x, type)
   }
   if (out$logical %in% c("date", "datetime")) {
     out$values[is.nan(out$values)] <- NA
@@ -188,11 +181,16 @@ describe <- function (x, what, type = attr(x, "moxi_type", exact = TRUE)) {
 # Adds a described array to the file that is being written. `out` is the
 # state of the writer, see moxi_write().
 add_array <- function (out, d) {
-  child <- if (is.null(d$child)) NA else add_array(out, d$child)
-  axis  <- if (is.null(d$axis)) NA else axis_number(out$axes, d$axis, "a reference")
-  .Call(C_moxi_r_add_array, out$ptr, d$values, type_codes[[d$type]], logical_codes[[d$logical]],
-        d$ordered, child, axis)
+  child <- if (!is.null(d$child)) add_array(out, d$child)
+  if (is.character(d$values)) return(.Call(C_moxi_r_add_strings, out$ptr, d$values))
+  if (d$logical == "enum") return(.Call(C_moxi_r_add_enum, out$ptr, d$values, child, d$ordered))
+  if (d$logical == "list") return(.Call(C_moxi_r_add_list, out$ptr, d$values, child))
+  axis <- if (is.null(d$axis)) NA else axis_number(out$axes, d$axis, "a reference")
+  .Call(C_moxi_r_add_values, out$ptr, d$values, d$store, logical_codes[[d$logical]], axis)
 }
+
+# Adds numbers that count from 0, such as a map.
+add_numbers <- function (out, x) .Call(C_moxi_r_add_values, out$ptr, x, store_codes[["uint32"]], 0L, NA)
 
 axis_number <- function (axes, name, what) {
   no <- if (is.character(name) && length(name) == 1L) match(name, axes) else NA

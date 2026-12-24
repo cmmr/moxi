@@ -105,8 +105,9 @@ moxi_read <- function (file, verify = TRUE, sparse = FALSE) {
 #' @inheritParams moxi_read
 #' @return `TRUE`, invisibly. Otherwise it is an error, and the message says what
 #'   is wrong. The condition has the class `"moxi_invalid"` when the file breaks
-#'   a rule of the format, and `"moxi_unsupported"` when it uses something that
-#'   this version of the package does not know, which a newer one may.
+#'   a rule of the format, `"moxi_unsupported"` when it uses something that
+#'   this version of the package does not know, which a newer one may, and another
+#'   one when nothing can be said about the file; see *Errors* in [moxi-package].
 #' @export
 #' @examples
 #' moxi_validate(system.file("extdata", "hmp50.moxi", package = "moxi"))
@@ -117,13 +118,13 @@ moxi_validate <- function (file) {
   result <- attr(msg, "result")
   what   <- switch(result, invalid = "' is not a valid moxi file: ", unsupported = "' needs a newer version of this package: ",
                    "' cannot be checked: ")
-  stop(errorCondition(paste0("'", file, what, msg), class = c(paste0("moxi_", result), "moxi_error")))
+  fail("'", file, what, msg, class = paste0("moxi_", result))
 }
 
 
 check_file <- function (file) {
   if (!is.character(file) || length(file) != 1L || is.na(file)) fail("`file` must be the name of one file")
-  if (!file.exists(file)) fail("there is no file '", file, "'")
+  if (!file.exists(file)) fail("there is no file '", file, "'", class = "moxi_io")
   file
 }
 
@@ -142,7 +143,7 @@ split_by_owner <- function (records) {
 read_attributes <- function (records) {
   out <- lapply(records, function (r) {
     v <- keep_kind(r$value, r$type, r$logical)
-    if (!r$scalar && length(v) == 1L && key_type(r$owner_type, r$key) != "strings") v <- I(v)
+    if (!r$scalar && length(v) == 1L && r$key_type != "strings") v <- I(v)
     v
   })
   names(out) <- member(records, "key", "")
@@ -174,20 +175,23 @@ matrix_ids <- function (m, axes) {
   list(rows = side(m$row_axis, m$row_map), cols = side(m$col_axis, m$col_map))
 }
 
-# The cells of matrix `number` (from 0) with their dimnames.
-read_cells <- function (file, number, sparse, ids) {
-  if (!sparse) {
-    values <- .Call(C_moxi_r_matrix, file, number, 0L)
-    dimnames(values) <- list(ids$rows, ids$cols)
-    return(values)
+# The cells of matrix `number` (from 0) with their dimnames. `rows` are positions,
+# or NULL for all; what is between the first and the last of them is read, too.
+read_cells <- function (file, number, sparse, ids, rows = NULL) {
+  first <- if (length(rows) > 0L) min(rows) else 1
+  count <- if (length(rows) > 0L) max(rows) - first + 1 else if (is.null(rows)) NA else 0
+  ids$rows <- if (is.null(rows)) ids$rows else ids$rows[first - 1 + seq_len(count)]
+  if (sparse) need_matrix()
+  values <- .Call(C_moxi_r_matrix_rows, file, number, if (sparse) 3L else 0L, first, count)
+  if (sparse) {
+    values <- Matrix::sparseMatrix(
+      i = values$j, p = values$p, x = if (is.logical(values$x)) values$x else as.double(values$x),
+      dims = values$dim, dimnames = unname(ids), index1 = FALSE)
+  } else {
+    dimnames(values) <- unname(ids)
   }
-  need_matrix()
-  s <- .Call(C_moxi_r_matrix, file, number, 2L)
-  # Compressed rows are the compressed columns of the transposed matrix.
-  values <- Matrix::sparseMatrix(
-    i = s$j, p = s$p, x = if (is.logical(s$x)) s$x else as.double(s$x), dims = rev(s$dim),
-    dimnames = list(ids$cols, ids$rows), index1 = FALSE)
-  Matrix::t(values)
+  if (is.null(rows) || identical(as.double(rows), first - 1 + as.double(seq_len(count)))) values
+  else values[rows - first + 1, , drop = FALSE]
 }
 
 need_matrix <- function () {

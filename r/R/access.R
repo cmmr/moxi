@@ -9,6 +9,11 @@
 #' @param sparse When `x` is the name of a file: return the matrix as a sparse
 #'               matrix of the Matrix package if it is stored as sparse. See
 #'               [moxi_read()].
+#' @param rows   The rows to return, as numbers or names, in any order. The
+#'               default is all of them. From a file, only the part of the matrix
+#'               that holds the rows from the first to the last of them is
+#'               decoded, so that some samples of a large file are read quickly.
+#'               There is no such way to a few columns.
 #'
 #' @return A matrix with identifiers as dimnames. Rows are entries of the row
 #'   axis, which are the samples in the usual case.
@@ -16,10 +21,12 @@
 #' @examples
 #' file <- system.file("extdata", "hmp50.moxi", package = "moxi")
 #' moxi_matrix(file)[1:3, 1:4]
-moxi_matrix <- function (x, name = NULL, sparse = FALSE) {
+#' moxi_matrix(file, rows = 11:12)[, 1:4]
+moxi_matrix <- function (x, name = NULL, sparse = FALSE, rows = NULL) {
   check_name_arg(name)
   if (inherits(x, "moxi")) {
-    return(x$matrices[[pick_matrix(names(x$matrices), name, x$attributes$default)]]$values)
+    values <- x$matrices[[pick_matrix(names(x$matrices), name, x$attributes$default)]]$values
+    return(if (is.null(rows)) values else values[row_numbers(rows, rownames(values), nrow(values)), , drop = FALSE])
   }
   file <- check_file(x)
   check_flag(sparse, "sparse")
@@ -27,7 +34,21 @@ moxi_matrix <- function (x, name = NULL, sparse = FALSE) {
   names <- member(d$matrices, "name", "")
   no    <- pick_matrix(names, name, if (!is.na(d$default_matrix)) names[[d$default_matrix + 1L]])
   m     <- d$matrices[[no]]
-  read_cells(file, no - 1L, sparse && m$layout == "sparse", matrix_ids(m, d$axes))
+  ids   <- matrix_ids(m, d$axes)
+  if (!is.null(rows)) rows <- row_numbers(rows, ids$rows, m$n_rows)
+  read_cells(file, no - 1L, sparse && m$layout == "sparse", ids, rows)
+}
+
+# Rows given as numbers or names, as numbers.
+row_numbers <- function (rows, ids, n) {
+  if (is.character(rows)) {
+    at <- match(rows, ids)
+    if (anyNA(at)) fail("the matrix has no row '", rows[is.na(at)][[1L]], "'")
+    return(at)
+  }
+  if (!is.numeric(rows) || anyNA(rows) || any(rows != floor(rows)) || any(rows < 1) || any(rows > n))
+    fail("`rows` must be names of rows or numbers from 1 to ", n)
+  rows
 }
 
 check_name_arg <- function (name) {
