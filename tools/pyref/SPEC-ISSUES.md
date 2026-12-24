@@ -1,27 +1,34 @@
-# Open issues in spec/moxi-format.md (0.1 draft)
+# Issues found in spec/moxi-format.md
 
-Points that are still ambiguous. Everything reported earlier and not listed here
-has been settled in the specification. Each entry says what `moxiref.py` does.
+Points at which the specification was ambiguous when `moxiref.py` was written
+from it, and how each was settled. None is open. A new one is added at the end,
+with what `moxiref.py` does until it is settled.
 
-1. **15.1: what a reader does with a bad `identifier` or `derived_from`.**
-   `identifier` "MUST NOT be empty", and each entry of `derived_from` "is a hash in
-   text form, and none is missing". By sections 2 and 18 a file that breaks either
-   rule is invalid. But section 15 names only `file_written`, `file_writer` and
-   `default` as keys on which a reader is strict, and a bad entry in either key
-   does no harm to the rest of the file. *Here:* an empty `identifier` is an error,
-   and a bad entry in `derived_from` gives a warning; the writer refuses both.
-   *Suggested:* the same for both keys: "A reader treats an attribute that breaks
-   these rules as one it does not know."
+1. **A bad `identifier` or `derived_from`.** Section 15 names the keys on which a
+   reader is strict, and an empty `identifier` was not among them, though
+   section 15.1 says that it must not be empty. *Settled in 15.1:* an empty
+   `identifier` makes a file invalid. The rule on the entries of `derived_from`
+   binds writers only; a reader does not reject a file over one.
 
-2. **6.1, 17: "reject" and "unsupported".** An unknown critical table makes a
-   reader "reject the file", while unknown flag bits and codes make it "report
-   the file as unsupported", which is "different from invalid". The first case and
-   an unknown version are surely unsupported too. An unknown flag bit on the entry
-   of an unknown, non-critical table is not covered. *Here:* all are reported as
-   unsupported.
+2. **"Reject" and "unsupported".** An unknown critical table made a reader
+   "reject the file", while unknown flag bits and codes made it "report the file
+   as unsupported"; flag bits of table entries were not mentioned. *Settled in 17:*
+   an unknown version, code, flag bit (table entries included) or critical table
+   makes the whole file unsupported, which a reader reports as something else
+   than invalid.
 
-An observation from converting real data:
+3. **Levels below a missing one.** Section 12 said that once a level is missing,
+   all narrower levels SHOULD be missing. In real taxonomies, `bean-rhizo` and
+   `ibadan-homes` among them, some features have a genus but no family.
+   *Settled in 12:* an entry MAY have a value below a level at which it has none.
 
-- **12:** "Once a level is missing, all narrower levels SHOULD be missing" fails
-  in real taxonomies. In `bean-rhizo` and `ibadan-homes` some features have a
-  genus but no family. A converter can only drop data or go against the SHOULD.
+4. **`run_date` twice.** A matrix must not have `run_date` both as an attribute and
+   as a field. The two implementations differed when the attribute had another
+   type or a missing value, which elsewhere means the same as no attribute.
+   *Settled in 15.4:* the rule holds whatever the type and value of the
+   attribute.
+
+5. **`elem_type` of a matrix.** Codes 12 and 13 are known types, but not allowed
+   there, and higher ones are unknown. The C library called all of them invalid.
+   *Settled in 17:* a known code in a place where it is not allowed is invalid, an
+   unknown one unsupported.

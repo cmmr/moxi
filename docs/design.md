@@ -2,9 +2,9 @@
 
 Status: **draft**. Items marked *Requirement* come from the project owner.
 Items marked *Accepted* were proposed and then accepted by the owner on
-2026-12-22. Section 12 holds a second round of accepted additions; where it
-differs from an earlier section, section 12 wins. Section 13 lists what is
-still undecided.
+2026-12-22. Section 12 holds a second round of accepted additions, and section
+16 the simplifications of version 0.2; where two sections differ, the later one
+wins. Section 13 lists what is still undecided.
 
 ## 1. Goals
 
@@ -60,9 +60,9 @@ floating point. The writer chooses sparse or dense storage.
   threshold.
 - One sparse layout only: compressed by sample. This matches a `dgCMatrix`
   with samples in columns.
-- The writer narrows integers to the smallest type that fits and stores
-  integer-valued doubles as integers. The reader offers "read as int32" and
-  "read as double" so callers need not handle every stored type.
+- The writer narrows integers to the smallest type that fits. Doubles stay
+  floating point (section 16). The reader offers "read as int32" and "read as
+  double" so callers need not handle every stored type.
 
 ### 2.3 Missing values
 
@@ -113,7 +113,7 @@ make up much of a file and must compress well.
 - Each array is compressed separately, so metadata can be read without
   decompressing the matrices.
 - A byte-shuffle filter runs before the codec on numeric arrays.
-- The zstd frame checksum provides integrity checking.
+- Integrity is checked outside of the frames: see section 14.
 
 Alternative: deflate. It compresses less and decodes more slowly, but every
 language's standard library can read it, so readers could be written with no
@@ -132,8 +132,8 @@ entries in order.
 - Internal nodes follow, numbered so that every child comes before its
   parent. Bottom-up computations (Faith's PD, UniFrac) are then one loop with
   no recursion.
-- Arrays: `parent` (unsigned integer), `length` (float, the branch above each
-  node), and optional node labels and support values.
+- Arrays: `parent` (uint32), `length` (float64, the branch above each node),
+  and optional node labels and support values.
 - A sentinel parent marks an axis entry that is not in the tree.
 - Multifurcations are allowed. A flag records whether the tree is rooted.
 - An axis may hold several named trees. The same encoding serves sample
@@ -166,8 +166,9 @@ Species, Strain]`. The members are called levels.
 - A binary table of contents in a footer, so a writer can stream blocks and
   write the index last.
 - Format version as major and minor numbers.
-- Each block is flagged critical or optional. A reader skips optional blocks
-  it does not understand and refuses a file with an unknown critical block.
+- Each table of the directory is flagged critical or optional. A reader skips
+  optional tables it does not know and refuses a file with an unknown critical
+  one.
 - Files are written once. In-place editing is out of scope for version 1.
 
 ## 8. Reference implementation
@@ -292,14 +293,16 @@ MuData, QIIME 2 artifacts, and the metabolomics and proteomics structures
   TreeSummarizedExperiment's `rowLinks` allows.
 - Appending to or editing a file in place.
 - Nested key-value metadata and embedded attachments.
-- Several rows of one matrix for one sample (technical replicates). Until
-  then, replicates are separate samples that share a subject key.
+- Several rows of one matrix for one sample. Technical replicates are modelled
+  without it: they are an axis of their own, with a reference column that says
+  which sample each belongs to (specification, section 10.1).
+- A second copy of a matrix by column. Matrices are chunked by rows only, so
+  reading one feature decodes the whole matrix (specification, section 10.3).
 
 ## 13. Open questions
 
 1. Library names for Python and Rust.
-2. The layout of the lossless text form.
-3. The owner's review of the choices in section 14.
+2. The owner's review of the choices in section 14.
 
 ## 14. Choices made while drafting the specification
 
@@ -321,8 +324,8 @@ Changed from the accepted design:
 
 - **Integrity.** Every block has a CRC-32 of its stored bytes in the
   directory, so uncompressed blocks are covered too and a file can be checked
-  without decompressing it. The zstd frame checksum is recommended in
-  addition.
+  without decompressing it. The hash of the file covers the rest. A checksum
+  inside of the zstd frame would be a third layer, and is not used.
 - **Enum.** It is a logical type over an unsigned integer array, not a
   physical type.
 - **Filters.** A delta-then-shuffle filter was added for offsets and sparse
@@ -330,13 +333,14 @@ Changed from the accepted design:
 - **Offsets.** String and list offsets are always 64-bit, which removes size
   limits and "large" variants.
 - **Narrowing.** A matrix has one element type for all its chunks; the writer
-  narrows per matrix, not per chunk.
+  narrows per matrix, not per chunk, and only among integers.
 - **Symmetric matrices.** A symmetric flag, valid on dense and sparse
   matrices, stores only the lower triangle with the diagonal. The owner chose
   this on 2026-12-22 over a separate triangular layout.
 - **Membership matrices.** A sparse bool matrix may omit its values.
 - **Extensibility.** The critical flag is on directory tables, not on blocks.
-  Records may also grow at the end in a minor version.
+  Records may also grow at the end in a minor version. New codes and flags
+  need a new major version.
 - **Determinism.** The decoded content is canonical. Compressed bytes match
   only between writers built from the same zstd version and settings.
 - **Unit.** It is a field attribute, not a logical type.
@@ -352,8 +356,9 @@ have not been reviewed by the owner, except where noted.
 - **Default matrix.** The file attribute `default` names the matrix a reader
   uses when a request needs one and names none. Requested by the owner.
 - **Identity and dates.** A file is identified by the SHA-256 of its own
-  bytes, computed with the hash field zero and stored in full in the
-  trailer's `sha256` field. It is not an attribute and a caller cannot set
+  bytes, stored in full as its last 32 bytes and computed over all the bytes
+  before them, so that `head` and `sha256sum` can check it. It is not an
+  attribute and a caller cannot set
   it, so a reader can verify it, and the check covers every byte of the
   file. The owner chose this over a random UUID, and then over a UUID shaped
   from the digest. Every file also has `file_written` and `file_writer`
@@ -375,8 +380,8 @@ have not been reviewed by the owner, except where noted.
   go in `data_citation`. Requested by the owner, who briefly named it
   `dataset_id`.
 - **Versions.** A reader rejects every 0.x version it was not written for.
-- **Flags and codes.** Every flag bit is critical: a reader that meets an
-  unknown one reports the file as unsupported and does not guess.
+- **Flags and codes.** Every flag bit and code is critical: a reader that meets
+  an unknown one reports the whole file as unsupported and does not guess.
 - **Registered keys.** They are registered per kind of owner. Writers may not
   write an unregistered key without a namespace; readers accept them.
 - **Chunk and level order.** The chunks of the matrices, and the levels of
@@ -400,3 +405,47 @@ have not been reviewed by the owner, except where noted.
 - **Hierarchies in real data.** The test datasets contain features assigned
   at a level below a missing one, and the same name under different parents.
   Both stay legal.
+
+## 16. Version 0.2
+
+*Accepted.* An outside review of version 0.1 asked for fewer choices and fewer
+mechanisms. The owner accepted its recommendations on 2026-12-23. Files of
+version 0.1 are not read any more.
+
+- **Fewer widths.** Numbers of axis entries and tree nodes are always uint32, so
+  an axis has at most 2^32 - 2 entries. Before, each might also be uint64, which
+  doubled the code of every reader for axes that nobody has. Sizes, offsets and
+  lengths stay 64-bit: neither files nor matrices are limited to 4 GB. Branch
+  lengths and support values are always float64. "No parent" is the value that
+  means "none" everywhere else.
+- **No lists of lists.** Nothing needed them, and they were the only reason for
+  a limit on nesting and a check for cycles.
+- **Names in order.** The directory held a pool of strings and an 8-byte
+  reference to it in every record, and the writer a hash table to keep the pool
+  free of duplicates. Now the names follow each other in the order of the
+  records, each with a zero byte after it. There are no references that could be
+  wrong, and nothing to keep unique; compression takes care of keys that occur
+  often. Ordinary string arrays were the alternative. They would have put the
+  names outside of the directory, in up to twelve more blocks that a reader has
+  to fetch before it knows what anything is called.
+- **Kinds are kept.** A writer used to store whole-number doubles as integers.
+  A column then changed its type with its values, and R and Python objects did
+  not survive a round trip. Now the caller says whether numbers are integers,
+  and only the width of integers is chosen by value. The price is size: a matrix
+  of counts that a program holds as doubles is stored as float64, unless the
+  program says that they are integers.
+- **Everything is used once.** Many records could refer to one array, and many
+  arrays to one block, so a file of a few kilobytes could make a reader decode
+  terabytes. No writer made use of it. Now the work of reading a file is bounded
+  by the sum of its decoded sizes, which is known from the directory, and readers
+  refuse a file in which that sum is out of proportion (specification, section
+  5.3).
+- **Two answers, not three.** A file is invalid or unsupported as a whole. The
+  permission to serve those parts of a file that an unknown code does not touch
+  is gone, since no reader did so.
+- **Only storage in the specification.** How Newick text is read and the layout
+  of the text form moved to the documentation of the command-line program
+  (`c/cli/docs/`).
+- **Test files.** `testdata/valid/` and `testdata/invalid/` have small files for
+  every construct and every rule, which all four implementations are tested
+  with.
