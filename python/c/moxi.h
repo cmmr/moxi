@@ -1,7 +1,7 @@
 /*
  * moxi.h - reference reader and writer for the moxi file format.
  *
- * Format version 0.1 (draft). See spec/moxi-format.md.
+ * Format version 0.2 (draft). See spec/moxi-format.md.
  *
  * Plain C99. No global state. Every function returns a status code and never
  * aborts. Text is UTF-8 and is passed as pointer plus length; it is never
@@ -30,21 +30,26 @@ extern "C" {
 #endif
 
 #define MOXI_FORMAT_MAJOR 0
-#define MOXI_FORMAT_MINOR 1
-#define MOXI_LIBRARY_VERSION "0.1.0"
+#define MOXI_FORMAT_MINOR 2
+#define MOXI_LIBRARY_VERSION "0.2.0"
 
-/* "No such object" wherever a record refers to another by number. */
+/* "None" wherever a record refers to another, or a node to its parent, by
+ * number. */
 #define MOXI_NONE 0xFFFFFFFFu
 
 /* ---- status codes ------------------------------------------------------ */
 
+/* A file is invalid after MOXI_E_FORMAT and MOXI_E_CHECKSUM. It is unsupported,
+ * which means that a newer reader may read it, after MOXI_E_VERSION and
+ * MOXI_E_UNSUPPORTED (spec 17). The other codes say nothing about the file. */
 enum {
     MOXI_OK = 0,
     MOXI_E_IO = 1,          /* the source or sink reported a failure        */
     MOXI_E_NOMEM = 2,       /* an allocation failed                         */
     MOXI_E_FORMAT = 3,      /* the file breaks a rule of the specification  */
-    MOXI_E_VERSION = 4,     /* unknown major version                        */
-    MOXI_E_UNSUPPORTED = 5, /* valid, but this build cannot handle it       */
+    MOXI_E_VERSION = 4,     /* unknown format version                       */
+    MOXI_E_UNSUPPORTED = 5, /* an unknown code, flag or critical table, or  */
+                            /* zstd in a build without it                   */
     MOXI_E_LIMIT = 6,       /* a decoded size exceeds the caller's limit    */
     MOXI_E_ARG = 7,         /* the caller passed something invalid          */
     MOXI_E_CHECKSUM = 8,    /* a block's CRC-32 does not match              */
@@ -138,6 +143,10 @@ typedef struct moxi_open_options {
     moxi_allocator allocator;
     /* Refuse to decode any block larger than this. 0 means 1 GiB. */
     uint64_t max_block_size;
+    /* Refuse a file whose blocks decode to more than this together (spec 5.3).
+     * 0 means the larger of max_block_size and 1024 times the size of the
+     * file. */
+    uint64_t max_total_size;
     /* Optional buffer that receives a message when moxi_open fails. */
     char *errbuf;
     size_t errbuf_size;
@@ -346,7 +355,7 @@ typedef struct moxi_csr {
 } moxi_csr;
 
 /* Reads matrix `number` as CSR, whatever its stored layout. Symmetric
- * matrices are expanded. Fails with MOXI_E_RANGE when n_cols exceeds 2^32. */
+ * matrices are expanded. */
 int moxi_read_matrix_csr(moxi_file *file, uint32_t number, moxi_csr *out, double na);
 void moxi_free_csr(moxi_file *file, moxi_csr *csr);
 
@@ -408,7 +417,8 @@ const char *moxi_writer_errmsg(const moxi_writer *writer);
 
 /* ---- arrays -------------------------------------------------------------- */
 
-/* Describes an array to add, in the same layout moxi_read_array returns.
+/* Describes an array to add, in the same layout moxi_read_array returns. An
+ * array has one place in the file: use the number of each only once.
  * validity may be NULL. Data under a missing element is written as zero
  * whatever the caller supplied; a missing string or list must be empty. */
 typedef struct moxi_array_spec {
@@ -430,17 +440,17 @@ int moxi_add_array(moxi_writer *writer, const moxi_array_spec *spec, uint32_t *a
 int moxi_add_strings(moxi_writer *writer, const char *const *strs, const uint64_t *lens,
                      uint64_t n, uint32_t *array_no);
 
-/* Adds numbers, choosing the stored type by the rules of spec 10.2 and 7.5.
- *   moxi_add_integers: the narrowest integer type that holds every value.
- *   moxi_add_doubles:  an integer type when every value is a whole number in
- *                      range and keep_float is 0; otherwise float64. Use
+/* Adds numbers. The kind of a number, integer or floating point, is the
+ * caller's to know and is never changed (spec 7.5).
+ *   moxi_add_integers: stored in the narrowest integer type that holds every
+ *                      value. stored_type, when not NULL, receives it.
+ *   moxi_add_doubles:  stored as float64, also when all values are whole. Use
  *                      moxi_add_array to store float32 data.
- * validity may be NULL. stored_type, when not NULL, receives the type. */
+ * validity may be NULL. */
 int moxi_add_integers(moxi_writer *writer, const int64_t *values, uint64_t n,
                       const uint8_t *validity, uint32_t *array_no, uint8_t *stored_type);
 int moxi_add_doubles(moxi_writer *writer, const double *values, uint64_t n,
-                     const uint8_t *validity, int keep_float, uint32_t *array_no,
-                     uint8_t *stored_type);
+                     const uint8_t *validity, uint32_t *array_no);
 
 /* Adds an enum array: codes into levels_array (a string array added before).
  * The code width is chosen from the number of levels. */
@@ -472,7 +482,7 @@ int moxi_add_attr(moxi_writer *writer, uint8_t owner_type, uint32_t owner,
  *
  *   file_written  microseconds since 1970-01-01T00:00:00Z
  *   file_writer   the program writing the file, with its version, for
- *                 example "mieco 1.2.0 (moxi-c 0.1.0)" */
+ *                 example "mieco 1.2.0 (moxi-c 0.2.0)" */
 int moxi_set_file_written(moxi_writer *writer, int64_t microseconds);
 int moxi_set_file_writer(moxi_writer *writer, const char *program);
 
@@ -506,7 +516,7 @@ typedef struct moxi_matrix_spec {
     const char *name;
     size_t name_len;
     uint32_t row_axis, col_axis;
-    uint32_t row_map, col_map; /* array numbers or MOXI_NONE */
+    uint32_t row_map, col_map; /* array numbers or MOXI_NONE; the same when symmetric */
     uint64_t n_rows, n_cols;
     int symmetric;
 } moxi_matrix_spec;
@@ -518,8 +528,8 @@ int moxi_begin_matrix(moxi_writer *writer, const moxi_matrix_spec *spec, uint8_t
 int moxi_add_chunk(moxi_writer *writer, uint32_t matrix_no, uint64_t row_count,
                    uint32_t values_array, uint32_t indices_array, uint32_t offsets_array);
 
-/* High level: hand over a whole matrix and let the writer choose the element
- * type, the layout and the chunking.
+/* High level: hand over a whole matrix and let the writer choose the layout
+ * and the chunking.
  *
  * Dense input is row-major with n_rows * n_cols values; validity, when not
  * NULL, is a bitmap over the same cells. CSR input has n_rows + 1 offsets
@@ -529,13 +539,15 @@ int moxi_add_chunk(moxi_writer *writer, uint32_t matrix_no, uint64_t row_count,
  * With spec->symmetric set, the input is still the full matrix and only its
  * lower triangle is read; the upper triangle is not checked.
  *
- * keep_float has the meaning given at moxi_add_doubles. */
+ * integers says what the values are. Zero: floating-point numbers, stored as
+ * float64. Non-zero: integers that are held in doubles, stored in the narrowest
+ * integer type that holds them; it is an error when a value is not whole. */
 int moxi_write_matrix_dense(moxi_writer *writer, const moxi_matrix_spec *spec,
-                            const double *values, const uint8_t *validity, int keep_float,
+                            const double *values, const uint8_t *validity, int integers,
                             uint32_t *matrix_no);
 int moxi_write_matrix_csr(moxi_writer *writer, const moxi_matrix_spec *spec,
                           const uint64_t *offsets, const uint32_t *indices,
-                          const double *values, const uint8_t *validity, int keep_float,
+                          const double *values, const uint8_t *validity, int integers,
                           uint32_t *matrix_no);
 
 #endif /* MOXI_NO_WRITER */

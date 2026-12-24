@@ -16,8 +16,11 @@ Types
     ==================  =====================================================
     moxi                Python
     ==================  =====================================================
-    bool, int8 .. int64, uint8 .. uint64, float32, float64
-                        NumPy array of the same type
+    bool                NumPy array of bool
+    int8 .. int64, uint8 .. uint64
+                        NumPy array of int64, or uint64 if a value needs it
+    float32, float64    NumPy array of float64; ``read(path, float32=True)``
+                        returns float32 as float32
     string              object array of ``str``, ``None`` for a missing one
     date                ``datetime64[D]``, ``NaT`` for a missing one
     datetime            ``datetime64[us]`` in UTC, ``NaT`` for a missing one
@@ -35,10 +38,13 @@ Types
     also has NaN as a value gets the type ``Float64``, which can tell the two
     apart. In a DataFrame that is written, NaN is missing.
 
-    When writing, metadata keeps the type it has in memory: store an array as
-    float32 or uint8 by making it one. The cells of a matrix are stored in the
-    narrowest integer type if all are whole numbers, unless ``Matrix.type``
-    asks for another.
+    Integers stay integers and floats stay floats. The dtype of an array says
+    which it is, and never its values: an array of floats is stored as floats,
+    also when all are whole numbers. Integers are stored in the narrowest type
+    that holds them, whatever the width of the array, and come back as int64.
+    Floats are stored with the width that they have. To store counts that are in
+    an array of floats as integers, convert it, or use
+    ``add_matrix(..., type="integer")``.
 
 Attributes
     A single value is stored as one, and an array, list or tuple as a sequence.
@@ -48,10 +54,11 @@ Attributes
 
 Errors
     ``MoxiError``, a ``ValueError``, for files that are not valid and content
-    that cannot be stored; ``OSError`` for files that cannot be opened.
+    that cannot be stored; its subclass ``UnsupportedError`` for files that need
+    a newer version of this package; ``OSError`` for files that cannot be opened.
 """
 
-from ._core import MoxiError
+from ._core import MoxiError, UnsupportedError
 from ._dataset import Axis, Dataset, FieldInfo, Hierarchy, Matrix, Tree
 from ._info import Info
 from ._read import info, read, read_matrix, validate
@@ -61,5 +68,5 @@ from ._write import write
 
 __all__ = [
     "read", "read_matrix", "info", "validate", "write", "Dataset", "Axis", "Matrix", "Tree", "Hierarchy", "FieldInfo",
-    "Info", "Enum", "Ref", "CSR", "MoxiError", "__version__",
+    "Info", "Enum", "Ref", "CSR", "MoxiError", "UnsupportedError", "__version__",
 ]

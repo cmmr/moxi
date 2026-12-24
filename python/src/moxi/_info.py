@@ -26,7 +26,7 @@ class MatrixInfo(NamedTuple):
     col_axis: str
     n_rows: int
     n_cols: int
-    type: Optional[str]
+    type: Optional[str]       # the stored type; for a Dataset, that of the array
     layout: Optional[str]     # "dense" or "sparse"
     symmetric: bool
     n_stored: Optional[int]   # number of stored cells
@@ -118,7 +118,8 @@ def summary(ds: Any) -> Info:
         path=None, file_size=None, version=ds.version, sha256=ds.sha256, default=default,
         attributes=ds.attributes,
         axes=[AxisInfo(n, a.role, len(a.ids), len(list(a.fields))) for n, a in ds.axes.items()],
-        matrices=[MatrixInfo(n, m.row_axis, m.col_axis, m.shape[0], m.shape[1], m.type, None, bool(m.symmetric), None)
+        matrices=[MatrixInfo(n, m.row_axis, m.col_axis, m.shape[0], m.shape[1], str(getattr(m.values, "dtype", "")) or None,
+                             None, bool(m.symmetric), None)
                   for n, m in ds.matrices.items()],
         trees=[TreeInfo(t.name, t.axis, bool(t.rooted), len(t.parent) - (len(ds.axes[t.axis]) if t.axis in ds.axes else 0))
                for t in ds.trees],

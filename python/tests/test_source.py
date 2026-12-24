@@ -98,8 +98,8 @@ def check_tree(tree, ids, about, edges):
         todo.extend(children.get(node, []))
     names = dict(enumerate(about["tip_labels"], 1))
     want = signature(order[::-1], parent.__getitem__, lambda i: names.get(i), lambda i: length[i])
-    got = signature(range(len(tree.parent)), lambda i: None if tree.parent[i] == len(tree.parent) else int(tree.parent[i]),
-                    lambda i: ids[i] if i < n else None, lambda i: None if tree.parent[i] == len(tree.parent) else float(tree.length[i]))
+    got = signature(range(len(tree.parent)), lambda i: None if tree.parent[i] < 0 else int(tree.parent[i]),
+                    lambda i: ids[i] if i < n else None, lambda i: None if tree.parent[i] < 0 else float(tree.length[i]))
     assert got == want
     if about["node_labels"]:
         assert sorted(v or "" for v in tree.label) == sorted(about["node_labels"])

@@ -108,7 +108,7 @@ def test_bad_arrays(tmp_path):
             w.add_tree("t", 1, True, len(parent), p, N, N, N)
         w.finish(0, "test")
 
-    make([0, 1, 3], [2, 0, 1], parent=[3, 3, 3, 4])
+    make([0, 1, 3], [2, 0, 1], parent=[3, 3, 3, N])
     assert moxi.read(path).matrix().values.tolist() == [[0, 0, 1], [1, 1, 0]]
     for offsets, columns in (([0, 1, 3], [3, 0, 1]), ([0, 1, 3], [2, 1, 0]), ([0, 1, 3], [2, 1, 1]), ([1, 1, 3], [2, 0, 1]),
                              ([0, 4, 3], [2, 0, 1]), ([0, 1, 2], [2, 0, 1]), ([0, 2 ** 64 - 1, 3], [2, 0, 1]),
@@ -125,7 +125,7 @@ def test_bad_arrays(tmp_path):
     make([0, 1, 3], [2, 0, 1], row_map=[0, 2])
     with fails("map"):
         moxi.read(path, verify=False)
-    for parent in ([3, 3, 3, 3], [4, 3, 3, 9], [2, 3, 3, 4], [5, 5, 4, 3, 5], [4, 4, 4, 5, 5], [3, 3, 3, 5, 5]):
+    for parent in ([3, 3, 3, 3], [N, 3, 3, 9], [2, 3, 3, N], [4, 4, 4, 3, N], [4, 4, 4, N, N], [3, 3, 3, N, N], [3, 3, 3, 4]):
         make([0, 1, 3], [2, 0, 1], parent=parent)
         with fails("tree|parent|node"):
             moxi.read(path, verify=False)
@@ -183,7 +183,7 @@ def test_failed_write(tmp_path):
     moxi.write(ds, tmp_path / "y.moxi", allow_unregistered=True)
     assert moxi.read(tmp_path / "y.moxi").attributes["nonsense"] == "x"
     ds = small()
-    ds.trees.append(moxi.Tree(np.array([3, 3, 4, 4, 5], np.uint32), "asv", length=[0.0] * 4 + [np.inf]))
+    ds.trees.append(moxi.Tree(np.array([3, 3, 4, 4, -1]), "asv", length=[0.0] * 4 + [np.inf]))
     ds.trees[0].parent[0] = 0  # found by the validation only
     with fails("does not make a valid moxi file"):
         moxi.write(ds, path)
@@ -222,6 +222,7 @@ def test_arguments(tmp_path):
     (np.zeros((2, 2)), "2 dimensions"), (np.array([1, 2], "m8[s]"), "timedelta"), (np.array(["2020", "2021"], "M8[Y]"), "string"),
     (np.array([2 ** 50, 0], "M8[s]"), "range"), ([2 ** 64, 1], "64 bits"), ([-1, 2 ** 63], "64 bits"),
     ([datetime.date(2020, 1, 1), datetime.datetime(2020, 1, 1)], "mixed"), ([[1], ["a"]], "same type"),
+    ([[[1], [2]], []], "no lists of lists"),
     (np.array([2 ** 40, 0], "M8[D]"), "out of range"), ([np.zeros((1, 1)), None], "vector"),
     ([moxi.Enum([0], ["a"]), moxi.Enum([0], ["b"])], "same levels"), ([moxi.Ref([0], "a"), moxi.Ref([0], "b")], "same axis"),
     (moxi.Ref([0, 2], "sample"), "out of range"), (moxi.Ref([0, 1], "nothing"), "does not exist"), (["a\0", "b"], "UTF-8|zero"),
@@ -242,7 +243,8 @@ def test_field_info(tmp_path):
         with fails(match):
             moxi.write(ds, tmp_path / "x.moxi")
 
-    bad("unknown type", type="int128")
+    for type in ("int128", "uint8", ("list",), ("list", "list"), ("integer", "integer")):
+        bad("unknown type", type=type)
     bad("Enum", reason=["x", None])
     bad("Enum", reason=moxi.Enum([0], ["x"]))
     bad("not missing", reason=moxi.Enum([0, 0], ["x"]))
@@ -250,10 +252,12 @@ def test_field_info(tmp_path):
     bad("does not exist", ref="nothing")
     # a type that does not fit is ignored
     ds = small()
-    ds.samples.fields["f"] = np.array([1, 300])
-    ds.samples.field_info["f"] = moxi.FieldInfo(type="uint8")
+    ds.samples.fields.update(f=np.array([1, 300.5]), g=np.array([1, 300.0]), h=[1, 2], i=[1, 2 ** 60 + 1])
+    ds.samples.field_info.update(f=moxi.FieldInfo(type="integer"), g=moxi.FieldInfo(type="integer"),
+                                 h=moxi.FieldInfo(type="float64"), i=moxi.FieldInfo(type="float64"))
     moxi.write(ds, tmp_path / "x.moxi")
-    assert moxi.read(tmp_path / "x.moxi", pandas=False).samples.fields["f"].dtype == np.int64
+    f = moxi.read(tmp_path / "x.moxi", pandas=False).samples.fields
+    assert [f[k].dtype.name for k in "fghi"] == ["float64", "int64", "float64", "int64"]
 
 
 @pytest.mark.parametrize("key, value, match", [
@@ -290,7 +294,7 @@ def test_building():
         "is not on the axis": lambda: ds.add_matrix("new", a, "asv", row_ids=["a", "q"]),
         "2 identifiers|2, but 1": lambda: ds.add_matrix("new", a, "asv", row_ids=["a"]),
         "unique|twice": lambda: ds.add_matrix("new", a, "asv", row_ids=["a", "a"]),
-        "cannot hold": lambda: ds.add_matrix("new", a + 0.5, "asv", type="int8"),
+        "cannot hold": lambda: ds.add_matrix("new", a + 0.5, "asv", type="integer"),
         "unknown type": lambda: ds.add_matrix("new", a, "asv", type="string"),
         "too large": lambda: ds.add_matrix("new", a + 1e300, "asv", type="float32"),
         "not symmetric": lambda: ds.add_matrix("new", a, "asv", symmetric=True),
@@ -302,6 +306,7 @@ def test_building():
         "at least one node": lambda: ds.add_tree([2, 2]),
         "no children": lambda: ds.add_tree([4, 4, 4, 4, -1]),
         "after its child": lambda: ds.add_tree([3, 3, 3, 0]),
+        "out of range": lambda: ds.add_tree([3, 3, 9, -1]),
         "has no parent": lambda: ds.add_tree([3, 3, 4, -1, -1]),
         "no hash": ds.derive,
         "there is no tree": ds.tree,
@@ -342,7 +347,6 @@ def test_changed_parts(tmp_path):
     bad("2, but 3 identifiers", lambda ds: setattr(m(ds), "values", np.zeros((2, 2))))
     bad("no axis 'q'", lambda ds: setattr(m(ds), "col_axis", "q"))
     bad("marked as symmetric", lambda ds: setattr(m(ds), "symmetric", True))
-    bad("unknown type", lambda ds: setattr(m(ds), "type", "x"))
     bad("first axis", lambda ds: setattr(ds.samples, "role", "other"))
     bad("no sample axis", lambda ds: ds.axes.clear())
     bad("unique", lambda ds: setattr(ds.samples, "ids", ["a", "a"]))
@@ -368,7 +372,7 @@ def test_missing_under_the_mask(tmp_path):
     moxi.write(ds, tmp_path / "x.moxi")
     back = moxi.read(tmp_path / "x.moxi", pandas=False)
     assert back.samples.fields["x"].data[0] == 0
-    assert back.matrix().type == "uint8" and back.matrix().values.data[0, 0] == 0
+    assert back.matrix().values.dtype == np.float64 and back.matrix().values.data[0, 0] == 0
 
 
 def test_threads(good):

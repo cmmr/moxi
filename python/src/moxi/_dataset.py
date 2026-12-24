@@ -12,16 +12,18 @@ from ._cells import is_scipy, is_symmetric, to_cells, to_float32, to_values, wit
 from ._columns import Type, fits, pandas_or_none, table_columns
 from ._core import MoxiError
 from ._tree import check_parents, parent_array, to_newick
-from ._types import CELL_TYPES, CSR, object_array, quoted
+from ._types import CSR, object_array, quoted
 
 
 @dataclass
 class FieldInfo:
     """What a column of metadata cannot say itself.
 
-    type:       the stored type, such as ``"uint8"`` or ``("list", "int32")``,
-                where the column does not show it. The writer uses it if it
-                can hold the values, and otherwise ignores it.
+    type:       ``"bool"``, ``"integer"``, ``"float32"``, ``"float64"``,
+                ``"string"``, ``"date"``, ``"datetime"``, or for lists a tuple
+                such as ``("list", "integer")``, where the column does not show
+                it. The writer uses it if it can hold the values, and otherwise
+                ignores it.
     ref:        name of the axis whose entries the column holds, for a column
                 of a DataFrame. (Outside of pandas such a column is a ``Ref``.)
     reason:     an ``Enum`` with one element per row that says why a value is
@@ -69,12 +71,12 @@ class Matrix:
     """A table of numbers over two axes.
 
     values:     a 2-D array (a masked one if cells are missing), a SciPy
-                ``csr_array`` or a ``CSR``.
+                ``csr_array`` or a ``CSR``. Its dtype says how it is stored:
+                integers in the narrowest type that holds them, float32,
+                float64 and bool as they are.
     row_axis, col_axis: names of the axes; samples are in the rows as a rule.
     row_ids, col_ids:   identifiers of the rows and columns. They say which
                 entries of the axes the matrix covers, and in which order.
-    type:       the stored type, such as ``"uint16"``. The writer uses it if it
-                can hold the values. With None the writer chooses.
     symmetric:  store one triangle only.
     row_fields, col_fields: metadata that belongs to this matrix only: like
                 ``Axis.fields``, or None.
@@ -85,7 +87,6 @@ class Matrix:
     col_axis: str
     row_ids: Any
     col_ids: Any
-    type: Optional[str] = None
     symmetric: bool = False
     row_fields: Any = None
     col_fields: Any = None
@@ -113,7 +114,7 @@ class Matrix:
         n_rows, n_cols = self.shape
         kind = "" if isinstance(self.values, np.ndarray) else ", in compressed rows"
         return (f"<Matrix {n_rows} x {n_cols} ({self.row_axis} x {self.col_axis}), "
-                f"{self.type or self.values.dtype}{', symmetric' if self.symmetric else ''}{kind}>")
+                f"{self.values.dtype}{', symmetric' if self.symmetric else ''}{kind}>")
 
 
 @dataclass(repr=False)
@@ -124,9 +125,9 @@ class Tree:
     entries of the axis in order, nodes ``n .. n+m-1`` are the internal ones,
     and the last node is the root. A parent comes after its children.
 
-    parent:     the parent of every node, ``n+m`` numbers. The value ``n+m``
-                (``len(parent)``) means none: it marks the root, and entries
-                that are not in the tree.
+    parent:     the parent of every node, ``n+m`` numbers. -1 means none: it
+                marks the root, and entries that are not in the tree. The
+                writer also takes ``len(parent)`` for that.
     length:     length of the branch above every node, or None.
     label:      label of every internal node (``m`` str or None), or None.
     support:    support of every internal node (``m`` numbers), or None.
@@ -170,7 +171,7 @@ class Dataset:
     Its parts can be read and changed directly; ``moxi.write()`` checks the
     result.
 
-    version:      version of the file format, such as ``"0.1"``.
+    version:      version of the file format, such as ``"0.2"``.
     sha256:       hash of the file it was read from, or None. Changing the
                   dataset does not change it.
     attributes:   a dict with the attributes of the file.
@@ -200,7 +201,7 @@ class Dataset:
 
     def __init__(self, matrices: Any = None, *, samples: Any = None, features: Any = None, taxonomy: Any = None,
                  attributes: Optional[Dict[str, Any]] = None, history: Any = None):
-        self.version = "0.1"
+        self.version = "0.2"
         self.sha256: Optional[str] = None
         self.attributes: Dict[str, Any] = dict(attributes or {})
         self.axes: Dict[str, Axis] = {}
@@ -302,8 +303,9 @@ class Dataset:
                     and not necessarily all of the axis. The default is the
                     index and columns of a DataFrame, and otherwise all entries
                     of the axis in order.
-        type:       the stored type. The default is the narrowest integer type
-                    for whole numbers, and else the type of the values.
+        type:       ``"integer"``, ``"float32"`` or ``"float64"`` to convert the
+                    values. ``"integer"`` is for integers in an array of floats,
+                    such as counts, and an error if a value is not whole.
                     ``"float32"`` rounds the values.
         symmetric:  store one triangle only. The default finds out.
         """
@@ -321,12 +323,12 @@ class Dataset:
             raise MoxiError(f"{what}: there is no axis '{col_axis}', and no `col_ids` to make one")
 
         if type is not None:
-            if type not in CELL_TYPES:
-                raise MoxiError(f"{what}: unknown type {type!r}")
+            if type not in ("integer", "float32", "float64"):
+                raise MoxiError(f"{what}: unknown type {type!r}; use 'integer', 'float32' or 'float64'")
             if type == "float32" and cells.data.dtype.kind != "b":
                 cells = to_float32(cells, what)
             if not fits(cells.present(), type):
-                raise MoxiError(f"{what}: the type {type} cannot hold these values")
+                raise MoxiError(f"{what}: the type '{type}' cannot hold these values")
             cells = with_type(cells, type)
         values = to_values(cells)
 
@@ -341,7 +343,7 @@ class Dataset:
             if symmetric and not can:
                 raise MoxiError(f"{what}: it is not symmetric")
             symmetric = can and cells.shape[0] > 0
-        m = Matrix(values, row_axis, col_axis, rows, cols, type, bool(symmetric), row_fields, col_fields,
+        m = Matrix(values, row_axis, col_axis, rows, cols, bool(symmetric), row_fields, col_fields,
                    row_field_info or {}, col_field_info or {}, dict(attributes or {}))
         for f, n, side in ((row_fields, len(rows), "rows"), (col_fields, len(cols), "columns")):
             if f is not None:
@@ -354,8 +356,7 @@ class Dataset:
     def add_tree(self, parent: Any, *, name: str = "phylogeny", axis: Optional[str] = None, rooted: bool = True,
                  length: Any = None, label: Any = None, support: Any = None,
                  attributes: Optional[Dict[str, Any]] = None) -> Tree:
-        """Adds a tree and returns it. See Tree for the numbering of nodes; in
-        ``parent``, negative numbers mean "no parent" too."""
+        """Adds a tree and returns it. See Tree for the numbering of nodes."""
         axis = self._feature_axis(axis)
         self._new_name(name, [t.name for t in self.trees if t.axis == axis], f"a tree on axis '{axis}'")
         what = f"tree '{name}'"

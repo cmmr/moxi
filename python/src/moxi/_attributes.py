@@ -92,8 +92,8 @@ def attribute_column(owner: str, key: str, value: Any, what: str) -> Tuple[Colum
     return c, scalar
 
 
-def read_attributes(file, records: Sequence[tuple], axes: Sequence[str]) -> Dict[str, Any]:
-    return {key: _value(read_vector(file, array, axes), scalar) for key, _, _, array, scalar in records}
+def read_attributes(file, records: Sequence[tuple], axes: Sequence[str], float32: bool = False) -> Dict[str, Any]:
+    return {key: _value(read_vector(file, array, axes, float32), scalar) for key, _, _, array, scalar in records}
 
 
 def _value(v: Any, scalar: bool) -> Any:

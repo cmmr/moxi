@@ -18,11 +18,13 @@ import numpy as np
 
 from ._core import MoxiError
 from ._types import (
-    CODE_TYPES, FLOAT_TYPES, INTEGER_TYPES, LOGICAL_CODES, LOGICAL_NAMES, NONE, TYPE_CODES, TYPE_NAMES, Enum, Ref,
-    code_type, object_array, quoted, split_mask, with_mask)
+    FLOAT_TYPES, INTEGER_TYPES, LOGICAL_CODES, LOGICAL_NAMES, NONE, TYPE_CODES, TYPE_NAMES, Enum, Ref,
+    object_array, quoted, split_mask, with_mask)
 
-# How a type is written in FieldInfo.type: a name, or for lists a tuple.
+# How a type is written in FieldInfo.type: a name, or for lists a tuple of
+# "list" and the name of the type of the elements.
 Type = Union[str, Tuple[str, ...]]
+TYPE_WORDS = ("bool", "integer", "float32", "float64", "string", "date", "datetime", "list")
 
 DAY = np.dtype("M8[D]")
 MICROSECOND = np.dtype("M8[us]")
@@ -66,18 +68,19 @@ def has_negative_zero(a: np.ndarray) -> bool:
 
 
 def fits(a: np.ndarray, type: str) -> bool:
-    """Can the type hold every one of these values exactly?"""
+    """Are all of these values integers ("integer"), or can the type hold every
+    one of them exactly ("bool", "float32", "float64")?"""
     if type == "bool" or a.dtype.kind == "b":
         return type == "bool" and a.dtype.kind == "b"
     if a.dtype.name == type or a.size == 0:
         return True
-    if type in INTEGER_TYPES:
-        if a.dtype.kind == "f":
-            if not np.all(np.isfinite(a)) or np.any(a != np.floor(a)) or has_negative_zero(a):
-                return False
-        lo, hi = int(a.min()), int(a.max())
-        limits = np.iinfo(type)
-        return int(limits.min) <= lo and hi <= int(limits.max)
+    if type == "integer":
+        if a.dtype.kind != "f":
+            return True
+        if not np.all(np.isfinite(a)) or np.any(a != np.floor(a)) or has_negative_zero(a):
+            return False
+        lo, hi = float(a.min()), float(a.max())
+        return -2.0 ** 63 <= lo and hi < (2.0 ** 63 if lo < 0 else 2.0 ** 64)
     if a.dtype.kind == "f":
         if type == "float64":
             return True
@@ -87,6 +90,31 @@ def fits(a: np.ndarray, type: str) -> bool:
     if max(-int(a.min()), int(a.max())) <= 2 ** digits:
         return True
     return [int(v) for v in a.astype(type)] == [int(v) for v in a]
+
+
+def narrowest(a: np.ndarray) -> str:
+    """The narrowest type for these integers, unsigned if none is negative
+    (spec 7.5)."""
+    lo, hi = (int(a.min()), int(a.max())) if a.size > 0 else (0, 0)
+    for t in ("uint8", "uint16", "uint32") if lo >= 0 else ("int8", "int16", "int32"):
+        if int(np.iinfo(t).min) <= lo and hi <= int(np.iinfo(t).max):
+            return t
+    return "uint64" if lo >= 0 else "int64"
+
+
+def to_integers(a: np.ndarray) -> np.ndarray:
+    """Whole numbers as int64, or as uint64 if one is too large for that."""
+    with np.errstate(invalid="ignore"):
+        return a.astype(np.uint64 if a.size > 0 and a.max() >= 2 ** 63 else np.int64, copy=False)
+
+
+def host_type(a: np.ndarray, float32: bool = False) -> np.ndarray:
+    """Numbers from a file with the type that a reader gets, whatever their
+    width in the file (spec 7.5): int64, or uint64 if a value is too large for
+    that, and float64, unless float32 is to stay as it is."""
+    if a.dtype.kind in "iu":
+        return to_integers(a)
+    return a.astype(np.float64, copy=False) if a.dtype.kind == "f" and not float32 else a
 
 
 def cast(a: np.ndarray, type: str) -> np.ndarray:
@@ -108,16 +136,23 @@ def pandas_or_none():
 def to_column(values: Any, what: str, type: Optional[Type] = None) -> Column:
     """How to store a vector.
 
-    ``type`` is a wish: it is granted if the type can hold the values.
-    ``what`` names the vector in error messages.
+    ``type`` is a wish: it is granted if the type can hold the values. The kind
+    of numbers is that of the values otherwise, and integers get the narrowest
+    type. ``what`` names the vector in error messages.
     """
     if isinstance(type, str):
         type = (type,)
-    if type and not all(t in TYPE_CODES or t in ("date", "datetime") for t in type):
-        raise MoxiError(f"{what}: unknown type {type!r}")
+    if type and not (all(t in TYPE_WORDS for t in type) and len(type) == 1 + (type[0] == "list") and type[1:] != ("list",)):
+        raise MoxiError(f"{what}: unknown type {type!r}; use one of {quoted(TYPE_WORDS)}, and ('list', TYPE) for lists")
     column = _column(values, what, type)
     if type:
         column = _with_type(column, type)
+    c = column.child if column.type == "list" else column
+    if c.type == "list":
+        raise MoxiError(f"{what}: the format has no lists of lists")
+    if c.type in INTEGER_TYPES and c.logical == "none":
+        c.type = narrowest(c.present())
+        c.data = cast(c.data, c.type)
     return column
 
 
@@ -370,9 +405,9 @@ def _all_missing(n: int, missing: Optional[np.ndarray], type: Optional[Tuple[str
         return Column("int32", np.zeros(n, dtype=np.int32), missing, "date")
     if name == "datetime":
         return Column("int64", np.zeros(n, dtype=np.int64), missing, "datetime")
-    if name not in TYPE_CODES or name == "string":
+    if name == "string":
         return Column("string", [None] * n, None)
-    return Column(name, np.zeros(n, dtype=name), missing)
+    return Column("uint8" if name == "integer" else name, np.zeros(n, dtype="uint8" if name == "integer" else name), missing)
 
 
 def _with_type(c: Column, type: Tuple[str, ...]) -> Column:
@@ -382,7 +417,7 @@ def _with_type(c: Column, type: Tuple[str, ...]) -> Column:
         if name == "list" and len(type) > 1:
             c.child = _with_type(c.child, type[1:])
         return c
-    if c.type == "string" or name not in TYPE_CODES and name not in ("date", "datetime"):
+    if c.type == "string" or c.logical in ("enum", "ref"):
         return c
     if c.logical == "date":
         if name == "datetime":
@@ -393,13 +428,10 @@ def _with_type(c: Column, type: Tuple[str, ...]) -> Column:
         if name == "date" and np.all(days * 86400000000 == c.data) and fits(days, "int32"):
             return Column("int32", days.astype(np.int32), c.missing, "date")
         return c
-    if c.logical == "enum":
-        ok = name in CODE_TYPES and TYPE_CODES[name] >= TYPE_CODES[code_type(len(c.child))]
-    elif c.logical == "ref":
-        ok = name in ("uint32", "uint64") and fits(c.present(), name)
-    else:
-        ok = (name in INTEGER_TYPES or name in FLOAT_TYPES) and fits(c.present(), name)
-    if ok and name != c.type:
+    if name == "integer" and fits(c.present(), name):
+        c.data = to_integers(c.data if c.missing is None else np.where(c.missing, np.zeros((), c.data.dtype), c.data))
+        c.type = c.data.dtype.name
+    elif name in FLOAT_TYPES and fits(c.present(), name):
         c.data = cast(c.data, name)
         c.type = name
     return c
@@ -455,14 +487,13 @@ def add_column(writer, c: Column, axes: Sequence[str], what: str) -> int:
 # ---- reading ------------------------------------------------------------------------
 
 
-def type_of(file, number: int) -> Type:
-    """The type of an array in the notation of FieldInfo.type."""
-    type, logical, _, child, _, _, _ = file.array_info(number)
-    if type == TYPE_CODES["list"]:
-        inner = type_of(file, child)
-        return ("list",) + (inner if isinstance(inner, tuple) else (inner,))
+def type_of(file, number: int) -> str:
+    """The type of an array in the words of FieldInfo.type."""
+    type, logical, _, _, _, _, _ = file.array_info(number)
     name = LOGICAL_NAMES[logical]
-    return name if name in ("date", "datetime") else TYPE_NAMES[type]
+    if name != "none":
+        return "string" if name == "enum" else "integer" if name == "ref" else name
+    return "integer" if TYPE_NAMES[type] in INTEGER_TYPES else TYPE_NAMES[type]
 
 
 def from_buffer(buffer, dtype) -> np.ndarray:
@@ -473,7 +504,8 @@ def from_buffer(buffer, dtype) -> np.ndarray:
 
 
 def read_numbers(file, number: int) -> Tuple[np.ndarray, Optional[np.ndarray]]:
-    """An array of numbers or offsets, and which elements are missing."""
+    """An array of numbers or offsets as it is in the file, and which elements
+    are missing."""
     type, _, _, _, _, length, validity, data, _ = file.array(number)
     missing = None
     if validity is not None:
@@ -489,8 +521,9 @@ def read_strings(file, number: int) -> np.ndarray:
     return object_array(file.strings(number))
 
 
-def read_vector(file, number: int, axes: Sequence[str]) -> Any:
-    """An array of the file as a NumPy array, Enum or Ref."""
+def read_vector(file, number: int, axes: Sequence[str], float32: bool = False) -> Any:
+    """An array of the file as a NumPy array, Enum or Ref. See host_type() for
+    ``float32``."""
     type, logical, flags, child, param, _, _ = file.array_info(number)
     if type == TYPE_CODES["string"]:
         return read_strings(file, number)
@@ -506,8 +539,8 @@ def read_vector(file, number: int, axes: Sequence[str]) -> Any:
             out[missing] = np.datetime64("NaT", "D" if name == "date" else "us")
         return out
     if type != TYPE_CODES["list"]:
-        return with_mask(data, missing)
-    elements = read_vector(file, child, axes)
+        return with_mask(host_type(data, float32), missing)
+    elements = read_vector(file, child, axes, float32)
     ends = [int(v) for v in data]
     out = np.empty(len(ends) - 1, dtype=object)
     for i in range(len(out)):

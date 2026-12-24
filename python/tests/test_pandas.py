@@ -18,13 +18,14 @@ def test_types(tmp_path):
     assert list(f.index) == SAMPLES
     types = {name: str(f[name].dtype) for name in f}
     assert types["flag"] == "boolean"
-    for t in ("Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64"):
-        assert types[t.lower()] == t
-    assert (types["float32"], types["float64"], types["whole"], types["wide"]) == ("Float32", "Float64", "float64", "int64")
+    for t in ("int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "large"):
+        assert types[t] == "Int64"
+    assert types["uint64"] == "UInt64"  # it holds 2^64 - 1
+    assert (types["float32"], types["float64"], types["whole"], types["wide"]) == ("Float64", "Float64", "float64", "int64")
     assert types["group"] == types["dose"] == "category"
     assert f["dose"].cat.ordered and list(f["group"].cat.categories) == ["b", "a", "unused"]
     assert types["day"] == "datetime64[s]" and types["moment"] == "datetime64[us]"
-    assert info["day"].type == "date" and info["coded"].type == "uint32"
+    assert info["day"].type == "date" and info["numbers"].type == ("list", "integer") and "wide" not in info
     assert (info["twin"].ref, info["best"].ref) == ("sample", "asv")
     assert f["text"].isna().tolist() == [False, True, False, False, False, False]
     assert f["na_text"].isna().tolist() == [False, True, False, True, False, False]
@@ -59,7 +60,7 @@ def test_new_from_frames(tmp_path):
     assert list(f["sex"]) == ["f", None, "m"]
     assert f["when"].astype(str).tolist() == ["2020-01-01T12:00:00.000000", "NaT", "2021-01-01T00:00:00.000000"]
     assert f["local"].astype(str).tolist() == ["2020-01-01T17:00:00.000000", "NaT", "2021-01-01T05:00:00.000000"]
-    assert f["opt"].dtype == np.int16 and f["opt"].tolist() == [1, None, 3]
+    assert f["opt"].dtype == np.int64 and f["opt"].tolist() == [1, None, 3]
     assert f["ok"].tolist() == [True, None, False]
     assert f["text"].tolist() == ["a", None, "b"]
     assert f["obj"].tolist() == [1, None, 3]
@@ -94,7 +95,7 @@ def test_change_a_column(tmp_path):
     f = ds.samples.fields
     f["day"] = ["a", "b", "c", "d", "e", "f"]
     f["twin"] = 0.5
-    f["coded"] = pd.Categorical(list("xyzxyz"))
+    f["wide"] = pd.Categorical(list("xyzxyz"))
     f["moment"] = f["moment"].dt.normalize()
     ds.derive()
     x = round_trip(ds, tmp_path)

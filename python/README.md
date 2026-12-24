@@ -5,7 +5,7 @@ dataset - matrices, sample and feature metadata, trees, taxonomies, attributes -
 in one compressed binary file. NumPy is the only package it needs. With pandas,
 metadata comes as DataFrames; with SciPy, sparse matrices as `csr_array`.
 
-> The file format is a draft (version 0.1). It may still change in ways that
+> The file format is a draft (version 0.2). It may still change in ways that
 > break files.
 
 ## Installation
@@ -27,11 +27,11 @@ library.
 import moxi
 
 moxi.info("hmp50.moxi")
-# <moxi> hmp50.moxi, 45,536 bytes, format version 0.1
+# <moxi> hmp50.moxi, 45,336 bytes, format version 0.2
 # title: Human Microbiome Project - 50 Sample Demo
 # identifier: hmp50
 # file_written: 2023-09-22 00:39:26 UTC
-# file_writer: moxiref build_fixtures 0.1
+# file_writer: moxiref build_fixtures 0.2
 # (8 more attributes)
 # axes:
 #   sample  sample   50 entries, 4 fields
@@ -59,7 +59,9 @@ moxi.validate("hmp50.moxi")                   # raises moxi.MoxiError if damaged
 ```
 
 `read()` checks every rule of the format and the hash of the file first;
-`verify=False` skips that.
+`verify=False` skips that. A file that is damaged or breaks a rule raises
+`moxi.MoxiError`; one that uses something this version of the package does not
+know, and a newer one may, raises its subclass `moxi.UnsupportedError`.
 
 ## Writing
 
@@ -103,7 +105,7 @@ hash of the original in the attribute `derived_from`.
 | `version`, `sha256` | version of the format; hash of the file it was read from |
 | `attributes` | dict |
 | `axes` | dict of `Axis`: `ids`, `role`, `fields`, `field_info`, `attributes`. The first one holds the samples |
-| `matrices` | dict of `Matrix`: `values`, `row_axis`, `col_axis`, `row_ids`, `col_ids`, `type`, `symmetric`, `row_fields`, `col_fields`, `row_field_info`, `col_field_info`, `attributes` |
+| `matrices` | dict of `Matrix`: `values`, `row_axis`, `col_axis`, `row_ids`, `col_ids`, `symmetric`, `row_fields`, `col_fields`, `row_field_info`, `col_field_info`, `attributes` |
 | `trees` | list of `Tree`: `parent`, `axis`, `name`, `rooted`, `length`, `label`, `support`, `attributes` |
 | `hierarchies` | list of `Hierarchy`: `levels`, `axis`, `name`, `confidence`, `attributes` |
 | `history`, `history_info` | table of processing steps, or `None` |
@@ -114,15 +116,17 @@ what its rows and columns are.
 
 `field_info` holds what a column cannot say itself, as a `FieldInfo` by the name
 of the field: its `attributes`, the `reason` why values are missing, and, where
-the column does not show it, the stored `type` or the axis of a `ref`.
+the column does not show it, the `type` or the axis of a `ref`.
+
+In a tree, `parent` is -1 for the root and for entries that are not in the tree.
 
 ## Types
 
 | moxi | `pandas=False` | DataFrame |
 |---|---|---|
 | bool | `bool` | `bool`, or `boolean` if values are missing |
-| int8 ... uint64 | the same dtype | the same dtype, or `Int8` ... `UInt64` if values are missing |
-| float32, float64 | the same dtype | the same dtype with NaN for missing; `Float32`, `Float64` if NaN is also a value |
+| int8 ... uint64 | `int64`; `uint64` if a value is 2^63 or more | the same, or `Int64`, `UInt64` if values are missing |
+| float32, float64 | `float64` | `float64` with NaN for missing; `Float64` if NaN is also a value |
 | string | object array of `str` | the string type of pandas |
 | enum | `moxi.Enum` | `Categorical` |
 | date | `datetime64[D]` | `datetime64[s]`, and `FieldInfo.type` is `"date"` |
@@ -140,18 +144,26 @@ Strings are object arrays and not NumPy's `StringDType`, since that needs NumPy
 2, and object arrays with `None` are what pandas and most other packages take.
 `StringDType` arrays can be written.
 
-**Which type is stored.** Metadata and attributes keep the type they have in
-memory: to store float32 or uint8, make the array one. A list of Python numbers
-is int64 or float64. The cells of a matrix are different: whole numbers are
-stored in the narrowest integer type, as the format recommends, also when they
-are floats. `add_matrix(..., type="float64")`, or `Matrix.type` later on, asks
-for a certain type. After reading, `type` is the stored one, and it is used again
-as long as it can hold the values. Mind that narrow integers overflow in
-arithmetic: `ds.matrix().values * 10` may need `.astype(int)` first.
+**Integers and floats.** The dtype of an array decides whether it is stored as
+integers or as floats, and its values never do: an array of floats is stored as
+floats, also when all of them are whole numbers. A list of Python numbers is
+int64 if all are `int`, and float64 otherwise. This holds for metadata,
+attributes and matrices alike.
+
+- *Integers* are stored in the narrowest type that holds the values, whatever
+  the width of the array, and come back as `int64`, or as `uint64` if a value is
+  2^63 or more. So arithmetic on what was read does not overflow at 255.
+- *Floats* are stored with the width they have, float32 or float64 (float16
+  becomes float32), and come back as `float64`. `read(path, float32=True)`, also
+  for `read_matrix()`, returns what is stored as float32 as `float32`; use it to
+  copy a file without widening such numbers.
+- Counts that are in an array of floats are stored as integers when you say so:
+  `add_matrix(..., type="integer")`, `FieldInfo(type="integer")`, or
+  `values.astype(int)`. `type="float32"` rounds a matrix to float32.
 
 **Attributes.** A single value is stored as one, and a list, tuple or array as a
 sequence. Values of type int64, float64, bool and string come back as Python's
-own types, other numbers as NumPy scalars, dates as `datetime64`. An array
+own types, larger integers as NumPy scalars, dates as `datetime64`. An array
 without dimensions stands for a single value that has no other form: a missing
 number, or a list.
 

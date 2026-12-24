@@ -65,12 +65,25 @@ def plain(v):
     return [type(v).__name__, repr(v)]
 
 
-def round_trip(ds, folder, pandas=False, sparse=False, **options):
+def as_read(v):
+    """An array as read() returns it: integers of any width as int64, or uint64
+    if they need it, and floats as float64. Lists hold such arrays."""
+    if not isinstance(v, np.ndarray):
+        return v
+    if v.dtype == object:
+        return lists(*(as_read(x) for x in v))
+    present = np.ma.compressed(v)
+    if v.dtype.kind in "iu":
+        return v.astype(np.uint64 if present.size and int(present.max()) >= 2 ** 63 else np.int64)
+    return v.astype(np.float64) if v.dtype.kind == "f" else v
+
+
+def round_trip(ds, folder, pandas=False, sparse=False, float32=False, **options):
     path = Path(folder) / "round_trip.moxi"
     options.setdefault("file_written", ds.attributes.get("file_written", FIXED))
     options.setdefault("file_writer", ds.attributes.get("file_writer", "tests 1.0"))
     sha256 = moxi.write(ds, path, **options)
-    out = moxi.read(path, pandas=pandas, sparse=sparse)
+    out = moxi.read(path, pandas=pandas, sparse=sparse, float32=float32)
     assert out.sha256 == sha256
     return out
 
@@ -101,12 +114,12 @@ def sample_fields():
         "na_text": lists("NA", na, "nan", na, "None", "b"),
         "group": E([0, -1, 1, 0, 0, 1], ["b", "a", "unused"]),
         "dose": E([0, -1, 2, 0, 1, 1], ["low", "mid", "high"], ordered=True),
-        "coded": E(np.array([0, 1, 0, 1, 0, 1], np.uint32), ["u", "v"]),
         "day": np.array(["1969-12-31", "NaT", "2026-02-28", "1970-01-01", "0001-01-01", "9999-12-31"], "M8[D]"),
         "moment": np.array(["1969-12-31T23:59:59.999999", "NaT", "2026-01-02T03:04:05.678901", "1970-01-01",
                             "0001-01-01", "9999-12-31T23:59:59.999999"], "M8[us]"),
         "twin": R([1, -1, 0, 3, 3, 5], "sample"),
         "best": R(masked([4, 0, 0, 1, 1, 4], np.uint64), "asv"),
+        "large": masked([2 ** 31, 0, -2 ** 31 - 1, 70000, 2, 3], np.int64),
         "tags": lists(lists("a", na), na, lists(), lists("b"), lists(CLEF + '"'), lists("c")),
         "numbers": lists(np.array([1, 2, 3], np.int16), na, np.array([], np.int16), masked([7, 0], np.int16),
                          np.array([300], np.int16), np.array([5], np.int16)),
@@ -116,8 +129,6 @@ def sample_fields():
         "days": lists(np.array(["2020-01-01"], "M8[D]"), na, np.array([], "M8[D]"), np.array(["NaT"], "M8[D]"),
                       np.array(["1900-01-01"], "M8[D]"), np.array(["2020-02-29"], "M8[D]")),
         "pointers": lists(R([0, 4], "asv"), na, R([], "asv"), R([1], "asv"), R([2], "asv"), R([-1], "asv")),
-        "nested": lists(lists(np.array([1, 2]), na), na, lists(), lists(np.array([], np.int64)), lists(np.array([3])),
-                        lists(np.array([4]), np.array([5]))),
         "empty": lists(na, na, lists(), lists(), lists(), lists()),
     }
 
@@ -145,7 +156,7 @@ def full_dataset():
     ds.samples.field_info = {
         "int8": Info(reason=why, attributes={"unit": "years", "description": "age", "test:range": np.array([-128, 127], np.int8)}),
         "moment": Info(attributes={"tz": "America/Chicago"}),
-        "empty": Info(type=("list", "int32"))}
+        "empty": Info(type=("list", "integer"))}
     ds.history = {
         "time": FIXED + np.arange(2), "tool": lists("dada2", None), "version": lists("1.30", "2"),
         "action": lists("denoise", "tree"), "parameters": lists('{"maxEE":2}', None)}
@@ -178,7 +189,7 @@ def full_dataset():
     ds.add_matrix("intensity", intensity, "asv", col_ids=["d", "b"],
                   attributes={"run_date": datetime.date(2025, 3, 4), "test:scale": 2.5, "depth": 1000})
     ds.add_matrix("float32", np.full((6, 1), 0.1), "asv", col_ids=["d"], type="float32")
-    ds.add_matrix("coordinates", np.arange(12.0).reshape(6, 2), "component", type="float64")
+    ds.add_matrix("coordinates", np.arange(12.0).reshape(6, 2), "component")
     member = np.zeros((6, 5), dtype=bool)
     member[0, 0] = member[0, 1] = member[5, 4] = True
     ds.add_matrix("member", member, "asv")

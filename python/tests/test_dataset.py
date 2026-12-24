@@ -122,7 +122,9 @@ def test_enum_and_ref():
     assert moxi.Enum([0] * 3, [str(i) for i in range(300)]).codes.dtype == np.uint16
     r = moxi.Ref([3, -1], "asv")
     assert (r[0], r[1], list(r)) == (3, None, [3, None])
-    assert r.index.dtype == np.uint32
+    assert r.index.dtype == moxi.Ref(np.array([3], np.uint64), "asv").index.dtype == np.uint32
+    with pytest.raises(moxi.MoxiError, match="beyond"):
+        moxi.Ref([2 ** 32 - 1], "asv")
     assert r == moxi.Ref(np.ma.masked_array([3, 9], mask=[False, True]), "asv") and r != moxi.Ref([3, -1], "x")
 
 
@@ -130,7 +132,7 @@ def test_info(tmp_path):
     path = tmp_path / "x.moxi"
     sha256 = moxi.write(full_dataset(), path, file_written=FIXED, file_writer="tests 1.0")
     info = moxi.info(path)
-    assert info.sha256 == sha256 and info.version == "0.1" and info.file_size == path.stat().st_size
+    assert info.sha256 == sha256 and info.version == "0.2" and info.file_size == path.stat().st_size
     assert info.axes[1] == ("asv", "feature", 5, 4)
     m = {m.name: m for m in info.matrices}
     assert m["counts"][1:7] == ("sample", "asv", 4, 5, "uint32", "sparse")
@@ -139,12 +141,12 @@ def test_info(tmp_path):
     assert info.hierarchies[0].levels == ["Kingdom", "Phylum"]
     assert info.history == ["time", "tool", "version", "action", "parameters"]
     text = repr(info)
-    for part in ("<moxi> x.moxi, ", "format version 0.1", "title: Everything", "file_written: 2026-01-02 03:04:05 UTC",
+    for part in ("<moxi> x.moxi, ", "format version 0.2", "title: Everything", "file_written: 2026-01-02 03:04:05 UTC",
                  "asv        feature  5 entries, 4 fields", "counts          4 x 5  (sample x asv), uint32, sparse, default",
                  "clusters   on sample, 2 internal nodes, unrooted", "taxonomy  on asv: Kingdom > Phylum",
                  "history: time, tool, version, action, parameters"):
         assert part in text
-    assert "title: Everything" in repr(moxi.read(path)) and "4 x 5  (sample x asv), uint32" in repr(moxi.read(path))
+    assert "title: Everything" in repr(moxi.read(path)) and "4 x 5  (sample x asv), int64" in repr(moxi.read(path))
     assert repr(full_dataset())
     x = moxi.read(path, sparse=True)
     for part in [x.samples, *x.matrices.values(), *x.trees, *x.hierarchies]:
@@ -159,4 +161,5 @@ def test_info_of_the_sample_file():
 def test_names():
     assert all(hasattr(moxi, name) for name in moxi.__all__)
     assert issubclass(moxi.MoxiError, ValueError) and moxi.MoxiError.__module__ == "moxi"
+    assert issubclass(moxi.UnsupportedError, moxi.MoxiError) and moxi.UnsupportedError.__module__ == "moxi"
     assert lists(1).dtype == object

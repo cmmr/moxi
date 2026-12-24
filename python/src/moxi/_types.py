@@ -161,20 +161,18 @@ class Enum:
 class Ref:
     """Entries of an axis.
 
-    ``index`` holds their positions on the axis, counted from 0, as uint32 or
-    uint64; it is a masked array if elements are missing. ``axis`` is the name
-    of the axis. In the constructor, negative positions mean missing.
+    ``index`` holds their positions on the axis, counted from 0, as uint32; it
+    is a masked array if elements are missing. ``axis`` is the name of the axis.
+    In the constructor, negative positions mean missing.
     """
 
     __hash__ = None
 
     def __init__(self, index: Any, axis: str):
         data, missing = _numbers(index, "the entries of a ref")
-        if data.dtype.name not in ("uint32", "uint64"):
-            data = data.astype(np.uint32)
-        elif data.dtype == np.uint64 and getattr(index, "dtype", None) != np.uint64:
-            if data.size == 0 or data.max() <= 0xFFFFFFFF:
-                data = data.astype(np.uint32)
+        if data.size > 0 and int(data.max()) >= NONE:
+            raise MoxiError("an entry of a ref is beyond the end of any axis")
+        data = data.astype(np.uint32)
         self.index = with_mask(data, missing)
         self.axis = axis
 

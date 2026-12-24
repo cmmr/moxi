@@ -8,7 +8,8 @@ import pytest
 
 import moxi
 from helper import (
-    CLEF, FIXED, HAS_PANDAS, HAS_SCIPY, HMP50, SAMPLES, STUDIES, full_dataset, lists, masked, plain, round_trip, sample_fields)
+    CLEF, FIXED, HAS_PANDAS, HAS_SCIPY, HMP50, SAMPLES, STUDIES, as_read, full_dataset, lists, masked, plain,
+    round_trip, sample_fields)
 
 files = pytest.mark.parametrize("path", STUDIES, ids=lambda p: p.stem)
 
@@ -19,11 +20,59 @@ def test_every_type(tmp_path):
     fields, was = back.samples.fields, sample_fields()
     assert list(fields) == list(was)
     # Without a single element, only FieldInfo.type says what a list is of.
-    assert back.samples.field_info["empty"].type == ("list", "int32")
-    assert was.pop("empty")[2].dtype == object and fields["empty"][2].dtype == np.int32 and fields["empty"][1] is None
+    assert back.samples.field_info["empty"].type == ("list", "integer")
+    assert was.pop("empty")[2].dtype == object and fields["empty"][2].dtype == np.int64 and fields["empty"][1] is None
     for name, v in was.items():
-        assert plain(fields[name]) == plain(v), name
+        assert plain(fields[name]) == plain(as_read(v)), name
     assert np.signbit(fields["float64"][5]) and np.signbit(fields["float32"][5])
+    # float32 stays float32 for a caller that asks for it, and other types as they are
+    fields = round_trip(ds, tmp_path, float32=True).samples.fields
+    for name, v in was.items():
+        assert plain(fields[name]) == plain(v if name in ("float32", "singles") else as_read(v)), name
+
+
+KINDS = {
+    "small": ([1, 2, 3], "uint8", "int64"), "above_16_bit": ([1, 70000, 3], "uint32", "int64"),
+    "above_31_bit": ([1, 2 ** 31, 3], "uint32", "int64"), "above_32_bit": ([1, 2 ** 40, 3], "uint64", "int64"),
+    "negative": ([-1, 2 ** 31, 3], "int64", "int64"), "above_63_bit": (np.array([1, 2 ** 63, 3], np.uint64), "uint64", "uint64"),
+    "whole": ([1.0, 2.0, 3.0], "float64", "float64"), "whole_large": ([1.0, 2.0 ** 31, 2.0 ** 40], "float64", "float64"),
+    "fractions": ([0.5, 1, 2], "float64", "float64"), "nan": ([1, np.nan, 2], "float64", "float64")}
+
+
+@pytest.mark.parametrize("pandas", [False, pytest.param(True, marks=pytest.mark.skipif(not HAS_PANDAS, reason="no pandas"))])
+def test_the_kind_of_numbers(tmp_path, pandas):
+    """Integers stay integers and floats stay floats, whatever the values are."""
+    ids = ["a", "b", "c"]
+    ds = moxi.Dataset(samples=moxi.Axis(ids, {k: np.array(v) for k, (v, _, _) in KINDS.items()}))
+    for dtype in ("int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float32", "float64"):
+        ds.samples.fields[f"from {dtype}"] = np.array([1, 2, 3], dtype)
+        ds.samples.fields[f"missing {dtype}"] = masked([1, 2, 3], dtype)
+        ds.attributes[f"test:{dtype}"] = np.array([1, 2, 3], dtype)
+        ds.attributes[f"test:one_{dtype}"] = np.dtype(dtype).type(3)
+    for k, (v, _, _) in KINDS.items():
+        ds.add_matrix(k, np.array([v, v, v]), col_ids=["x", "y", "z"])
+        ds.add_matrix(f"sparse {k}", np.diag(v), col_ids=["x", "y", "z"])
+    path = tmp_path / "kinds.moxi"
+    moxi.write(ds, path)
+    stored = {m.name: m.type for m in moxi.info(path).matrices}
+    x = round_trip(moxi.read(path, pandas=pandas), tmp_path)    # there and back twice
+    for k, (v, stored_as, dtype) in KINDS.items():
+        assert stored[k] == stored[f"sparse {k}"] == stored_as, k
+        for got in (x.samples.fields[k], x.matrices[k].values[0], np.diag(x.matrices[f"sparse {k}"].values)):
+            assert got.dtype == dtype, k
+        np.testing.assert_array_equal(x.matrices[k].values[0], v)
+        if k != "nan" or not pandas:
+            np.testing.assert_array_equal(x.samples.fields[k], v)
+    for name, v in ds.samples.fields.items():
+        if name[:4] in ("from", "miss"):
+            assert x.samples.fields[name].dtype == ("float64" if v.dtype.kind == "f" else "int64"), name
+            assert x.samples.fields[name].tolist() == v.tolist(), name
+    for name, v in ds.attributes.items():
+        got = x.attributes[name]
+        if "one_" in name:
+            assert type(got) is int if v.dtype.kind in "iu" else isinstance(got, float), name
+        else:
+            assert got.dtype == ("float64" if v.dtype.kind == "f" else "int64"), name
 
 
 @pytest.mark.parametrize("pandas", [False, pytest.param(True, marks=pytest.mark.skipif(not HAS_PANDAS, reason="no pandas"))])
@@ -33,8 +82,9 @@ def test_whole_dataset(tmp_path, pandas, sparse, options):
     first = round_trip(full_dataset(), tmp_path)
     again = round_trip(round_trip(first, tmp_path, pandas, sparse, **options), tmp_path)
     assert plain(again) == plain(first)
-    if not options:
-        assert again.sha256 == first.sha256
+    if not options:   # the same bytes, if float32 is not widened on the way
+        first = round_trip(full_dataset(), tmp_path, float32=True)
+        assert round_trip(round_trip(first, tmp_path, pandas, sparse, float32=True), tmp_path).sha256 == first.sha256
 
 
 def test_parts(tmp_path):
@@ -42,7 +92,7 @@ def test_parts(tmp_path):
     a = back.attributes
     assert a["test:int"] == 5 and type(a["test:int"]) is int
     assert a["test:true"] is True
-    assert type(a["test:small"]) is np.int8
+    assert a["test:small"] == -5 and type(a["test:small"]) is int
     assert a["test:big"] == 2 ** 64 - 1
     assert a["comment"] is None
     assert a["test:flag"].ndim == 0 and np.ma.is_masked(a["test:flag"])
@@ -56,14 +106,15 @@ def test_parts(tmp_path):
     assert a["file_writer"] == "tests 1.0"
 
     m = back.matrices
-    assert m["counts"].type == "uint32" and m["counts"].values.dtype == np.uint32
+    assert m["counts"].values.dtype == np.int64
     assert m["counts"].row_ids.tolist() == [SAMPLES[i] for i in (5, 0, 2, 3)]
     assert m["counts"].values[1, 0] == 70000 and m["counts"].values[1, 2] is np.ma.masked
     assert m["counts"].values.sum() == 70010
     v = m["intensity"].values
     assert v[1, 0] is np.ma.masked and np.isnan(v[2, 0]) and v[2, 0] is not np.ma.masked and np.signbit(v[3, 0])
-    assert m["float32"].values.dtype == np.float32
-    assert m["coordinates"].type == "float64"
+    assert m["float32"].values.dtype == np.float64
+    assert moxi.read_matrix(tmp_path / "round_trip.moxi", "float32", float32=True).values.dtype == np.float32
+    assert m["coordinates"].values.dtype == np.float64
     assert m["member"].values.dtype == bool and m["member"].values.sum() == 3
     assert m["distance"].symmetric and m["symmetric_part"].symmetric
     assert np.array_equal(m["distance"].values, m["distance"].values.T)
@@ -72,7 +123,7 @@ def test_parts(tmp_path):
     assert back.matrix() is m["counts"]
 
     t = back.tree(axis="asv")
-    assert t.parent.dtype == np.uint32 and t.parent.tolist() == [5, 5, 6, 6, 8, 7, 7, 8]
+    assert t.parent.dtype == np.int64 and t.parent.tolist() == [5, 5, 6, 6, -1, 7, 7, -1]
     assert back.newick(axis="asv") == "((a:0.1,b:0.25)x:0.5,(c:0,d:2))root:0.75;"
     assert back.newick("clusters") == "[&U] ((s2,s\u00e93))0.75;"
     assert back.tree("clusters").rooted is False
@@ -100,7 +151,7 @@ def test_small_matrices(tmp_path, shape, dtype, sparse):
     ds.add_matrix("m", np.zeros(shape, dtype=dtype), col_ids=[f"f{i}" for i in range(shape[1])])
     back = round_trip(ds, tmp_path, sparse=sparse).matrix()
     assert back.shape == shape
-    assert back.values.dtype == {"bool": "bool", "int64": "uint8", "float64": "uint8" if shape == (1, 1) else "float64"}[dtype]
+    assert back.values.dtype == dtype
 
 
 @pytest.mark.parametrize("dtype", ["bool", "int8", "uint16", "int32", "uint64", "float32", "float64"])
@@ -122,31 +173,33 @@ def test_matrices(tmp_path, dtype, density, missing, symmetric):
     if symmetric:
         r, c = np.tril_indices(n)
         v[c, r] = v[r, c]
-        ds.add_matrix("m", v, "sample", type=dtype)
+        ds.add_matrix("m", v, "sample")
     else:
-        ds.add_matrix("m", v, col_ids=[f"f{i}" for i in range(m)], type=dtype)
+        ds.add_matrix("m", v, col_ids=[f"f{i}" for i in range(m)])
     assert ds.matrix().symmetric == symmetric
     path = tmp_path / "m.moxi"
     moxi.write(ds, path, chunk_entries=333)
     layout = moxi.info(path).matrices[0].layout
-    if density > 0.5 or dtype != "bool":
+    host = {"b": "bool", "i": "int64", "u": "int64", "f": "float64"}[np.dtype(dtype).kind]
+    if density > 0.5 or dtype.startswith("float"):
         assert layout == ("dense" if density > 0.5 else "sparse")
     want = np.ma.masked_array(v, mask=np.ma.getmaskarray(v))
     got = moxi.read_matrix(path)
-    assert got.values.dtype == dtype
+    assert got.values.dtype == host
+    assert moxi.read_matrix(path, float32=True).values.dtype == (dtype if dtype == "float32" else host)
     np.testing.assert_array_equal(np.ma.getmaskarray(got.values), want.mask)
     np.testing.assert_array_equal(np.ma.filled(got.values, 1), want.filled(1))
 
     if layout == "sparse":
         s = moxi.read_matrix(path, sparse=True)
         assert isinstance(s.values, moxi.CSR) == (missing or not HAS_SCIPY)
-        assert s.values.dtype == dtype
+        assert s.values.dtype == host
         full = s.values.toarray()
         np.testing.assert_array_equal(np.ma.getmaskarray(full), want.mask)
         np.testing.assert_array_equal(np.ma.filled(full, 1), want.filled(1))
         # and writing the compressed rows gives the same file as the full matrix
         a = moxi.write(ds, tmp_path / "a.moxi", file_written=FIXED)
-        ds.matrices["m"].values = s.values
+        ds.matrices["m"].values = moxi.read_matrix(path, sparse=True, float32=True).values
         assert moxi.write(ds, tmp_path / "b.moxi", file_written=FIXED) == a
 
 
@@ -197,22 +250,27 @@ def test_what_the_writer_chooses(tmp_path):
     assert stored([[1, 2], [3, 256]]) == "uint16"
     assert stored([[-1, 2], [3, 127]]) == "int8"
     assert stored([[-1, 2], [3, 128]]) == "int16"
-    assert stored([[1.0, 2], [3, 4]]) == "uint8"
+    assert stored([[1.0, 2], [3, 4]]) == "float64"
+    assert stored([[1.0, 2], [3, 4]], type="integer") == "uint8"
     assert stored([[1.0, 2], [3, -0.0]]) == "float64"
     assert stored([[1.0, 2], [3, np.nan]]) == "float64"
     assert stored(np.array([[1.5, 2]] * 2, np.float32)) == "float32"
     assert stored(np.array([[1.5, 2]] * 2, np.float16)) == "float32"
-    assert stored([[2.0 ** 63, 2]] * 2) == "uint64"
-    assert stored([[2.0 ** 64, 2]] * 2) == "float64"
-    assert stored([[1, 2], [3, 4]], type="int32") == "int32"
+    assert stored([[2.0 ** 63, 2]] * 2, type="integer") == "uint64"
+    assert stored([[-1, 2.0 ** 62]] * 2, type="integer") == "int64"
+    for bad in ([[2.0 ** 64, 2]] * 2, [[2.0 ** 63, -1]] * 2, [[1, 0.5]] * 2, [[1, np.nan]] * 2, [[1, -0.0]] * 2):
+        with pytest.raises(moxi.MoxiError, match="cannot hold"):
+            stored(bad, type="integer")
     assert stored([[1, 2], [3, 4]], type="float64") == "float64"
     assert stored(np.array([[1, 2], [3, 4]], ">i4")) == "uint8"
 
-    # a type that no longer fits is dropped
+    assert stored(np.array([[1, 2], [3, 4]], np.int32), type="float32") == "float32"
+
+    # the values decide, also after a change
     ds = moxi.Dataset(samples=["a", "b"])
-    ds.add_matrix("m", np.array([[1, 2], [3, 4]]), col_ids=["x", "y"], type="uint8")
+    ds.add_matrix("m", np.array([[1, 2], [3, 4]]), col_ids=["x", "y"])
     ds.matrices["m"].values = ds.matrices["m"].values / 3
-    assert round_trip(ds, tmp_path).matrix().type == "float64"
+    assert round_trip(ds, tmp_path).matrix().values.dtype == np.float64
 
 
 def test_python_values(tmp_path):
@@ -222,7 +280,7 @@ def test_python_values(tmp_path):
         "ints": [31, None, 5], "floats": [1, 2.5, float("nan")], "words": ("x", None, ""), "flags": [True, None, False],
         "days": [datetime.date(2020, 1, 2), None, datetime.date(1900, 1, 1)],
         "times": [datetime.datetime(2020, 1, 1, 12, tzinfo=east), datetime.datetime(2020, 1, 1, 12), None],
-        "lists": [[1, 2], [], None], "deep": [[["x"], []], None, []], "huge": [2 ** 63, 0, 1],
+        "lists": [[1, 2], [], None], "huge": [2 ** 63, 0, 1],
         "fixed": np.array(["ab", "c", ""]), "nano": np.array([1500, -1, 0], "M8[ns]"), "half": np.array([0.5, 1, 2], np.float16),
         "text_nan": np.array(["x", float("nan"), "y"], dtype=object),
         "swapped": np.array([1, 2, 3], np.dtype("i4").newbyteorder())}))
@@ -234,11 +292,11 @@ def test_python_values(tmp_path):
     assert f["days"].astype(str).tolist() == ["2020-01-02", "NaT", "1900-01-01"]
     assert f["times"].astype(str).tolist() == ["2020-01-01T17:00:00.000000", "2020-01-01T12:00:00.000000", "NaT"]
     assert [None if v is None else v.tolist() for v in f["lists"]] == [[1, 2], [], None]
-    assert f["deep"][0][0].tolist() == ["x"] and f["deep"][1] is None
     assert f["huge"].dtype == np.uint64
     assert f["fixed"].tolist() == ["ab", "c", ""]
     assert f["nano"].astype(int).tolist() == [1, -1, 0]
-    assert f["half"].dtype == np.float32
+    assert f["half"].dtype == np.float64
+    assert round_trip(ds, tmp_path, float32=True).samples.fields["half"].dtype == np.float32
     assert f["text_nan"].tolist() == ["x", None, "y"]
     assert f["swapped"].tolist() == [1, 2, 3]
     assert round_trip(ds, tmp_path, file_written=datetime.datetime(2020, 1, 1, tzinfo=utc)).attributes["file_written"] == \

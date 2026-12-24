@@ -9,9 +9,9 @@ from typing import Any, Iterator, List, Optional, Tuple
 import numpy as np
 
 from ._columns import (
-    _from_pandas, add_array, cast, fits, has_negative_zero, native, pandas_or_none, read_numbers)
+    _from_pandas, add_array, cast, fits, host_type, narrowest, native, pandas_or_none, read_numbers, to_integers)
 from ._core import MoxiError
-from ._types import CELL_TYPES, CSR, DENSE, FLOAT_TYPES, NONE, SPARSE, TYPE_NAMES, split_mask, with_mask
+from ._types import CELL_TYPES, CSR, DENSE, NONE, SPARSE, TYPE_NAMES, split_mask, with_mask
 
 
 @dataclass
@@ -97,7 +97,7 @@ def _from_frame(pd, frame: Any, what: str) -> Cells:
     if len({c.type == "bool" for c in columns}) > 1:
         raise MoxiError(f"{what}: numbers and booleans cannot be mixed")
     dtype = np.result_type(*(c.data.dtype for c in columns))
-    if not all(fits(c.present(), dtype.name) for c in columns):
+    if dtype.kind == "f" and not all(fits(c.present(), dtype.name) for c in columns):
         raise MoxiError(f"{what}: no number type holds the values of all columns")
     data = np.empty(frame.shape, dtype=dtype)
     missing = np.zeros(frame.shape, dtype=bool)
@@ -126,12 +126,9 @@ def has_scipy() -> bool:
 
 
 def with_type(c: Cells, type: str) -> Cells:
-    """The cells with a type that can hold them."""
-    data = c.data
-    if data.dtype.name != type:
-        if c.missing is not None:
-            data = np.where(c.missing, np.zeros((), data.dtype), data)
-        data = cast(data, type)
+    """The cells as "integer", "float32" or "float64", which can hold them."""
+    data = c.data if c.missing is None else np.where(c.missing, np.zeros((), c.data.dtype), c.data)
+    data = to_integers(data) if type == "integer" else cast(data, type)
     return Cells(c.shape, data, c.missing, c.indices, c.indptr)
 
 
@@ -175,20 +172,9 @@ def to_float32(c: Cells, what: str) -> Cells:
 
 
 def choose_type(c: Cells) -> str:
-    """The stored type by the rules of spec 10.2: the narrowest integer type
-    for whole numbers, otherwise the float type at hand."""
-    name = c.data.dtype.name
-    if name == "bool":
-        return name
-    a = c.present()
-    if name in FLOAT_TYPES:
-        if a.size == 0 or not np.all(np.isfinite(a)) or np.any(a != np.floor(a)) or has_negative_zero(a):
-            return name
-    lo, hi = (int(a.min()), int(a.max())) if a.size > 0 else (0, 0)
-    for t in ("uint8", "uint16", "uint32", "uint64") if lo >= 0 else ("int8", "int16", "int32", "int64"):
-        if int(np.iinfo(t).min) <= lo and hi <= int(np.iinfo(t).max):
-            return t
-    return name
+    """The stored type: that of the array for floats and booleans, also when
+    all floats are whole, and the narrowest one for integers (spec 7.5)."""
+    return narrowest(c.present()) if c.data.dtype.kind in "iu" else c.data.dtype.name
 
 
 # ---- to the file -------------------------------------------------------------------
@@ -308,19 +294,20 @@ def _read_sparse_chunk(file, chunk, n_cols: int, symmetric: bool, name: str):
     return rows, cols, data, missing
 
 
-def read_cells(file, name: str, record: tuple, chunks: List[tuple], sparse: bool) -> Any:
-    """The values of a matrix as an array, or as compressed rows."""
+def read_cells(file, name: str, record: tuple, chunks: List[tuple], sparse: bool, float32: bool = False) -> Any:
+    """The values of a matrix as an array, or as compressed rows. See
+    host_type() for ``float32``."""
     n_rows, n_cols, elem_type, layout, symmetric = record
     dtype = np.dtype(TYPE_NAMES[elem_type])
     if layout == SPARSE and sparse:
-        return _read_csr(file, name, record, chunks, dtype)
-    if n_rows * n_cols * dtype.itemsize > sys.maxsize:
+        return _read_csr(file, name, record, chunks, dtype, float32)
+    if n_rows * n_cols * 8 > sys.maxsize:
         raise MoxiError(f"matrix '{name}' is too large to hold as an ordinary array; read it with sparse=True")
 
     if layout == DENSE and not symmetric and len(chunks) == 1:
         data, missing = read_numbers(file, chunks[0][2])
         shape = (n_rows, n_cols)
-        return with_mask(data.reshape(shape), None if missing is None else missing.reshape(shape))
+        return with_mask(host_type(data.reshape(shape), float32), None if missing is None else missing.reshape(shape))
 
     out = np.zeros((n_rows, n_cols), dtype=dtype)
     holes = None
@@ -346,10 +333,10 @@ def read_cells(file, name: str, record: tuple, chunks: List[tuple], sparse: bool
             holes[rows, cols] = missing
             if symmetric:
                 holes[cols, rows] = missing
-    return with_mask(out, holes)
+    return with_mask(host_type(out, float32), holes)
 
 
-def _read_csr(file, name: str, record: tuple, chunks: List[tuple], dtype: np.dtype) -> Any:
+def _read_csr(file, name: str, record: tuple, chunks: List[tuple], dtype: np.dtype, float32: bool) -> Any:
     n_rows, n_cols, _, _, symmetric = record
     parts = [_read_sparse_chunk(file, chunk, n_cols, symmetric, name) for chunk in chunks]
     if parts:
@@ -372,4 +359,4 @@ def _read_csr(file, name: str, record: tuple, chunks: List[tuple], dtype: np.dty
     indptr[1:] = np.cumsum(np.bincount(rows, minlength=n_rows))
     if max(n_rows, n_cols, len(cols)) <= np.iinfo(np.int32).max:
         cols, indptr = cols.astype(np.int32), indptr.astype(np.int32)
-    return to_values(Cells((n_rows, n_cols), data, missing, cols, indptr))
+    return to_values(Cells((n_rows, n_cols), host_type(data, float32), missing, cols, indptr))

@@ -28,7 +28,7 @@
 /* The largest block this reader decodes (spec 5.3), 16 GiB. */
 #define CORE_MAX_BLOCK ((uint64_t)1 << 34)
 
-static PyObject *MoxiError;
+static PyObject *MoxiError, *UnsupportedError;
 static PyObject *FileType, *BufferType, *WriterType;
 
 /* ---- memory ---------------------------------------------------------------- */
@@ -49,16 +49,18 @@ static void core_release(void *ctx, void *p)
 
 /* ---- errors ---------------------------------------------------------------- */
 
-/* Raises MoxiError with text that need not be complete UTF-8. */
-static PyObject *core_error(const char *text)
+/* Raises an exception with text that need not be complete UTF-8. */
+static PyObject *core_raise(PyObject *type, const char *text)
 {
     PyObject *s = PyUnicode_DecodeUTF8(text, (Py_ssize_t)strlen(text), "replace");
     if (s != NULL) {
-        PyErr_SetObject(MoxiError, s);
+        PyErr_SetObject(type, s);
         Py_DECREF(s);
     }
     return NULL;
 }
+
+static PyObject *core_error(const char *text) { return core_raise(MoxiError, text); }
 
 /* Raises the exception for a status code of the library. After MOXI_E_IO, errno
  * is the error of the operating system behind it, or 0; `path` is the file, or
@@ -70,7 +72,7 @@ static PyObject *core_status(int rc, const char *detail, PyObject *path)
     if (rc == MOXI_E_IO && errno != 0) return PyErr_SetFromErrnoWithFilenameObject(PyExc_OSError, path);
     if (rc == MOXI_E_ARG && detail != NULL && detail[0] != '\0') return core_error(detail);
     snprintf(msg, sizeof msg, "%s: %s", moxi_strerror(rc), detail != NULL ? detail : "");
-    return core_error(msg);
+    return core_raise(rc == MOXI_E_VERSION || rc == MOXI_E_UNSUPPORTED ? UnsupportedError : MoxiError, msg);
 }
 
 /* ---- files ------------------------------------------------------------------ */
@@ -903,13 +905,22 @@ PyMODINIT_FUNC PyInit__core(void)
         MoxiError = PyErr_NewExceptionWithDoc(
             "moxi.MoxiError",
             "A file that is not a valid moxi file, or content that cannot be stored in one.", PyExc_ValueError, NULL);
+    if (MoxiError != NULL && UnsupportedError == NULL)
+        UnsupportedError = PyErr_NewExceptionWithDoc(
+            "moxi.UnsupportedError",
+            "A file that uses something this version of the package does not know, which a newer one may.", MoxiError, NULL);
     if (BufferType == NULL) BufferType = PyType_FromSpec(&buffer_spec);
     if (FileType == NULL) FileType = PyType_FromSpec(&file_spec);
     if (WriterType == NULL) WriterType = PyType_FromSpec(&writer_spec);
-    if (MoxiError == NULL || BufferType == NULL || FileType == NULL || WriterType == NULL) goto fail;
+    if (MoxiError == NULL || UnsupportedError == NULL || BufferType == NULL || FileType == NULL || WriterType == NULL) goto fail;
     Py_INCREF(MoxiError);
     if (PyModule_AddObject(m, "MoxiError", MoxiError) < 0) {
         Py_DECREF(MoxiError);
+        goto fail;
+    }
+    Py_INCREF(UnsupportedError);
+    if (PyModule_AddObject(m, "UnsupportedError", UnsupportedError) < 0) {
+        Py_DECREF(UnsupportedError);
         goto fail;
     }
     if (PyModule_AddStringConstant(m, "LIBRARY_VERSION", MOXI_LIBRARY_VERSION) < 0) goto fail;

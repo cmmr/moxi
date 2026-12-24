@@ -12,12 +12,12 @@ import numpy as np
 from . import _core
 from ._attributes import attribute_column
 from ._cells import choose_type, is_symmetric, to_cells, write_cells
-from ._columns import add_array, add_column, add_strings, fits, pandas_or_none, table_columns, to_column, to_datetime64
+from ._columns import add_array, add_column, add_strings, pandas_or_none, table_columns, to_column, to_datetime64
 from ._core import MoxiError
 from ._dataset import Axis, Dataset, FieldInfo, Matrix, entry_map, to_ids
-from ._tree import parent_array
+from ._tree import file_parents, parent_array
 from ._types import (
-    CELL_TYPES, FLOAT_TYPES, INTEGER_TYPES, NONE, OWNER_CODES, ROLE_CODES, TYPE_CODES, Ref, quoted, with_mask)
+    INTEGER_TYPES, NONE, OWNER_CODES, ROLE_CODES, TYPE_CODES, Ref, quoted, with_mask)
 from ._version import __version__
 
 
@@ -49,8 +49,8 @@ def write(dataset: Dataset, path: Any, *, level: Optional[int] = 9, file_written
     same names take their place. If the content was changed after reading, call
     ``dataset.derive()`` first.
 
-    The hash is the one that the format defines and that read() reports, not the
-    one that ``sha256sum`` prints for the file.
+    The hash is the one that read() reports: that of the file without its last
+    32 bytes, which are the hash itself.
     """
     if not isinstance(dataset, Dataset):
         raise MoxiError("the first argument must be a Dataset")
@@ -202,17 +202,15 @@ class _Writing:
         same = (rows is None and cols is None) or (rows is not None and cols is not None and np.array_equal(rows, cols))
         if m.symmetric and not (axes[0] == axes[1] and same and is_symmetric(cells)):
             raise MoxiError(f"{what}: it is marked as symmetric but is not")
-        if m.type is not None and m.type not in CELL_TYPES:
-            raise MoxiError(f"{what}: unknown type {m.type!r}")
-        type = m.type if m.type is not None and fits(cells.present(), m.type) else choose_type(cells)
+        type = choose_type(cells)
 
-        def add_map(entries, axis):
+        def add_map(entries):
             if entries is None:
                 return NONE
-            return add_array(self.w, "uint32" if len(self.ids[axis]) <= 0xFFFFFFFF else "uint64", entries)
+            return add_array(self.w, "uint32", entries)
 
-        row_map = add_map(rows, m.row_axis)
-        col_map = row_map if m.symmetric else add_map(cols, m.col_axis)
+        row_map = add_map(rows)
+        col_map = row_map if m.symmetric else add_map(cols)
 
         def begin(layout: int) -> int:
             return self.w.begin_matrix(name, axes[0], axes[1], row_map, col_map, cells.shape[0], cells.shape[1],
@@ -239,14 +237,12 @@ class _Writing:
             if v is None:
                 return NONE
             where = f"{what}, `{field}`"
-            c = to_column(v, where)
-            if field != "label" and (c.type in INTEGER_TYPES or c.is_missing().all()):
-                c = to_column(v, where, "float64")
-            if c.type not in (("string",) if field == "label" else FLOAT_TYPES) or c.logical != "none" or len(c) != count:
+            c = to_column(v, where, "string" if field == "label" else "float64")
+            if c.type != ("string" if field == "label" else "float64") or c.logical != "none" or len(c) != count:
                 raise MoxiError(f"{where}: it must hold {count} {'strings' if field == 'label' else 'numbers'}")
             return add_column(self.w, c, self.axes, where)
 
-        self.w.add_tree(t.name, axis, bool(t.rooted), n_nodes, add_array(self.w, parent.dtype.name, parent),
+        self.w.add_tree(t.name, axis, bool(t.rooted), n_nodes, add_array(self.w, "uint32", file_parents(parent)),
                         node_data(t.length, n_nodes, "length"), node_data(t.label, n_nodes - n, "label"),
                         node_data(t.support, n_nodes - n, "support"))
         self.attributes("tree", number, t.attributes, what)

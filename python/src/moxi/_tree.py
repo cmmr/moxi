@@ -8,24 +8,31 @@ from typing import Any, List, Optional
 import numpy as np
 
 from ._core import MoxiError
-from ._types import split_mask
+from ._types import NONE, split_mask
 
 # Strict readers turn a plain underscore into a blank, so it is quoted too.
 _QUOTE = re.compile(r"[\x00-\x20()\[\]{}:;,'\"_]")
 
 
 def parent_array(parent: Any, what: str) -> np.ndarray:
-    """The parent of every node as uint32 or uint64, with len(parent) for none."""
+    """The parent of every node as int64, with -1 for none. In the argument, a
+    negative number and len(parent) both mean none."""
     p = np.asarray(parent)
     if p.ndim != 1 or p.dtype.kind not in "iu" or isinstance(parent, np.ma.MaskedArray):
         raise MoxiError(f"{what}: `parent` must be a vector of integers")
-    if p.dtype.kind == "i":
-        p = np.where(p < 0, len(p), p)
-    if p.dtype in (np.uint32, np.uint64):
-        return p
     if len(p) > 0 and int(p.max()) > len(p):
         raise MoxiError(f"{what}: a parent is out of range")
-    return p.astype(np.uint32 if len(p) <= 0xFFFFFFFF else np.uint64)
+    p = p.astype(np.int64)
+    return np.where((p < 0) | (p == len(p)), -1, p)
+
+
+def file_parents(p: np.ndarray) -> np.ndarray:
+    """What parent_array() returns, as it is in the file."""
+    return np.where(p < 0, NONE, p).astype(np.uint32)
+
+
+def from_file_parents(p: np.ndarray) -> np.ndarray:
+    return np.where(p == NONE, -1, p.astype(np.int64))
 
 
 def check_parents(p: np.ndarray, n: int, what: str) -> None:
@@ -34,14 +41,14 @@ def check_parents(p: np.ndarray, n: int, what: str) -> None:
     if total < n:
         raise MoxiError(f"{what}: `parent` must have at least one node per entry of the axis")
     node = np.arange(total)
-    none = p == total
-    if np.any(~none & ((p > total) | (p < n) | (p <= node))):
+    none = p < 0
+    if np.any(~none & ((p >= total) | (p < n) | (p <= node))):
         raise MoxiError(f"{what}: a parent is not an internal node that comes after its child")
     if np.any(none[n:-1]):
         raise MoxiError(f"{what}: an internal node before the last one has no parent")
     if total > n:
         has_child = np.zeros(total, dtype=bool)
-        has_child[p[~none].astype(np.int64)] = True
+        has_child[p[~none]] = True
         if not has_child[n:].all():
             raise MoxiError(f"{what}: an internal node has no children")
 
@@ -99,7 +106,7 @@ def to_newick(tree: Any, ids: np.ndarray) -> str:
 
     children: List[List[int]] = [[] for _ in range(total - n)]
     for i, up in enumerate(p.tolist()):
-        if up < total:
+        if up >= 0:
             children[up - n].append(i)
 
     out: List[str] = []

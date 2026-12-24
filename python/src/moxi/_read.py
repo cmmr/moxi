@@ -16,11 +16,12 @@ from ._columns import read_numbers, read_strings, read_vector, to_pandas, type_o
 from ._core import MoxiError
 from ._dataset import Axis, Dataset, FieldInfo, Hierarchy, Matrix, Tree, pick_matrix
 from ._info import AxisInfo, HierarchyInfo, Info, MatrixInfo, TreeInfo
-from ._tree import check_parents
-from ._types import NONE, OWNER_CODES, ROLE_NAMES, TYPE_NAMES, Enum, Ref, code_type
+from ._tree import check_parents, from_file_parents
+from ._types import NONE, OWNER_CODES, ROLE_NAMES, TYPE_CODES, TYPE_NAMES, Ref
 
 
-def read(path: Any, *, verify: bool = True, sparse: bool = False, pandas: Optional[bool] = None) -> Dataset:
+def read(path: Any, *, verify: bool = True, sparse: bool = False, pandas: Optional[bool] = None,
+         float32: bool = False) -> Dataset:
     """Reads a moxi file.
 
     path:   name of the file.
@@ -33,11 +34,13 @@ def read(path: Any, *, verify: bool = True, sparse: bool = False, pandas: Option
             is an ordinary array.
     pandas: return metadata as DataFrames (True) or as dicts of arrays (False).
             The default is a DataFrame if pandas is installed.
+    float32: return numbers that the file stores as float32 as float32 arrays.
+            With False they are float64, like all other floating-point numbers.
     """
     with _open(path) as file:
         if verify:
             file.validate()
-        reader = _Reader(file, _pandas(pandas))
+        reader = _Reader(file, _pandas(pandas), float32)
         d = reader.directory
         ds = Dataset()
         ds.version = "{}.{}".format(*d["version"])
@@ -60,7 +63,7 @@ def read(path: Any, *, verify: bool = True, sparse: bool = False, pandas: Option
 
 
 def read_matrix(path: Any, name: Optional[str] = None, *, sparse: bool = False,
-                pandas: Optional[bool] = None) -> Matrix:
+                pandas: Optional[bool] = None, float32: bool = False) -> Matrix:
     """Reads one matrix of a file, and nothing else.
 
     Without ``name`` it is the matrix that the file attribute ``default`` names,
@@ -68,7 +71,7 @@ def read_matrix(path: Any, name: Optional[str] = None, *, sparse: bool = False,
     other arguments.
     """
     with _open(path) as file:
-        reader = _Reader(file, _pandas(pandas))
+        reader = _Reader(file, _pandas(pandas), float32)
         names = [m[0] for m in reader.directory["matrices"]]
         default = reader.directory["default_matrix"]
         name = pick_matrix(names, name, None if default == NONE else names[default])
@@ -105,7 +108,9 @@ def info(path: Any) -> Info:
 
 def validate(path: Any) -> None:
     """Checks a file: every rule of the format, and the hash that covers all of
-    its bytes, so that any damage is found. Raises MoxiError if it is not valid."""
+    its bytes, so that any damage is found. Raises MoxiError if it is not valid:
+    an UnsupportedError if it uses something that this version of the package
+    does not know, and a newer one may."""
     with _open(path) as file:
         file.validate()
 
@@ -120,7 +125,7 @@ def _open(path: Any):
         file = _core.open_file(path)
         yield file
     except MoxiError as e:
-        raise MoxiError(f"'{path}': {e}") from None
+        raise type(e)(f"'{path}': {e}") from None
     finally:
         if file is not None:
             file.close()
@@ -138,9 +143,10 @@ def _pandas(wanted: Optional[bool]):
 
 
 class _Reader:
-    def __init__(self, file, pd):
+    def __init__(self, file, pd, float32: bool = False):
         self.file = file
         self.pd = pd
+        self.float32 = float32
         self.directory = file.directory()
         self.axis_names = [a[0] for a in self.directory["axes"]]
         self._ids: Dict[int, np.ndarray] = {}
@@ -161,11 +167,11 @@ class _Reader:
         return self._ids[axis]
 
     def vector(self, number: int) -> Any:
-        return read_vector(self.file, number, self.axis_names)
+        return read_vector(self.file, number, self.axis_names, self.float32)
 
     def attributes(self, owner_type: str, owner: int) -> Dict[str, Any]:
         records = [self.directory["attributes"][i] for i in self.owned("attributes", owner_type, owner)]
-        return read_attributes(self.file, records, self.axis_names)
+        return read_attributes(self.file, records, self.axis_names, self.float32)
 
     def table(self, owner_type: str, owner: int, ids: Optional[np.ndarray]) -> Tuple[Any, Dict[str, FieldInfo]]:
         """The fields of one owner, and what a column cannot say."""
@@ -188,24 +194,23 @@ class _Reader:
         return self.pd.DataFrame(columns, index=ids), infos
 
     def _type_hint(self, number: int, v: Any) -> Any:
-        """The stored type where the column in memory does not show it."""
-        if isinstance(v, Enum):
-            stored = v.codes.dtype.name
-            return stored if self.pd is not None and stored != code_type(len(v.levels)) else None
+        """The type where the column in memory does not show it: a date in a
+        DataFrame, and what a list is of, which may have no elements."""
         if isinstance(v, np.ndarray) and v.dtype.kind == "M":
             return "date" if self.pd is not None and v.dtype == np.dtype("M8[D]") else None
-        stored = type_of(self.file, number)
-        return stored if isinstance(stored, tuple) else None
+        type, _, _, child, _, _, _ = self.file.array_info(number)
+        return ("list", type_of(self.file, child)) if type == TYPE_CODES["list"] else None
 
     def matrix(self, i: int, sparse: bool) -> Matrix:
         d = self.directory
         name, row_axis, col_axis, row_map, col_map, n_rows, n_cols, _, first, n_chunks, elem, layout, symmetric = d["matrices"][i]
         rows = self._side(row_axis, row_map, name)
         cols = rows if (row_axis, row_map) == (col_axis, col_map) else self._side(col_axis, col_map, name)
-        values = read_cells(self.file, name, (n_rows, n_cols, elem, layout, symmetric), d["chunks"][first:first + n_chunks], sparse)
+        values = read_cells(self.file, name, (n_rows, n_cols, elem, layout, symmetric), d["chunks"][first:first + n_chunks], sparse,
+                            self.float32)
         row_fields, row_info = self.table("matrix_rows", i, rows) if self.owned("fields", "matrix_rows", i) else (None, {})
         col_fields, col_info = self.table("matrix_cols", i, cols) if self.owned("fields", "matrix_cols", i) else (None, {})
-        return Matrix(values, self.axis_names[row_axis], self.axis_names[col_axis], rows, cols, TYPE_NAMES[elem], symmetric,
+        return Matrix(values, self.axis_names[row_axis], self.axis_names[col_axis], rows, cols, symmetric,
                       row_fields, col_fields, row_info, col_info, self.attributes("matrix", i))
 
     def _side(self, axis: int, map_array: int, name: str) -> np.ndarray:
@@ -219,7 +224,7 @@ class _Reader:
 
     def tree(self, i: int) -> Tree:
         name, axis, rooted, _, parent, length, label, support = self.directory["trees"][i]
-        parents, _ = read_numbers(self.file, parent)
+        parents = from_file_parents(read_numbers(self.file, parent)[0])
         check_parents(parents, len(self.ids(axis)), f"tree '{name}'")
         return Tree(parents, self.axis_names[axis], name, rooted,
                     *(None if a == NONE else self.vector(a) for a in (length, label, support)),
