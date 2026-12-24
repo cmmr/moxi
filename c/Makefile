@@ -83,14 +83,15 @@ ifneq ($(PYTHON),)
 endif
 
 # The first inputs of the fuzzer: small files that hold one of everything, with
-# and without compression, a real one, and what earlier runs have found.
+# and without compression, a real one, and what earlier runs have found. The
+# program does not free what it holds when it ends, which is no leak.
 $(B)/seeds: $(B)/moxi$(EXE) $(B)/moxi_example$(EXE) $(wildcard tests/fuzz/*.moxi)
 	rm -rf $@
 	mkdir -p $@
 	$(B)/moxi_example$(EXE) $@/example.moxi
 	$(B)/moxi_example$(EXE) $@/example-none.moxi --none
-	$(B)/moxi$(EXE) create --from cli/tests/data/everything --chunk-cells 5 -o $@/everything.moxi
-	$(B)/moxi$(EXE) create --from cli/tests/data/everything --compression none -o $@/everything-none.moxi
+	ASAN_OPTIONS=detect_leaks=0 $(B)/moxi$(EXE) create --from cli/tests/data/everything --chunk-cells 5 -o $@/everything.moxi
+	ASAN_OPTIONS=detect_leaks=0 $(B)/moxi$(EXE) create --from cli/tests/data/everything --compression none -o $@/everything-none.moxi
 	cp ../testdata/moxi/hmp50.moxi $(wildcard tests/fuzz/*.moxi) $@/
 
 $(B)/fuzz_moxi$(EXE): tests/fuzz/fuzz_moxi.c moxi.c moxi.h $(ZSTD) | $(B)

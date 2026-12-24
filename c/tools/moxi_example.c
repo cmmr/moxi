@@ -41,7 +41,7 @@ static void close_writer(void)
 int main(int argc, char **argv)
 {
     enum { NS = 6, NF = 5, NC = 2 };
-    static const char *const samples[NS] = {"s1", "s2", "s3", "s4", "s5", "s\xC3\xA9" "6"};
+    static const char *const samples[NS] = {"s1", "s2", "s3", "s4", "s5", ("s\xC3\xA9" "6")};
     static const char *const features[NF] = {"asv1", "asv2", "asv3", "asv4", "asv5"};
     static const char *const comps[NC] = {"PC1", "PC2"};
     static const double counts[NS * NF] = {0, 5, 0, 0, 0, 7, 0, 0, 300, 0, 0, 0, 0, 0, 0,
