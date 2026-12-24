@@ -197,8 +197,9 @@ static int mx_host_be(void)
 #define MX_HOST_BE mx_host_be()
 #endif
 
-/* tests/test_byte_order.c defines MOXI_TEST_FLIP_ORDER, to run the swap on
- * any host. Array data in files is then big-endian, which is not valid. */
+/* For tests only: MOXI_TEST_FLIP_ORDER turns the swap around, so that it runs
+ * on a little-endian host. Array data in files is then big-endian, which is
+ * not valid. `make test` runs the unit tests with and without it. */
 #ifdef MOXI_TEST_FLIP_ORDER
 #define MX_SWAP (!MX_HOST_BE)
 #else
