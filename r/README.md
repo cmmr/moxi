@@ -49,10 +49,16 @@ moxi_matrix(x)[1:3, 1:4]     # samples in rows; use t() for samples in columns
 #> HMP02        0      543        0        0
 #> HMP03        0      301        0        0
 
+moxi_matrix(file, rows = c("HMP07", "HMP11")) # some rows, without reading the others
 moxi_fields(x)[1:3, ]        # sample metadata
 moxi_hierarchy(x)[1:3, ]     # taxonomy of the features
 moxi_phylo(x)                # tree, as an ape "phylo" object
 ```
+
+Errors have classes, for use with `tryCatch()`: `moxi_invalid` for a file that
+breaks a rule of the format or is damaged, `moxi_unsupported` for one that needs a
+newer version of the package, and `moxi_limit`, `moxi_memory`, `moxi_io` and
+`moxi_usage`. All are of the class `moxi_error`, too.
 
 ## Writing
 
@@ -97,8 +103,10 @@ MOXI_ZSTD_CPPFLAGS=-DMOXI_SYSTEM_ZSTD MOXI_ZSTD_LIBS=-lzstd R CMD INSTALL r
 ```
 
 `src/moxi_r_read.c` holds all code that reads files into R. It depends only on
-`moxi.h` and R, and the comment at its top documents what it returns, so that
-other packages can include it.
+`moxi.h` and R, and the comment at its top documents what it returns and the
+classes of the errors that it raises, so that other packages can include it.
+`src/moxi_r_write.c` hands vectors to the library as they are in memory; the
+library finds the NAs and chooses the stored types, the layout and the chunks.
 
 `tools/crosscheck.R` compares this package with the C and Python implementations.
 The tests also read the files of `../testdata/manifest.tsv` when the environment

@@ -52,6 +52,24 @@ leave something out, and the binary ones need HDF5 to read. moxi aims for:
 | `testdata/moxi/` | The five studies as `.moxi` files |
 | `testdata/valid/`, `testdata/invalid/` | Some 200 small files for testing a reader: valid ones for every construct, each with its content as JSON, and ones that break one rule each. `testdata/manifest.tsv` says what a reader must report for each |
 
+## The C library
+
+`c/moxi.h` documents every function. The library makes the decisions that every
+program would otherwise make for itself, so the command-line program and the two
+packages are thin:
+
+- `moxi_write_matrix()` and `moxi_add_values()` take numbers as they are in memory:
+  any integer or floating-point type, by row or by column, whole or as compressed
+  rows or columns, with missing elements marked by a bitmap or by a value such as
+  R's `NA`. The library picks the narrowest type, dense or sparse, and the chunks.
+- `moxi_read_matrix_dense()` and `moxi_read_matrix_sparse()` give a matrix, or some
+  of its rows, in the type and the order that is asked for. 64-bit integers stay
+  exact.
+- `moxi_key_info()` says what the format wants an attribute to be, and
+  `moxi_check_tree()` whether parent pointers make a tree.
+- `moxi_status_class()` sorts errors into a few kinds: invalid, unsupported, limit,
+  memory, io and usage. The packages raise errors of these classes.
+
 ## Building and testing
 
 ```sh

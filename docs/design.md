@@ -190,7 +190,8 @@ Species, Strain]`. The members are called levels.
 - A file written by path appears under its name only when it is complete. Until
   then it has a temporary name in the same folder, and an older file of that
   name stays as it was.
-- Bindings are thin wrappers: `.Call` for R, cffi for Python.
+- Bindings are thin wrappers: `.Call` for R, an extension module for Python. What
+  a writer has to decide is decided once, in the library (section 17).
 - This repository holds the specification and the library. Consumers such as
   mieco vendor a pinned copy.
 
@@ -449,3 +450,32 @@ version 0.1 are not read any more.
 - **Test files.** `testdata/valid/` and `testdata/invalid/` have small files for
   every construct and every rule, which all four implementations are tested
   with.
+
+## 17. One place for every decision
+
+An outside review found that the first interface of the C library, which took and
+gave matrices of doubles, fitted none of its three users. The command-line program
+and the R and Python packages each had their own code for the width of integers,
+for dense or sparse, for chunks, triangles, missing values and registered keys.
+Version 0.3 of the library, for the same version 0.2 of the format, takes over
+what they had in common.
+
+- **Numbers as they are.** A caller describes its memory (type, order, how missing
+  elements are marked) and does not convert it. A sentinel is allowed next to the
+  bitmap because that is how R holds `NA`; an integer sentinel that is also a value
+  is an error when reading, which is how R finds out that it needs doubles.
+- **Never by way of double.** Integers are widened to 64 bits and doubles stay
+  doubles, so nothing is rounded unless a caller reads integers as floating point.
+- **Exact or refused.** When a caller asks for a stored type, a value that would
+  change is an error (`MOXI_E_RANGE`), found before anything is written. Rounding to
+  float32 is up to the caller.
+- **Symmetry is up to the caller, too.** Whether a table is symmetric is a question
+  about its content that each language answers in its own terms, for example for
+  the names of rows. The library stores the triangle.
+- **Rows only.** Readers take a range of rows, which follows the chunks. There is
+  none of columns, for the reason in section 12.4.
+- **Errors by kind.** Status codes fall into six classes that the bindings turn into
+  conditions and exceptions, so that no caller has to read messages.
+
+The files are the same, byte for byte, as those of version 0.2 of the library, but
+for its version number where it is recorded.

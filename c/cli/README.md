@@ -48,6 +48,7 @@ moxi create -o derived.moxi --axis component:other \
 moxi info study.moxi
 moxi validate study.moxi
 moxi export study.moxi --matrix 16s --biom -o 16s.tsv
+moxi export study.moxi --matrix 16s --rows 1-10 -o first_samples.tsv
 moxi export study.moxi --samples --types -o metadata.tsv
 moxi export study.moxi --tree 16s -o tree.nwk
 
@@ -56,9 +57,14 @@ moxi export study.moxi --all study
 moxi create --from study -o study2.moxi
 ```
 
-`moxi help COMMAND` lists all options, and `moxi help types` the types. The exit
-status is 0, 1 for an error in the data or the files, and 2 for a mistake in the
-arguments.
+`moxi help COMMAND` lists all options, `moxi help types` the types, and `moxi help
+keys` the attributes that the format defines. The exit status is 0, 1 for an error
+in the data or the files, and 2 for a mistake in the arguments.
+
+`moxi create` writes under a temporary name in the folder of the output, checks the
+file, and then gives it its name. When anything fails, nothing is left behind and an
+older file of that name is as it was. Standard output gets the file when it is
+complete.
 
 ## How text is read
 
@@ -70,7 +76,7 @@ arguments.
 |---|---|
 | How the files become one dataset | `build.c` |
 | Types of columns, and how lists and missing values are written | `values.c` |
-| How matrices are stored | `matrix.c` |
+| What `create` decides about a matrix; the library does the rest | `matrix.c` |
 | Attributes: owners, keys, types | `attrs.c` |
 | Delimited text: separators, quotes, comments, the header | `table.c` |
 | Lineages: rank prefixes, placeholder names, names of the levels | `taxonomy.c` |
