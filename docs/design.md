@@ -185,8 +185,9 @@ Species, Strain]`. The members are called levels.
   text that the command-line program reads (`c/cli/tests/fuzz_text.py`). The
   first takes valid files apart, damages records and decoded array data, and
   puts them together with correct checksums, so that the damage gets past
-  the CRCs; it then opens and validates the file and reads everything in it.
-  The writer and the R and Python bindings are not fuzzed.
+  the CRCs; it then opens and validates the file and reads everything in it, and
+  makes datasets of it (section 20) and writes them. The R and Python bindings are
+  not fuzzed.
 - A file written by path appears under its name only when it is complete. Until
   then it has a temporary name in the same folder, and an older file of that
   name stays as it was. Section 19 has what follows for several programs.

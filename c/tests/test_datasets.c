@@ -1,0 +1,1017 @@
+/*
+ * test_datasets - datasets in memory: from files and back, built, derived.
+ *
+ * usage: test_datasets FILE...
+ *
+ * Everything runs with an allocator that counts, so that a leak fails here also
+ * without a sanitizer.
+ */
+#include "moxi.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int n_checks = 0, n_failed = 0;
+static const char *at_file = "";
+
+#define CHECK(cond)                                                             \
+    do {                                                                        \
+        n_checks++;                                                             \
+        if (!(cond)) {                                                          \
+            n_failed++;                                                         \
+            printf("FAIL %s:%d: %s %s\n", __FILE__, __LINE__, #cond, at_file);  \
+        }                                                                       \
+    } while (0)
+
+#define CHECK_OK(expr)                                                                                    \
+    do {                                                                                                  \
+        int rc_ = (expr);                                                                                 \
+        n_checks++;                                                                                       \
+        if (rc_ != MOXI_OK) {                                                                             \
+            n_failed++;                                                                                   \
+            printf("FAIL %s:%d: %s -> %s %s\n", __FILE__, __LINE__, #expr, moxi_strerror(rc_), at_file);  \
+        }                                                                                                 \
+    } while (0)
+
+/* ---- memory ---------------------------------------------------------------- */
+
+static long heap_live = 0, heap_count = 0, heap_fail_at = -1;
+
+static void *heap_alloc(void *ctx, size_t n)
+{
+    void *p;
+    (void)ctx;
+    if (heap_count++ == heap_fail_at) return NULL;
+    p = malloc(n);
+    if (p == NULL) exit(2);
+    memset(p, 0xA5, n < 4096 ? n : 4096);
+    heap_live++;
+    return p;
+}
+
+static void heap_release(void *ctx, void *p)
+{
+    (void)ctx;
+    heap_live--;
+    free(p);
+}
+
+static moxi_allocator heap(void)
+{
+    moxi_allocator a;
+    a.alloc = heap_alloc;
+    a.release = heap_release;
+    a.ctx = NULL;
+    return a;
+}
+
+typedef struct membuf {
+    uint8_t *p;
+    size_t n, cap;
+} membuf;
+
+static int mem_write(void *ctx, const void *buf, size_t n)
+{
+    membuf *m = (membuf *)ctx;
+    if (m->n + n > m->cap) {
+        m->cap = (m->n + n) * 2;
+        m->p = (uint8_t *)realloc(m->p, m->cap);
+        if (m->p == NULL) exit(2);
+    }
+    memcpy(m->p + m->n, buf, n);
+    m->n += n;
+    return 0;
+}
+
+static moxi_writer_options options(void)
+{
+    moxi_writer_options o;
+    moxi_writer_options_init(&o);
+    o.allocator = heap();
+    return o;
+}
+
+static moxi_writer *file_writer(membuf *m, int codec)
+{
+    moxi_writer_options o = options();
+    moxi_writer *w = NULL;
+    moxi_sink sink;
+    memset(m, 0, sizeof *m);
+    sink.write = mem_write;
+    sink.ctx = m;
+    o.codec = codec;
+    CHECK_OK(moxi_writer_open(&sink, &o, &w));
+    return w;
+}
+
+static moxi_writer *dataset_writer(void)
+{
+    moxi_writer_options o = options();
+    moxi_writer *w = NULL;
+    CHECK_OK(moxi_writer_open_dataset(&o, &w));
+    return w;
+}
+
+static moxi_file *open_bytes(const void *p, size_t n)
+{
+    moxi_open_options o;
+    moxi_file *f = NULL;
+    memset(&o, 0, sizeof o);
+    o.allocator = heap();
+    CHECK_OK(moxi_open_memory(p, n, &o, &f));
+    return f;
+}
+
+/* A dataset that is another with a change. */
+static moxi_file *derive(moxi_file *from, const moxi_change *ch)
+{
+    moxi_writer *w = dataset_writer();
+    moxi_file *f = NULL;
+    int rc = moxi_add_dataset(w, from, ch);
+    if (rc == MOXI_OK) rc = moxi_writer_finish_dataset(w, &f);
+    if (rc != MOXI_OK) printf("  derive: %s\n", moxi_writer_errmsg(w));
+    CHECK_OK(rc);
+    moxi_writer_close(w);
+    if (f != NULL) CHECK_OK(moxi_validate(f));
+    return f;
+}
+
+static void write_file(moxi_file *from, const moxi_change *ch, int codec, membuf *out)
+{
+    moxi_writer *w = file_writer(out, codec);
+    int rc = moxi_add_dataset(w, from, ch);
+    if (rc == MOXI_OK) rc = moxi_writer_finish(w);
+    if (rc != MOXI_OK) printf("  write: %s\n", moxi_writer_errmsg(w));
+    CHECK_OK(rc);
+    moxi_writer_close(w);
+}
+
+/* ---- comparing ------------------------------------------------------------- */
+
+static int same_str(moxi_str a, moxi_str b) { return a.len == b.len && (a.len == 0 || memcmp(a.ptr, b.ptr, a.len) == 0); }
+
+/* Are two arrays the same, with their children? */
+static int same_array(moxi_file *f, uint32_t i, moxi_file *g, uint32_t k)
+{
+    moxi_array a, b;
+    int same;
+    if (i == MOXI_NONE || k == MOXI_NONE) return i == k;
+    if (moxi_read_array(f, i, &a) != MOXI_OK) return 0;
+    if (moxi_read_array(g, k, &b) != MOXI_OK) {
+        moxi_free_array(f, &a);
+        return 0;
+    }
+    same = a.type == b.type && a.logical == b.logical && a.flags == b.flags && a.length == b.length && a.null_count == b.null_count &&
+           a.data_size == b.data_size && a.extra_size == b.extra_size && (a.validity == NULL) == (b.validity == NULL) && a.logical_param == b.logical_param &&
+           (a.data_size == 0 || memcmp(a.data, b.data, (size_t)a.data_size) == 0) && (a.extra_size == 0 || memcmp(a.extra, b.extra, (size_t)a.extra_size) == 0) &&
+           (a.validity == NULL || memcmp(a.validity, b.validity, (size_t)((a.length + 7) / 8)) == 0) && same_array(f, a.child_array, g, b.child_array);
+    moxi_free_array(f, &a);
+    moxi_free_array(g, &b);
+    return same;
+}
+
+static int about_file(moxi_str key)
+{
+    static const char *const keys[4] = {"file_written", "file_writer", "file_author", "derived_from"};
+    int i;
+    for (i = 0; i < 4; i++)
+        if (key.len == strlen(keys[i]) && memcmp(key.ptr, keys[i], key.len) == 0) return 1;
+    return 0;
+}
+
+/* Do two datasets have the same objects, in the same order? What is said about the file
+ * is left out unless `exactly` is set. */
+static int same_dataset(moxi_file *f, moxi_file *g, int exactly)
+{
+    moxi_info m, n;
+    uint32_t i, k;
+    moxi_get_info(f, &m);
+    moxi_get_info(g, &n);
+#define NEED(cond) \
+    if (!(cond)) return printf("  differs: %s\n", #cond), 0
+    NEED(m.n_axes == n.n_axes && m.n_fields == n.n_fields && m.n_matrices == n.n_matrices && m.n_chunks == n.n_chunks && m.n_trees == n.n_trees &&
+         m.n_hierarchies == n.n_hierarchies && m.n_levels == n.n_levels);
+    for (i = 0; i < m.n_axes; i++) {
+        moxi_axis a, b;
+        moxi_get_axis(f, i, &a), moxi_get_axis(g, i, &b);
+        NEED(same_str(a.name, b.name) && a.role == b.role && a.length == b.length && same_array(f, a.ids_array, g, b.ids_array));
+    }
+    for (i = 0; i < m.n_fields; i++) {
+        moxi_field a, b;
+        moxi_get_field(f, i, &a), moxi_get_field(g, i, &b);
+        NEED(same_str(a.name, b.name) && a.owner_type == b.owner_type && a.owner == b.owner && same_array(f, a.array, g, b.array) &&
+             same_array(f, a.reason_array, g, b.reason_array));
+    }
+    for (i = 0; i < m.n_matrices; i++) {
+        moxi_matrix a, b;
+        moxi_get_matrix(f, i, &a), moxi_get_matrix(g, i, &b);
+        NEED(same_str(a.name, b.name) && a.row_axis == b.row_axis && a.col_axis == b.col_axis && a.n_rows == b.n_rows && a.n_cols == b.n_cols &&
+             a.n_stored == b.n_stored && a.first_chunk == b.first_chunk && a.n_chunks == b.n_chunks && a.elem_type == b.elem_type && a.layout == b.layout &&
+             a.flags == b.flags && same_array(f, a.row_map, g, b.row_map) && same_array(f, a.col_map, g, b.col_map));
+    }
+    for (i = 0; i < m.n_chunks; i++) {
+        moxi_chunk a, b;
+        moxi_get_chunk(f, i, &a), moxi_get_chunk(g, i, &b);
+        NEED(a.row_start == b.row_start && a.row_count == b.row_count && same_array(f, a.values_array, g, b.values_array) &&
+             same_array(f, a.indices_array, g, b.indices_array) && same_array(f, a.offsets_array, g, b.offsets_array));
+    }
+    for (i = 0; i < m.n_trees; i++) {
+        moxi_tree a, b;
+        moxi_get_tree(f, i, &a), moxi_get_tree(g, i, &b);
+        NEED(same_str(a.name, b.name) && a.axis == b.axis && a.flags == b.flags && a.n_nodes == b.n_nodes && same_array(f, a.parent_array, g, b.parent_array) &&
+             same_array(f, a.length_array, g, b.length_array) && same_array(f, a.label_array, g, b.label_array) &&
+             same_array(f, a.support_array, g, b.support_array));
+    }
+    for (i = 0; i < m.n_hierarchies; i++) {
+        moxi_hierarchy a, b;
+        moxi_get_hierarchy(f, i, &a), moxi_get_hierarchy(g, i, &b);
+        NEED(same_str(a.name, b.name) && a.axis == b.axis && a.first_level == b.first_level && a.n_levels == b.n_levels);
+    }
+    for (i = 0; i < m.n_levels; i++) {
+        moxi_level a, b;
+        moxi_get_level(f, i, &a), moxi_get_level(g, i, &b);
+        NEED(a.field == b.field && a.confidence_field == b.confidence_field);
+    }
+    for (i = k = 0; i < m.n_attrs || k < n.n_attrs; i++, k++) {
+        moxi_attr a, b;
+        while (!exactly && moxi_get_attr(f, i, &a) == MOXI_OK && a.owner_type == MOXI_OWNER_FILE && about_file(a.key)) i++;
+        while (!exactly && moxi_get_attr(g, k, &b) == MOXI_OK && b.owner_type == MOXI_OWNER_FILE && about_file(b.key)) k++;
+        if (i == m.n_attrs && k == n.n_attrs) break;
+        NEED(moxi_get_attr(f, i, &a) == MOXI_OK && moxi_get_attr(g, k, &b) == MOXI_OK);
+        NEED(same_str(a.key, b.key) && a.owner_type == b.owner_type && a.owner == b.owner && a.flags == b.flags && same_array(f, a.array, g, b.array));
+    }
+#undef NEED
+    return 1;
+}
+
+/* ---- files as datasets, and back ------------------------------------------- */
+
+static void test_round_trip(moxi_file *f)
+{
+    moxi_change ch;
+    membuf one, two;
+    moxi_file *g, *lazy, *loaded, *again;
+    int codec, load;
+    memset(&ch, 0, sizeof ch);
+    ch.same_file = 1;
+#ifdef MOXI_NO_ZSTD
+    codec = MOXI_CODEC_NONE;
+#else
+    for (codec = MOXI_CODEC_NONE; codec <= MOXI_CODEC_ZSTD; codec++)
+#endif
+    {
+        /* the first copy is a file of this library; the test files are of another */
+        ch.load = 1;
+        loaded = derive(f, &ch);
+        write_file(loaded, NULL, codec, &one);
+        moxi_close(loaded);
+        g = open_bytes(one.p, one.n);
+        if (g == NULL) return;
+        CHECK_OK(moxi_validate(g));
+        CHECK(same_dataset(f, g, 1));
+        for (load = 0; load < 2; load++) {
+            /* file, dataset, file: the same bytes */
+            ch.load = load;
+            loaded = derive(g, &ch);
+            CHECK(same_dataset(g, loaded, 1));
+            write_file(loaded, NULL, codec, &two);
+            CHECK(one.n == two.n && memcmp(one.p, two.p, one.n) == 0);
+            free(two.p);
+            moxi_close(loaded);
+        }
+        write_file(g, &ch, codec, &two); /* and without a dataset in between */
+        CHECK(one.n == two.n && memcmp(one.p, two.p, one.n) == 0);
+        free(two.p);
+
+        /* a dataset holds on to its file, and one derived from it as well */
+        ch.load = 0;
+        lazy = derive(g, NULL);
+        moxi_close(g);
+        again = derive(lazy, NULL);
+        CHECK(same_dataset(f, lazy, 0) && same_dataset(lazy, again, 1));
+        moxi_close(lazy);
+        CHECK(same_dataset(f, again, 0));
+        /* a file written from it names the one it came from */
+        write_file(again, NULL, codec, &two);
+        g = open_bytes(two.p, two.n);
+        CHECK_OK(moxi_validate(g));
+        CHECK(same_dataset(f, g, 0));
+        {
+            uint32_t no = moxi_find_attr(g, MOXI_OWNER_FILE, 0, "derived_from", 12);
+            moxi_attr t;
+            moxi_array a;
+            moxi_str id;
+            char want[65];
+            moxi_sha256_text(one.p + one.n - 32, want);
+            CHECK(no != MOXI_NONE);
+            moxi_get_attr(g, no, &t);
+            CHECK_OK(moxi_read_array(g, t.array, &a));
+            CHECK(a.length == 1 && moxi_array_string(&a, 0, &id) == MOXI_OK && id.len == 64 && memcmp(id.ptr, want, 64) == 0);
+            moxi_free_array(g, &a);
+        }
+        moxi_close(g);
+        moxi_close(again);
+        free(two.p);
+        free(one.p);
+    }
+}
+
+/* ---- some entries of an axis ------------------------------------------------ */
+
+static uint32_t rng_state = 1;
+static uint32_t rnd(uint32_t n)
+{
+    rng_state = rng_state * 1664525u + 1013904223u;
+    return n == 0 ? 0 : (rng_state >> 8) % n;
+}
+
+/* Element i of an array as a number, a missing one as a NaN, and of a string array its
+ * hash. An enum gives the hash of the level. */
+static double element(moxi_file *f, uint32_t no, const moxi_array *a, uint64_t i)
+{
+    moxi_str s;
+    double h = 0;
+    uint32_t k;
+    (void)no;
+    if (!MOXI_IS_VALID(a, i)) return NAN;
+    if (a->type == MOXI_STRING) {
+        moxi_array_string(a, i, &s);
+        for (k = 0; k < s.len; k++) h = fmod(h * 257 + (unsigned char)s.ptr[k] + 1, 4503599627370449.0);
+        return h;
+    }
+    if (a->type == MOXI_LIST) {
+        const uint64_t *off = (const uint64_t *)a->data;
+        moxi_array c;
+        uint64_t j;
+        CHECK_OK(moxi_read_array(f, a->child_array, &c));
+        for (j = off[i]; j < off[i + 1]; j++) {
+            double x = element(f, a->child_array, &c, j);
+            h = fmod(h * 263 + (x == x ? x : -5) + 3, 4503599627370449.0);
+        }
+        moxi_free_array(f, &c);
+        return h;
+    }
+    {
+        double *all = (double *)malloc((size_t)a->length * sizeof *all);
+        if (all == NULL) exit(2);
+        CHECK_OK(moxi_array_copy(a, MOXI_FLOAT64, all, NULL));
+        h = all[i];
+        free(all);
+    }
+    if (a->logical == MOXI_L_ENUM || a->logical == MOXI_L_REF) { /* what it stands for */
+        moxi_array c;
+        moxi_axis x;
+        uint32_t names = a->child_array;
+        if (a->logical == MOXI_L_REF) moxi_get_axis(f, a->logical_param, &x), names = x.ids_array;
+        CHECK_OK(moxi_read_array(f, names, &c));
+        h = element(f, names, &c, (uint64_t)h);
+        moxi_free_array(f, &c);
+    }
+    return h;
+}
+
+static int same_number(double a, double b) { return a == b || (a != a && b != b); }
+
+/* Are elements pick[0 .. n-1] of one array those of the other? A ref may have become
+ * missing when what it stands for is gone. */
+static int picked(moxi_file *f, uint32_t i, const uint32_t *pick, uint64_t n, moxi_file *g, uint32_t k)
+{
+    moxi_array a, b;
+    uint64_t j;
+    int same = 1;
+    if (i == MOXI_NONE || k == MOXI_NONE) return i == k;
+    CHECK_OK(moxi_read_array(f, i, &a));
+    CHECK_OK(moxi_read_array(g, k, &b));
+    same = a.type == b.type && a.logical == b.logical && a.flags == b.flags && b.length == n;
+    for (j = 0; j < n && same; j++) {
+        double x = element(f, i, &a, pick != NULL ? pick[j] : j), y = element(g, k, &b, j);
+        moxi_array_info child;
+        int may_go = a.logical == MOXI_L_REF || (a.type == MOXI_LIST && moxi_get_array(f, a.child_array, &child) == MOXI_OK && child.logical == MOXI_L_REF);
+        same = same_number(x, y) || (may_go && (y != y || a.type == MOXI_LIST));
+    }
+    moxi_free_array(f, &a);
+    moxi_free_array(g, &b);
+    return same;
+}
+
+/* The matrix over the whole of both axes: cells that it does not cover are 1e300, and
+ * missing ones 1e301. */
+static double *spread(moxi_file *f, uint32_t no, uint64_t *nr, uint64_t *nc)
+{
+    moxi_matrix m;
+    moxi_axis x[2];
+    moxi_array map[2];
+    moxi_dense d;
+    const double na = 1e301;
+    double *cells, *out;
+    uint64_t r, c;
+    moxi_get_matrix(f, no, &m);
+    moxi_get_axis(f, m.row_axis, &x[0]);
+    moxi_get_axis(f, m.col_axis, &x[1]);
+    memset(map, 0, sizeof map);
+    if (m.row_map != MOXI_NONE) CHECK_OK(moxi_read_array(f, m.row_map, &map[0]));
+    if (m.col_map != MOXI_NONE) CHECK_OK(moxi_read_array(f, m.col_map, &map[1]));
+    *nr = x[0].length;
+    *nc = x[1].length;
+    cells = (double *)malloc((size_t)(m.n_rows * m.n_cols + 1) * sizeof *cells);
+    out = (double *)malloc((size_t)(*nr * *nc + 1) * sizeof *out);
+    if (cells == NULL || out == NULL) exit(2);
+    memset(&d, 0, sizeof d);
+    d.type = MOXI_FLOAT64;
+    d.missing = &na;
+    d.data = cells;
+    CHECK_OK(moxi_read_matrix_dense(f, no, 0, MOXI_ALL, &d));
+    for (r = 0; r < *nr * *nc; r++) out[r] = 1e300;
+    for (r = 0; r < m.n_rows; r++)
+        for (c = 0; c < m.n_cols; c++) {
+            uint64_t i = map[0].data != NULL ? ((const uint32_t *)map[0].data)[r] : r, k = map[1].data != NULL ? ((const uint32_t *)map[1].data)[c] : c;
+            out[i * *nc + k] = cells[r * m.n_cols + c];
+        }
+    moxi_free_array(f, &map[0]);
+    moxi_free_array(f, &map[1]);
+    free(cells);
+    return out;
+}
+
+/* The distance from a tip to the root, and a hash of the labels on the way. */
+static double to_root(const uint32_t *parent, const double *len, moxi_file *f, const moxi_tree *t, uint64_t n_tips, uint32_t node, double *labels)
+{
+    double sum = 0;
+    moxi_array a;
+    memset(&a, 0, sizeof a);
+    if (t->label_array != MOXI_NONE) CHECK_OK(moxi_read_array(f, t->label_array, &a));
+    *labels = 0;
+    for (; parent[node] != MOXI_NONE; node = parent[node]) {
+        if (len != NULL) sum += len[node];
+        if (a.type == MOXI_STRING) {
+            double h = element(f, t->label_array, &a, parent[node] - n_tips);
+            *labels = fmod(*labels * 31 + (h == h ? h : 7), 1e15);
+        }
+    }
+    moxi_free_array(f, &a);
+    return sum;
+}
+
+static void check_tree(moxi_file *f, moxi_file *g, uint32_t no, const uint32_t *pick, uint64_t n)
+{
+    moxi_tree s, t;
+    moxi_axis x;
+    moxi_array p, q, l, m;
+    uint64_t i;
+    int same = 1;
+    moxi_get_tree(f, no, &s);
+    moxi_get_tree(g, no, &t);
+    moxi_get_axis(f, s.axis, &x);
+    memset(&l, 0, sizeof l);
+    memset(&m, 0, sizeof m);
+    CHECK_OK(moxi_read_array(f, s.parent_array, &p));
+    CHECK_OK(moxi_read_array(g, t.parent_array, &q));
+    if (s.length_array != MOXI_NONE) CHECK_OK(moxi_read_array(f, s.length_array, &l));
+    if (t.length_array != MOXI_NONE) CHECK_OK(moxi_read_array(g, t.length_array, &m));
+    CHECK(s.flags == t.flags && t.n_nodes <= s.n_nodes && t.n_nodes >= n);
+    for (i = 0; i < n && same; i++) {
+        double h1, h2;
+        double a = to_root((const uint32_t *)p.data, (const double *)l.data, f, &s, x.length, pick[i], &h1);
+        double b = to_root((const uint32_t *)q.data, (const double *)m.data, g, &t, n, (uint32_t)i, &h2);
+        same = fabs(a - b) < 1e-12 * (1 + fabs(a)) && h1 == h2 && (((const uint32_t *)p.data)[pick[i]] == MOXI_NONE) == (((const uint32_t *)q.data)[i] == MOXI_NONE);
+    }
+    CHECK(same);
+    moxi_free_array(f, &p);
+    moxi_free_array(g, &q);
+    moxi_free_array(f, &l);
+    moxi_free_array(g, &m);
+}
+
+/* Compares a dataset with some entries of an axis with the original, cell by cell. */
+static void check_choice(moxi_file *f, moxi_file *g, uint32_t axis, const uint32_t *pick, uint64_t n)
+{
+    moxi_info info;
+    uint32_t i;
+    moxi_get_info(f, &info);
+    for (i = 0; i < info.n_axes; i++) {
+        moxi_axis a, b;
+        moxi_get_axis(f, i, &a), moxi_get_axis(g, i, &b);
+        CHECK(same_str(a.name, b.name) && a.role == b.role && b.length == (i == axis ? n : a.length));
+        CHECK(picked(f, a.ids_array, i == axis ? pick : NULL, b.length, g, b.ids_array));
+    }
+    for (i = 0; i < info.n_fields; i++) {
+        moxi_field a, b;
+        moxi_array_info x;
+        moxi_get_field(f, i, &a), moxi_get_field(g, i, &b);
+        moxi_get_array(g, b.array, &x);
+        CHECK(same_str(a.name, b.name) && a.owner_type == b.owner_type && a.owner == b.owner);
+        if (a.owner_type == MOXI_OWNER_AXIS || a.owner_type == MOXI_OWNER_HISTORY) {
+            const uint32_t *p = a.owner_type == MOXI_OWNER_AXIS && a.owner == axis ? pick : NULL;
+            CHECK(picked(f, a.array, p, x.length, g, b.array) && picked(f, a.reason_array, p, x.length, g, b.reason_array));
+        }
+    }
+    for (i = 0; i < info.n_matrices; i++) {
+        moxi_matrix a, b;
+        uint64_t nr, nc, mr, mc, r, c;
+        double *x, *y;
+        int same = 1;
+        moxi_get_matrix(f, i, &a), moxi_get_matrix(g, i, &b);
+        CHECK(same_str(a.name, b.name) && a.row_axis == b.row_axis && a.col_axis == b.col_axis && a.elem_type == b.elem_type && a.layout == b.layout &&
+              a.flags == b.flags && (a.row_map == MOXI_NONE) == (b.row_map == MOXI_NONE) && (a.col_map == MOXI_NONE) == (b.col_map == MOXI_NONE));
+        if (a.n_rows * a.n_cols > 3000000) continue;
+        x = spread(f, i, &nr, &nc);
+        y = spread(g, i, &mr, &mc);
+        for (r = 0; r < mr && same; r++)
+            for (c = 0; c < mc && same; c++)
+                same = same_number(y[r * mc + c], x[(a.row_axis == axis ? pick[r] : r) * nc + (a.col_axis == axis ? pick[c] : c)]);
+        CHECK(same);
+        free(x);
+        free(y);
+    }
+    for (i = 0; i < info.n_trees; i++) {
+        moxi_tree t;
+        moxi_get_tree(f, i, &t);
+        if (t.axis == axis) check_tree(f, g, i, pick, n);
+    }
+}
+
+static void test_choices(moxi_file *f)
+{
+    enum { SAME, SOME, NONE_AT_ALL, ORDER, SOME_IN_ORDER, N_WAYS };
+    moxi_info info;
+    uint32_t axis;
+    int way;
+    moxi_get_info(f, &info);
+    for (axis = 0; axis < info.n_axes; axis++)
+        for (way = 0; way < N_WAYS; way++) {
+            moxi_axis x;
+            moxi_change ch;
+            moxi_file *g, *h;
+            membuf m;
+            uint32_t *pick, i, k, t, n = 0;
+            moxi_get_axis(f, axis, &x);
+            if (x.length > 1000 && way != SOME && way != SOME_IN_ORDER) continue; /* the large ones take long */
+            pick = (uint32_t *)malloc((size_t)(x.length + 1) * sizeof *pick);
+            if (pick == NULL) exit(2);
+            for (i = 0; i < x.length; i++)
+                if (way == SAME || way == ORDER || (way != NONE_AT_ALL && rnd(x.length > 1000 ? 40 : 2) == 0)) pick[n++] = i;
+            if (x.length > 1000 && n > 100) n = 100;
+            for (i = n; i > 1 && way >= ORDER; i--) {
+                k = rnd(i);
+                t = pick[k];
+                pick[k] = pick[i - 1];
+                pick[i - 1] = t;
+            }
+            memset(&ch, 0, sizeof ch);
+            ch.axis = axis;
+            ch.entries = pick;
+            ch.n_entries = n;
+            g = derive(f, &ch);
+            check_choice(f, g, axis, pick, n);
+            if (way == SAME) CHECK(same_dataset(f, g, 0));
+            /* the same, written straight into a file */
+            write_file(f, &ch, -1, &m);
+            h = open_bytes(m.p, m.n);
+            CHECK_OK(moxi_validate(h));
+            CHECK(same_dataset(g, h, 0));
+            moxi_close(g);
+            moxi_close(h);
+            free(m.p);
+            free(pick);
+        }
+}
+
+/* ---- leaving out ------------------------------------------------------------- */
+
+static void test_drops(moxi_file *f)
+{
+    moxi_info n, m;
+    uint32_t k, i, first, count;
+    moxi_get_info(f, &n);
+    for (k = 0; k < 6; k++) {
+        static const uint8_t kinds[6] = {MOXI_OWNER_AXIS, MOXI_OWNER_FIELD, MOXI_OWNER_MATRIX, MOXI_OWNER_TREE, MOXI_OWNER_HIERARCHY, MOXI_ATTRIBUTE};
+        const uint32_t counts[6] = {n.n_axes, n.n_fields, n.n_matrices, n.n_trees, n.n_hierarchies, n.n_attrs};
+        for (i = k == 0 ? 1 : 0; i < counts[k]; i++) {
+            moxi_object o;
+            moxi_change ch;
+            moxi_file *g;
+            membuf b;
+            memset(&ch, 0, sizeof ch);
+            o.kind = kinds[k];
+            o.number = i;
+            ch.drop = &o;
+            ch.n_drop = 1;
+            g = derive(f, &ch);
+            if (g == NULL) continue;
+            moxi_get_info(g, &m);
+            CHECK((k != 0 || m.n_axes == n.n_axes - 1) && (k != 1 || m.n_fields == n.n_fields - 1) && (k != 2 || m.n_matrices == n.n_matrices - 1) &&
+                  (k != 3 || m.n_trees == n.n_trees - 1) && (k != 4 || m.n_hierarchies == n.n_hierarchies - 1));
+            CHECK((k == 0 || m.n_axes == n.n_axes) && (k <= 1 || k == 2 || m.n_fields == n.n_fields) && (k == 0 || k == 2 || m.n_matrices == n.n_matrices) &&
+                  (k == 0 || k == 3 || m.n_trees == n.n_trees));
+            if (k == 2) { /* the fields of its rows and columns, and no others */
+                uint32_t gone = 0;
+                moxi_fields_of(f, MOXI_OWNER_MATRIX_ROWS, i, &first, &count);
+                gone += count;
+                moxi_fields_of(f, MOXI_OWNER_MATRIX_COLS, i, &first, &count);
+                gone += count;
+                CHECK(m.n_fields == n.n_fields - gone);
+            }
+            write_file(g, NULL, MOXI_CODEC_NONE, &b); /* finds what refers to something that is gone */
+            free(b.p);
+            moxi_close(g);
+        }
+    }
+}
+
+/* ---- built in memory --------------------------------------------------------- */
+
+#define NS 6
+#define NF 5
+
+static int lent = 0; /* how much of the caller's memory the library has */
+static void give_back(void *ctx) { lent -= *(int *)ctx; }
+
+static uint32_t strings(moxi_writer *w, const char *const *s, uint64_t n)
+{
+    uint32_t a = MOXI_NONE;
+    CHECK_OK(moxi_add_strings(w, s, NULL, n, &a));
+    return a;
+}
+
+/* Samples, features, counts, an enum, a tree and distances. The numbers of the caller are
+ * lent when `lend` is set. */
+static void put_things(moxi_writer *w, int lend)
+{
+    static const char *const samples[NS] = {"s1", "s2", "s3", "s4", "s5", "s6"}, *const features[NF] = {"f1", "f2", "f3", "f4", "f5"};
+    static const char *const levels[3] = {"gut", "skin", "oral"};
+    static double counts[NS * NF], dist[NS * NS];
+    static const double ph[NS] = {7, 6.5, 7.25, 1e10, 5, 4};
+    static const uint8_t ph_ok[1] = {0x37};
+    static const int32_t site[NS] = {0, 1, 1, 2, INT32_MIN, 0}, no_int = INT32_MIN;
+    static const uint32_t parent[NF + 3] = {5, 5, 6, MOXI_NONE, 7, 6, 7, MOXI_NONE};
+    static const double length[NF + 3] = {1, 2, 3, 0, 5, 6, 7, 0};
+    static int one = 1;
+    moxi_matrix_spec ms;
+    moxi_cells c;
+    moxi_values v;
+    moxi_tree_spec t;
+    uint32_t ids, a, i, k;
+    for (i = 0; i < NS * NF; i++) counts[i] = i * 7 % 11 < 5 ? 0 : (double)(i * 7 % 11);
+    for (i = 0; i < NS; i++)
+        for (k = 0; k < NS; k++) dist[i * NS + k] = i == k ? 0 : 0.125 * (double)(i + k) + (double)(i * k);
+    ids = strings(w, samples, NS);
+    CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
+    ids = strings(w, features, NF);
+    CHECK_OK(moxi_add_axis(w, "asv", 3, MOXI_ROLE_FEATURE, ids, NULL));
+
+    memset(&ms, 0, sizeof ms);
+    ms.name = "counts";
+    ms.name_len = 6;
+    ms.col_axis = 1;
+    ms.row_map = ms.col_map = MOXI_NONE;
+    ms.n_rows = NS;
+    ms.n_cols = NF;
+    memset(&c, 0, sizeof c);
+    c.values.data = counts;
+    c.values.type = MOXI_FLOAT64;
+    c.layout = MOXI_LAYOUT_DENSE;
+    if (lend) c.values.release = give_back, c.values.release_ctx = &one, lent++;
+    CHECK_OK(moxi_write_matrix(w, &ms, &c, NULL));
+
+    ms.name = "bray";
+    ms.name_len = 4;
+    ms.col_axis = 0;
+    ms.n_cols = NS;
+    ms.symmetric = 1;
+    c.values.data = dist;
+    if (lend) lent++; /* a triangle has to be copied */
+    CHECK_OK(moxi_write_matrix(w, &ms, &c, NULL));
+
+    memset(&v, 0, sizeof v);
+    v.data = ph;
+    v.type = MOXI_FLOAT64;
+    v.validity = ph_ok;
+    if (lend) v.release = give_back, v.release_ctx = &one, lent++;
+    CHECK_OK(moxi_add_values(w, &v, NS, MOXI_L_NONE, 0, &a));
+    CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 0, "ph", 2, a, MOXI_NONE, NULL));
+
+    ids = strings(w, levels, 3);
+    memset(&v, 0, sizeof v);
+    v.data = site;
+    v.type = MOXI_INT32;
+    v.missing = &no_int;
+    if (lend) v.release = give_back, v.release_ctx = &one, lent++;
+    CHECK_OK(moxi_add_enum(w, &v, NS, ids, 0, &a));
+    CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 0, "site", 4, a, MOXI_NONE, NULL));
+
+    memset(&t, 0, sizeof t);
+    t.name = "nj";
+    t.name_len = 2;
+    t.axis = 1;
+    t.n_nodes = NF + 3;
+    t.rooted = 1;
+    t.label_array = t.support_array = MOXI_NONE;
+    memset(&v, 0, sizeof v);
+    v.data = parent;
+    v.type = v.store = MOXI_UINT32;
+    CHECK_OK(moxi_add_values(w, &v, NF + 3, MOXI_L_NONE, 0, &t.parent_array));
+    v.data = length;
+    v.type = v.store = MOXI_FLOAT64;
+    CHECK_OK(moxi_add_values(w, &v, NF + 3, MOXI_L_NONE, 0, &t.length_array));
+    CHECK_OK(moxi_add_tree(w, &t, NULL));
+    CHECK_OK(moxi_set_file_written(w, 1700000000000000LL));
+    CHECK_OK(moxi_set_file_writer(w, "test 1"));
+}
+
+static moxi_file *build(int lend)
+{
+    moxi_writer *w = dataset_writer();
+    moxi_file *f = NULL, *g = NULL;
+    put_things(w, lend);
+    CHECK_OK(moxi_writer_finish_dataset(w, &f));
+    CHECK(moxi_writer_finish_dataset(w, &g) == MOXI_E_ARG && g == NULL); /* once only */
+    CHECK_OK(moxi_writer_close(w));
+    return f;
+}
+
+static void test_built(void)
+{
+    membuf direct, by_way;
+    moxi_writer *w;
+    moxi_file *f;
+    moxi_info info;
+    moxi_array a, b;
+    moxi_chunk ch;
+    long before = heap_live;
+    /* built in memory and written, it is the file that is written without that */
+    w = file_writer(&direct, -1);
+    put_things(w, 0);
+    CHECK_OK(moxi_writer_finish(w));
+    moxi_writer_close(w);
+    w = dataset_writer(); /* given up */
+    put_things(w, 1);
+    CHECK(lent == 2);
+    CHECK_OK(moxi_writer_close(w));
+    CHECK(lent == 0);
+    w = dataset_writer();
+    put_things(w, 1);
+    CHECK(lent == 2); /* the counts and ph; distances and the enum were copied */
+    CHECK_OK(moxi_writer_finish_dataset(w, &f));
+    CHECK_OK(moxi_writer_close(w));
+    CHECK(lent == 2);
+    CHECK_OK(moxi_validate(f));
+    write_file(f, NULL, -1, &by_way);
+    CHECK(direct.n == by_way.n && memcmp(direct.p, by_way.p, direct.n) == 0);
+
+    /* what differs from a file */
+    moxi_get_info(f, &info);
+    CHECK(info.file_size == 0 && info.n_blocks == 0 && info.sha256[0] == 0 && info.n_arrays > 0);
+    CHECK(moxi_verify_sha256(f) == MOXI_E_ARG && strstr(moxi_errmsg(f), "no hash") != NULL);
+
+    /* an array is handed out, not copied, and is still there after others are gone */
+    CHECK_OK(moxi_get_chunk(f, 0, &ch));
+    CHECK_OK(moxi_read_array(f, ch.values_array, &a));
+    CHECK_OK(moxi_read_array(f, ch.values_array, &b));
+    CHECK(a.data == b.data);
+    moxi_free_array(f, &b);
+    {
+        moxi_change drop;
+        moxi_object o;
+        moxi_file *g, *h;
+        memset(&drop, 0, sizeof drop);
+        o.kind = MOXI_OWNER_MATRIX;
+        o.number = 0;
+        drop.drop = &o;
+        drop.n_drop = 1;
+        g = derive(f, NULL);
+        CHECK_OK(moxi_get_chunk(g, 0, &ch));
+        CHECK_OK(moxi_read_array(g, ch.values_array, &b));
+        CHECK(a.data == b.data); /* shared */
+        moxi_free_array(g, &b);
+        h = derive(g, &drop);
+        moxi_free_array(f, &a);
+        moxi_close(f);
+        CHECK(lent == 2);
+        CHECK(moxi_retain(g) == g);
+        moxi_close(g);
+        CHECK_OK(moxi_validate(g));
+        moxi_close(g); /* the last with counts */
+        CHECK(lent == 1);
+        moxi_close(h);
+        CHECK(lent == 0);
+    }
+    free(direct.p);
+    free(by_way.p);
+    CHECK(heap_live == before);
+}
+
+/* One array for several objects: once in memory, and once for each in a file. */
+static void test_shared(void)
+{
+    static const char *const ids[3] = {"a", "b", "c"}, *const levels[2] = {"x", "y"};
+    static const uint8_t codes[3] = {1, 0, 1};
+    moxi_writer *w = dataset_writer();
+    moxi_file *f = NULL, *g;
+    moxi_values v;
+    moxi_info n;
+    membuf m;
+    uint32_t i, a, e, lv;
+    memset(&v, 0, sizeof v);
+    v.data = codes;
+    v.type = MOXI_UINT8;
+    i = strings(w, ids, 3);
+    CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, i, NULL));
+    CHECK_OK(moxi_add_axis(w, "asv", 3, MOXI_ROLE_FEATURE, i, NULL));
+    lv = strings(w, levels, 2);
+    CHECK_OK(moxi_add_enum(w, &v, 3, lv, 0, &a));
+    CHECK_OK(moxi_add_enum(w, &v, 3, lv, 0, &e));
+    CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 0, "p", 1, a, MOXI_NONE, NULL));
+    CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 0, "q", 1, e, MOXI_NONE, NULL));
+    CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 1, "p", 1, a, MOXI_NONE, NULL));
+    CHECK(moxi_writer_finish(w) == MOXI_E_ARG);
+    CHECK_OK(moxi_writer_finish_dataset(w, &f));
+    moxi_writer_close(w);
+    moxi_get_info(f, &n);
+    CHECK(n.n_arrays == 4 && n.n_attrs == 0);
+    write_file(f, NULL, -1, &m);
+    g = open_bytes(m.p, m.n);
+    CHECK_OK(moxi_validate(g));
+    CHECK(same_dataset(f, g, 0));
+    moxi_get_info(g, &n);
+    CHECK(n.n_arrays == 2 + 3 * 2 + 2); /* and file_written and file_writer */
+    moxi_close(g);
+    moxi_close(f);
+    free(m.p);
+}
+
+/* The example at the top of the section in moxi.h; and mistakes. */
+static void test_derived(void)
+{
+    static const double shannon[NS] = {1, 2, 3, 4, 5, 6};
+    moxi_file *f = build(0), *g = NULL;
+    moxi_writer *w;
+    moxi_values v;
+    moxi_change ch;
+    moxi_object o;
+    moxi_array_spec s;
+    uint32_t a, no, twice[2] = {1, 1}, far[1] = {NS};
+    memset(&v, 0, sizeof v);
+    v.data = shannon;
+    v.type = MOXI_FLOAT64;
+    w = dataset_writer();
+    CHECK_OK(moxi_add_dataset(w, f, NULL));
+    CHECK_OK(moxi_add_values(w, &v, NS, MOXI_L_NONE, 0, &a));
+    CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 0, "shannon", 7, a, MOXI_NONE, NULL));
+    CHECK_OK(moxi_writer_finish_dataset(w, &g));
+    moxi_writer_close(w);
+    no = moxi_find_field(g, MOXI_OWNER_AXIS, 0, "shannon", 7);
+    CHECK(no == 2 && moxi_find_field(f, MOXI_OWNER_AXIS, 0, "shannon", 7) == MOXI_NONE);
+
+    moxi_close(f);
+
+    /* replacing it: without dropping, two have the name */
+    w = dataset_writer();
+    CHECK_OK(moxi_add_dataset(w, g, NULL));
+    CHECK_OK(moxi_add_values(w, &v, NS, MOXI_L_NONE, 0, &a));
+    CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 0, "shannon", 7, a, MOXI_NONE, NULL));
+    CHECK(moxi_writer_finish_dataset(w, &f) == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), "same name") != NULL);
+    CHECK(moxi_writer_close(w) == MOXI_E_ARG);
+    CHECK(f == NULL);
+    memset(&ch, 0, sizeof ch);
+    o.kind = MOXI_OWNER_FIELD;
+    o.number = no;
+    ch.drop = &o;
+    ch.n_drop = 1;
+    w = dataset_writer();
+    CHECK_OK(moxi_add_dataset(w, g, &ch));
+    CHECK(moxi_add_dataset(w, g, NULL) == MOXI_E_ARG); /* one is there already */
+    CHECK_OK(moxi_add_values(w, &v, NS, MOXI_L_NONE, 0, &a));
+    CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 0, "shannon", 7, a, MOXI_NONE, NULL));
+    CHECK_OK(moxi_writer_finish_dataset(w, &f));
+    moxi_writer_close(w);
+    CHECK(same_dataset(f, g, 1));
+    moxi_close(f);
+
+    /* mistakes */
+#define REFUSED(text)                                                                              \
+    w = dataset_writer();                                                                          \
+    CHECK(moxi_add_dataset(w, g, &ch) == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), text) != NULL); \
+    CHECK(moxi_writer_close(w) == MOXI_E_ARG)
+    o.number = 99;
+    REFUSED("no object");
+    o.kind = MOXI_OWNER_FILE;
+    o.number = 0;
+    REFUSED("no object");
+    o.kind = MOXI_OWNER_AXIS;
+    REFUSED("samples cannot be left out");
+    ch.n_drop = 0;
+    ch.entries = twice;
+    ch.n_entries = 2;
+    REFUSED("listed twice");
+    ch.entries = far;
+    ch.n_entries = 1;
+    REFUSED("the axis has none");
+    ch.axis = 7;
+    REFUSED("no axis 7");
+    ch.axis = 0;
+    ch.entries = NULL;
+    REFUSED("NULL");
+#undef REFUSED
+    /* a call that fails leaves the memory with its caller */
+    memset(&s, 0, sizeof s);
+    s.type = MOXI_LIST; /* without a child */
+    s.child_array = MOXI_NONE;
+    s.length = 1;
+    s.data = shannon;
+    s.release = give_back;
+    w = dataset_writer();
+    CHECK(moxi_add_array(w, &s, &a) == MOXI_E_ARG && lent == 0);
+    v.store = MOXI_UINT8;
+    v.data = "\0\0\0\0\0\0\xE0\x3F"; /* one half */
+    v.release = give_back;
+    CHECK(moxi_add_values(w, &v, 1, MOXI_L_NONE, 0, &a) == MOXI_E_RANGE && lent == 0);
+    moxi_writer_close(w);
+    moxi_close(g);
+}
+
+/* Every allocation fails once. */
+static void test_short_of_memory(moxi_file *f)
+{
+    uint32_t pick[3] = {2, 0, 1};
+    long before = heap_live, at;
+    int what, rc;
+    moxi_axis x;
+    moxi_get_axis(f, 0, &x);
+    if (x.length < 3) pick[0] = 0;
+    for (what = 0; what < 4; what++)
+        for (at = 0, rc = MOXI_E_NOMEM; rc != MOXI_OK; at++) {
+            moxi_writer_options o = options();
+            moxi_writer *w = NULL;
+            moxi_file *g = NULL;
+            moxi_change ch;
+            membuf m;
+            moxi_sink sink;
+            memset(&m, 0, sizeof m);
+            memset(&ch, 0, sizeof ch);
+            sink.write = mem_write;
+            sink.ctx = &m;
+            ch.load = what == 1;
+            if (what >= 2) ch.entries = pick, ch.n_entries = x.length < 3 ? x.length > 0 : 3;
+            heap_count = 0;
+            heap_fail_at = at;
+            rc = what == 3 ? moxi_writer_open(&sink, &o, &w) : moxi_writer_open_dataset(&o, &w);
+            if (rc == MOXI_OK) rc = moxi_add_dataset(w, f, &ch);
+            if (rc == MOXI_OK) rc = what == 3 ? moxi_writer_finish(w) : moxi_writer_finish_dataset(w, &g);
+            heap_fail_at = -1;
+            if (rc != MOXI_OK && rc != MOXI_E_NOMEM) printf("  %s\n", moxi_writer_errmsg(w));
+            CHECK(rc == MOXI_OK || rc == MOXI_E_NOMEM);
+            moxi_writer_close(w);
+            moxi_close(g);
+            free(m.p);
+            if (heap_live != before) {
+                CHECK(heap_live == before);
+                printf("  allocation %ld of way %d\n", at, what);
+                return;
+            }
+            if (at > 20000) break;
+        }
+}
+
+static uint8_t *read_bytes(const char *path, size_t *n)
+{
+    FILE *fp = fopen(path, "rb");
+    uint8_t *p;
+    long size;
+    if (fp == NULL) exit(2);
+    fseek(fp, 0, SEEK_END);
+    size = ftell(fp);
+    rewind(fp);
+    p = (uint8_t *)malloc((size_t)size);
+    if (p == NULL || fread(p, 1, (size_t)size, fp) != (size_t)size) exit(2);
+    fclose(fp);
+    *n = (size_t)size;
+    return p;
+}
+
+int main(int argc, char **argv)
+{
+    int i;
+    test_built();
+    CHECK(lent == 0 && heap_live == 0);
+    test_shared();
+    test_derived();
+    CHECK(lent == 0 && heap_live == 0);
+    for (i = 1; i < argc; i++) {
+        size_t n;
+        uint8_t *p = read_bytes(argv[i], &n);
+        moxi_file *f = open_bytes(p, n);
+        at_file = argv[i];
+        if (f == NULL) continue;
+        test_round_trip(f);
+        test_choices(f);
+        if (n < 200000) test_drops(f);
+        if (n < 20000) test_short_of_memory(f);
+        moxi_close(f);
+        CHECK(heap_live == 0);
+        free(p);
+    }
+    printf("datasets: %d files, %d checks, %d failed\n", argc - 1, n_checks, n_failed);
+    return n_failed == 0 ? 0 : 1;
+}

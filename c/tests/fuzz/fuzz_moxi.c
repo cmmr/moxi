@@ -2,9 +2,10 @@
  * fuzz_moxi.c - feeds damaged files to the reader.
  *
  * run_one() opens a file from memory, validates it and reads everything in it
- * through every reading function, whatever the validation said. It is run under
- * ASan and UBSan, and must neither crash, nor leak, nor take an amount of memory
- * that is out of proportion to the caller's limit.
+ * through every reading function, whatever the validation said; and makes a dataset
+ * of it, or of some of it, and reads and writes that. It is run under ASan and UBSan,
+ * and must neither crash, nor leak, nor take an amount of memory that is out of
+ * proportion to the caller's limit.
  *
  * Damage at random is of little use here: nearly all of it stops at a checksum.
  * mutate() takes a file apart into its directory and its decoded blocks,
@@ -244,14 +245,143 @@ static void use_matrix(moxi_file *f, uint32_t no)
     }
 }
 
+/* Reads everything in a file or a dataset, through every reading function. */
+static int use_all(moxi_file *f, size_t size)
+{
+    moxi_info n;
+    uint32_t i;
+    int rc;
+    if (moxi_get_info(f, &n) != MOXI_OK) DIE("a record is missing");
+    rc = moxi_validate(f);
+    if (rc != MOXI_OK && moxi_errmsg(f)[0] == '\0') DIE("no message");
+    for (i = 0; i < n.n_blocks; i++) {
+        moxi_block_info b;
+        if (moxi_get_block(f, i, &b) != MOXI_OK || b.offset + b.stored_size > size) DIE("a block outside of the file");
+    }
+    for (i = 0; i < n.n_arrays; i++) use_array(f, i);
+    use_owner(f, MOXI_OWNER_FILE, 0);
+    use_owner(f, MOXI_OWNER_HISTORY, 0);
+    for (i = 0; i < n.n_axes; i++) {
+        moxi_axis x;
+        if (moxi_get_axis(f, i, &x) != MOXI_OK) DIE("a record is missing");
+        if (moxi_find_axis(f, x.name.ptr, x.name.len) != i) DIE("find_axis");
+        use_array(f, x.ids_array);
+        use_owner(f, MOXI_OWNER_AXIS, i);
+    }
+    for (i = 0; i < n.n_fields; i++) use_owner(f, MOXI_OWNER_FIELD, i);
+    for (i = 0; i < n.n_matrices; i++) {
+        use_matrix(f, i);
+        use_owner(f, MOXI_OWNER_MATRIX, i);
+        use_owner(f, MOXI_OWNER_MATRIX_ROWS, i);
+        use_owner(f, MOXI_OWNER_MATRIX_COLS, i);
+    }
+    for (i = 0; i < n.n_trees; i++) {
+        moxi_tree t;
+        if (moxi_get_tree(f, i, &t) != MOXI_OK) DIE("a record is missing");
+        use_text(t.name);
+        use_array(f, t.parent_array);
+        if (t.length_array != MOXI_NONE) use_array(f, t.length_array);
+        if (t.label_array != MOXI_NONE) use_array(f, t.label_array);
+        if (t.support_array != MOXI_NONE) use_array(f, t.support_array);
+        use_owner(f, MOXI_OWNER_TREE, i);
+    }
+    for (i = 0; i < n.n_hierarchies; i++) {
+        moxi_hierarchy t;
+        moxi_level lv;
+        uint32_t k;
+        if (moxi_get_hierarchy(f, i, &t) != MOXI_OK) DIE("a record is missing");
+        use_text(t.name);
+        for (k = 0; k < t.n_levels; k++)
+            if (moxi_get_level(f, t.first_level + k, &lv) != MOXI_OK || lv.field >= n.n_fields ||
+                (lv.confidence_field != MOXI_NONE && lv.confidence_field >= n.n_fields))
+                DIE("a level without its field");
+        use_owner(f, MOXI_OWNER_HIERARCHY, i);
+    }
+    moxi_default_matrix(f, &i);
+    return rc;
+}
+
+static int count_bytes(void *ctx, const void *buf, size_t n)
+{
+    sink_hole += n > 0 ? *(const uint8_t *)buf : 0u;
+    *(uint64_t *)ctx += n;
+    return 0;
+}
+
+/* Makes a dataset of the file and reads that; and writes one into a file. `way` chooses the
+ * entries of an axis, what to leave out, and whether to decode everything first. Of a file
+ * that is valid, each of these must work. */
+static void use_as_dataset(moxi_file *f, const heap *h, uint32_t way, int valid)
+{
+    moxi_writer_options o;
+    moxi_change ch;
+    moxi_object drop;
+    moxi_info n;
+    moxi_axis x;
+    moxi_sink sink;
+    uint64_t written = 0;
+    int pass, rc;
+    uint32_t *entries = NULL;
+    moxi_get_info(f, &n);
+    memset(&ch, 0, sizeof ch);
+    ch.load = way & 1;
+    ch.same_file = way >> 1 & 1;
+    if (way >> 2 & 1) {
+        static const uint8_t kinds[6] = {MOXI_OWNER_AXIS, MOXI_OWNER_FIELD, MOXI_OWNER_MATRIX, MOXI_OWNER_TREE, MOXI_OWNER_HIERARCHY, MOXI_ATTRIBUTE};
+        const uint32_t counts[6] = {n.n_axes, n.n_fields, n.n_matrices, n.n_trees, n.n_hierarchies, n.n_attrs};
+        const uint32_t kind = (way >> 8) % 6;
+        drop.kind = kinds[kind];
+        drop.number = counts[kind] > 0 ? (way >> 11) % counts[kind] : 0;
+        ch.drop = &drop;
+        ch.n_drop = counts[kind] > (kind == 0 ? 1u : 0u);
+        if (kind == 0 && drop.number == 0) drop.number = 1;
+    }
+    ch.axis = (way >> 16) % n.n_axes;
+    if (moxi_get_axis(f, ch.axis, &x) != MOXI_OK) DIE("a record is missing");
+    if ((way >> 3 & 1) && x.length <= LIMIT && !(ch.n_drop > 0 && drop.kind == MOXI_OWNER_AXIS && drop.number == ch.axis)) {
+        /* some, in reverse in blocks */
+        const uint32_t len = (uint32_t)x.length;
+        uint32_t i;
+        entries = (uint32_t *)malloc((size_t)(len + 1) * sizeof *entries);
+        if (entries == NULL) DIE("malloc");
+        for (i = 0; i < len; i++) {
+            const uint32_t e = (way >> 4 & 1) ? len - 1 - i : i;
+            if ((way >> 5 & 1) && ((e * 2654435761u) >> 30) == (way >> 20 & 3)) continue;
+            entries[ch.n_entries++] = e;
+        }
+        ch.entries = entries;
+    }
+    for (pass = 0; pass < 2; pass++) {
+        moxi_writer *w = NULL;
+        moxi_file *g = NULL;
+        moxi_writer_options_init(&o);
+        o.allocator.alloc = heap_alloc;
+        o.allocator.release = heap_release;
+        o.allocator.ctx = (void *)(uintptr_t)h;
+        o.level = 1;
+        sink.write = count_bytes;
+        sink.ctx = &written;
+        rc = pass == 0 ? moxi_writer_open_dataset(&o, &w) : moxi_writer_open(&sink, &o, &w);
+        if (rc == MOXI_OK) rc = moxi_add_dataset(w, f, &ch);
+        if (rc == MOXI_OK) rc = pass == 0 ? moxi_writer_finish_dataset(w, &g) : moxi_writer_finish(w);
+        if (rc != MOXI_OK && w != NULL && moxi_writer_errmsg(w)[0] == '\0') DIE("no message");
+        if (rc != MOXI_OK && rc != MOXI_E_NOMEM && valid) DIE(moxi_writer_errmsg(w));
+        moxi_writer_close(w);
+        if (g != NULL) {
+            rc = use_all(g, 0);
+            if (rc != MOXI_OK && rc != MOXI_E_NOMEM && valid) DIE(moxi_errmsg(g));
+            moxi_close(g);
+        }
+    }
+    free(entries);
+}
+
 static int read_all(const uint8_t *data, size_t size, long fail_at)
 {
     heap h;
     moxi_open_options oo;
     moxi_file *f = NULL;
-    moxi_info n;
     char err[256];
-    uint32_t i;
     int rc;
     h.live = h.count = 0;
     h.fail_at = fail_at;
@@ -264,53 +394,10 @@ static int read_all(const uint8_t *data, size_t size, long fail_at)
     oo.errbuf_size = sizeof err;
     rc = moxi_open_memory(data, size, &oo, &f);
     if (rc == MOXI_OK) {
-        if (moxi_get_info(f, &n) != MOXI_OK) DIE("a record is missing");
-        rc = moxi_validate(f);
-        if (rc != MOXI_OK && moxi_errmsg(f)[0] == '\0') DIE("no message");
-        for (i = 0; i < n.n_blocks; i++) {
-            moxi_block_info b;
-            if (moxi_get_block(f, i, &b) != MOXI_OK || b.offset + b.stored_size > size) DIE("a block outside of the file");
-        }
-        for (i = 0; i < n.n_arrays; i++) use_array(f, i);
-        use_owner(f, MOXI_OWNER_FILE, 0);
-        use_owner(f, MOXI_OWNER_HISTORY, 0);
-        for (i = 0; i < n.n_axes; i++) {
-            moxi_axis x;
-            if (moxi_get_axis(f, i, &x) != MOXI_OK) DIE("a record is missing");
-            if (moxi_find_axis(f, x.name.ptr, x.name.len) != i) DIE("find_axis");
-            use_array(f, x.ids_array);
-            use_owner(f, MOXI_OWNER_AXIS, i);
-        }
-        for (i = 0; i < n.n_fields; i++) use_owner(f, MOXI_OWNER_FIELD, i);
-        for (i = 0; i < n.n_matrices; i++) {
-            use_matrix(f, i);
-            use_owner(f, MOXI_OWNER_MATRIX, i);
-            use_owner(f, MOXI_OWNER_MATRIX_ROWS, i);
-            use_owner(f, MOXI_OWNER_MATRIX_COLS, i);
-        }
-        for (i = 0; i < n.n_trees; i++) {
-            moxi_tree t;
-            if (moxi_get_tree(f, i, &t) != MOXI_OK) DIE("a record is missing");
-            use_text(t.name);
-            use_array(f, t.parent_array);
-            if (t.length_array != MOXI_NONE) use_array(f, t.length_array);
-            if (t.label_array != MOXI_NONE) use_array(f, t.label_array);
-            if (t.support_array != MOXI_NONE) use_array(f, t.support_array);
-            use_owner(f, MOXI_OWNER_TREE, i);
-        }
-        for (i = 0; i < n.n_hierarchies; i++) {
-            moxi_hierarchy t;
-            moxi_level lv;
-            uint32_t k;
-            if (moxi_get_hierarchy(f, i, &t) != MOXI_OK) DIE("a record is missing");
-            use_text(t.name);
-            for (k = 0; k < t.n_levels; k++)
-                if (moxi_get_level(f, t.first_level + k, &lv) != MOXI_OK || lv.field >= n.n_fields ||
-                    (lv.confidence_field != MOXI_NONE && lv.confidence_field >= n.n_fields))
-                    DIE("a level without its field");
-            use_owner(f, MOXI_OWNER_HIERARCHY, i);
-        }
-        moxi_default_matrix(f, &i);
+        const uint32_t way = mx_crc32(0, data, size) * 2654435761u;
+        rc = use_all(f, size);
+        if (fail_at >= 0) h.count = 0; /* so that this runs out of memory, too */
+        if (way % 4 == 0 || fail_at >= 0 || rc == MOXI_OK) use_as_dataset(f, &h, way >> 2 ^ way << 7, rc == MOXI_OK);
         moxi_close(f);
     }
     if (h.live != 0) DIE("a leak");

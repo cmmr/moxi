@@ -1,6 +1,7 @@
 /*
  * test_threads - many threads read everything in one open file at the same time,
- * and must see what one thread sees.
+ * and must see what one thread sees; the same with datasets in memory, which they also
+ * make and let go.
  *
  * usage: test_threads FILE...
  *
@@ -185,6 +186,59 @@ static void test_messages(moxi_file *f)
     CHECK(strcmp(moxi_errmsg(f), again) == 0);
 }
 
+/* A dataset of all of a file, decoded or not. */
+static moxi_file *dataset_of(moxi_file *f, int load)
+{
+    moxi_writer *w = NULL;
+    moxi_file *g = NULL;
+    moxi_change ch;
+    memset(&ch, 0, sizeof ch);
+    ch.load = load;
+    if (moxi_writer_open_dataset(NULL, &w) != MOXI_OK || moxi_add_dataset(w, f, &ch) != MOXI_OK) return NULL;
+    moxi_writer_finish_dataset(w, &g);
+    moxi_writer_close(w);
+    return g;
+}
+
+/* Threads derive datasets from one, share their arrays, and let go of them in any order. */
+typedef struct sharing {
+    moxi_file *f;
+    int failed[MAX_THREADS];
+} sharing;
+
+static void share(void *ctx, int no)
+{
+    sharing *s = (sharing *)ctx;
+    int i;
+    for (i = 0; i < 50; i++) {
+        moxi_file *kept = moxi_retain(s->f), *g = dataset_of(kept, (no + i) % 2), *h = NULL;
+        if (g != NULL) h = dataset_of(g, i % 3 == 0);
+        moxi_close(kept);
+        moxi_close(g);
+        if (h == NULL || moxi_validate(h) != MOXI_OK) s->failed[no]++;
+        moxi_close(h);
+    }
+    moxi_close(s->f); /* each thread had one */
+}
+
+static uint64_t size_of(moxi_file *f)
+{
+    moxi_info n;
+    moxi_get_info(f, &n);
+    return n.file_size;
+}
+
+static void test_sharing(moxi_file *f)
+{
+    sharing s;
+    int i;
+    memset(&s, 0, sizeof s);
+    s.f = f;
+    for (i = 0; i < N_THREADS; i++) moxi_retain(f);
+    run_threads(N_THREADS, share, &s);
+    for (i = 0; i < N_THREADS; i++) CHECK(s.failed[i] == 0);
+}
+
 int main(int argc, char **argv)
 {
     int i;
@@ -193,10 +247,20 @@ int main(int argc, char **argv)
         FILE *fp = fopen(argv[i], "rb");
         uint8_t *bytes;
         long size;
+        int load;
         CHECK(moxi_open_path(argv[i], NULL, &f) == MOXI_OK);
         if (f == NULL || fp == NULL) return 1;
         test_file(f, argv[i]);
         if (i == 1) test_messages(f);
+        if (size_of(f) < 20000) test_sharing(f);
+        for (load = 0; load < 2; load++) {
+            moxi_file *g = dataset_of(f, load);
+            CHECK(g != NULL);
+            if (g == NULL) continue;
+            test_file(g, argv[i]);
+            if (size_of(f) < 20000) test_sharing(g);
+            moxi_close(g);
+        }
         moxi_close(f);
 
         /* the same from memory */
