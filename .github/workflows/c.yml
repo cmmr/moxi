@@ -67,6 +67,7 @@ jobs:
           mkdir build\flip
           cl /nologo /O2 /W3 /DMOXI_TEST_FLIP_ORDER /Ic /Ic\vendor\zstd /Fobuild\flip\ /Febuild\test_moxi_flip.exe c\tests\test_moxi.c c\moxi.c build\zstd.obj
           cl /nologo /O2 /W3 /Ic /Ic\vendor\zstd /Fobuild\ /Febuild\test_threads.exe c\tests\test_threads.c build\moxi.obj build\zstd.obj
+          cl /nologo /O2 /W3 /D_CRT_SECURE_NO_WARNINGS /Ic /Ic\vendor\zstd /Fobuild\ /Febuild\test_processes.exe c\tests\test_processes.c build\moxi.obj build\zstd.obj
       # C4090: cl takes a pointer to pointers to const for a change of type
       # where the standard has none.
       - name: Build the command-line program
@@ -81,9 +82,13 @@ jobs:
           if errorlevel 1 exit /b 1
           build\test_moxi_flip.exe
           if errorlevel 1 exit /b 1
-      - name: Test several threads
+      - name: Test several threads and several programs
         shell: bash
-        run: build/test_threads.exe testdata/moxi/hmp50.moxi testdata/moxi/panama-soil.moxi testdata/valid/*.moxi
+        run: |
+          build/test_threads.exe testdata/moxi/hmp50.moxi testdata/moxi/panama-soil.moxi testdata/valid/*.moxi
+          mkdir build/processes
+          cd build/processes
+          ../test_processes.exe
       - name: Test the command-line program
         shell: bash
         run: |

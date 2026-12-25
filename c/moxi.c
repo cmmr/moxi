@@ -10,9 +10,15 @@
 #ifndef _CRT_SECURE_NO_WARNINGS
 #define _CRT_SECURE_NO_WARNINGS /* MSVC would have other names for fopen and the like */
 #endif
+#if !defined(MOXI_NO_STDIO) && (!defined(_WIN32_WINNT) || _WIN32_WINNT < 0x0600)
+#undef _WIN32_WINNT
+#define _WIN32_WINNT 0x0600 /* SetFileInformationByHandle */
+#endif
 #elif !defined(MOXI_NO_STDIO)
-/* For the functions on files that C99 does not have. */
-#ifndef _XOPEN_SOURCE
+/* For the functions on files that C99 does not have. macOS and the BSDs show them
+ * all when nothing is asked for, and hide flock when this is. */
+#if !defined(_XOPEN_SOURCE) && !defined(__APPLE__) && !defined(__FreeBSD__) && !defined(__NetBSD__) && !defined(__OpenBSD__) && \
+    !defined(__DragonFly__)
 #define _XOPEN_SOURCE 700
 #endif
 #ifndef _FILE_OFFSET_BITS
@@ -47,7 +53,11 @@ typedef HANDLE mx_handle; /* an open file */
 #include <sys/types.h>
 #include <unistd.h>
 #ifndef MOXI_NO_WRITER
+#include <sys/file.h>
 #include <sys/stat.h>
+#if !defined(LOCK_EX) && !defined(MOXI_NO_LOCK)
+#error "flock is hidden (by a feature macro such as _XOPEN_SOURCE?) or absent; MOXI_NO_LOCK builds without it"
+#endif
 #endif
 typedef int mx_handle;
 #define MX_NO_HANDLE (-1)
@@ -174,6 +184,7 @@ const char *moxi_strerror(int status)
     case MOXI_E_ARG: return "invalid argument";
     case MOXI_E_CHECKSUM: return "checksum mismatch";
     case MOXI_E_RANGE: return "a value does not fit the requested type";
+    case MOXI_E_BUSY: return "another writer is at this file";
     default: return "unknown status";
     }
 }
@@ -188,6 +199,7 @@ const char *moxi_status_class(int status)
     case MOXI_E_UNSUPPORTED: return "unsupported";
     case MOXI_E_LIMIT: return "limit";
     case MOXI_E_NOMEM: return "memory";
+    case MOXI_E_BUSY:
     case MOXI_E_IO: return "io";
     default: return "usage";
     }
@@ -3390,6 +3402,8 @@ struct moxi_writer {
     FILE *fp;    /* moxi_writer_open_path */
     char *path;  /* the file to make */
     char *temp;  /* what is written until it is complete; NULL: path itself */
+    char *lock;  /* the file that keeps other writers out; NULL: none does */
+    mx_handle lock_fd;
 #endif
     int codec, level, any_key, validate;
     uint64_t chunk_entries;
@@ -3681,8 +3695,18 @@ static int mx_fp_write(void *ctx, const void *buf, size_t n)
 
 /* A file is written under another name in the folder of its path, and gets
  * its own name only once it is complete. An older file of that name is left as
- * it was until then, and for good when writing fails. The four functions below
- * are all that differs between systems. They set errno when they fail. */
+ * it was until then, and for good when writing fails. The functions below are all
+ * that differs between systems. They set errno when they fail. */
+
+#define MX_LOCK_SUFFIX ".lock"
+#ifdef _WIN32
+#define MX_WHY_NOT "; another program may have the older file open"
+#else
+#define MX_WHY_NOT ""
+#endif
+
+/* What mx_lock returns. The last: this system or file system has no locks. */
+enum { MX_LOCKED, MX_LOCK_TAKEN, MX_LOCK_FAILED, MX_LOCK_UNKNOWN };
 
 static char *mx_copy_text(const moxi_allocator *a, const char *s)
 {
@@ -3723,21 +3747,83 @@ static FILE *mx_create(const moxi_allocator *a, const char *path, const char *ta
     return fp;
 }
 
+/* Renames a file in the way of Windows 10 and later, in which an open file may be
+ * replaced: whoever has the old one open keeps it, as on other systems. Not every
+ * file system and version can. */
+static int mx_rename_over_open(const moxi_allocator *a, const wchar_t *from, const wchar_t *to)
+{
+    /* FILE_RENAME_INFO, whose first member older headers lack */
+    typedef struct mx_rename_info {
+        DWORD flags; /* 1: replace; 2: as POSIX has it */
+        HANDLE root;
+        DWORD length;
+        WCHAR name[1];
+    } mx_rename_info;
+    const FILE_INFO_BY_HANDLE_CLASS rename_info_ex = (FILE_INFO_BY_HANDLE_CLASS)22;
+    DWORD room = GetFullPathNameW(to, 0, NULL, NULL), n; /* with the final zero */
+    size_t size = sizeof(mx_rename_info) + room * sizeof(WCHAR);
+    mx_rename_info *info = (mx_rename_info *)mx_calloc(a, size, 1);
+    HANDLE h;
+    int ok = 0;
+    if (info == NULL || room == 0) {
+        mx_free(a, info);
+        return 0;
+    }
+    n = GetFullPathNameW(to, room, info->name, NULL);
+    info->flags = 1 | 2;
+    info->length = n * sizeof(WCHAR);
+    h = CreateFileW(from, DELETE | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h != INVALID_HANDLE_VALUE) {
+        ok = n > 0 && n < room && SetFileInformationByHandle(h, rename_info_ex, info, (DWORD)size) != 0;
+        CloseHandle(h);
+    }
+    mx_free(a, info);
+    return ok;
+}
+
 static int mx_move(const moxi_allocator *a, const char *from, const char *to)
 {
     wchar_t *wfrom = mx_wide(a, from), *wto = mx_wide(a, to);
     int ok = 0, tries;
-    for (tries = 0; wfrom != NULL && wto != NULL && !ok && tries < 10; tries++) {
+    for (tries = 0; wfrom != NULL && wto != NULL && !ok && tries < 20; tries++) {
         DWORD why;
-        if (tries > 0) Sleep(50); /* virus scanners and the like hold new files for a moment */
-        ok = MoveFileExW(wfrom, wto, MOVEFILE_REPLACE_EXISTING) != 0;
+        if (tries > 0) Sleep(50); /* virus scanners and the like hold new files for a moment, and readers may close the old one */
+        ok = mx_rename_over_open(a, wfrom, wto) || MoveFileExW(wfrom, wto, MOVEFILE_REPLACE_EXISTING) != 0;
         why = ok ? 0 : GetLastError();
-        if (why != ERROR_ACCESS_DENIED && why != ERROR_SHARING_VIOLATION) break;
+        if (why != ERROR_ACCESS_DENIED && why != ERROR_SHARING_VIOLATION && why != ERROR_USER_MAPPED_FILE) break;
     }
     mx_free(a, wfrom);
     mx_free(a, wto);
     if (!ok) errno = EACCES;
     return ok ? 0 : -1;
+}
+
+/* Takes the lock that is the file at `path`. A file that is open for one program
+ * alone is a lock in itself, and Windows removes it with the program. */
+static int mx_lock(const moxi_allocator *a, const char *path, int wait, mx_handle *fd)
+{
+    wchar_t *wide = mx_wide(a, path);
+    DWORD why = 0;
+    int denied = 0;
+    *fd = MX_NO_HANDLE;
+    if (wide == NULL) return MX_LOCK_FAILED;
+    for (;;) {
+        *fd = CreateFileW(wide, GENERIC_WRITE | DELETE, 0, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+        if (*fd != MX_NO_HANDLE) break;
+        why = GetLastError();
+        if (why == ERROR_SHARING_VIOLATION ? !wait : why != ERROR_ACCESS_DENIED || ++denied > 50) break;
+        Sleep(20); /* access is denied for a moment while the file goes away, and for good without permission */
+    }
+    mx_free(a, wide);
+    if (*fd != MX_NO_HANDLE) return MX_LOCKED;
+    mx_failed_with(why);
+    return why == ERROR_SHARING_VIOLATION ? MX_LOCK_TAKEN : MX_LOCK_FAILED;
+}
+
+static void mx_unlock(const char *path, mx_handle fd)
+{
+    (void)path;
+    CloseHandle(fd);
 }
 
 static int mx_delete(const moxi_allocator *a, const char *path)
@@ -3799,6 +3885,52 @@ static int mx_delete(const moxi_allocator *a, const char *path)
     (void)a;
     return remove(path);
 }
+
+/* As above. The lock is on the open file (flock), so that it goes with the program
+ * that has it, and two writers of one program keep each other out as well. */
+static int mx_lock(const moxi_allocator *a, const char *path, int wait, mx_handle *fd)
+{
+    (void)a;
+    *fd = MX_NO_HANDLE;
+#ifdef MOXI_NO_LOCK
+    (void)path;
+    (void)wait;
+    return MX_LOCK_UNKNOWN;
+#else
+    {
+        struct stat mine, named;
+        int tries, rc, why;
+        for (tries = 0; tries < 10000; tries++) {
+            *fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0666);
+            if (*fd < 0 && errno == EACCES) { /* left behind by another user */
+                *fd = open(path, O_RDONLY | O_CLOEXEC);
+                if (*fd < 0 && errno == ENOENT) errno = EACCES;
+            }
+            if (*fd < 0) return errno == ENAMETOOLONG ? MX_LOCK_UNKNOWN : MX_LOCK_FAILED;
+            while ((rc = flock(*fd, wait ? LOCK_EX : LOCK_EX | LOCK_NB)) != 0 && errno == EINTR) {}
+            /* The writer before this one has removed the file, and another may have
+             * made a new one. The lock is the file that has the name. */
+            if (rc == 0 && fstat(*fd, &mine) == 0 && stat(path, &named) == 0 && mine.st_dev == named.st_dev && mine.st_ino == named.st_ino) return MX_LOCKED;
+            why = errno;
+            if (rc != 0 && why != EWOULDBLOCK) unlink(path);
+            close(*fd);
+            *fd = MX_NO_HANDLE;
+            errno = why;
+            if (rc != 0) return why == EWOULDBLOCK ? MX_LOCK_TAKEN : MX_LOCK_UNKNOWN;
+        }
+        return MX_LOCK_UNKNOWN;
+    }
+#endif
+}
+
+static void mx_unlock(const char *path, mx_handle fd)
+{
+    unlink(path); /* first, since afterwards it may be that of another writer */
+#ifndef MOXI_NO_LOCK
+    flock(fd, LOCK_UN); /* also for a child process that has a copy of fd */
+#endif
+    close(fd);
+}
 #endif
 
 int moxi_writer_open_path(const char *path, const moxi_writer_options *options, moxi_writer **out)
@@ -3806,9 +3938,10 @@ int moxi_writer_open_path(const char *path, const moxi_writer_options *options, 
     moxi_allocator al;
     moxi_sink sink;
     FILE *fp = NULL;
-    char *target, *temp = NULL;
+    char *target, *temp = NULL, *lock = NULL;
+    mx_handle lock_fd = MX_NO_HANDLE;
     size_t len, dir;
-    int rc = MOXI_E_IO, kind, tries, why;
+    int rc = MOXI_E_IO, kind, tries, why, locked = MX_LOCKED;
     if (out == NULL) return MOXI_E_ARG;
     *out = NULL;
     if (path == NULL || path[0] == '\0') return mx_w_not_open(options, MOXI_E_ARG, "the file has no name");
@@ -3819,8 +3952,20 @@ int moxi_writer_open_path(const char *path, const moxi_writer_options *options, 
     errno = 0;
     kind = mx_target(&al, &target);
     if (kind == 1) fp = mx_create(&al, target, NULL);
+    len = strlen(target);
+    if (kind == 0 && (options == NULL || options->lock != MOXI_LOCK_NONE)) {
+        lock = (char *)mx_alloc(&al, (uint64_t)len + sizeof MX_LOCK_SUFFIX);
+        if (lock != NULL) {
+            memcpy(lock, target, len);
+            memcpy(lock + len, MX_LOCK_SUFFIX, sizeof MX_LOCK_SUFFIX);
+            locked = mx_lock(&al, lock, options == NULL || options->lock != MOXI_LOCK_TRY, &lock_fd);
+        } else {
+            rc = MOXI_E_NOMEM;
+        }
+        if (lock == NULL || locked == MX_LOCK_TAKEN || locked == MX_LOCK_FAILED) kind = -1;
+        if (locked == MX_LOCK_TAKEN) rc = MOXI_E_BUSY;
+    }
     if (kind == 0) {
-        len = strlen(target);
         for (dir = len; dir > 0 && target[dir - 1] != '/'; dir--) {
 #ifdef _WIN32
             if (target[dir - 1] == '\\' || target[dir - 1] == ':') break;
@@ -3846,20 +3991,35 @@ int moxi_writer_open_path(const char *path, const moxi_writer_options *options, 
             (*out)->fp = fp;
             (*out)->path = target;
             (*out)->temp = temp;
+            (*out)->lock_fd = lock_fd;
+            if (locked == MX_LOCKED) (*out)->lock = lock;
+            else mx_free(&al, lock);
             return MOXI_OK;
         }
     }
     why = errno;
     if (fp == NULL && rc == MOXI_E_NOMEM) mx_w_not_open(options, rc, "out of memory");
+    else if (rc == MOXI_E_BUSY) mx_w_not_open(options, rc, "another writer is at %.*s", mx_cut(path, 200), path);
     else if (fp == NULL) mx_w_not_open(options, rc, "cannot create %.*s: %s", mx_cut(path, 200), path, why != 0 ? strerror(why) : "unknown error");
     if (fp != NULL) {
         fclose(fp);
         if (temp != NULL) mx_delete(&al, temp);
     }
+    if (lock_fd != MX_NO_HANDLE) mx_unlock(lock, lock_fd);
+    mx_free(&al, lock);
     mx_free(&al, temp);
     mx_free(&al, target);
     errno = why;
     return rc;
+}
+
+/* Lets the next writer in. */
+static void mx_w_unlock(moxi_writer *w)
+{
+    if (w->lock == NULL) return;
+    mx_unlock(w->lock, w->lock_fd);
+    mx_free(&w->al, w->lock);
+    w->lock = NULL;
 }
 
 /* Closes a complete file and gives it its name. */
@@ -3891,9 +4051,10 @@ static int mx_w_place(moxi_writer *w)
     }
     if (w->temp != NULL) {
         if (mx_move(&w->al, w->temp, w->path) != 0)
-            return mx_w_fail(w, MOXI_E_IO, "the file is complete but cannot be moved to its place: %s", strerror(errno));
+            return mx_w_fail(w, MOXI_E_IO, "the file is complete but cannot be moved to its place: %s" MX_WHY_NOT, strerror(errno));
         mx_free(&w->al, w->temp);
         w->temp = NULL;
+        mx_w_unlock(w);
     }
     return MOXI_OK;
 }
@@ -3913,6 +4074,7 @@ int moxi_writer_close(moxi_writer *w)
 #ifndef MOXI_NO_STDIO
     if (w->fp != NULL) fclose(w->fp); /* never finished, so what is lost here is of no use */
     if (w->temp != NULL && mx_delete(&al, w->temp) != 0 && rc == MOXI_OK) rc = MOXI_E_IO;
+    mx_w_unlock(w);
     mx_free(&al, w->temp);
     mx_free(&al, w->path);
 #endif

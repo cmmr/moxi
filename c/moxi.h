@@ -71,7 +71,8 @@ enum {
     MOXI_E_LIMIT = 6,       /* a decoded size exceeds the caller's limit    */
     MOXI_E_ARG = 7,         /* the caller passed something invalid          */
     MOXI_E_CHECKSUM = 8,    /* a block's CRC-32 does not match              */
-    MOXI_E_RANGE = 9        /* a value does not fit the requested type      */
+    MOXI_E_RANGE = 9,       /* a value does not fit the requested type      */
+    MOXI_E_BUSY = 10        /* another writer is at the file; MOXI_LOCK_TRY */
 };
 
 /* A fixed description of a status code. Never NULL. */
@@ -84,7 +85,7 @@ const char *moxi_strerror(int status);
  *   "unsupported"  a newer reader may read it (MOXI_E_VERSION, MOXI_E_UNSUPPORTED)
  *   "limit"        MOXI_E_LIMIT
  *   "memory"       MOXI_E_NOMEM
- *   "io"           MOXI_E_IO
+ *   "io"           MOXI_E_IO, MOXI_E_BUSY
  *   "usage"        everything else: the caller asked for what cannot be done, or
  *                  handed over what cannot be stored (MOXI_E_ARG, MOXI_E_RANGE) */
 const char *moxi_status_class(int status);
@@ -498,6 +499,13 @@ typedef struct moxi_sink {
     void *ctx;
 } moxi_sink;
 
+/* What moxi_writer_open_path does when another writer is at the same path. */
+enum {
+    MOXI_LOCK_WAIT = 0, /* waits until it is done                                    */
+    MOXI_LOCK_TRY = 1,  /* fails at once, with MOXI_E_BUSY                           */
+    MOXI_LOCK_NONE = 2  /* goes ahead; the file is that of the writer to finish last */
+};
+
 typedef struct moxi_writer_options {
     moxi_allocator allocator;
     /* MOXI_CODEC_ZSTD (default when built with zstd) or MOXI_CODEC_NONE.
@@ -518,6 +526,8 @@ typedef struct moxi_writer_options {
     /* Optional buffer that receives a message when opening fails. */
     char *errbuf;
     size_t errbuf_size;
+    /* For moxi_writer_open_path: MOXI_LOCK_WAIT, MOXI_LOCK_TRY or MOXI_LOCK_NONE. */
+    int lock;
 } moxi_writer_options;
 
 /* Sets every member of options to its default. */
@@ -532,7 +542,28 @@ int moxi_writer_open(const moxi_sink *sink, const moxi_writer_options *options, 
  * moxi_writer_finish succeeds. When that fails, or the writer is closed
  * without it, the temporary file (.moxi-*.tmp) is removed and nothing else has
  * changed; only a program that is killed leaves it behind. A path that is not
- * a regular file, such as a pipe, is written directly and is not read back. */
+ * a regular file, such as a pipe, is written directly, is not read back, and is not
+ * locked.
+ *
+ * Several programs may use one path at the same time:
+ *   - Readers need no lock and never wait. A path leads to a complete file at any
+ *     time, and a program that has opened one goes on reading that one after it is
+ *     replaced. (On Windows this takes Windows 10 or later and a local NTFS volume.
+ *     Elsewhere an open file cannot be replaced there: moxi_writer_finish tries for a
+ *     second and then fails with MOXI_E_IO, and the older file stays.)
+ *   - Writers take turns, in no promised order. A writer has the path from
+ *     moxi_writer_open_path until it has finished or is closed, which it marks with a
+ *     lock on a file beside it, PATH.lock. The system drops the lock of a program that
+ *     is killed; the empty file may stay, and is no obstacle.
+ *   - To change a file without losing the changes of others, open the writer first,
+ *     and read the older file only then.
+ *   - A thread that opens a second writer on a path before it has closed the first
+ *     waits for itself, for ever.
+ * The lock is only between programs that ask for it, that is, writers of this library.
+ * Where a file system has none, writers go ahead without it. On network file systems a
+ * lock may hold on one machine alone. In both cases several writers can be at a path
+ * together. The file is then that of the last to finish, and complete, but what the
+ * others wrote is gone. */
 int moxi_writer_open_path(const char *path, const moxi_writer_options *options, moxi_writer **out);
 #endif
 /* Checks the whole directory, then writes it and the trailer. After a

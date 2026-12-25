@@ -67,6 +67,9 @@ packages are thin:
   exact.
 - `moxi_key_info()` says what the format wants an attribute to be, and
   `moxi_check_tree()` whether parent pointers make a tree.
+- Any number of threads may read from one open file at the same time. Several programs
+  may use one path: readers always find a complete file, and writers take turns, or
+  fail at once when that is asked for.
 - `moxi_status_class()` sorts errors into a few kinds: invalid, unsupported, limit,
   memory, io and usage. The packages raise errors of these classes.
 

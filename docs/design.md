@@ -189,7 +189,7 @@ Species, Strain]`. The members are called levels.
   The writer and the R and Python bindings are not fuzzed.
 - A file written by path appears under its name only when it is complete. Until
   then it has a temporary name in the same folder, and an older file of that
-  name stays as it was.
+  name stays as it was. Section 19 has what follows for several programs.
 - Bindings are thin wrappers: `.Call` for R, an extension module for Python. What
   a writer has to decide is decided once, in the library (section 17).
 - This repository holds the specification and the library. Consumers such as
@@ -520,3 +520,70 @@ complete text is at the top of `moxi.h`.
 `c/tests/test_threads.c` reads everything in the test files from eight threads and
 compares it with what one thread reads. Continuous integration runs it on every system,
 and under the thread sanitizer.
+
+## 19. Several programs at one file
+
+Requested by the owner on 2026-12-25: one writer at a time, with the others waiting for
+their turn, and any number of readers.
+
+**What was there.** A file written by path gets its name when it is complete. Readers
+therefore see the older file or the new one and nothing in between, without a lock, and
+one that has the older file open keeps it: a replaced file lives on until it is closed.
+Two things were missing. Two writers did not know of each other, so that a program that
+read a file, changed something and wrote it could undo what another had just done. And
+Windows refuses to rename a file to the name of one that is open, so that a reader could
+keep a writer from finishing.
+
+**The lock.** `moxi_writer_open_path` takes a lock and holds it until the file has its name
+or is given up. The option `lock` says what happens when another writer has it: wait (the
+default), fail with `MOXI_E_BUSY`, or go ahead.
+
+- **On a file beside it,** `NAME.lock`.
+  - *The target itself* cannot be locked: it may not exist yet, and each writer puts
+    another file in its place, so that the next one would wait at a file that is gone.
+  - *The folder* would keep out writers of other files in it. On Windows and over NFS it
+    cannot be locked at all.
+  - *The temporary file as the lock*, under a fixed name, as Git has it. That would need
+    no second file and leave none behind. But where locks do not work, which happens on
+    network file systems without a word, two writers would then write into one file, and
+    give it its name while the other is still at it. With names of their own they
+    do what they did before there was a lock: each makes a complete file, and the last
+    one stays. A lock that fails must not make things worse.
+- **Of the kind that ends with the program.** `flock` on POSIX systems. `fcntl` locks are
+  dropped when anything in the program closes the file, and do not keep two writers of one
+  program apart. On Windows a file that is opened for one program alone is the lock. That
+  needs less code than `LockFileEx`, which would still leave the question of when the
+  file can be deleted; the price is that a waiting writer asks fifty times a second.
+- **Removed by the one who holds it.** A writer that has waited then holds the lock of a
+  file that is gone, sees that the name leads elsewhere or nowhere, and starts again.
+- **Not everywhere.** Lustre can be mounted without `flock`, as can NFS. When the system
+  says that it has no locks, writers go ahead without: refusing to write on such systems
+  would help nobody. When it grants locks that hold on one machine only, there is no way
+  to know. `moxi.h` says so.
+- **Only for paths.** A writer that has a sink of the caller knows no file, and the core
+  has no lock.
+
+**Replacing an open file on Windows.** Since Windows 10, NTFS can rename as POSIX has it
+(`FILE_RENAME_FLAG_POSIX_SEMANTICS`), and the reader opens files so that this is allowed.
+Where it is not possible, the writer tries for a second, says that another program may have
+the file open, and leaves the older file as it was.
+
+**Several writers at once** were looked at and left out.
+
+- *Appending* does not suit the format. The directory is at the end, and the hash covers all
+  the bytes before it, so that a second writer would have to take both away while others
+  read. Files would no longer be complete at any moment, nor their hash a name for their
+  content.
+- *Merging* two files that were derived from one is possible, but which of two fields of one
+  name is right is a question that this library cannot answer.
+- What a program can do instead is little work. To change a file, it takes the lock first and
+  reads the file then; nothing of what others did in the meantime is lost, and
+  `c/tests/test_processes.c` does this with four programs. To let several programs work at
+  one dataset, each writes a file of its own, which can name the common one in
+  `derived_from`, and one program puts them together at the end. And the slow part of
+  writing, which is compression, needs no second writer to be shared among threads, should
+  that be wanted one day.
+
+**Not covered: a power failure.** The library does not wait for the disk (`fsync`) before it
+renames. After a program ends or is killed the file is complete; after the machine loses
+power, some file systems may have the new name without the content.
