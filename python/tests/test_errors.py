@@ -88,7 +88,7 @@ def test_core_checks_buffers(tmp_path):
     from moxi import _core
 
     N = 0xFFFFFFFF
-    w = _core.open_writer(str(tmp_path / "x.moxi"), 0, False, False, 0)
+    w = _core.open_writer(str(tmp_path / "x.moxi"), 0, False, False, 0, False)
     i32, u64, bits = np.zeros(2, np.int32), np.array([0, 2, 1], np.uint64), np.zeros(2, np.uint8)
     for args in [(i32, 4, 0, 3, None, 0, 0), (i32, 4, 0, 1, None, 0, 0), (i32[:1], 4, 0, 1, bits, 0, 0), (b"", 0, 0, 0, None, 0, 0),
                  (b"", 1, 0, 0, None, 0, 0), (b"", 12, 0, 0, None, 0, 0), (b"", 99, 0, 0, None, 0, 0), (b"", 4, 0, 2 ** 62, None, 0, 0),

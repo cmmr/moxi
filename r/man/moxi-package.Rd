@@ -128,6 +128,14 @@ Integers in a file that do not fit in an R integer, which holds values up to
 attribute. R drops it when a vector is subset.
 }
 
+\section{Threads and programs}{
+
+A file can be read while another program replaces it: \code{\link[=moxi_read]{moxi_read()}} gets the older
+one or the new one, and never a part. Programs that write the same file take turns;
+see the argument \code{lock} of \code{\link[=moxi_write]{moxi_write()}}. That includes the processes of the
+parallel package.
+}
+
 \section{Limits}{
 
 \itemize{

@@ -110,6 +110,12 @@
 #' [moxi_write()] stores them as integers again. [moxi_type()] sets this
 #' attribute. R drops it when a vector is subset.
 #'
+#' @section Threads and programs:
+#' A file can be read while another program replaces it: [moxi_read()] gets the older
+#' one or the new one, and never a part. Programs that write the same file take turns;
+#' see the argument `lock` of [moxi_write()]. That includes the processes of the
+#' parallel package.
+#'
 #' @section Limits:
 #' - Integers of 2^53 and more are rounded to the nearest double, with a
 #'   warning.

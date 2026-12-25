@@ -21,6 +21,12 @@
 #'                 this many cells each.
 #' @param allow_unregistered  Accept attribute keys that have no namespace and
 #'                 that the format does not define. Only for copying files.
+#' @param lock     What to do when another program is writing the same file:
+#'                 `"wait"` until it is done, `"fail"` with an error of class
+#'                 `"moxi_io"`, or `"none"`, to write without looking. The file is
+#'                 then that of the last to finish. Programs that read the file
+#'                 never wait, and always find a complete one. On network file
+#'                 systems a lock may not reach other machines.
 #'
 #' @details
 #' `x$attributes$file_written` and `x$attributes$file_writer` say how the file
@@ -61,7 +67,10 @@
 #' moxi_read(file)$matrices[[1]]$values
 #' unlink(file)
 moxi_write <- function (x, file, ..., file_written = NULL, file_writer = NULL, validate = TRUE, level = 9,
-                        chunk_entries = NULL, allow_unregistered = FALSE) {
+                        chunk_entries = NULL, allow_unregistered = FALSE, lock = c("wait", "fail", "none")) {
+  if (!identical(lock, c("wait", "fail", "none")) && !(is.character(lock) && length(lock) == 1L && lock %in% c("wait", "fail", "none")))
+    fail("`lock` must be \"wait\", \"fail\" or \"none\"")
+  lock <- lock[[1L]]
   if (!inherits(x, "moxi")) x <- moxi_new(x, ...)
   else if (length(list(...)) > 0L) fail("unknown arguments in `...`; they are for moxi_new()")
   if (!is.character(file) || length(file) != 1L || is.na(file)) fail("`file` must be the name of one file")
@@ -85,9 +94,12 @@ moxi_write <- function (x, file, ..., file_written = NULL, file_writer = NULL, v
   if (!dir.exists(dirname(file))) fail("there is no folder '", dirname(file), "'", class = "moxi_io")
   # The library writes to a temporary file and gives it its name at the end.
   # Closing the writer before that removes it.
-  out <- list(ptr = .Call(C_moxi_r_writer_open, file, as.integer(level), as.double(chunk_entries), allow_unregistered,
-                          validate),
-              axes = names(x$axes))
+  while (is.null(ptr <- .Call(C_moxi_r_writer_open, file, as.integer(level), as.double(chunk_entries), allow_unregistered,
+                              validate, lock != "none"))) {
+    if (lock == "fail") fail("another program is writing '", file, "'", class = "moxi_io")
+    Sys.sleep(0.05)
+  }
+  out <- list(ptr = ptr, axes = names(x$axes))
   on.exit(.Call(C_moxi_r_writer_close, out$ptr))
 
   write_content(out, x)

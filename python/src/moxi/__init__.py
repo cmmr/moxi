@@ -13,6 +13,13 @@ Writing
     ``Dataset()`` puts matrices and metadata together; its ``add_`` methods add
     axes, matrices, trees and hierarchies. ``write()`` writes it.
 
+Threads and programs
+    All functions can be called from several threads at the same time, and run in
+    parallel while they decode. A ``Dataset`` is an ordinary object, which one
+    thread at a time should change. A file can be read while another program
+    replaces it: ``read()`` gets the older one or the new one, and never a part.
+    Programs that write the same file take turns; see ``write(..., lock=)``.
+
 Types
     ==================  =====================================================
     moxi                Python

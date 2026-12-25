@@ -114,6 +114,10 @@ ds.add_hierarchy(["Genus"])
 ds.add_tree([3, 3, 4, 4, 5], length=[0.1, 0.2, 0.5, 0.3, 0])   # see help(moxi.Tree)
 ```
 
+Programs and threads that write the same file take turns: `write()` waits until another
+one is done, or raises `BlockingIOError` with `lock="fail"`. Reading never waits, and
+several threads can read at the same time.
+
 After changing a dataset that was read from a file, `ds.derive()` records the
 hash of the original in the attribute `derived_from`.
 

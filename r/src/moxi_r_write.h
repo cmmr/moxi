@@ -8,7 +8,7 @@
 NORET void moxi_r_stop(int status, const char *message);
 
 SEXP moxi_r_library_version(void);
-SEXP moxi_r_writer_open(SEXP path, SEXP level, SEXP chunk_entries, SEXP any_key, SEXP validate);
+SEXP moxi_r_writer_open(SEXP path, SEXP level, SEXP chunk_entries, SEXP any_key, SEXP validate, SEXP lock);
 SEXP moxi_r_writer_close(SEXP ptr);
 SEXP moxi_r_writer_finish(SEXP ptr, SEXP written, SEXP program);
 SEXP moxi_r_key_type(SEXP owner_type, SEXP key);

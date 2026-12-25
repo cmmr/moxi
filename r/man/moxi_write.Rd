@@ -13,7 +13,8 @@ moxi_write(
   validate = TRUE,
   level = 9,
   chunk_entries = NULL,
-  allow_unregistered = FALSE
+  allow_unregistered = FALSE,
+  lock = c("wait", "fail", "none")
 )
 }
 \arguments{
@@ -46,6 +47,13 @@ this many cells each.}
 
 \item{allow_unregistered}{Accept attribute keys that have no namespace and
 that the format does not define. Only for copying files.}
+
+\item{lock}{What to do when another program is writing the same file:
+\code{"wait"} until it is done, \code{"fail"} with an error of class
+\code{"moxi_io"}, or \code{"none"}, to write without looking. The file is
+then that of the last to finish. Programs that read the file
+never wait, and always find a complete one. On network file
+systems a lock may not reach other machines.}
 }
 \value{
 The SHA-256 hash of the file, invisibly, as 64 hexadecimal digits.

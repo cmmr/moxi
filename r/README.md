@@ -85,6 +85,9 @@ numbers. Counts that are in a matrix of doubles, as in every sparse matrix of th
 Matrix package, are stored as integers with
 `moxi_add_matrix(x, "16s", counts, type = "integer")`.
 
+Programs that write the same file take turns: `moxi_write()` waits until another one is
+done, or fails with `lock = "fail"`. Reading never waits.
+
 `?moxi` describes the object, the types and what R cannot represent.
 
 ## Development

@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import errno
 import os
+import time
 from typing import Any, Dict, List, Optional
 
 import numpy as np
@@ -22,7 +23,7 @@ from ._version import __version__
 
 def write(dataset: Dataset, path: Any, *, level: Optional[int] = 9, file_written: Any = None,
           file_writer: Optional[str] = None, validate: bool = True, chunk_entries: int = 2 ** 22,
-          allow_unregistered: bool = False) -> str:
+          allow_unregistered: bool = False, lock: Optional[str] = "wait") -> str:
     """Writes a dataset to a file and returns the hash of the file.
 
     path:          name of the file. An existing file is replaced, but only
@@ -42,6 +43,12 @@ def write(dataset: Dataset, path: Any, *, level: Optional[int] = 9, file_written
                    this many cells each.
     allow_unregistered: accept attribute keys that have no namespace and that
                    the format does not define. Only for copying files.
+    lock:          what to do when another program, or another thread, is writing
+                   the same file: "wait" until it is done, "fail" with a
+                   BlockingIOError, or None, to write without looking. The file is
+                   then that of the last to finish. Programs that read the file
+                   never wait. On network file systems a lock may not reach other
+                   machines.
 
     The attributes ``file_written`` and ``file_writer`` of the dataset say how
     the file it came from was written. They are not copied; the arguments of the
@@ -57,6 +64,8 @@ def write(dataset: Dataset, path: Any, *, level: Optional[int] = 9, file_written
         raise UsageError("`level` must be a number from 1 to 22, or None")
     if not isinstance(chunk_entries, (int, np.integer)) or chunk_entries < 1:
         raise UsageError("`chunk_entries` must be a positive number")
+    if lock not in ("wait", "fail", None):
+        raise UsageError("`lock` must be 'wait', 'fail' or None")
     if file_written is None:
         file_written = datetime.datetime.now(datetime.timezone.utc)
     if not isinstance(file_written, (datetime.datetime, np.datetime64)) or file_written != file_written:
@@ -72,7 +81,14 @@ def write(dataset: Dataset, path: Any, *, level: Optional[int] = 9, file_written
         raise FileNotFoundError(errno.ENOENT, "there is no such folder", folder)
     # The C library writes to a temporary file next to the target, and moves it
     # into place at the end of finish(). close() before that removes it.
-    writer = _core.open_writer(path, level or 0, allow_unregistered, validate, int(chunk_entries))
+    while True:
+        try:
+            writer = _core.open_writer(path, level or 0, allow_unregistered, validate, int(chunk_entries), lock is not None)
+            break
+        except BlockingIOError:
+            if lock == "fail":
+                raise
+        time.sleep(0.05)
     try:
         _Writing(writer, dataset).run()
         written = int(to_datetime64(file_written, "`file_written`").astype(np.int64))

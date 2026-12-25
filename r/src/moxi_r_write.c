@@ -86,8 +86,9 @@ static const char *mxw_path(SEXP path)
 
 /* The file gets its name when moxi_r_writer_finish succeeds, and until then
  * stands next to it under a temporary one. With `validate`, it is checked
- * before that. */
-SEXP moxi_r_writer_open(SEXP path, SEXP level, SEXP chunk_entries, SEXP any_key, SEXP validate)
+ * before that. With `lock`, a file at which another writer is gives NULL: R waits, since
+ * it can be interrupted there. */
+SEXP moxi_r_writer_open(SEXP path, SEXP level, SEXP chunk_entries, SEXP any_key, SEXP validate, SEXP lock)
 {
     SEXP ptr = PROTECT(R_MakeExternalPtr(NULL, R_NilValue, R_NilValue));
     moxi_writer_options o;
@@ -103,10 +104,15 @@ SEXP moxi_r_writer_open(SEXP path, SEXP level, SEXP chunk_entries, SEXP any_key,
     if (chunk >= 1.0 && chunk < 9e15) o.chunk_entries = (uint64_t)chunk;
     o.allow_unregistered_keys = Rf_asLogical(any_key) == TRUE;
     o.validate = Rf_asLogical(validate) == TRUE;
+    o.lock = Rf_asLogical(lock) == TRUE ? MOXI_LOCK_TRY : MOXI_LOCK_NONE;
     o.errbuf = err;
     o.errbuf_size = sizeof err;
     R_RegisterCFinalizerEx(ptr, mxw_finalize, TRUE);
     rc = moxi_writer_open_path(p, &o, &w);
+    if (rc == MOXI_E_BUSY) {
+        UNPROTECT(1);
+        return R_NilValue;
+    }
     if (rc != MOXI_OK) moxi_r_stop(rc, err);
     R_SetExternalPtrAddr(ptr, w);
     UNPROTECT(1);

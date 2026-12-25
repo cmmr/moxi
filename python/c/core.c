@@ -93,6 +93,12 @@ static PyObject *core_status(int rc, const char *detail, PyObject *path)
 {
     char msg[512];
     if (rc == MOXI_E_NOMEM) return PyErr_NoMemory();
+    if (rc == MOXI_E_BUSY) { /* what the system calls it differs */
+        PyObject *args = Py_BuildValue("(isO)", EAGAIN, detail != NULL ? detail : moxi_strerror(rc), path != NULL ? path : Py_None);
+        if (args != NULL) PyErr_SetObject(PyExc_BlockingIOError, args);
+        Py_XDECREF(args);
+        return NULL;
+    }
     if (rc == MOXI_E_IO && errno != 0) return PyErr_SetFromErrnoWithFilenameObject(PyExc_OSError, path);
     if ((rc == MOXI_E_ARG || rc == MOXI_E_RANGE) && detail != NULL && detail[0] != '\0') return core_error(detail);
     snprintf(msg, sizeof msg, "%s: %s", moxi_strerror(rc), detail != NULL ? detail : "");
@@ -672,19 +678,20 @@ static Writer *writer_ready(PyObject *self)
 
 static PyObject *writer_fail(Writer *w, int rc) { return core_status(rc, moxi_writer_errmsg(w->w), w->path); }
 
-/* writer_open(path, level, any_key, validate, chunk_entries); level 0 writes
- * without compression. */
+/* writer_open(path, level, any_key, validate, chunk_entries, lock); level 0 writes
+ * without compression. With `lock`, a file at which another writer is raises a
+ * BlockingIOError: waiting is done in Python, where it can be interrupted. */
 static PyObject *writer_open(PyObject *module, PyObject *args)
 {
     PyObject *path, *bytes;
     const char *name;
-    int level, any_key, validate, rc;
+    int level, any_key, validate, lock, rc;
     unsigned long long chunk_entries;
     char err[300] = "";
     moxi_writer_options o;
     Writer *w;
     (void)module;
-    if (!PyArg_ParseTuple(args, "OippK:open_writer", &path, &level, &any_key, &validate, &chunk_entries)) return NULL;
+    if (!PyArg_ParseTuple(args, "OippKp:open_writer", &path, &level, &any_key, &validate, &chunk_entries, &lock)) return NULL;
     name = core_path(path, &bytes);
     if (name == NULL) return NULL;
     w = (Writer *)PyType_GenericAlloc((PyTypeObject *)WriterType, 0);
@@ -701,6 +708,7 @@ static PyObject *writer_open(PyObject *module, PyObject *args)
     else o.level = level;
     o.allow_unregistered_keys = any_key;
     o.validate = validate;
+    o.lock = lock ? MOXI_LOCK_TRY : MOXI_LOCK_NONE;
     o.chunk_entries = chunk_entries;
     o.errbuf = err;
     o.errbuf_size = sizeof err;

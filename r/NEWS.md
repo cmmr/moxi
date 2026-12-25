@@ -1,3 +1,10 @@
+# moxi 0.4.0
+
+- Programs that write the same file take turns. `moxi_write(lock = )` chooses between
+  waiting, which is the default, an error, and writing without looking.
+- On Windows 10 and later, a file can be replaced while another program has it open.
+- Large files are read faster.
+
 # moxi 0.3.0
 
 - `moxi_matrix(rows = )` reads some rows of a matrix, for example a few samples,
