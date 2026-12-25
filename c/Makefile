@@ -44,7 +44,7 @@ EXE      = .exe
 THREADS  =
 endif
 
-TOOLS    = moxi_dump moxi_recode moxi_example
+TOOLS    = moxi_dump moxi_recode moxi_example moxi_results
 CLI      = $(wildcard cli/*.c)
 BINS     = $(B)/moxi$(EXE) $(B)/test_moxi$(EXE) $(B)/test_moxi_flip$(EXE) $(B)/test_threads$(EXE) $(B)/test_processes$(EXE) $(B)/test_datasets$(EXE) $(addprefix $(B)/,$(addsuffix $(EXE),$(TOOLS)))
 
@@ -88,10 +88,11 @@ $(B)/%$(EXE): tools/%.c $(B)/moxi.o $(ZSTD)
 # What several threads read: every small file, and two that have work in them.
 SHARED   = ../testdata/moxi/hmp50.moxi ../testdata/moxi/panama-soil.moxi $(wildcard ../testdata/valid/*.moxi)
 
-test: $(B)/test_moxi$(EXE) $(B)/test_moxi_flip$(EXE) $(B)/test_threads$(EXE) $(B)/test_processes$(EXE) $(B)/test_datasets$(EXE)
+test: $(B)/test_moxi$(EXE) $(B)/test_moxi_flip$(EXE) $(B)/test_threads$(EXE) $(B)/test_processes$(EXE) $(B)/test_datasets$(EXE) $(B)/moxi_results$(EXE)
 	$(B)/test_moxi$(EXE)
 	$(B)/test_moxi_flip$(EXE)
 	$(B)/test_datasets$(EXE) $(SHARED)
+	$(B)/moxi_results$(EXE) $(B)/results.moxi
 	$(B)/test_threads$(EXE) $(SHARED)
 	rm -rf $(B)/processes && mkdir $(B)/processes
 	cd $(B)/processes && ../test_processes$(EXE)

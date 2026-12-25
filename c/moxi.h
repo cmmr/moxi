@@ -271,6 +271,12 @@ typedef struct moxi_open_options {
 /* Opens a file, reads and decodes the directory, and checks every rule that
  * can be checked without decoding array data. options may be NULL. */
 int moxi_open(const moxi_source *source, const moxi_open_options *options, moxi_file **out);
+/* The memory is not copied, and must stay as it is until options->release is called or,
+ * without that, the file and all datasets that come from it are closed. Arrays that were
+ * written without a codec are read where they are, when data is at a multiple of 8 and the
+ * host is little-endian: moxi_read_array checks them and gives pointers into data. So a
+ * file that is mapped into memory (mmap, MapViewOfFile) is read without a copy, and parts
+ * that nobody asks for are never read. See moxi_writer_set_codec. */
 int moxi_open_memory(const void *data, size_t size, const moxi_open_options *options, moxi_file **out);
 #ifndef MOXI_NO_STDIO
 /* path is UTF-8 on Windows, and the bytes of the file name elsewhere. After
@@ -466,7 +472,19 @@ int moxi_array_copy(const moxi_array *array, uint8_t type, void *out, const void
 
 /* ---- matrices ------------------------------------------------------------- */
 
-/* Both functions below read rows first_row up to first_row + n_rows - 1 of
+/* A matrix that is too large for memory can be read chunk by chunk. That decodes each
+ * chunk once and holds one at a time; a chunk that this library has made has up to 2^22
+ * stored cells, or one row. Several threads can take turns at the chunks.
+ *
+ *   for (k = 0; k < m.n_chunks; k++) {
+ *       moxi_get_chunk(file, m.first_chunk + k, &c);
+ *       moxi_read_matrix_dense(file, number, c.row_start, c.row_count, &rows);
+ *       ...
+ *   }
+ *
+ * (Not a symmetric matrix, whose rows go on in all later chunks.)
+ *
+ * Both functions below read rows first_row up to first_row + n_rows - 1 of
  * matrix `number`, whatever its stored layout. n_rows can be MOXI_ALL, for all
  * from first_row on. Only the chunks that hold the rows are decoded, each once;
  * for a symmetric matrix also those after them, where the other halves of the
@@ -490,6 +508,14 @@ typedef struct moxi_dense {
 
 int moxi_read_matrix_dense(moxi_file *file, uint32_t number, uint64_t first_row, uint64_t n_rows,
                            moxi_dense *out);
+
+/* The cells of a whole matrix as one array, without a copy: cell (r, c) is element
+ * r * n_cols + c of out->data. That works when the matrix is dense, not symmetric and of
+ * exactly this type, MOXI_INT8 to MOXI_FLOAT64, and its cells follow each other in memory
+ * or are one chunk; with several chunks, none may be missing. Otherwise the function returns
+ * MOXI_OK with out->data NULL, and moxi_read_matrix_dense makes what is wanted.
+ * moxi_free_array comes last, as always. */
+int moxi_read_matrix_array(moxi_file *file, uint32_t number, uint8_t type, moxi_array *out);
 
 /* A matrix in compressed rows, or with by_column in compressed columns. Row r
  * (column c) owns entries offsets[r] .. offsets[r+1]-1; indices are the numbers
@@ -604,6 +630,11 @@ int moxi_writer_finish(moxi_writer *writer);
  * the temporary file cannot be removed. */
 int moxi_writer_close(moxi_writer *writer);
 const char *moxi_writer_errmsg(const moxi_writer *writer);
+
+/* MOXI_CODEC_ZSTD or MOXI_CODEC_NONE for the arrays that are added from now on. Arrays
+ * without a codec take more room and can be read where they are, from a file in memory;
+ * see moxi_open_memory. */
+int moxi_writer_set_codec(moxi_writer *writer, int codec);
 
 /* ---- arrays -------------------------------------------------------------- */
 

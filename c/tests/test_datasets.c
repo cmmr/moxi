@@ -38,24 +38,32 @@ static const char *at_file = "";
 /* ---- memory ---------------------------------------------------------------- */
 
 static long heap_live = 0, heap_count = 0, heap_fail_at = -1;
+static size_t heap_bytes = 0, heap_peak = 0;
+#define HEAD 16 /* before each allocation: its size */
 
 static void *heap_alloc(void *ctx, size_t n)
 {
-    void *p;
+    uint8_t *p;
     (void)ctx;
     if (heap_count++ == heap_fail_at) return NULL;
-    p = malloc(n);
+    p = (uint8_t *)malloc(n + HEAD);
     if (p == NULL) exit(2);
-    memset(p, 0xA5, n < 4096 ? n : 4096);
+    memcpy(p, &n, sizeof n);
+    memset(p + HEAD, 0xA5, n < 4096 ? n : 4096);
     heap_live++;
-    return p;
+    heap_bytes += n;
+    if (heap_bytes > heap_peak) heap_peak = heap_bytes;
+    return p + HEAD;
 }
 
 static void heap_release(void *ctx, void *p)
 {
+    size_t n;
     (void)ctx;
     heap_live--;
-    free(p);
+    memcpy(&n, (uint8_t *)p - HEAD, sizeof n);
+    heap_bytes -= n;
+    free((uint8_t *)p - HEAD);
 }
 
 static moxi_allocator heap(void)
@@ -974,6 +982,195 @@ static void test_short_of_memory(moxi_file *f)
         }
 }
 
+/* ---- without copies, and in pieces -------------------------------------------- */
+
+static int inside(const void *p, const membuf *m) { return (const uint8_t *)p >= m->p && (const uint8_t *)p < m->p + m->n; }
+
+static void test_no_copies(void)
+{
+    enum { R = 400, C = 100 };
+    static double x[R * C], y[R * C];
+    static char names[R][8];
+    const char *ids[R];
+    static int one = 1;
+    moxi_writer_options o = options();
+    moxi_writer *w = NULL;
+    moxi_sink sink;
+    moxi_matrix_spec ms;
+    moxi_matrix m;
+    moxi_cells c;
+    moxi_array a, b;
+    moxi_file *f, *g;
+    moxi_dense d;
+    moxi_sparse s, t;
+    membuf file, odd;
+    uint32_t i, k, n;
+    size_t before, whole;
+    int same;
+    for (i = 0; i < R * C; i++) x[i] = i % 3 == 0 ? 0 : (double)i / 7;
+    for (i = 0; i < R; i++) sprintf(names[i], "n%u", (unsigned)i), ids[i] = names[i];
+    memset(&ms, 0, sizeof ms);
+    ms.name = "dense";
+    ms.name_len = 5;
+    ms.col_axis = 1;
+    ms.row_map = ms.col_map = MOXI_NONE;
+    ms.n_rows = R;
+    ms.n_cols = C;
+    memset(&c, 0, sizeof c);
+    c.values.data = x;
+    c.values.type = MOXI_FLOAT64;
+    c.layout = MOXI_LAYOUT_DENSE;
+    memset(&file, 0, sizeof file);
+    sink.write = mem_write;
+    sink.ctx = &file;
+    o.chunk_entries = 1000; /* ten rows */
+
+    /* a file with one matrix that can be used where it is, and others that cannot */
+    CHECK_OK(moxi_writer_open(&sink, &o, &w));
+    i = strings(w, ids, R);
+    CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, i, NULL));
+    i = strings(w, ids, C);
+    CHECK_OK(moxi_add_axis(w, "asv", 3, MOXI_ROLE_FEATURE, i, NULL));
+    CHECK(moxi_writer_set_codec(w, 7) == MOXI_E_ARG);
+    CHECK_OK(moxi_writer_set_codec(w, MOXI_CODEC_NONE));
+    CHECK_OK(moxi_write_matrix(w, &ms, &c, NULL));
+    c.layout = MOXI_LAYOUT_SPARSE;
+    ms.name = "sparse", ms.name_len = 6;
+    CHECK_OK(moxi_write_matrix(w, &ms, &c, NULL));
+#ifndef MOXI_NO_ZSTD
+    CHECK_OK(moxi_writer_set_codec(w, MOXI_CODEC_ZSTD));
+#endif
+    c.layout = MOXI_LAYOUT_DENSE;
+    ms.name = "small", ms.name_len = 5;
+    CHECK_OK(moxi_write_matrix(w, &ms, &c, NULL));
+    CHECK_OK(moxi_writer_finish(w));
+    moxi_writer_close(w);
+
+    f = open_bytes(file.p, file.n);
+    CHECK_OK(moxi_validate(f));
+    CHECK_OK(moxi_get_matrix(f, 0, &m));
+    CHECK(m.n_chunks == 40);
+#if !defined(MOXI_TEST_FLIP_ORDER)
+    if (*(const uint8_t *)&one == 1) { /* little-endian */
+        moxi_chunk ch;
+        CHECK_OK(moxi_read_matrix_array(f, 0, MOXI_FLOAT64, &a));
+        CHECK(a.data != NULL && inside(a.data, &file) && a.length == R * C && memcmp(a.data, x, sizeof x) == 0);
+        moxi_free_array(f, &a);
+        moxi_get_matrix(f, 1, &m);
+        moxi_get_chunk(f, m.first_chunk + 3, &ch);
+        CHECK_OK(moxi_read_array(f, ch.indices_array, &a));
+        CHECK(inside(a.data, &file));
+        g = derive(f, NULL);
+        CHECK_OK(moxi_read_array(g, ch.indices_array, &b)); /* also by way of a dataset */
+        CHECK(a.data == b.data);
+        moxi_free_array(g, &b);
+        moxi_free_array(f, &a);
+        moxi_close(g);
+    }
+#endif
+    CHECK_OK(moxi_read_matrix_array(f, 0, MOXI_FLOAT32, &a)); /* another type */
+    CHECK(a.data == NULL);
+    CHECK_OK(moxi_read_matrix_array(f, 1, MOXI_FLOAT64, &a)); /* sparse */
+    CHECK(a.data == NULL);
+#ifndef MOXI_NO_ZSTD
+    CHECK_OK(moxi_read_matrix_array(f, 2, MOXI_FLOAT64, &a)); /* compressed, in pieces */
+    CHECK(a.data == NULL);
+#endif
+    CHECK(moxi_read_matrix_array(f, 3, MOXI_FLOAT64, &a) == MOXI_E_ARG);
+
+    /* memory that is not aligned is copied */
+    odd.n = file.n;
+    odd.p = (uint8_t *)malloc(file.n + 1);
+    if (odd.p == NULL) exit(2);
+    memcpy(odd.p + 1, file.p, file.n);
+    g = open_bytes(odd.p + 1, odd.n);
+    CHECK_OK(moxi_validate(g));
+    CHECK(same_dataset(f, g, 1));
+    moxi_close(g);
+    free(odd.p);
+
+    /* chunk by chunk, it is the whole; and holds little */
+    memset(&d, 0, sizeof d);
+    d.type = MOXI_FLOAT64;
+    for (n = 0; n < 3; n++) {
+        moxi_get_matrix(f, n, &m);
+        memset(y, 0, sizeof y);
+        before = heap_peak = heap_bytes;
+        for (k = 0; k < m.n_chunks; k++) {
+            moxi_chunk ch;
+            CHECK_OK(moxi_get_chunk(f, m.first_chunk + k, &ch));
+            d.data = y + ch.row_start * C;
+            CHECK_OK(moxi_read_matrix_dense(f, n, ch.row_start, ch.row_count, &d));
+        }
+        CHECK(memcmp(x, y, sizeof x) == 0);
+        CHECK(heap_peak - before < 40000); /* of 320000 */
+        /* by column: little more than the result, of 12 bytes an entry */
+        for (i = 0; i < 2; i++) {
+            memset(&s, 0, sizeof s);
+            s.by_column = 1;
+            before = heap_peak = heap_bytes;
+            CHECK_OK(moxi_read_matrix_sparse(f, n, i * 25, i == 0 ? MOXI_ALL : 110, &s));
+            whole = (size_t)s.n_entries * 12;
+            CHECK(heap_peak - before < whole + whole / 40 + 45000);
+            for (k = 0, same = 1; k < C; k++) {
+                uint64_t j;
+                for (j = s.offsets[k]; j < s.offsets[k + 1] && same; j++)
+                    same = ((const double *)s.values)[j] == x[(i * 25 + s.indices[j]) * C + k] && (j == s.offsets[k] || s.indices[j] > s.indices[j - 1]);
+            }
+            memset(&t, 0, sizeof t);
+            CHECK_OK(moxi_read_matrix_sparse(f, n, i * 25, i == 0 ? MOXI_ALL : 110, &t));
+            CHECK(same && s.n_entries == t.n_entries && s.n_missing == 0 && s.validity == NULL);
+            moxi_free_sparse(f, &t);
+            moxi_free_sparse(f, &s);
+        }
+    }
+    moxi_close(f);
+    free(file.p);
+
+    /* the caller's own matrix, lent to a dataset, comes back as it is */
+    CHECK_OK(moxi_writer_open_dataset(&o, &w));
+    i = strings(w, ids, R);
+    CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, i, NULL));
+    i = strings(w, ids, C);
+    CHECK_OK(moxi_add_axis(w, "asv", 3, MOXI_ROLE_FEATURE, i, NULL));
+    c.values.release = give_back;
+    c.values.release_ctx = &one;
+    lent++;
+    CHECK_OK(moxi_write_matrix(w, &ms, &c, NULL));
+    CHECK_OK(moxi_writer_finish_dataset(w, &f));
+    moxi_writer_close(w);
+    CHECK_OK(moxi_read_matrix_array(f, 0, MOXI_FLOAT64, &a));
+    CHECK(a.data == (const void *)x && a.length == R * C);
+    moxi_free_array(f, &a);
+    CHECK(lent == 1);
+    moxi_close(f);
+    CHECK(lent == 0);
+}
+
+static int closed = 0;
+static void on_close(void *ctx) { closed += *(int *)ctx; }
+
+/* The caller hears when nothing needs the memory of a file any more. */
+static void test_release(const uint8_t *p, size_t n)
+{
+    static int one = 1;
+    moxi_open_options o;
+    moxi_file *f = NULL, *g;
+    memset(&o, 0, sizeof o);
+    o.allocator = heap();
+    o.release = on_close;
+    o.release_ctx = &one;
+    CHECK(moxi_open_memory(p, n - 8, &o, &f) == MOXI_E_FORMAT && closed == 0);
+    CHECK_OK(moxi_open_memory(p, n, &o, &f));
+    g = derive(f, NULL);
+    moxi_close(f);
+    CHECK(closed == 0);
+    CHECK_OK(moxi_validate(g));
+    moxi_close(g);
+    CHECK(closed == 1);
+    closed = 0;
+}
+
 static uint8_t *read_bytes(const char *path, size_t *n)
 {
     FILE *fp = fopen(path, "rb");
@@ -997,6 +1194,7 @@ int main(int argc, char **argv)
     CHECK(lent == 0 && heap_live == 0);
     test_shared();
     test_derived();
+    test_no_copies();
     CHECK(lent == 0 && heap_live == 0);
     for (i = 1; i < argc; i++) {
         size_t n;
@@ -1004,6 +1202,7 @@ int main(int argc, char **argv)
         moxi_file *f = open_bytes(p, n);
         at_file = argv[i];
         if (f == NULL) continue;
+        test_release(p, n);
         test_round_trip(f);
         test_choices(f);
         if (n < 200000) test_drops(f);

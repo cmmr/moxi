@@ -667,3 +667,83 @@ Not in the library:
   and `moxi_add_array`, without a copy.
 - *Several axes in one step.* One dataset after the other does it.
 - *Results as such.* Section 22 shows how the existing objects hold them.
+
+## 21. Without copies, and in pieces
+
+**Without copies.** `moxi_open_memory` used to copy every block. Now `moxi_read_array` gives
+pointers into the memory of the caller for a block that has neither codec nor filter, when
+its bytes are as the host wants them: blocks begin at multiples of 8, so all that matters is
+where the memory begins and the byte order. The checks remain, of the CRC as of the content,
+because the file may come from anywhere. They read every byte once, but only of arrays that
+are asked for.
+
+- *Mapping files* is left to the caller (`mmap`, `MapViewOfFile`). It is a few lines, and
+  what to do when a mapped file is cut short by another program is not for a library to
+  decide.
+- *Which arrays* are written that way is up to the writer's caller: `moxi_writer_set_codec`
+  changes the codec for the arrays that follow. A member of each function's structure would
+  have said the same in five places.
+- *The lifetime* of the memory is that of the last dataset that has something in it, which
+  the caller cannot know. `release` in the options says when it is over.
+- *A whole matrix* is a pointer as well when it is dense, of the wanted type and in one piece:
+  `moxi_read_matrix_array`. The pieces of a matrix that a caller has lent (section 20) still
+  follow each other in memory, however many chunks there are. So a program that builds a
+  dataset around its own matrix and hands it to another function costs that function
+  nothing.
+
+**In pieces.** A function that goes through the chunks of a matrix was planned and is not
+there, since three lines with the existing ones do the same, and leave it to the caller how to
+divide the chunks among threads. The lines are in `moxi.h`. A symmetric matrix cannot be read
+like that: each row goes on in all later chunks.
+
+**By column.** Compressed columns used to be made from compressed rows, with three times the
+memory of the result at the end. Now the chunks are gone through twice, first counting and
+then filling, with one chunk at a time besides the result. A matrix of one chunk is decoded
+once. It is also faster, by half to two thirds, since decoding costs less than the detour.
+Dense tables were filled chunk by chunk before.
+
+**CRC-32** took most of the time once nothing was copied: 240 MB per second. For blocks of
+16 KB and more it now goes eight bytes at a time, with tables that each call makes on its
+stack, six times as fast.
+
+## 22. Results in a file
+
+mieco keeps its results in moxi files. `c/tools/moxi_results.c` writes one of each kind with
+the objects that the format has, as an example and to find out what is missing. **Nothing had
+to be added to the format.**
+
+| Result | Objects |
+|---|---|
+| distances | a symmetric matrix over the axis of the samples; `value_type` is `distance`, `method` names the metric |
+| ordination | an axis of role "other" with `feature_type` `component`; a matrix of samples by components, `value_type` `coordinate`; the share of the variance is a field of the components |
+| table of tests | an axis of role "other" with an entry for each row; the columns are its fields. A ref field says what each row is about |
+| dendrogram | a tree over the axis of the samples, `method` says how it was built |
+| how it was done | a row in the history |
+
+*Open: proposals for the specification.* Each is a registered key or a preferred name, which a
+minor version may add (specification, section 17). None is in the specification yet.
+
+1. **`computed_from`**, on matrices, trees and axes: the names of the matrices that this was
+   computed from, as a sequence of strings. The example has an ordination and a dendrogram
+   of the matrix `bray`, and only the text in the history says so. Recommended: it is what a
+   reader needs to put a result next to its source, or to see that the source is gone.
+2. **`method`** on axes, for tables of results. The key exists for matrices and trees.
+   Recommended.
+3. **Preferred names of fields:** `variance_explained` (a share, from 0 to 1) and
+   `eigenvalue` on components; `p_value`, `p_adjusted` and `statistic` in tables of tests.
+   Recommended. Every program would find the same names.
+4. **`test`** as a value of `feature_type`, for the axis of a table of tests. Not
+   recommended: a ref to a feature axis and a field `p_value` say as much.
+
+*Awkward, but left as it is:*
+
+- **One more row of the history** needs new columns, and so about forty lines in the example.
+  A function for it, `moxi_add_step`, would be short, and useful to every program that keeps
+  a history. It is not in the library yet, because it would be the first to know the names of
+  fields.
+- **The order of the leaves** of a dendrogram, left to right, is not in a tree. Children of a
+  node are in the order of their numbers, which is that of the samples. A program that wants to
+  draw it again in the same way stores the order as a field of the samples.
+- **Choosing samples** also chooses among the scores of an ordination and the distances. The
+  distances are still right. The ordination is that of all samples, not of those that are
+  left, and nothing in the file says so. A program leaves out what it would compute anew.

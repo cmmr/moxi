@@ -240,6 +240,14 @@ static void use_matrix(moxi_file *f, uint32_t no)
             compare_rows(f, no, 0, x.n_rows, &d, x.n_cols);
             compare_rows(f, no, a < b ? a : b, a < b ? b - a : a - b, &d, x.n_cols);
         }
+        if (x.elem_type != MOXI_BOOL && x.elem_type == d.type) { /* and the cells where they are */
+            moxi_array a;
+            if (moxi_read_matrix_array(f, no, x.elem_type, &a) == MOXI_OK && a.data != NULL) {
+                if (a.length != cells) DIE("the array of a matrix has the wrong length");
+                if (moxi_read_matrix_dense(f, no, 0, MOXI_ALL, &d) == MOXI_OK && memcmp(a.data, d.data, (size_t)a.data_size) != 0) DIE("the array of a matrix is another one");
+                moxi_free_array(f, &a);
+            }
+        }
         free(d.data);
         free(d.validity);
     }

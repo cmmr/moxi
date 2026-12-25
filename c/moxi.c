@@ -409,6 +409,21 @@ static uint32_t mx_crc32(uint32_t crc, const uint8_t *p, uint64_t n)
         0x4DB26158u, 0x5005713Cu, 0xEDB88320u, 0xF00F9344u, 0xD6D6A3E8u, 0xCB61B38Cu,
         0x9B64C2B0u, 0x86D3D2D4u, 0xA00AE278u, 0xBDBDF21Cu};
     crc = ~crc;
+    if (n >= 1u << 14) { /* eight bytes at a time, with tables that are made in no time for so many */
+        uint32_t s[8][256], i, a, b;
+        for (i = 0; i < 256; i++) {
+            a = t[i & 15u] ^ (i >> 4);
+            s[0][i] = t[a & 15u] ^ (a >> 4);
+        }
+        for (i = 0; i < 256; i++)
+            for (a = 1; a < 8; a++) s[a][i] = s[0][s[a - 1][i] & 255u] ^ (s[a - 1][i] >> 8);
+        for (; n >= 8; n -= 8, p += 8) {
+            a = crc ^ mx_rd32(p);
+            b = mx_rd32(p + 4);
+            crc = s[7][a & 255u] ^ s[6][a >> 8 & 255u] ^ s[5][a >> 16 & 255u] ^ s[4][a >> 24] ^ s[3][b & 255u] ^ s[2][b >> 8 & 255u] ^ s[1][b >> 16 & 255u] ^
+                  s[0][b >> 24];
+        }
+    }
     while (n-- > 0) {
         crc ^= *p++;
         crc = t[crc & 15u] ^ (crc >> 4);
@@ -2986,6 +3001,54 @@ static int mx_read_dense(const moxi_file *f, mx_call *call, uint32_t number, uin
     return rc;
 }
 
+/* A dense matrix whose cells follow each other in memory, or are in one array. */
+static int mx_read_matrix_array(const moxi_file *f, mx_call *call, uint32_t number, uint8_t type, moxi_array *out)
+{
+    const moxi_matrix *x;
+    const unsigned es = mx_elem_size(type);
+    uint64_t cells, n = 0;
+    uint32_t k;
+    int rc = MOXI_OK;
+    memset(out, 0, sizeof *out);
+    if (number >= f->m.n_matrices) return mx_fail(&call->err, MOXI_E_ARG, "matrix %u does not exist", number);
+    x = &f->m.matrices[number];
+    if (x->layout != MOXI_LAYOUT_DENSE || (x->flags & MOXI_MATRIX_SYMMETRIC) != 0 || x->elem_type != type || es == 0 || x->n_chunks == 0 ||
+        !mx_mul(x->n_rows, x->n_cols, &cells))
+        return MOXI_OK;
+    if (x->n_chunks > 1 && f->held == NULL && f->mem == NULL) return MOXI_OK; /* each would be decoded for itself */
+    for (k = 0; k < x->n_chunks && rc == MOXI_OK; k++) {
+        moxi_array a;
+        const uint32_t no = f->m.chunks[x->first_chunk + k].values_array;
+        if (x->n_chunks > 1 && f->held != NULL && f->held[no]->file != NULL) break;
+        if ((rc = mx_read_array(f, call, no, &a)) != MOXI_OK) break;
+        if (k == 0) {
+            *out = a;
+            n = a.length;
+            if (x->n_chunks > 1 && ((a.owner_ == NULL && !(a.borrowed_ & MX_B_DATA)) || a.validity != NULL)) break;
+        } else {
+            const int follows = a.validity == NULL && (const uint8_t *)a.data == (const uint8_t *)out->data + n * es && (a.owner_ != NULL || (a.borrowed_ & MX_B_DATA));
+            n += follows ? a.length : 0;
+            mx_free_array(call->al, &a);
+            if (!follows) break;
+        }
+    }
+    if (rc != MOXI_OK || n != cells) {
+        mx_free_array(call->al, out);
+        return rc;
+    }
+    out->length = cells;
+    out->data_size = cells * es;
+    return MOXI_OK;
+}
+
+int moxi_read_matrix_array(moxi_file *f, uint32_t number, uint8_t type, moxi_array *out)
+{
+    mx_call call;
+    if (f == NULL || out == NULL) return MOXI_E_ARG;
+    mx_begin(&call, f);
+    return mx_end(f, &call, mx_read_matrix_array(f, &call, number, type, out));
+}
+
 int moxi_read_matrix_dense(moxi_file *f, uint32_t number, uint64_t first, uint64_t n_rows, moxi_dense *out)
 {
     mx_call call;
@@ -3141,6 +3204,74 @@ static int mx_add_chunk_entries(const moxi_file *f, mx_call *call, uint32_t numb
     return rc == MOXI_OK ? mx_flush_entries(call, number, out, g, c) : rc;
 }
 
+/* Rows first .. end-1 of a matrix that is not symmetric, in compressed columns. The chunks
+ * are read twice, first to count and then to fill, so that nothing is held but the result
+ * and one of them; when only one is needed, it stays. out->offsets has room for one more. */
+static int mx_read_columns(const moxi_file *f, mx_call *call, uint32_t number, uint64_t first, uint64_t end, moxi_sparse *out)
+{
+    const moxi_matrix *x = &f->m.matrices[number];
+    const int dense = x->layout == MOXI_LAYOUT_DENSE;
+    const unsigned es = mx_elem_size(out->type);
+    uint64_t *next = out->offsets + 1; /* where column c goes next is next[c]; it ends as the end of c */
+    uint64_t r, i, j, base, stop, to[MX_RUN], from[MX_RUN], n_run = 0;
+    uint32_t k, needed = 0;
+    int pass, held = 0, rc = MOXI_OK;
+    mx_chunk c;
+    for (k = 0; k < x->n_chunks; k++) needed += (uint32_t)mx_chunk_needed(f, x, k, first, end);
+    for (pass = 0; pass < 2 && rc == MOXI_OK; pass++) {
+        if (pass == 1) { /* from the number of entries of each column to the place of its first */
+            for (i = 0, base = 0; i < x->n_cols; i++) {
+                const uint64_t n = next[i];
+                next[i] = base;
+                base += n;
+            }
+            out->n_entries = base;
+            out->indices = (uint32_t *)mx_calloc(call->al, base, sizeof *out->indices);
+            out->values = mx_calloc(call->al, base, es);
+            out->validity = (uint8_t *)mx_calloc(call->al, mx_bitmap_bytes(base), 1);
+            if (out->indices == NULL || out->values == NULL || out->validity == NULL) {
+                if (held) mx_free_chunk(call, &c);
+                return mx_fail(&call->err, MOXI_E_NOMEM, "out of memory");
+            }
+        }
+        for (k = 0; k < x->n_chunks && rc == MOXI_OK; k++) {
+            if (!mx_chunk_needed(f, x, k, first, end)) continue;
+            if (!held && (rc = mx_read_chunk(f, call, number, k, &c)) != MOXI_OK) break;
+            held = 1;
+            for (r = c.row_start > first ? c.row_start : first; r < c.row_start + c.row_count && r < end && rc == MOXI_OK; r++) {
+                base = dense ? (r - c.row_start) * x->n_cols : ((const uint64_t *)c.off.data)[r - c.row_start];
+                stop = dense ? base + x->n_cols : ((const uint64_t *)c.off.data)[r - c.row_start + 1];
+                for (i = dense ? mx_next(&c.val, base, stop, 0) : base; i < stop; i = dense ? mx_next(&c.val, i + 1, stop, 0) : i + 1) {
+                    j = dense ? i - base : ((const uint32_t *)c.idx.data)[i];
+                    if (pass == 0) {
+                        next[j]++;
+                        continue;
+                    }
+                    if (next[j] >= out->n_entries) {
+                        mx_free_chunk(call, &c);
+                        return mx_fail(&call->err, MOXI_E_IO, "the file has changed while it was read");
+                    }
+                    out->indices[next[j]] = (uint32_t)(r - first);
+                    from[n_run] = i;
+                    to[n_run++] = next[j]++;
+                    if (n_run < MX_RUN) continue;
+                    if (mx_copy(&c.values, mx_listed(from, 0), n_run, out->type, out->values, mx_listed(to, 0), out->missing, out->validity, 1, &out->n_missing) != MOXI_OK)
+                        rc = mx_misfit(call, number, out->type);
+                    n_run = 0;
+                    if (rc != MOXI_OK) break;
+                }
+            }
+            if (rc == MOXI_OK && mx_copy(&c.values, mx_listed(from, 0), n_run, out->type, out->values, mx_listed(to, 0), out->missing, out->validity, 1, &out->n_missing) != MOXI_OK)
+                rc = mx_misfit(call, number, out->type);
+            n_run = 0;
+            if (needed == 1 && pass == 0 && rc == MOXI_OK) continue;
+            mx_free_chunk(call, &c);
+            held = 0;
+        }
+    }
+    return rc;
+}
+
 static int mx_read_sparse(const moxi_file *f, mx_call *call, uint32_t number, uint64_t first, uint64_t n_rows, moxi_sparse *out)
 {
     const moxi_matrix *x;
@@ -3162,6 +3293,16 @@ static int mx_read_sparse(const moxi_file *f, mx_call *call, uint32_t number, ui
         return mx_fail(&call->err, MOXI_E_LIMIT, "matrix %u is %llu x %llu, which exceeds the limit", number, MX_U(x->n_rows), MX_U(x->n_cols));
     out->n_rows = n_rows;
     out->n_cols = x->n_cols;
+    if (out->by_column && !sym) {
+        out->offsets = (uint64_t *)mx_calloc(call->al, x->n_cols + 1, sizeof *out->offsets);
+        rc = out->offsets != NULL ? mx_read_columns(f, call, number, first, first + n_rows, out) : mx_fail(&call->err, MOXI_E_NOMEM, "out of memory");
+        if (rc == MOXI_OK && out->n_missing == 0) {
+            mx_free(call->al, out->validity);
+            out->validity = NULL;
+        }
+        if (rc != MOXI_OK) mx_free_sparse(call->al, out);
+        return rc;
+    }
     out->offsets = (uint64_t *)mx_calloc(call->al, rows + 1, sizeof *out->offsets);
     g = (mx_grow *)mx_calloc(call->al, 1, sizeof *g);
     if (out->offsets == NULL || g == NULL) rc = mx_fail(&call->err, MOXI_E_NOMEM, "out of memory");
@@ -3175,7 +3316,7 @@ static int mx_read_sparse(const moxi_file *f, mx_call *call, uint32_t number, ui
     }
     mx_free(call->al, g);
     if (rc == MOXI_OK && sym && n_rows > 0) rc = mx_mirror(call, out, first, n_rows, rows);
-    if (rc == MOXI_OK && out->by_column && !(sym && n_rows == x->n_rows)) { /* a symmetric one is the same by column */
+    if (rc == MOXI_OK && out->by_column && n_rows != x->n_rows) { /* a whole symmetric one is the same by column */
         uint64_t *offsets, *from;
         uint32_t *indices;
         rc = mx_transpose(call->al, n_rows, x->n_cols, out->offsets, out->indices, &offsets, &indices, &from);
@@ -4235,6 +4376,18 @@ int moxi_writer_close(moxi_writer *w)
     mx_free(&al, w->attrs);
     mx_free(&al, w);
     return rc;
+}
+
+int moxi_writer_set_codec(moxi_writer *w, int codec)
+{
+    int rc = mx_w_ready(w);
+    if (rc != MOXI_OK) return rc;
+#ifdef MOXI_NO_ZSTD
+    if (codec == MOXI_CODEC_ZSTD) return mx_w_fail(w, MOXI_E_UNSUPPORTED, "this build has no zstd support");
+#endif
+    if (codec != MOXI_CODEC_NONE && codec != MOXI_CODEC_ZSTD) return mx_w_fail(w, MOXI_E_ARG, "unknown codec %d", codec);
+    w->codec = codec;
+    return MOXI_OK;
 }
 
 const char *moxi_writer_errmsg(const moxi_writer *w) { return w != NULL ? w->err.msg : "no writer"; }

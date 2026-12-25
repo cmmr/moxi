@@ -40,7 +40,7 @@ leave something out, and the binary ones need HDF5 to read. moxi aims for:
 | `c/moxi.h`, `c/moxi.c` | The reference reader and writer, plain C99 |
 | `c/vendor/zstd/` | Zstandard 1.6.0 as one source file (BSD-3-Clause) |
 | `c/tests/` | Unit tests, including damaged-file tests, datasets, several threads and several programs, and a fuzzer of the reader and of datasets (`fuzz/`) |
-| `c/tools/` | `moxi_dump` (file to JSON), `moxi_recode` (read and rewrite), `moxi_example` |
+| `c/tools/` | `moxi_dump` (file to JSON), `moxi_recode` (read and rewrite), `moxi_example`, and `moxi_results`, an example of how to keep distances, ordinations, tables of tests and dendrograms |
 | `c/cli/` | `moxi`, the command-line program: `create` (from delimited tables, classic tabular BIOM, metadata, taxonomy and Newick trees, or from a folder that `export --all` wrote), `export`, `info`, `validate`, `dump`. It can make and write out everything a file can hold. `docs/` describes how it reads Newick trees ([newick.md](c/cli/docs/newick.md)) and the folder of text files that holds a whole dataset ([text-form.md](c/cli/docs/text-form.md)) |
 | `python/` | The `moxi` Python package: `moxi.read()`, `moxi.write()` and `Dataset`, with NumPy and optionally pandas and SciPy. `tools/sync-python.sh` keeps its copies of the C core in step |
 | `r/` | The `moxi` R package: `moxi_read()`, `moxi_write()` and helpers. Its `src/` holds copies of the C core, kept in step by `tools/sync-r.sh` |
