@@ -587,3 +587,82 @@ the file open, and leaves the older file as it was.
 **Not covered: a power failure.** The library does not wait for the disk (`fsync`) before it
 renames. After a program ends or is killed the file is complete; after the machine loses
 power, some file systems may have the new name without the content.
+
+## 20. Datasets in memory
+
+Requested by the owner on 2026-12-25: mieco needs one object that holds counts, metadata,
+taxonomy, trees and results, that every binding can pass around, that is read from a file
+when it is needed or built in memory, and that becomes a file at the end. Others need the
+same, so it is here and not in mieco. It must cost next to nothing to use: a function that
+wants the counts should get a pointer to them.
+
+**A dataset is a `moxi_file`.** The first idea was an object of its own, with functions to
+get its axes, find a field and read a matrix, and others to put things in. These are the
+functions of the reader and the writer, a second time. So there is no second set. A
+`moxi_file` has its arrays in a file, in memory, or some here and some there, and every
+reading function takes it. A `moxi_writer` writes to a file or into memory, and every
+function that adds something works for both. Whoever knows how to read and write a file knows
+datasets, and whoever does not want them has four functions more in the header.
+
+| New | |
+|---|---|
+| `moxi_writer_open_dataset`, `moxi_writer_finish_dataset` | a writer that makes a dataset in memory |
+| `moxi_add_dataset` | adds all of a dataset, or all but some of it, to a writer of either kind |
+| `moxi_retain` | one more owner; `moxi_close` lets go |
+| `release` in four structures | memory of the caller that is lent and not copied |
+
+Opening, building, deriving and writing are then combinations of the same steps: open a
+writer, add a dataset or none, add or leave out objects, finish.
+
+- **Never changed.** A dataset is complete when it is made. Threads can read it as they read a
+  file (section 18), and an object in R or Python that holds one cannot change under
+  another. A change is a new dataset, which costs a copy of the records and one count for
+  each array.
+- **Arrays with a count of their users.** An array of a dataset is an immutable buffer, or the
+  number of an array in an open file. Datasets that are derived from each other share them.
+  The counts are atomic (section 18), since threads can let go of datasets at any time.
+- **Nothing is kept behind the caller's back.** An array that is in a file is decoded by each
+  call that reads it, and the memory is the caller's. A cache would have needed a lock, or
+  a limit, or both, and a guess about what is read again. Whoever will read more than once
+  says `load`, which makes a dataset with everything decoded; from then on reading an array
+  is handing out a pointer.
+- **Checked once.** What enters memory is checked as the writer checks it, or as the reader
+  does. Reading it later does not check it again.
+- **Used once is a rule of files.** In memory two enums can share their levels, and two
+  matrices a map. A writer of a file writes such an array for each of them.
+- **The same bytes.** From a file that this library has written, through a dataset, back to a
+  file: the arrays go in the order of their numbers and the compressed blocks as they
+  are. With `same_file` the result is the same file. It is also fast, since compression is
+  what takes long in writing.
+- **Where it comes from.** A dataset made from a file names it in `derived_from`, by its hash,
+  and carries that along; a file written from it names the same file. The attributes that
+  begin with `file_` are about the file and stay behind, as the specification has it (15.1).
+- **Lent memory.** The vectors of R and the arrays of NumPy have owners of their own. With
+  `release`, the library uses them where they are when they are as the format wants
+  them (the stored type, in rows, nothing missing under a sentinel), and copies them when
+  not; the caller need not know which. It gives them back with one call.
+
+**Choosing entries of an axis** (some samples, or all in another order) is in the library,
+because everything over the axis has to follow, and there is one right way for most of it.
+Three points were open.
+
+- *A matrix without a map* is taken apart and put together in the new order. Giving it a
+  map instead would have copied nothing, but only when no entry goes; and what the caller
+  has asked for is a dataset whose samples are in that order. A matrix that has a map
+  already keeps its rows, and gets new numbers.
+- *Views* that remember a choice and apply it when the matrix is read were left out: every
+  reading function would have to know them, and the format cannot store them.
+- *A tree* keeps the nodes above the remaining tips, also those with one child. Joining such
+  a node with its child needs a decision about two labels and two support values, and
+  packages for trees do it in one call when it is wanted. Nothing that is measured along the
+  branches changes.
+
+Not in the library:
+
+- *Functions to change an object* (rename it, move it to another place in the order). Leave
+  it out and add it again.
+- *Joining two datasets*. Their samples would have to be matched, which is a question about
+  the study. The arrays of one can be added to a writer for another with `moxi_read_array`
+  and `moxi_add_array`, without a copy.
+- *Several axes in one step.* One dataset after the other does it.
+- *Results as such.* Section 22 shows how the existing objects hold them.
