@@ -118,7 +118,7 @@ void add_level(hierarchy *h, const char *level, const char *confidence)
 
 /* ---- identifiers --------------------------------------------------------- */
 
-static size_t new_source(builder *b, const char *path, size_t axis_no)
+size_t new_source(builder *b, const char *path, size_t axis_no)
 {
     source *s;
     GROW(b->sources, b->cap_sources, b->n_sources + 1);
@@ -129,9 +129,7 @@ static size_t new_source(builder *b, const char *path, size_t axis_no)
     return b->n_sources++;
 }
 
-/* Adds an identifier that a file names, once per file. With is_new 0 it must
- * be on the axis already. */
-static uint32_t name_entry(builder *b, size_t source_no, const char *id, uint64_t line, int is_new)
+uint32_t name_entry(builder *b, size_t source_no, const char *id, uint64_t line, int is_new)
 {
     source *s = &b->sources[source_no];
     axis *x = &b->axes[s->axis];
@@ -213,7 +211,7 @@ static void take_lineages(axis *x)
 
 /* ---- tables of numbers --------------------------------------------------- */
 
-static void add_cell(matrix *m, uint32_t row, uint32_t col, uint8_t tag, uint64_t bits)
+void add_cell(matrix *m, uint32_t row, uint32_t col, uint8_t tag, uint64_t bits)
 {
     size_t n = m->n++;
     GROW(m->row, m->cap_row, m->n);
@@ -284,6 +282,10 @@ void read_matrix(builder *b, matrix *m)
     side *row_side = &m->side[m->flip ? 1 : 0], *col_side = &m->side[m->flip ? 0 : 1];
     int with_lineage, is_new = !b->from_folder;
 
+    if (is_new && is_json(m->path)) {
+        read_biom(b, m);
+        return;
+    }
     table_open(&t, m->path, b->sep, b->quotes);
     if (t.n_names == 0 && !b->from_folder) die_at(t.path, t.line, "the header has one cell; is the separator right?");
     n_cols = t.n_names;

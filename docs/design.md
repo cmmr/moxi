@@ -747,3 +747,38 @@ minor version may add (specification, section 17). None is in the specification 
 - **Choosing samples** also chooses among the scores of an ordination and the distances. The
   distances are still right. The ordination is that of all samples, not of those that are
   left, and nothing in the file says so. A program leaves out what it would compute anew.
+
+## 23. BIOM tables
+
+Requested by the owner on 2026-12-25: BIOM in JSON next to the classic table, for reading and
+writing, in a form that mieco can use from C; and no HDF5.
+
+- **A file beside the library.** `moxi_biom.c` and `moxi_biom.h` are optional, use only what
+  `moxi.h` offers, and follow the rules of the library: no global state, the caller's
+  allocator and output, a status and a message for every failure. `moxi.c` does not grow, and a
+  program that wants no BIOM leaves them out.
+- **From text into a writer, and from a dataset into text.** Since a writer makes files and
+  datasets in memory (section 20), there is one function to read, `moxi_read_biom`, and one to
+  write, `moxi_write_biom`, each for both forms. That is why this comes after the datasets.
+- **The whole text in memory.** JSON may have its parts in any order, so nothing is certain
+  before the end. Reading takes the text, once more what the cells and metadata need, and no
+  tree of JSON values: the text is checked as a whole first, and each part is then read where
+  it is.
+- **The rules for lineages moved here** from the command-line program, which uses them as
+  well. There is one copy of them.
+- **What is written can be read again,** by this library with the same result, and by the
+  `biom-format` package, on which it was tried with the ten published tables: identifiers,
+  counts and metadata are the same as in its own conversion of the originals. The one
+  difference is the taxon `NA` in one table, which by the rules for lineages is a missing one.
+- **Kinds stay** (section 16). `biom convert` writes counts as `"float"`, and so they are read as
+  floating point unless the caller asks for integers.
+- **Missing cells** have no place in BIOM. They are written as `null`, which JSON allows and BIOM
+  does not mention. Zero would be a lie, and leaving them out would be zero.
+- **HDF5** is recognised by its first bytes and refused, with the command that converts it.
+
+*The command-line program* reads JSON through this file: `moxi create` takes a BIOM table
+wherever it takes a table of numbers, and adds its metadata to those of other files. It
+writes both forms through it. What it does not share is the reader of classic tables. That
+form is one of many kinds of delimited text for the program, which also takes commas, quotes,
+samples in rows and a hint at the line of a mistake; the library reads the one form that BIOM
+has. The tests compare the two.

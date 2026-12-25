@@ -1,6 +1,6 @@
 # The `moxi` command-line program
 
-One C99 program on top of `c/moxi.c`, with no other dependencies. Whatever a
+One C99 program on top of `c/moxi.c` and `c/moxi_biom.c`, with no other dependencies. Whatever a
 moxi file can hold, `moxi create` can put in from text files and options, and
 `moxi export` can get out again.
 
@@ -13,13 +13,13 @@ make test-cli                # tests; add PYTHON=../.venv/bin/python to have
 To compile it without make:
 
 ```sh
-gcc -std=c99 -O2 -Ic -Ic/vendor/zstd c/cli/*.c c/moxi.c c/vendor/zstd/zstd.c -lm -o moxi
+gcc -std=c99 -O2 -Ic -Ic/vendor/zstd c/cli/*.c c/moxi.c c/moxi_biom.c c/vendor/zstd/zstd.c -lm -o moxi
 ```
 
 or with Microsoft's compiler:
 
 ```bat
-cl /O2 /D_CRT_SECURE_NO_WARNINGS /Ic /Ic\vendor\zstd /Femoxi.exe c\cli\*.c c\moxi.c c\vendor\zstd\zstd.c
+cl /O2 /D_CRT_SECURE_NO_WARNINGS /Ic /Ic\vendor\zstd /Femoxi.exe c\cli\*.c c\moxi.c c\moxi_biom.c c\vendor\zstd\zstd.c
 ```
 
 ## Examples
@@ -28,6 +28,11 @@ cl /O2 /D_CRT_SECURE_NO_WARNINGS /Ic /Ic\vendor\zstd /Femoxi.exe c\cli\*.c c\mox
 # a classic BIOM table with a taxonomy column, QIIME 2 metadata and a tree
 moxi create -o study.moxi table.tsv --store integer --samples metadata.tsv \
     --tree tree.nwk
+
+# BIOM in JSON, with the metadata that it holds, and back
+biom convert --to-json -i study.biom -o study.json     # when it is HDF5
+moxi create -o study.moxi study.json --store integer
+moxi export study.moxi --biom=json -o again.json
 
 # two assays over the same samples
 moxi create -o study.moxi --matrix 16s=16s.tsv --matrix its=its.tsv \
@@ -63,7 +68,8 @@ in the data or the files, and 2 for a mistake in the arguments.
 
 `moxi create` writes under a temporary name in the folder of the output, checks the
 file, and then gives it its name. When anything fails, nothing is left behind and an
-older file of that name is as it was. Standard output gets the file when it is
+older file of that name is as it was. Programs that write the same file take turns: `create`
+waits for its turn, or fails with `--no-wait`. Standard output gets the file when it is
 complete.
 
 ## How text is read
@@ -79,7 +85,8 @@ complete.
 | What `create` decides about a matrix; the library does the rest | `matrix.c` |
 | Attributes: owners, keys, types | `attrs.c` |
 | Delimited text: separators, quotes, comments, the header | `table.c` |
-| Lineages: rank prefixes, placeholder names, names of the levels | `taxonomy.c` |
+| BIOM tables in JSON next to other files | `biom.c` |
+| BIOM tables themselves, and lineages: rank prefixes, placeholder names, names of the levels | `../moxi_biom.h` |
 | Trees: more on Newick text, and tables of nodes | `newick.c` |
 
 In short:
@@ -130,6 +137,29 @@ are written as `[&support=950]`. A name such as `95:x` without a support value
 cannot be told from the two in Newick text; `export --nodes` writes a table of
 nodes instead, which holds everything, and `create --tree` reads it.
 
+## BIOM tables
+
+`create` takes a BIOM table wherever it takes a table of numbers. A classic one is text like
+any other. One in JSON (BIOM 1.0) is recognised by its first character, says itself which
+side are the samples, and brings metadata, which join those of `--samples` and
+`--features`; options for columns, such as `--type` and `--ranks`, work for them as well.
+
+| BIOM in JSON | moxi |
+|---|---|
+| ids and cells; `null` or `NaN` for a missing one | identifiers and matrix |
+| `matrix_element_type` | integers or float64. `biom convert` calls counts `float`; use `--store integer` |
+| metadata | fields: text, numbers, true and false, and lists of these. A column with texts and numbers becomes text. Objects, and lists of lists, are kept as their JSON text |
+| the metadata `taxonomy` of the features | the hierarchy `taxonomy`, by the same rules as in text |
+| `id`, `comment` | the attributes `identifier` and `comment` |
+| `type` | `feature_type` of the features, unless it is `OTU table` |
+| `generated_by`, `date`, `format` | not kept: they are about that file |
+
+`export --biom` writes a matrix as a classic table with its taxonomy, and `--biom=json` as BIOM
+1.0 with the metadata of its samples and features. Not in it, because BIOM has no place for them:
+other matrices, trees, other hierarchies (their levels are ordinary metadata), the history,
+other attributes, and samples and features that the matrix does not cover. Enums are written as
+their text, dates as text, and references as the identifiers that they stand for.
+
 ## A whole dataset as text
 
 `moxi export FILE --all DIR` writes a new folder with one table for every axis,
@@ -162,7 +192,7 @@ of arrays and blocks, and tables that this version of the format does not know.
 
 ## Limits
 
-- BIOM files in JSON or HDF5 are refused; convert them with
-  `biom convert --to-tsv`.
+- BIOM files in HDF5 (BIOM 2.x) are refused; convert them with
+  `biom convert --to-json`.
 - A matrix is written as text with all its cells, also when it is sparse.
 - Axes, the sides of a matrix, and trees have at most 2^32 - 2 entries or nodes.

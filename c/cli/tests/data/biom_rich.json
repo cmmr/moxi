@@ -1,0 +1,14 @@
+{
+ "id": "rich", "comment": "one of every kind of metadata",
+ "format": "Biological Observation Matrix 1.0.0", "format_url": "http://biom-format.org",
+ "generated_by": "by hand", "date": "2026-01-02T03:04:05", "type": "Gene table",
+ "matrix_type": "dense", "matrix_element_type": "float", "shape": [3, 2],
+ "data": [[0, 1.5], [2, 0], [null, -1e-3]],
+ "rows": [
+  {"id": "g1", "metadata": {"taxonomy": ["Bacteria", "Bacilli"], "length": 900, "tags": ["x", "y;z"]}},
+  {"id": "g2", "metadata": {"taxonomy": ["Bacteria"], "length": null, "tags": []}},
+  {"id": "g\"3\"", "metadata": {"taxonomy": [], "length": 1200, "tags": null}}],
+ "columns": [
+  {"id": "s1", "metadata": {"site": "gut", "ph": 7.0, "fresh": true, "note": "NA", "both": 1}},
+  {"id": "s\u00e92", "metadata": {"site": "", "ph": 6.25, "fresh": false, "note": null, "both": "one"}}]
+}

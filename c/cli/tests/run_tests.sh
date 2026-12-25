@@ -101,6 +101,46 @@ has "a hint at integers" "--store matrix=integer" "$T/hint"
 create biom2 "$T/again.tsv"
 if cmp -s "$T/biom.moxi" "$T/biom2.moxi"; then good; else bad "biom: the round trip changed the file"; fi
 
+# BIOM in JSON. biom_format.json is what `biom convert --to-json` makes of biom.tsv.
+create biomjson biom_format.json --store integer
+if cmp -s "$T/biom.moxi" "$T/biomjson.moxi"; then good; else bad "biom json: not the file that the table makes"; fi
+"$MOXI" export "$T/biom.moxi" --biom=json -o "$T/again.json"
+create biomjson2 "$T/again.json"
+if cmp -s "$T/biom.moxi" "$T/biomjson2.moxi"; then good; else bad "biom json: the round trip changed the file"; fi
+"$MOXI" create -o - --file-written 2026-01-02T03:04:05Z --store integer - < biom_format.json > "$T/pipe.moxi"
+if cmp -s "$T/biom.moxi" "$T/pipe.moxi"; then good; else bad "biom json: not the same file from a pipe"; fi
+create rich biom_rich.json
+same "biom json: the matrix" "feature${TAB}s1${TAB}s$(printf '\303\251')2
+g1${TAB}0${TAB}1.5
+g2${TAB}2${TAB}0
+g\"3\"${TAB}NA${TAB}-0.001" "$MOXI" export "$T/rich.moxi"
+same "biom json: types of metadata" "sample-id${TAB}site${TAB}ph${TAB}fresh${TAB}note${TAB}both
+#moxi:types${TAB}string${TAB}float64${TAB}bool${TAB}string${TAB}string
+s1${TAB}gut${TAB}7${TAB}true${TAB}\"NA\"${TAB}1
+s$(printf '\303\251')2${TAB}\"\"${TAB}6.25${TAB}false${TAB}${TAB}one" "$MOXI" export "$T/rich.moxi" --samples --types
+same "biom json: lineages without prefixes" "feature-id${TAB}Rank1${TAB}Rank2${TAB}length${TAB}tags
+g1${TAB}Bacteria${TAB}Bacilli${TAB}900${TAB}[x;y\\;z]
+g2${TAB}Bacteria${TAB}${TAB}${TAB}[]
+g\"3\"${TAB}${TAB}${TAB}1200${TAB}" "$MOXI" export "$T/rich.moxi" --features feature
+has "biom json: its comment" "one of every kind of metadata" "$T/rich.info"
+has "biom json: its type" "feature_type         gene" "$T/rich.info"
+"$MOXI" export "$T/rich.moxi" --biom=json -o "$T/rich.json"
+create rich2 "$T/rich.json"
+if cmp -s "$T/rich.moxi" "$T/rich2.moxi"; then good; else bad "biom json: the round trip changed the rich table"; fi
+create richer biom_rich.json --identifier mine --ranks Kingdom,Class --matrix-rows "$(printf 'id\tdepth\ns1\t3\n' > "$T/depth.tsv"; echo "$T/depth.tsv")"
+has "biom json: the command line has the last word" "identifier             mine" "$T/richer.info"
+has "biom json: names for the levels" "over feature: Kingdom, Class" "$T/richer.info"
+same "biom json: two rows" "# Constructed from biom file
+#OTU ID${TAB}s2${TAB}s3${TAB}taxonomy
+OTU_1${TAB}5${TAB}2${TAB}k__Bacteria; p__Firmicutes; c__Bacilli; o__Lactobacillales; f__; g__; s__
+OTU_2${TAB}0${TAB}0${TAB}k__Bacteria; p__Bacteroidota; c__; o__; f__; g__; s__
+OTU_3${TAB}0${TAB}0${TAB}k__; p__; c__; o__; f__; g__; s__
+OTU_4${TAB}0${TAB}7${TAB}k__Archaea; p__; c__; o__; f__; g__; s__" "$MOXI" export "$T/biom.moxi" --biom --rows 2-3
+refuses 2 "says itself which are the samples" create $N biom_rich.json --samples-in-rows
+refuses 1 "which can only be given as a matrix" create $N biom.tsv --samples biom_rich.json
+refuses 2 "--biom can be --biom" export "$T/biom.moxi" --biom=hdf5
+refuses 2 "has no meaning for JSON" export "$T/biom.moxi" --biom=json --sep comma
+
 # The same table with CR LF, with CR, with a byte order mark and no final
 # line end, and from standard input.
 sed 's/$/\r/' biom.tsv > "$T/crlf.tsv"
@@ -463,9 +503,15 @@ refuses 1 "bad_lineage_conflict.tsv:2: 'OTU_1' has another lineage" create $N bi
 refuses 1 "bad_type.tsv:3: 'x' is not a number" create $N -s bad_type.tsv
 refuses 1 "bad_type_name.tsv:2: 'float' is not a column type of QIIME 2" create $N -s bad_type_name.tsv
 refuses 1 "bad_empty.tsv: the file has no header line" create $N bad_empty.tsv
-refuses 1 "biom1.json: this is JSON" create $N biom1.json
+if [ "$(uname -s)" = Linux ] && command -v flock > /dev/null; then # another writer
+    exec 9> "$T/none.moxi.lock"
+    flock 9
+    refuses 1 "another writer is at" create $N --no-wait biom.tsv
+    exec 9>&-
+fi
+refuses 1 "biom1.json: the BIOM table has no list of" create $N biom1.json
 printf '\211HDF\r\n\032\n rest' > "$T/x.biom"
-refuses 1 "this is an HDF5 file" create $N "$T/x.biom"
+refuses 1 'convert it with `biom convert --to-json`' create $N "$T/x.biom"
 printf '\037\213\010' > "$T/x.gz"
 refuses 1 "compressed with gzip" create $N "$T/x.gz"
 printf '\377\376i\0d\0' > "$T/utf16.txt"
@@ -479,7 +525,7 @@ refuses 1 "nothing.tsv: cannot open" create $N nothing.tsv
 refuses 1 "the column 'Phylum' exists already" create $N biom.tsv -f features.csv
 refuses 1 "has no column 'Family'" create $N "$T/plain.tsv" -f features.csv --taxonomy Phylum,Family
 refuses 1 "no file has lineages" create $N "$T/plain.tsv" --ranks A,B
-refuses 1 "--ranks names 2 levels" create $N biom.tsv --ranks A,B
+refuses 1 "there are names for 2 levels" create $N biom.tsv --ranks A,B
 refuses 1 "lacks 1 of the 4 identifiers of the axis 'sample', the first is 's4'" create $N -m a=biom.tsv -m b=its.tsv --strict
 refuses 1 "lacks 1 of the 4 identifiers of the axis 'feature', the first is 'OTU_3'" create $N biom.tsv -t tree_subset.nwk --strict
 

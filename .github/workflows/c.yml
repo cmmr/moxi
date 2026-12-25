@@ -69,13 +69,14 @@ jobs:
           cl /nologo /O2 /W3 /Ic /Ic\vendor\zstd /Fobuild\ /Febuild\test_threads.exe c\tests\test_threads.c build\moxi.obj build\zstd.obj
           cl /nologo /O2 /W3 /D_CRT_SECURE_NO_WARNINGS /Ic /Ic\vendor\zstd /Fobuild\ /Febuild\test_processes.exe c\tests\test_processes.c build\moxi.obj build\zstd.obj
           cl /nologo /O2 /W3 /D_CRT_SECURE_NO_WARNINGS /Ic /Ic\vendor\zstd /Fobuild\ /Febuild\test_datasets.exe c\tests\test_datasets.c build\moxi.obj build\zstd.obj
+          cl /nologo /O2 /W3 /D_CRT_SECURE_NO_WARNINGS /Ic /Ic\vendor\zstd /Fobuild\ /Febuild\test_biom.exe c\tests\test_biom.c build\moxi.obj build\zstd.obj
       # C4090: cl takes a pointer to pointers to const for a change of type
       # where the standard has none.
       - name: Build the command-line program
         shell: cmd
         run: >
           cl /nologo /O2 /W3 /WX /wd4090 /D_CRT_SECURE_NO_WARNINGS /Ic /Ic\vendor\zstd /Febuild\moxi.exe
-          c\cli\*.c build\moxi.obj build\zstd.obj /Fobuild\
+          c\cli\*.c c\moxi_biom.c build\moxi.obj build\zstd.obj /Fobuild\
       - name: Test
         shell: cmd
         run: |
@@ -88,6 +89,7 @@ jobs:
         run: |
           build/test_datasets.exe testdata/moxi/hmp50.moxi testdata/moxi/panama-soil.moxi testdata/valid/*.moxi
           build/test_threads.exe testdata/moxi/hmp50.moxi testdata/moxi/panama-soil.moxi testdata/valid/*.moxi
+          build/test_biom.exe
           mkdir build/processes
           cd build/processes
           ../test_processes.exe
@@ -97,6 +99,7 @@ jobs:
           bash c/tests/run_corpus.sh build/moxi.exe
           bash c/cli/tests/run_tests.sh build/moxi.exe
           python c/cli/tests/check_roundtrip.py build/moxi.exe --count 50
+          python c/cli/tests/check_biom.py build/moxi.exe
 
   sanitizers:
     name: ASan and UBSan, fuzzing
@@ -128,6 +131,8 @@ jobs:
         run: |
           make -C c fuzz CC=clang CFLAGS="$SAN" RUNS=100000
           make -C c fuzz CC=clang CFLAGS="$SAN" SECONDS=60 SEED=$GITHUB_RUN_ID
+          make -C c fuzz-biom CC=clang CFLAGS="$SAN" RUNS=200000
+          make -C c fuzz-biom CC=clang CFLAGS="$SAN" SECONDS=60 SEED=$GITHUB_RUN_ID
       - name: Reader, libFuzzer
         run: |
           make -C c libfuzzer
@@ -140,6 +145,7 @@ jobs:
           name: fuzz-findings
           path: |
             c/fuzz-crash.moxi
+            c/fuzz-crash.biom
             build/crash-*
             build/leak-*
             build/timeout-*

@@ -3,7 +3,7 @@
     python c/cli/tests/fuzz_text.py MOXI [--count N] [--seed N]
 
 Changes bytes, cells and lines of the folder in tests/data/everything, of
-tables with a row of types, of Newick text, and of the values of options. The
+tables with a row of types, of BIOM tables in JSON, of Newick text, and of the values of options. The
 program must end with status 0, 1 or 2. With status 0, `moxi validate` must
 accept the file that it wrote; otherwise there is one line on standard error
 and no file.
@@ -28,7 +28,7 @@ WORDS = [b"", b"NA", b'"', b'""', b"[", b"]", b"[a;b", b"[[1];[2;NA]]", b"\\",
          b"\xe6\x97\xa5", b"level=Genus", b"rooted=no", b"chunk_rows=1;1;1",
          b"type=bool", b"layout=dense", b"symmetric=yes", b"row_map=uint64",
          b"'95:x'", b"85/97", b"[&support=95]", b"[&&NHX:B=5]", b":1:2:3",
-         b"#moxi:types", b"x" * 5000, b"\t", b"\n", b"\r", b"field/sample/age"]
+         b"#moxi:types", b"null", b'{"a": 1}', b'"id": "x"', b"x" * 5000, b"\t", b"\n", b"\r", b"field/sample/age"]
 NEWICK = [b"((OTU_1:0.1,OTU_2:0.2)95:0.05[3],(OTU_3,OTU_4)'94.0:g__X':0.2)R;",
           b"((OTU_1[&&NHX:B=1],OTU_2:1:2:3)85.2/97:1[&&NHX:S=x:B=100],"
           b"(OTU_3,OTU_4)[&rate={1,2},posterior=\"0.9\"]:1:95)57387;",
@@ -107,7 +107,11 @@ def main():
                         f.write(data)
                 args = ["--from", folder] + ["--reencode"] * r.randrange(2)
             else:
-                args = ["-m", "m:f=" + os.path.join(DATA, "biom.tsv"),
+                table = os.path.join(DATA, "biom.tsv")
+                if r.random() < 0.2:
+                    table = spoilt("t.biom", read(r.choice(
+                        ["biom_rich.json", "biom_format.json"])))
+                args = ["-m", "m:f=" + table,
                         "-s", spoilt("s.csv", read(r.choice(
                             ["typed.csv", "typed_row.csv"])))]
                 if r.random() < 0.5:

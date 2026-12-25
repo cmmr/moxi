@@ -223,7 +223,7 @@ static void add_attribute(builder *b, const owner *o, const char *key, const vty
         b->n_attrs++;
     } else if (line != IN_ARGS && b->attrs[i].line == IN_ARGS) {
         return;
-    } else if (line == IN_ARGS && b->attrs[i].line != IN_ARGS) {
+    } else if ((line == IN_ARGS && b->attrs[i].line != IN_ARGS) || b->attrs[i].line == 0) { /* 0: what a BIOM table says */
         b->attrs[i].n = 0;
     } else if (scalar || line != IN_ARGS) {
         bad_input(path, line, "the attribute '%s' is given twice", show(key));

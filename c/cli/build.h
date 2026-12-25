@@ -181,6 +181,14 @@ tree *add_tree(builder *b, size_t axis_no, const char *name, const char *path);
 hierarchy *add_hierarchy(builder *b, size_t axis_no, const char *name);
 void add_level(hierarchy *h, const char *level, const char *confidence);
 
+/* A file that names entries of an axis, for --strict and for messages; its number. */
+size_t new_source(builder *b, const char *path, size_t axis_no);
+/* Adds an identifier that a file names, once per file. With is_new 0 it must
+ * be on the axis already. */
+uint32_t name_entry(builder *b, size_t source_no, const char *id, uint64_t line, int is_new);
+/* Adds a cell of a table; the tag is one of V_MISSING and the like. */
+void add_cell(matrix *m, uint32_t row, uint32_t col, uint8_t tag, uint64_t bits);
+
 /* Reading files. The matrices come before the metadata of their sides. */
 void read_matrix(builder *b, matrix *m);
 void read_axis_fields(builder *b, const char *path, size_t axis_no);
@@ -210,6 +218,12 @@ void write_attrs(builder *b);
 /* ---- folder.c -------------------------------------------------------------- */
 
 void read_folder(builder *b, const char *dir);
+
+/* ---- biom.c ---------------------------------------------------------------- */
+
+int is_json(const char *path);
+/* Reads a BIOM table in JSON as a matrix, with the metadata that it has. */
+void read_biom(builder *b, matrix *m);
 
 /* ---- matrix.c -------------------------------------------------------------- */
 

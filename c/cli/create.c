@@ -376,6 +376,8 @@ int cmd_create(int argc, char **argv)
             to = arg_value(&a);
         } else if (strcmp(opt, "--from") == 0) {
             folder = arg_value(&a);
+        } else if (strcmp(opt, "--no-wait") == 0) {
+            b.options.lock = MOXI_LOCK_TRY;
         } else if (strcmp(opt, "--reencode") == 0) {
             b.reencode = 1;
         } else if (strcmp(opt, "--samples-in-rows") == 0) {

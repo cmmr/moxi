@@ -722,7 +722,7 @@ void check_text(const char *path, const unsigned char *h, size_t n)
 {
     size_t i = 0;
     if (n >= 8 && memcmp(h, "\x89HDF\r\n\x1a\n", 8) == 0)
-        die("%s: this is an HDF5 file (BIOM 2.x?); convert it to text with `biom convert --to-tsv` first", path);
+        die("%s: this is an HDF5 file (BIOM 2.x?); convert it with `biom convert --to-json` first", path);
     if (n >= 5 && memcmp(h, "\x89MOXI", 5) == 0) die("%s: this is a moxi file, not text", path);
     if (n >= 2 && h[0] == 0x1F && h[1] == 0x8B) die("%s: this file is compressed with gzip; decompress it first", path);
     if (n >= 4 && memcmp(h, "PK\x03\x04", 4) == 0) die("%s: this is a zip archive (.xlsx or .qza?), not text", path);
@@ -731,7 +731,7 @@ void check_text(const char *path, const unsigned char *h, size_t n)
     if (n >= 3 && h[0] == 0xEF && h[1] == 0xBB && h[2] == 0xBF) i = 3;
     while (i < n && (h[i] == ' ' || h[i] == '\t' || h[i] == '\r' || h[i] == '\n')) i++;
     if (i < n && h[i] == '{')
-        die("%s: this is JSON (BIOM 1.0?); convert it to text with `biom convert --to-tsv` first", path);
+        die("%s: this is JSON (BIOM 1.0?), which can only be given as a matrix", path);
 }
 
 void read_text(const char *path, char **base, char **text, size_t *n)

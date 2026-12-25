@@ -312,8 +312,6 @@ int is_lineage_name(const char *name);
 /* A taxon name without its rank prefix and outer blanks, or NULL when it is
  * empty or a placeholder. Works in place. */
 char *clean_taxon(char *s);
-/* The prefix letters of a level called `name`, or NULL. */
-const char *rank_letters(const char *name);
 
 typedef struct lineages {
     size_t n_levels, n;
@@ -366,6 +364,11 @@ void write_fields_table(moxi_file *m, FILE *out, uint8_t owner_type, uint32_t ow
 void write_stored_matrix(moxi_file *m, FILE *out, uint32_t matrix_no, int sep);
 /* The entry of the axis that each row or column of a matrix describes. */
 uint32_t *read_map(moxi_file *m, uint32_t array_no, uint64_t n);
+
+/* ---- BIOM (biom.c) ---------------------------------------------------------- */
+
+/* Writes n rows of a matrix from `first` on as a BIOM table: the classic one, or JSON. */
+void export_biom(moxi_file *m, FILE *out, uint32_t matrix_no, int json, uint64_t first, uint64_t n);
 
 /* ---- attributes (attrs.c) -------------------------------------------------- */
 

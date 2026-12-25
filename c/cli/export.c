@@ -151,69 +151,6 @@ uint32_t *read_map(moxi_file *m, uint32_t array_no, uint64_t n)
     return v;
 }
 
-/* The level fields of the taxonomy of an axis, or NULL without one. */
-static values *open_taxonomy(moxi_file *m, uint32_t axis_no, uint32_t *n_levels, const char ***letters)
-{
-    moxi_info info;
-    moxi_hierarchy h = {{NULL, 0}, 0, 0, 0}, x;
-    uint32_t i, found = MOXI_NONE;
-    values *t;
-    int all = 1;
-    moxi_get_info(m, &info);
-    for (i = 0; i < info.n_hierarchies; i++) {
-        moxi_get_hierarchy(m, i, &x);
-        if (x.axis != axis_no) continue;
-        if (found == MOXI_NONE || (x.name.len == 8 && memcmp(x.name.ptr, "taxonomy", 8) == 0)) found = i, h = x;
-    }
-    if (found == MOXI_NONE) return NULL;
-    t = (values *)cli_alloc(h.n_levels, sizeof *t);
-    *letters = (const char **)cli_alloc(h.n_levels, sizeof **letters);
-    for (i = 0; i < h.n_levels; i++) {
-        moxi_level lv;
-        moxi_field f;
-        char name[32];
-        moxi_get_level(m, h.first_level + i, &lv);
-        moxi_get_field(m, lv.field, &f);
-        values_open(m, f.array, &t[i]);
-        name[0] = '\0';
-        if (f.name.len < sizeof name) {
-            memcpy(name, f.name.ptr, f.name.len);
-            name[f.name.len] = '\0';
-        }
-        (*letters)[i] = rank_letters(name);
-        if ((*letters)[i] == NULL) all = 0;
-    }
-    /* Prefixes only say which level is which when every level has one. */
-    if (!all) memset((void *)*letters, 0, h.n_levels * sizeof **letters);
-    *n_levels = h.n_levels;
-    return t;
-}
-
-static void put_lineage(FILE *out, const values *t, const char *const *letters, uint32_t n_levels, uint64_t entry)
-{
-    uint32_t l, n = n_levels;
-    if (letters[0] == NULL)
-        while (n > 0 && values_str(&t[n - 1], entry).ptr == NULL) n--;
-    for (l = 0; l < n; l++) {
-        moxi_str s = values_str(&t[l], entry);
-        if (l > 0) fputs("; ", out);
-        if (letters[l] != NULL) fprintf(out, "%s__", letters[l]);
-        if (s.ptr == NULL) continue;
-        if (memchr(s.ptr, ';', s.len) != NULL || memchr(s.ptr, '\t', s.len) != NULL || memchr(s.ptr, '\n', s.len) != NULL ||
-            memchr(s.ptr, '\r', s.len) != NULL)
-            die("the taxon '%s' cannot stand in a lineage; use --features", show_n(s.ptr, s.len));
-        fwrite(s.ptr, 1, s.len, out);
-    }
-}
-
-/* An identifier in a BIOM table, which has no quotes. */
-static void put_plain(FILE *out, moxi_str s)
-{
-    if (memchr(s.ptr, '\t', s.len) != NULL || memchr(s.ptr, '\n', s.len) != NULL || memchr(s.ptr, '\r', s.len) != NULL)
-        die("the identifier '%s' cannot stand in a BIOM table", show_n(s.ptr, s.len));
-    fwrite(s.ptr, 1, s.len, out);
-}
-
 /* Writes a table of numbers. */
 static void put_table(FILE *out, const sheet *s, const values *row_ids, const uint32_t *row_map, const values *col_ids, const uint32_t *col_map,
                       moxi_str label, int sep)
@@ -233,35 +170,7 @@ static void put_table(FILE *out, const sheet *s, const values *row_ids, const ui
     }
 }
 
-static void put_biom_table(moxi_file *m, FILE *out, const sheet *s, const values *row_ids, const uint32_t *row_map, const values *col_ids,
-                           const uint32_t *col_map, uint32_t row_axis)
-{
-    uint32_t n_levels = 0, l;
-    const char **letters = NULL;
-    values *tax = open_taxonomy(m, row_axis, &n_levels, &letters);
-    uint64_t r, j;
-    fputs("# Constructed from biom file\n#OTU ID", out);
-    for (j = 0; j < s->n_cols; j++) {
-        putc('\t', out);
-        put_plain(out, values_str(col_ids, col_map[j]));
-    }
-    fputs(tax != NULL ? "\ttaxonomy\n" : "\n", out);
-    for (r = 0; r < s->n_rows; r++) {
-        put_plain(out, values_str(row_ids, row_map[r]));
-        put_row(out, s, r, '\t');
-        if (tax != NULL) {
-            putc('\t', out);
-            put_lineage(out, tax, letters, n_levels, row_map[r]);
-        }
-        putc('\n', out);
-    }
-    if (tax == NULL) return;
-    for (l = 0; l < n_levels; l++) values_close(m, &tax[l]);
-    free(tax);
-    free((void *)letters);
-}
-
-enum { AS_STORED = 0, FEATURES_IN_ROWS, SAMPLES_IN_ROWS, AS_BIOM };
+enum { AS_STORED = 0, FEATURES_IN_ROWS, SAMPLES_IN_ROWS, AS_BIOM, AS_BIOM_JSON };
 
 /* Writes n rows of a matrix from `first` on. They are columns of the table when
  * that has the other orientation. */
@@ -279,7 +188,11 @@ static void export_matrix(moxi_file *m, FILE *out, uint32_t no, int sep, int for
     moxi_get_matrix(m, no, &x);
     /* A matrix that is not samples by something is written as it is stored. */
     by_samples = (x.row_axis == 0) != (x.col_axis == 0);
-    if (form == AS_BIOM && !by_samples) die("a BIOM table has features in rows and samples in columns, and this matrix has not both");
+    if (form >= AS_BIOM) {
+        if (!by_samples) die("a BIOM table has features in rows and samples in columns, and this matrix has not both");
+        export_biom(m, out, no, form == AS_BIOM_JSON, first, n);
+        return;
+    }
     if (form != AS_STORED && by_samples) flip = (x.row_axis == 0) != (form == SAMPLES_IN_ROWS);
     sheet_read(m, no, first, n, flip, &s);
     axis_no[flip] = x.row_axis;
@@ -295,8 +208,7 @@ static void export_matrix(moxi_file *m, FILE *out, uint32_t no, int sep, int for
         values_open(m, ax.ids_array, &ids[k]);
     }
     if (form != AS_STORED) label = row_axis.name;
-    if (form == AS_BIOM) put_biom_table(m, out, &s, &ids[0], part[0], &ids[1], part[1], axis_no[0]);
-    else put_table(out, &s, &ids[0], part[0], &ids[1], part[1], label, sep);
+    put_table(out, &s, &ids[0], part[0], &ids[1], part[1], label, sep);
     for (k = 0; k < 2; k++) {
         values_close(m, &ids[k]);
         free(map[k]);
@@ -405,8 +317,13 @@ int cmd_export(int argc, char **argv)
         } else if (strcmp(opt, "--biom") == 0) {
             if (form == SAMPLES_IN_ROWS) die_usage("export", "a BIOM table has features in rows");
             form = AS_BIOM;
+            if (a.inline_value != NULL) {
+                const char *v = arg_value(&a);
+                if (strcmp(v, "json") == 0) form = AS_BIOM_JSON;
+                else if (strcmp(v, "table") != 0) die_usage("export", "--biom can be --biom, --biom=table or --biom=json, not '%s'", show(v));
+            }
         } else if (strcmp(opt, "--samples-in-rows") == 0) {
-            if (form == AS_BIOM) die_usage("export", "a BIOM table has features in rows");
+            if (form >= AS_BIOM) die_usage("export", "a BIOM table has features in rows");
             form = SAMPLES_IN_ROWS;
         } else if (strcmp(opt, "--rows") == 0) {
             parse_rows(arg_value(&a), &first_row, &n_rows);
@@ -431,6 +348,7 @@ int cmd_export(int argc, char **argv)
         die_usage("export", "--types is for metadata");
     if (nodes && what != TREE) die_usage("export", "--nodes is for a tree");
     if (form == AS_BIOM && sep != 0 && sep != '\t') die_usage("export", "a BIOM table is separated by tabs");
+    if (form == AS_BIOM_JSON && sep != 0) die_usage("export", "--sep has no meaning for JSON");
     if (what == ALL && (to != NULL || sep != 0)) die_usage("export", "--all writes into its folder and takes neither --output nor --sep");
     if (sep == 0) sep = '\t';
 
