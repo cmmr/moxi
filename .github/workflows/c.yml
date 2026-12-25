@@ -66,6 +66,7 @@ jobs:
           cl /nologo /O2 /W3 /Ic /Ic\vendor\zstd /Fobuild\ /Febuild\test_moxi.exe c\tests\test_moxi.c c\moxi.c c\vendor\zstd\zstd.c
           mkdir build\flip
           cl /nologo /O2 /W3 /DMOXI_TEST_FLIP_ORDER /Ic /Ic\vendor\zstd /Fobuild\flip\ /Febuild\test_moxi_flip.exe c\tests\test_moxi.c c\moxi.c build\zstd.obj
+          cl /nologo /O2 /W3 /Ic /Ic\vendor\zstd /Fobuild\ /Febuild\test_threads.exe c\tests\test_threads.c build\moxi.obj build\zstd.obj
       # C4090: cl takes a pointer to pointers to const for a change of type
       # where the standard has none.
       - name: Build the command-line program
@@ -79,6 +80,10 @@ jobs:
           build\test_moxi.exe
           if errorlevel 1 exit /b 1
           build\test_moxi_flip.exe
+          if errorlevel 1 exit /b 1
+      - name: Test several threads
+        shell: bash
+        run: build/test_threads.exe testdata/moxi/hmp50.moxi testdata/moxi/panama-soil.moxi testdata/valid/*.moxi
       - name: Test the command-line program
         shell: bash
         run: |
@@ -133,6 +138,17 @@ jobs:
             build/timeout-*
             build/oom-*
           if-no-files-found: ignore
+
+  threads:
+    name: TSan, several threads
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read from several threads
+        env:
+          TSAN_OPTIONS: halt_on_error=1
+        run: make -C c tsan CC=clang
 
   system-zstd:
     name: zstd of the system

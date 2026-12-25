@@ -2,7 +2,9 @@
 #
 #   make            build everything into ../build
 #   make test       run the unit tests, twice: the second time with the bytes
-#                   of array data reversed, as on a host of the other byte order
+#                   of array data reversed, as on a host of the other byte order;
+#                   and read the test files from several threads
+#   make tsan       the same with threads, under the thread sanitizer
 #   make moxi       build only the command-line program, ../build/moxi
 #   make test-cli   run its tests, and it on the files of ../testdata/manifest.tsv;
 #                   PYTHON=... adds the checks by tools/pyref, also of 300
@@ -35,13 +37,15 @@ LIBS     = -lm
 endif
 B        = ../build
 EXE      =
+THREADS  = -pthread
 ifeq ($(OS),Windows_NT)
 EXE      = .exe
+THREADS  =
 endif
 
 TOOLS    = moxi_dump moxi_recode moxi_example
 CLI      = $(wildcard cli/*.c)
-BINS     = $(B)/moxi$(EXE) $(B)/test_moxi$(EXE) $(B)/test_moxi_flip$(EXE) $(addprefix $(B)/,$(addsuffix $(EXE),$(TOOLS)))
+BINS     = $(B)/moxi$(EXE) $(B)/test_moxi$(EXE) $(B)/test_moxi_flip$(EXE) $(B)/test_threads$(EXE) $(addprefix $(B)/,$(addsuffix $(EXE),$(TOOLS)))
 
 all: $(BINS)
 
@@ -63,6 +67,9 @@ $(B)/moxi_flip.o: moxi.c moxi.h | $(B)
 $(B)/test_moxi_flip$(EXE): tests/test_moxi.c $(B)/moxi_flip.o $(ZSTD)
 	$(CC) $(CFLAGS) $(WARN) $(INC) -DMOXI_TEST_FLIP_ORDER $^ $(LIBS) -o $@
 
+$(B)/test_threads$(EXE): tests/test_threads.c tests/threads.h $(B)/moxi.o $(ZSTD)
+	$(CC) $(CFLAGS) $(WARN) $(INC) $< $(B)/moxi.o $(ZSTD) $(LIBS) $(THREADS) -o $@
+
 $(B)/moxi$(EXE): $(CLI) $(wildcard cli/*.h) moxi.h $(B)/moxi.o $(ZSTD)
 	$(CC) $(CFLAGS) $(WARN) $(INC) $(CLI) $(B)/moxi.o $(ZSTD) $(LIBS) -o $@
 
@@ -71,9 +78,23 @@ $(B)/moxi_dump$(EXE): cli/dump.c
 $(B)/%$(EXE): tools/%.c $(B)/moxi.o $(ZSTD)
 	$(CC) $(CFLAGS) $(WARN) $(INC) $< $(B)/moxi.o $(ZSTD) $(LIBS) -o $@
 
-test: $(B)/test_moxi$(EXE) $(B)/test_moxi_flip$(EXE)
+# What several threads read: every small file, and two that have work in them.
+SHARED   = ../testdata/moxi/hmp50.moxi ../testdata/moxi/panama-soil.moxi $(wildcard ../testdata/valid/*.moxi)
+
+test: $(B)/test_moxi$(EXE) $(B)/test_moxi_flip$(EXE) $(B)/test_threads$(EXE)
 	$(B)/test_moxi$(EXE)
 	$(B)/test_moxi_flip$(EXE)
+	$(B)/test_threads$(EXE) $(SHARED)
+
+# Everything in one go and in a folder of its own: objects with and without a
+# sanitizer do not mix.
+TSAN     = -O1 -g -fsanitize=thread -fno-omit-frame-pointer
+tsan:
+	mkdir -p $(B)/tsan
+	$(CC) $(TSAN) $(WARN) $(INC) -c moxi.c -o $(B)/tsan/moxi.o
+	$(if $(ZSTD),$(CC) $(TSAN) -c vendor/zstd/zstd.c -o $(B)/tsan/zstd.o)
+	$(CC) $(TSAN) $(WARN) $(INC) tests/test_threads.c $(B)/tsan/*.o $(LIBS) $(THREADS) -o $(B)/tsan/test_threads
+	$(B)/tsan/test_threads $(SHARED)
 
 moxi: $(B)/moxi$(EXE)
 
@@ -112,6 +133,6 @@ libfuzzer: $(B)/seeds
 
 clean:
 	rm -f $(B)/moxi.o $(B)/moxi_flip.o $(B)/zstd.o $(BINS) $(B)/fuzz_moxi$(EXE) $(B)/libfuzzer$(EXE)
-	rm -rf $(B)/seeds
+	rm -rf $(B)/seeds $(B)/tsan
 
-.PHONY: all moxi test test-cli fuzz libfuzzer clean
+.PHONY: all moxi test tsan test-cli fuzz libfuzzer clean

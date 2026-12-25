@@ -40,12 +40,19 @@
 #include <io.h>
 #include <sys/stat.h>
 #endif
+typedef HANDLE mx_handle; /* an open file */
+#define MX_NO_HANDLE INVALID_HANDLE_VALUE
 #else
-#include <sys/types.h>
-#ifndef MOXI_NO_WRITER
 #include <fcntl.h>
-#include <sys/stat.h>
+#include <sys/types.h>
 #include <unistd.h>
+#ifndef MOXI_NO_WRITER
+#include <sys/stat.h>
+#endif
+typedef int mx_handle;
+#define MX_NO_HANDLE (-1)
+#ifndef O_CLOEXEC
+#define O_CLOEXEC 0
 #endif
 #endif
 #endif
@@ -259,6 +266,30 @@ static void mx_sort(void *base, size_t n, size_t size, int (*cmp)(const void *, 
     if (n > 1) qsort(base, n, size, cmp);
 }
 
+/* ---- what threads share ----------------------------------------------------
+ *
+ * C99 has no threads, and the library starts none. Several of the caller's may
+ * be in it at the same time, though (see "Threads" in moxi.h), and these two
+ * operations are all it needs to let them: mx_count_add returns the new value,
+ * and mx_swap the old pointer. A compiler for which neither is known gets
+ * MX_ONE_THREAD: reading is still safe, but a decoder is made for each call, and
+ * the message of a failure can be garbled when several threads fail at once.
+ */
+#if defined(__GNUC__) || defined(__clang__)
+typedef long mx_count;
+static long mx_count_add(mx_count *n, long by) { return __atomic_add_fetch(n, by, __ATOMIC_ACQ_REL); }
+static void *mx_swap(void **slot, void *p) { return __atomic_exchange_n(slot, p, __ATOMIC_ACQ_REL); }
+#elif defined(_MSC_VER)
+#include <intrin.h>
+typedef volatile long mx_count;
+static long mx_count_add(mx_count *n, long by) { return _InterlockedExchangeAdd(n, by) + by; }
+static void *mx_swap(void **slot, void *p) { return _InterlockedExchangePointer((void *volatile *)slot, p); }
+#else
+#define MX_ONE_THREAD
+typedef long mx_count;
+static long mx_count_add(mx_count *n, long by) { return *n += by; }
+#endif
+
 /* ---- byte order ----------------------------------------------------------
  *
  * Every number in a file is little-endian (spec 2). The functions below read
@@ -307,7 +338,7 @@ static int mx_host_be(void)
 #endif
 
 /* Reverses the bytes of each of the n elements of s bytes. */
-static void mx_swap(uint8_t *p, uint64_t n, unsigned s)
+static void mx_swap_bytes(uint8_t *p, uint64_t n, unsigned s)
 {
     unsigned a, b;
     if (s < 2) return;
@@ -1782,21 +1813,58 @@ static int mx_transpose(const moxi_allocator *al, uint64_t n_major, uint64_t n_m
 /*  Reader                                                                   */
 /* ======================================================================== */
 
+/* Nothing in here changes once the file is open, but for the last three members:
+ * that is what lets several threads read it. */
 struct moxi_file {
     moxi_allocator al;
     moxi_source src;
     uint64_t max_block, max_total; /* spec 5.3 */
-    mx_err err;
     const uint8_t *mem; /* moxi_open_memory */
 #ifndef MOXI_NO_STDIO
-    FILE *fp; /* moxi_open_path */
+    mx_handle fd; /* moxi_open_path */
 #endif
     uint8_t *dir;
     uint64_t dir_size;
     mx_model m;
     moxi_info info;
-    void *dctx;
+    mx_err err;        /* the message of the last call that failed */
+    mx_count failing;  /* how many calls are about to write it */
+    void *dctx;        /* a decoder that no call is using; NULL: none */
 };
+
+/* What one call of a reading function has for itself. */
+typedef struct mx_call {
+    mx_err err;
+    const moxi_allocator *al;
+    void *dctx;
+} mx_call;
+
+static void mx_begin(mx_call *call, moxi_file *f)
+{
+    memset(call, 0, sizeof *call);
+    call->al = &f->al;
+#ifndef MX_ONE_THREAD
+    call->dctx = mx_swap(&f->dctx, NULL);
+#endif
+}
+
+/* Ends a call: leaves its decoder for the next one, which takes long to make in
+ * comparison to decoding a small array, and its message when it has failed. Of
+ * two calls that fail at the same moment, the second leaves none. */
+static int mx_end(moxi_file *f, mx_call *call, int rc)
+{
+#ifndef MOXI_NO_ZSTD
+#ifndef MX_ONE_THREAD
+    if (call->dctx != NULL) call->dctx = mx_swap(&f->dctx, call->dctx);
+#endif
+    if (call->dctx != NULL) ZSTD_freeDCtx((ZSTD_DCtx *)call->dctx);
+#endif
+    if (rc != MOXI_OK) {
+        if (mx_count_add(&f->failing, 1) == 1) f->err = call->err;
+        mx_count_add(&f->failing, -1);
+    }
+    return rc;
+}
 
 static int mx_prefix(mx_err *e, int rc, const char *fmt, ...)
 {
@@ -1861,82 +1929,80 @@ static int mx_zstd_header(const uint8_t *p, uint64_t n, uint64_t decoded_size, m
 }
 #endif
 
-static int mx_zstd_decode(moxi_file *f, const uint8_t *src, uint64_t n, uint8_t *dst, uint64_t dn)
+static int mx_zstd_decode(mx_call *call, const uint8_t *src, uint64_t n, uint8_t *dst, uint64_t dn)
 {
 #ifdef MOXI_NO_ZSTD
     (void)src;
     (void)n;
     (void)dst;
     (void)dn;
-    return mx_fail(&f->err, MOXI_E_UNSUPPORTED, "this build has no zstd support");
+    return mx_fail(&call->err, MOXI_E_UNSUPPORTED, "this build has no zstd support");
 #else
-    ZSTD_DCtx *d = (ZSTD_DCtx *)f->dctx;
+    ZSTD_DCtx *d;
     size_t r;
-    int rc = mx_zstd_header(src, n, dn, &f->err);
+    int rc = mx_zstd_header(src, n, dn, &call->err);
     if (rc != MOXI_OK) return rc;
-    if (d == NULL) {
-        d = ZSTD_createDCtx();
-        if (d == NULL) return mx_fail(&f->err, MOXI_E_NOMEM, "out of memory");
-        f->dctx = d;
-    }
+    if (call->dctx == NULL) call->dctx = ZSTD_createDCtx();
+    if (call->dctx == NULL) return mx_fail(&call->err, MOXI_E_NOMEM, "out of memory");
+    d = (ZSTD_DCtx *)call->dctx;
     r = ZSTD_findFrameCompressedSize(src, (size_t)n);
     if (ZSTD_isError(r) || r != n)
-        return mx_fail(&f->err, MOXI_E_FORMAT, "a zstd block must be exactly one frame (5.2)");
+        return mx_fail(&call->err, MOXI_E_FORMAT, "a zstd block must be exactly one frame (5.2)");
     r = ZSTD_decompressDCtx(d, dst, (size_t)dn, src, (size_t)n);
     if (ZSTD_isError(r))
-        return mx_fail(&f->err, MOXI_E_FORMAT, "zstd: %s (5.2)", ZSTD_getErrorName(r));
-    if (r != dn) return mx_fail(&f->err, MOXI_E_FORMAT, "a zstd frame decoded to the wrong length (5.2)");
+        return mx_fail(&call->err, MOXI_E_FORMAT, "zstd: %s (5.2)", ZSTD_getErrorName(r));
+    if (r != dn) return mx_fail(&call->err, MOXI_E_FORMAT, "a zstd frame decoded to the wrong length (5.2)");
     return MOXI_OK;
 #endif
 }
 
 /* Reads, verifies and decodes one block into a fresh buffer. */
-static int mx_decode_block(moxi_file *f, const moxi_block_info *b, uint8_t **out)
+static int mx_decode_block(const moxi_file *f, mx_call *call, const moxi_block_info *b, uint8_t **out)
 {
     uint8_t *stored = NULL, *plain = NULL, *result = NULL;
     int rc;
     *out = NULL;
     if (b->decoded_size > f->max_block || b->stored_size > f->max_block)
-        return mx_fail(&f->err, MOXI_E_LIMIT, "a block of %llu bytes exceeds the limit of %llu (5.3)",
+        return mx_fail(&call->err, MOXI_E_LIMIT, "a block of %llu bytes exceeds the limit of %llu (5.3)",
                        MX_U(b->decoded_size > b->stored_size ? b->decoded_size : b->stored_size),
                        MX_U(f->max_block));
-    stored = (uint8_t *)mx_alloc(&f->al, b->stored_size);
-    if (stored == NULL) return mx_fail(&f->err, MOXI_E_NOMEM, "out of memory");
+    stored = (uint8_t *)mx_alloc(call->al, b->stored_size);
+    if (stored == NULL) return mx_fail(&call->err, MOXI_E_NOMEM, "out of memory");
     if (b->stored_size > 0) {
         if (f->src.read_at(f->src.ctx, b->offset, stored, (size_t)b->stored_size) != 0) {
-            mx_free(&f->al, stored);
-            return mx_fail(&f->err, MOXI_E_IO, "cannot read %llu bytes at offset %llu", MX_U(b->stored_size), MX_U(b->offset));
+            mx_free(call->al, stored);
+            return mx_fail(&call->err, MOXI_E_IO, "cannot read %llu bytes at offset %llu", MX_U(b->stored_size), MX_U(b->offset));
         }
     }
     if (mx_crc32(0, stored, b->stored_size) != b->crc32) {
-        mx_free(&f->al, stored);
-        return mx_fail(&f->err, MOXI_E_CHECKSUM, "CRC-32 mismatch in the block at offset %llu (5.1)", MX_U(b->offset));
+        mx_free(call->al, stored);
+        return mx_fail(&call->err, MOXI_E_CHECKSUM, "CRC-32 mismatch in the block at offset %llu (5.1)", MX_U(b->offset));
     }
     if (b->codec == MOXI_CODEC_NONE) {
         plain = stored;
     } else {
-        plain = (uint8_t *)mx_alloc(&f->al, b->decoded_size);
+        plain = (uint8_t *)mx_alloc(call->al, b->decoded_size);
         if (plain == NULL) {
-            mx_free(&f->al, stored);
-            return mx_fail(&f->err, MOXI_E_NOMEM, "out of memory");
+            mx_free(call->al, stored);
+            return mx_fail(&call->err, MOXI_E_NOMEM, "out of memory");
         }
-        rc = mx_zstd_decode(f, stored, b->stored_size, plain, b->decoded_size);
-        mx_free(&f->al, stored);
+        rc = mx_zstd_decode(call, stored, b->stored_size, plain, b->decoded_size);
+        mx_free(call->al, stored);
         if (rc != MOXI_OK) {
-            mx_free(&f->al, plain);
+            mx_free(call->al, plain);
             return rc;
         }
     }
     if (b->filter == MOXI_FILTER_NONE) {
         result = plain;
     } else {
-        result = (uint8_t *)mx_alloc(&f->al, b->decoded_size);
+        result = (uint8_t *)mx_alloc(call->al, b->decoded_size);
         if (result == NULL) {
-            mx_free(&f->al, plain);
-            return mx_fail(&f->err, MOXI_E_NOMEM, "out of memory");
+            mx_free(call->al, plain);
+            return mx_fail(&call->err, MOXI_E_NOMEM, "out of memory");
         }
         mx_unshuffle(plain, result, b->decoded_size / b->item_size, b->item_size);
-        mx_free(&f->al, plain);
+        mx_free(call->al, plain);
         if (b->filter == MOXI_FILTER_DELTA_SHUFFLE)
             mx_delta_decode(result, b->decoded_size / b->item_size, b->item_size);
     }
@@ -1951,17 +2017,17 @@ typedef struct mx_table {
 } mx_table;
 
 /* Takes the next name from NAMES, *p, which ends at `end` (spec 6.3). */
-static int mx_next_name(moxi_file *f, const char **p, const char *end, moxi_str *out)
+static int mx_next_name(mx_call *call, const char **p, const char *end, moxi_str *out)
 {
     const char *zero = *p < end ? (const char *)memchr(*p, 0, (size_t)(end - *p)) : NULL;
-    if (zero == NULL) return mx_fail(&f->err, MOXI_E_FORMAT, "NAMES has fewer names than there are records (6.3)");
+    if (zero == NULL) return mx_fail(&call->err, MOXI_E_FORMAT, "NAMES has fewer names than there are records (6.3)");
     out->ptr = *p;
     out->len = (uint32_t)(zero - *p); /* NAMES is shorter than 2^32 bytes */
     *p = zero + 1;
     return MOXI_OK;
 }
 
-static int mx_parse_directory(moxi_file *f)
+static int mx_parse_directory(moxi_file *f, mx_call *call)
 {
     mx_table tab[MX_N_TABLES + 1];
     mx_span *spans;
@@ -1971,7 +2037,7 @@ static int mx_parse_directory(moxi_file *f)
     uint32_t n_tables, prev_id = 0, k;
     int rc = MOXI_OK;
     mx_model *m = &f->m;
-    mx_err *e = &f->err;
+    mx_err *e = &call->err;
 
     memset(tab, 0, sizeof tab);
     if (f->dir_size < 8) return mx_fail(e, MOXI_E_FORMAT, "the directory is too short (6.1)");
@@ -1979,7 +2045,7 @@ static int mx_parse_directory(moxi_file *f)
     header_end = 8 + (uint64_t)n_tables * 24;
     if (header_end > f->dir_size) return mx_fail(e, MOXI_E_FORMAT, "the table entries run past the directory (6.1)");
 
-    spans = (mx_span *)mx_calloc(&f->al, (uint64_t)n_tables + 1, sizeof *spans);
+    spans = (mx_span *)mx_calloc(call->al, (uint64_t)n_tables + 1, sizeof *spans);
     if (spans == NULL) return mx_fail(e, MOXI_E_NOMEM, "out of memory");
     spans[0].offset = 0;
     spans[0].size = header_end;
@@ -2024,7 +2090,7 @@ static int mx_parse_directory(moxi_file *f)
                 break;
             }
     }
-    mx_free(&f->al, spans);
+    mx_free(call->al, spans);
     if (rc != MOXI_OK) return rc;
     for (k = 1; k <= MX_N_TABLES; k++)
         if (!tab[k].present) return mx_fail(e, MOXI_E_FORMAT, "table %u is absent (6.2)", k);
@@ -2043,16 +2109,16 @@ static int mx_parse_directory(moxi_file *f)
     m->n_levels = (uint32_t)tab[MX_T_LEVEL].count;
     m->n_attrs = (uint32_t)tab[MX_T_ATTR].count;
 
-    m->blocks = (moxi_block_info *)mx_calloc(&f->al, m->n_blocks, sizeof *m->blocks);
-    m->arrays = (moxi_array_info *)mx_calloc(&f->al, m->n_arrays, sizeof *m->arrays);
-    m->axes = (moxi_axis *)mx_calloc(&f->al, m->n_axes, sizeof *m->axes);
-    m->fields = (moxi_field *)mx_calloc(&f->al, m->n_fields, sizeof *m->fields);
-    m->matrices = (moxi_matrix *)mx_calloc(&f->al, m->n_matrices, sizeof *m->matrices);
-    m->chunks = (moxi_chunk *)mx_calloc(&f->al, m->n_chunks, sizeof *m->chunks);
-    m->trees = (moxi_tree *)mx_calloc(&f->al, m->n_trees, sizeof *m->trees);
-    m->hiers = (moxi_hierarchy *)mx_calloc(&f->al, m->n_hiers, sizeof *m->hiers);
-    m->levels = (moxi_level *)mx_calloc(&f->al, m->n_levels, sizeof *m->levels);
-    m->attrs = (moxi_attr *)mx_calloc(&f->al, m->n_attrs, sizeof *m->attrs);
+    m->blocks = (moxi_block_info *)mx_calloc(call->al, m->n_blocks, sizeof *m->blocks);
+    m->arrays = (moxi_array_info *)mx_calloc(call->al, m->n_arrays, sizeof *m->arrays);
+    m->axes = (moxi_axis *)mx_calloc(call->al, m->n_axes, sizeof *m->axes);
+    m->fields = (moxi_field *)mx_calloc(call->al, m->n_fields, sizeof *m->fields);
+    m->matrices = (moxi_matrix *)mx_calloc(call->al, m->n_matrices, sizeof *m->matrices);
+    m->chunks = (moxi_chunk *)mx_calloc(call->al, m->n_chunks, sizeof *m->chunks);
+    m->trees = (moxi_tree *)mx_calloc(call->al, m->n_trees, sizeof *m->trees);
+    m->hiers = (moxi_hierarchy *)mx_calloc(call->al, m->n_hiers, sizeof *m->hiers);
+    m->levels = (moxi_level *)mx_calloc(call->al, m->n_levels, sizeof *m->levels);
+    m->attrs = (moxi_attr *)mx_calloc(call->al, m->n_attrs, sizeof *m->attrs);
     if (!m->blocks || !m->arrays || !m->axes || !m->fields || !m->matrices || !m->chunks || !m->trees ||
         !m->hiers || !m->levels || !m->attrs)
         return mx_fail(e, MOXI_E_NOMEM, "out of memory");
@@ -2076,7 +2142,7 @@ static int mx_parse_directory(moxi_file *f)
     for (k = 0; k < m->n_axes; k++) {
         const uint8_t *p = MX_REC(MX_T_AXIS, k);
         moxi_axis *x = &m->axes[k];
-        if ((rc = mx_next_name(f, &name, names_end, &x->name)) != MOXI_OK) return rc;
+        if ((rc = mx_next_name(call, &name, names_end, &x->name)) != MOXI_OK) return rc;
         x->role = p[0];
         x->ids_array = mx_rd32(p + 4);
         x->length = mx_rd64(p + 8);
@@ -2084,7 +2150,7 @@ static int mx_parse_directory(moxi_file *f)
     for (k = 0; k < m->n_fields; k++) {
         const uint8_t *p = MX_REC(MX_T_FIELD, k);
         moxi_field *x = &m->fields[k];
-        if ((rc = mx_next_name(f, &name, names_end, &x->name)) != MOXI_OK) return rc;
+        if ((rc = mx_next_name(call, &name, names_end, &x->name)) != MOXI_OK) return rc;
         x->owner_type = p[0];
         x->owner = mx_rd32(p + 4);
         x->array = mx_rd32(p + 8);
@@ -2093,7 +2159,7 @@ static int mx_parse_directory(moxi_file *f)
     for (k = 0; k < m->n_matrices; k++) {
         const uint8_t *p = MX_REC(MX_T_MATRIX, k);
         moxi_matrix *x = &m->matrices[k];
-        if ((rc = mx_next_name(f, &name, names_end, &x->name)) != MOXI_OK) return rc;
+        if ((rc = mx_next_name(call, &name, names_end, &x->name)) != MOXI_OK) return rc;
         x->row_axis = mx_rd32(p);
         x->col_axis = mx_rd32(p + 4);
         x->row_map = mx_rd32(p + 8);
@@ -2119,7 +2185,7 @@ static int mx_parse_directory(moxi_file *f)
     for (k = 0; k < m->n_trees; k++) {
         const uint8_t *p = MX_REC(MX_T_TREE, k);
         moxi_tree *x = &m->trees[k];
-        if ((rc = mx_next_name(f, &name, names_end, &x->name)) != MOXI_OK) return rc;
+        if ((rc = mx_next_name(call, &name, names_end, &x->name)) != MOXI_OK) return rc;
         x->axis = mx_rd32(p);
         x->flags = mx_rd32(p + 4);
         x->n_nodes = mx_rd64(p + 8);
@@ -2131,7 +2197,7 @@ static int mx_parse_directory(moxi_file *f)
     for (k = 0; k < m->n_hiers; k++) {
         const uint8_t *p = MX_REC(MX_T_HIERARCHY, k);
         moxi_hierarchy *x = &m->hiers[k];
-        if ((rc = mx_next_name(f, &name, names_end, &x->name)) != MOXI_OK) return rc;
+        if ((rc = mx_next_name(call, &name, names_end, &x->name)) != MOXI_OK) return rc;
         x->axis = mx_rd32(p);
         x->first_level = mx_rd32(p + 4);
         x->n_levels = mx_rd32(p + 8);
@@ -2144,7 +2210,7 @@ static int mx_parse_directory(moxi_file *f)
     for (k = 0; k < m->n_attrs; k++) {
         const uint8_t *p = MX_REC(MX_T_ATTR, k);
         moxi_attr *x = &m->attrs[k];
-        if ((rc = mx_next_name(f, &name, names_end, &x->key)) != MOXI_OK) return rc;
+        if ((rc = mx_next_name(call, &name, names_end, &x->key)) != MOXI_OK) return rc;
         x->owner_type = p[0];
         x->flags = p[1];
         x->owner = mx_rd32(p + 4);
@@ -2156,22 +2222,22 @@ static int mx_parse_directory(moxi_file *f)
 }
 
 /* Refuses a file that decodes to more than the caller allows (spec 5.3). */
-static int mx_check_total(moxi_file *f, uint64_t total)
+static int mx_check_total(const moxi_file *f, mx_call *call, uint64_t total)
 {
     uint32_t i;
     int ok = 1;
     for (i = 0; i < f->m.n_blocks && ok; i++) ok = mx_add(total, f->m.blocks[i].decoded_size, &total);
     if (ok && total <= f->max_total) return MOXI_OK;
-    return mx_fail(&f->err, MOXI_E_LIMIT, "the file decodes to %llu bytes%s, which exceeds the limit of %llu (5.3)",
+    return mx_fail(&call->err, MOXI_E_LIMIT, "the file decodes to %llu bytes%s, which exceeds the limit of %llu (5.3)",
                    MX_U(ok ? total : UINT64_MAX), ok ? "" : " or more", MX_U(f->max_total));
 }
 
-static int mx_open_impl(moxi_file *f)
+static int mx_open_impl(moxi_file *f, mx_call *call)
 {
     uint8_t head[MX_HEADER_SIZE], tail[MX_TRAILER_SIZE];
     moxi_block_info dirb;
     uint64_t body_end, end;
-    mx_err *e = &f->err;
+    mx_err *e = &call->err;
     int rc;
 
     if (f->src.size < MX_HEADER_SIZE + MX_TRAILER_SIZE)
@@ -2200,14 +2266,14 @@ static int mx_open_impl(moxi_file *f)
     end = dirb.offset + dirb.stored_size;
     if (body_end - end >= 8)
         return mx_fail(e, MOXI_E_FORMAT, "gap of 8 or more bytes between the directory and the trailer (6)");
-    if ((rc = mx_check_total(f, dirb.decoded_size)) != MOXI_OK) return rc;
-    if ((rc = mx_decode_block(f, &dirb, &f->dir)) != MOXI_OK) return mx_prefix(e, rc, "directory");
+    if ((rc = mx_check_total(f, call, dirb.decoded_size)) != MOXI_OK) return rc;
+    if ((rc = mx_decode_block(f, call, &dirb, &f->dir)) != MOXI_OK) return mx_prefix(e, rc, "directory");
     f->dir_size = dirb.decoded_size;
     f->m.data_end = dirb.offset;
 
-    if ((rc = mx_parse_directory(f)) != MOXI_OK) return rc;
-    if ((rc = mx_check_model(&f->m, &f->al, e)) != MOXI_OK) return rc;
-    if ((rc = mx_check_total(f, dirb.decoded_size)) != MOXI_OK) return rc;
+    if ((rc = mx_parse_directory(f, call)) != MOXI_OK) return rc;
+    if ((rc = mx_check_model(&f->m, call->al, e)) != MOXI_OK) return rc;
+    if ((rc = mx_check_total(f, call, dirb.decoded_size)) != MOXI_OK) return rc;
 
     f->info.n_blocks = f->m.n_blocks;
     f->info.n_arrays = f->m.n_arrays;
@@ -2224,14 +2290,16 @@ static int mx_open_impl(moxi_file *f)
 
 static int mx_open_common(moxi_file *f, const moxi_open_options *options, moxi_file **out)
 {
+    mx_call call;
     int rc;
+    mx_begin(&call, f);
     f->max_block = (options != NULL && options->max_block_size != 0) ? options->max_block_size : MX_DEFAULT_MAX_BLOCK;
     f->max_total = options != NULL ? options->max_total_size : 0;
     if (f->max_total == 0) {
         if (!mx_mul(f->src.size, MX_DEFAULT_RATIO, &f->max_total)) f->max_total = UINT64_MAX;
         if (f->max_total < f->max_block) f->max_total = f->max_block;
     }
-    rc = mx_open_impl(f);
+    rc = mx_end(f, &call, mx_open_impl(f, &call));
     if (rc != MOXI_OK) {
         if (options != NULL && options->errbuf != NULL && options->errbuf_size > 0)
             mx_trim(options->errbuf, options->errbuf_size,
@@ -2251,7 +2319,11 @@ static moxi_file *mx_new_file(const moxi_open_options *options)
     memset(&al, 0, sizeof al);
     if (options != NULL) al = options->allocator;
     f = (moxi_file *)mx_calloc(&al, 1, sizeof *f);
-    if (f != NULL) f->al = al;
+    if (f == NULL) return NULL;
+    f->al = al;
+#ifndef MOXI_NO_STDIO
+    f->fd = MX_NO_HANDLE;
+#endif
     return f;
 }
 
@@ -2304,46 +2376,81 @@ static wchar_t *mx_wide(const moxi_allocator *a, const char *path)
 }
 #endif
 
-static FILE *mx_open_read(const moxi_allocator *a, const char *path)
-{
+/* The three functions below are all of the reader that differs between systems.
+ * They set errno when they fail. A file is read at a given place, without a
+ * position in it that threads would have to share. */
 #ifdef _WIN32
+static int mx_failed_with(DWORD why)
+{
+    errno = why == ERROR_FILE_NOT_FOUND || why == ERROR_PATH_NOT_FOUND || why == ERROR_INVALID_NAME ? ENOENT
+            : why == ERROR_ACCESS_DENIED || why == ERROR_SHARING_VIOLATION || why == ERROR_LOCK_VIOLATION ? EACCES
+            : why == ERROR_NOT_ENOUGH_MEMORY ? ENOMEM : why == ERROR_TOO_MANY_OPEN_FILES ? EMFILE : EIO;
+    return 1;
+}
+
+/* Others may write the file, and replace it, while it is open. */
+static int mx_open_read(const moxi_allocator *a, const char *path, mx_handle *fd, uint64_t *size)
+{
     wchar_t *wide = mx_wide(a, path);
-    FILE *fp = wide != NULL ? _wfopen(wide, L"rb") : NULL;
+    LARGE_INTEGER n;
+    if (wide == NULL) return 1;
+    *fd = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (*fd == MX_NO_HANDLE) mx_failed_with(GetLastError());
     mx_free(a, wide);
-    return fp;
-#else
-    (void)a;
-    return fopen(path, "rb");
-#endif
+    if (*fd == MX_NO_HANDLE) return 1;
+    if (!GetFileSizeEx(*fd, &n)) return mx_failed_with(GetLastError());
+    *size = (uint64_t)n.QuadPart;
+    return 0;
 }
 
 static int mx_file_read(void *ctx, uint64_t offset, void *buf, size_t n)
 {
-    moxi_file *f = (moxi_file *)ctx;
+    const moxi_file *f = (const moxi_file *)ctx;
     if (offset > f->src.size || n > f->src.size - offset) return 1;
-#if defined(_WIN32)
-    if (_fseeki64(f->fp, (long long)offset, SEEK_SET) != 0) return 1;
-#else
-    if (fseeko(f->fp, (off_t)offset, SEEK_SET) != 0) return 1;
-#endif
-    return fread(buf, 1, n, f->fp) == n ? 0 : 1;
-}
-
-static int mx_file_size(FILE *fp, uint64_t *size)
-{
-#if defined(_WIN32)
-    long long pos;
-    if (_fseeki64(fp, 0, SEEK_END) != 0) return 1;
-    pos = _ftelli64(fp);
-#else
-    off_t pos;
-    if (fseeko(fp, 0, SEEK_END) != 0) return 1;
-    pos = ftello(fp);
-#endif
-    if (pos < 0) return 1;
-    *size = (uint64_t)pos;
+    while (n > 0) {
+        OVERLAPPED at;
+        DWORD got = 0, want = n < (1u << 30) ? (DWORD)n : 1u << 30;
+        memset(&at, 0, sizeof at);
+        at.Offset = (DWORD)offset;
+        at.OffsetHigh = (DWORD)(offset >> 32);
+        if (!ReadFile(f->fd, buf, want, &got, &at)) return mx_failed_with(GetLastError());
+        if (got == 0) return 1; /* it has become shorter */
+        buf = (uint8_t *)buf + got;
+        offset += got;
+        n -= got;
+    }
     return 0;
 }
+
+static void mx_close_handle(mx_handle fd) { CloseHandle(fd); }
+#else
+static int mx_open_read(const moxi_allocator *a, const char *path, mx_handle *fd, uint64_t *size)
+{
+    off_t n;
+    (void)a;
+    *fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (*fd == MX_NO_HANDLE || (n = lseek(*fd, 0, SEEK_END)) < 0) return 1;
+    *size = (uint64_t)n;
+    return 0;
+}
+
+static int mx_file_read(void *ctx, uint64_t offset, void *buf, size_t n)
+{
+    const moxi_file *f = (const moxi_file *)ctx;
+    if (offset > f->src.size || n > f->src.size - offset) return 1;
+    while (n > 0) {
+        ssize_t got = pread(f->fd, buf, n < (size_t)1 << 30 ? n : (size_t)1 << 30, (off_t)offset);
+        if (got < 0 && errno == EINTR) continue;
+        if (got <= 0) return 1; /* 0: it has become shorter */
+        buf = (uint8_t *)buf + got;
+        offset += (uint64_t)got;
+        n -= (size_t)got;
+    }
+    return 0;
+}
+
+static void mx_close_handle(mx_handle fd) { close(fd); }
+#endif
 
 int moxi_open_path(const char *path, const moxi_open_options *options, moxi_file **out)
 {
@@ -2353,8 +2460,7 @@ int moxi_open_path(const char *path, const moxi_open_options *options, moxi_file
     if (path == NULL) return MOXI_E_ARG;
     f = mx_new_file(options);
     if (f == NULL) return MOXI_E_NOMEM;
-    f->fp = mx_open_read(&f->al, path);
-    if (f->fp == NULL || mx_file_size(f->fp, &f->src.size) != 0) {
+    if (mx_open_read(&f->al, path, &f->fd, &f->src.size) != 0) {
         if (options != NULL && options->errbuf != NULL && options->errbuf_size > 0)
             mx_trim(options->errbuf, options->errbuf_size,
                     snprintf(options->errbuf, options->errbuf_size, "cannot open %.*s", mx_cut(path, 200), path));
@@ -2376,7 +2482,7 @@ void moxi_close(moxi_file *f)
     if (f->dctx != NULL) ZSTD_freeDCtx((ZSTD_DCtx *)f->dctx);
 #endif
 #ifndef MOXI_NO_STDIO
-    if (f->fp != NULL) fclose(f->fp);
+    if (f->fd != MX_NO_HANDLE) mx_close_handle(f->fd);
 #endif
     mx_free(&al, f->m.blocks);
     mx_free(&al, f->m.arrays);
@@ -2470,44 +2576,47 @@ uint32_t moxi_find_attr(const moxi_file *f, uint8_t owner_type, uint32_t owner, 
 
 /* ---- decoded arrays ------------------------------------------------------ */
 
-void moxi_free_array(moxi_file *f, moxi_array *a)
+static void mx_free_array(const moxi_allocator *al, moxi_array *a)
 {
-    if (f == NULL || a == NULL) return;
-    mx_free(&f->al, (void *)a->validity);
-    mx_free(&f->al, (void *)a->data);
-    mx_free(&f->al, (void *)a->extra);
+    mx_free(al, (void *)a->validity);
+    mx_free(al, (void *)a->data);
+    mx_free(al, (void *)a->extra);
     memset(a, 0, sizeof *a);
 }
 
-int moxi_read_array(moxi_file *f, uint32_t number, moxi_array *out)
+void moxi_free_array(moxi_file *f, moxi_array *a)
+{
+    if (f != NULL && a != NULL) mx_free_array(&f->al, a);
+}
+
+static int mx_read_array(const moxi_file *f, mx_call *call, uint32_t number, moxi_array *out)
 {
     const moxi_array_info *a;
     uint8_t *validity = NULL, *data = NULL, *extra = NULL;
     uint64_t extra_size = 0, child_length = 0, ref_length = 0;
     int rc;
-    if (f == NULL || out == NULL) return MOXI_E_ARG;
     memset(out, 0, sizeof *out);
-    if (number >= f->m.n_arrays) return mx_fail(&f->err, MOXI_E_ARG, "array %u does not exist", number);
+    if (number >= f->m.n_arrays) return mx_fail(&call->err, MOXI_E_ARG, "array %u does not exist", number);
     a = &f->m.arrays[number];
     rc = MOXI_OK;
-    if (a->validity_block != MOXI_NONE) rc = mx_decode_block(f, &f->m.blocks[a->validity_block], &validity);
-    if (rc == MOXI_OK) rc = mx_decode_block(f, &f->m.blocks[a->data_block], &data);
+    if (a->validity_block != MOXI_NONE) rc = mx_decode_block(f, call, &f->m.blocks[a->validity_block], &validity);
+    if (rc == MOXI_OK) rc = mx_decode_block(f, call, &f->m.blocks[a->data_block], &data);
     if (MX_SWAP && rc == MOXI_OK && mx_elem_size(a->type) > 1)
-        mx_swap(data, f->m.blocks[a->data_block].decoded_size / mx_elem_size(a->type), mx_elem_size(a->type));
+        mx_swap_bytes(data, f->m.blocks[a->data_block].decoded_size / mx_elem_size(a->type), mx_elem_size(a->type));
     if (rc == MOXI_OK && a->extra_block != MOXI_NONE) {
         extra_size = f->m.blocks[a->extra_block].decoded_size;
-        rc = mx_decode_block(f, &f->m.blocks[a->extra_block], &extra);
+        rc = mx_decode_block(f, call, &f->m.blocks[a->extra_block], &extra);
     }
     if (rc == MOXI_OK) {
         if (a->child_array != MOXI_NONE) child_length = f->m.arrays[a->child_array].length;
         if (a->logical == MOXI_L_REF) ref_length = f->m.axes[a->logical_param].length;
-        rc = mx_check_content(a, validity, data, extra, extra_size, child_length, ref_length, &f->err);
+        rc = mx_check_content(a, validity, data, extra, extra_size, child_length, ref_length, &call->err);
     }
     if (rc != MOXI_OK) {
-        mx_free(&f->al, validity);
-        mx_free(&f->al, data);
-        mx_free(&f->al, extra);
-        return mx_prefix(&f->err, rc, "array %u", number);
+        mx_free(call->al, validity);
+        mx_free(call->al, data);
+        mx_free(call->al, extra);
+        return mx_prefix(&call->err, rc, "array %u", number);
     }
     out->type = a->type;
     out->logical = a->logical;
@@ -2522,6 +2631,14 @@ int moxi_read_array(moxi_file *f, uint32_t number, moxi_array *out)
     out->extra = extra;
     out->extra_size = extra_size;
     return MOXI_OK;
+}
+
+int moxi_read_array(moxi_file *f, uint32_t number, moxi_array *out)
+{
+    mx_call call;
+    if (f == NULL || out == NULL) return MOXI_E_ARG;
+    mx_begin(&call, f);
+    return mx_end(f, &call, mx_read_array(f, &call, number, out));
 }
 
 int moxi_array_string(const moxi_array *a, uint64_t i, moxi_str *out)
@@ -2569,11 +2686,11 @@ typedef struct mx_chunk {
     moxi_values values;
 } mx_chunk;
 
-static void mx_free_chunk(moxi_file *f, mx_chunk *c)
+static void mx_free_chunk(mx_call *call, mx_chunk *c)
 {
-    moxi_free_array(f, &c->val);
-    moxi_free_array(f, &c->idx);
-    moxi_free_array(f, &c->off);
+    mx_free_array(call->al, &c->val);
+    mx_free_array(call->al, &c->idx);
+    mx_free_array(call->al, &c->off);
 }
 
 /* The first element of an array from `i` on, but before `end`, that is a zero
@@ -2606,7 +2723,7 @@ static uint64_t mx_next(const moxi_array *a, uint64_t i, uint64_t end, int zero)
 }
 
 /* The rules for a sparse chunk that need its data (10.2, 10.3). */
-static int mx_check_sparse(moxi_file *f, uint32_t number, uint32_t k, const mx_chunk *c)
+static int mx_check_sparse(const moxi_file *f, mx_call *call, uint32_t number, uint32_t k, const mx_chunk *c)
 {
     const moxi_matrix *x = &f->m.matrices[number];
     const uint64_t *o = (const uint64_t *)c->off.data;
@@ -2614,29 +2731,29 @@ static int mx_check_sparse(moxi_file *f, uint32_t number, uint32_t k, const mx_c
     const int sym = (x->flags & MOXI_MATRIX_SYMMETRIC) != 0;
     uint64_t r, j, zero;
     if (o[0] != 0 || o[c->row_count] != c->idx.length)
-        return mx_fail(&f->err, MOXI_E_FORMAT, "matrix %u, chunk %u: offsets do not span the entries (10.3)", number, k);
+        return mx_fail(&call->err, MOXI_E_FORMAT, "matrix %u, chunk %u: offsets do not span the entries (10.3)", number, k);
     for (r = 0; r < c->row_count; r++)
         if (o[r + 1] < o[r] || o[r + 1] > c->idx.length)
-            return mx_fail(&f->err, MOXI_E_FORMAT, "matrix %u, chunk %u: offsets decrease or overrun (10.3)", number, k);
+            return mx_fail(&call->err, MOXI_E_FORMAT, "matrix %u, chunk %u: offsets decrease or overrun (10.3)", number, k);
     for (r = 0; r < c->row_count; r++)
         for (j = o[r]; j < o[r + 1]; j++) {
             if (sym && idx[j] > c->row_start + r && idx[j] < x->n_cols)
-                return mx_fail(&f->err, MOXI_E_FORMAT, "matrix %u, chunk %u: a cell above the diagonal is stored in row %llu (10.2)", number, k,
+                return mx_fail(&call->err, MOXI_E_FORMAT, "matrix %u, chunk %u: a cell above the diagonal is stored in row %llu (10.2)", number, k,
                                MX_U(c->row_start + r));
             if (idx[j] >= x->n_cols || (j > o[r] && idx[j] <= idx[j - 1]))
-                return mx_fail(&f->err, MOXI_E_FORMAT, "matrix %u, chunk %u: column numbers are out of range or out of order in row %llu (10.3)",
+                return mx_fail(&call->err, MOXI_E_FORMAT, "matrix %u, chunk %u: column numbers are out of range or out of order in row %llu (10.3)",
                                number, k, MX_U(c->row_start + r));
         }
     zero = mx_next(&c->val, 0, c->idx.length, 1);
     if (zero == c->idx.length) return MOXI_OK;
     for (r = 0; o[r + 1] <= zero; r++) {}
-    return mx_fail(&f->err, MOXI_E_FORMAT, "matrix %u, chunk %u: a zero is stored explicitly in row %llu (10.2)", number, k,
+    return mx_fail(&call->err, MOXI_E_FORMAT, "matrix %u, chunk %u: a zero is stored explicitly in row %llu (10.2)", number, k,
                    MX_U(c->row_start + r));
 }
 
 /* Decodes chunk k of a matrix and checks it. After a failure there is nothing to
  * free. */
-static int mx_read_chunk(moxi_file *f, uint32_t number, uint32_t k, mx_chunk *c)
+static int mx_read_chunk(const moxi_file *f, mx_call *call, uint32_t number, uint32_t k, mx_chunk *c)
 {
     const moxi_matrix *x = &f->m.matrices[number];
     const moxi_chunk *rec = &f->m.chunks[x->first_chunk + k];
@@ -2645,43 +2762,43 @@ static int mx_read_chunk(moxi_file *f, uint32_t number, uint32_t k, mx_chunk *c)
     c->row_start = rec->row_start;
     c->row_count = rec->row_count;
     if (x->layout == MOXI_LAYOUT_SPARSE) {
-        rc = moxi_read_array(f, rec->indices_array, &c->idx);
-        if (rc == MOXI_OK) rc = moxi_read_array(f, rec->offsets_array, &c->off);
+        rc = mx_read_array(f, call, rec->indices_array, &c->idx);
+        if (rc == MOXI_OK) rc = mx_read_array(f, call, rec->offsets_array, &c->off);
     }
-    if (rc == MOXI_OK && rec->values_array != MOXI_NONE) rc = moxi_read_array(f, rec->values_array, &c->val);
+    if (rc == MOXI_OK && rec->values_array != MOXI_NONE) rc = mx_read_array(f, call, rec->values_array, &c->val);
     if (rc == MOXI_OK && rec->values_array == MOXI_NONE) { /* every entry is true */
         uint64_t size = mx_bitmap_bytes(c->idx.length);
-        uint8_t *ones = (uint8_t *)mx_alloc(&f->al, size);
-        if (ones == NULL) rc = mx_fail(&f->err, MOXI_E_NOMEM, "out of memory");
+        uint8_t *ones = (uint8_t *)mx_alloc(call->al, size);
+        if (ones == NULL) rc = mx_fail(&call->err, MOXI_E_NOMEM, "out of memory");
         else if (size > 0) memset(ones, 0xFF, (size_t)size);
         c->val.type = MOXI_BOOL;
         c->val.length = c->idx.length;
         c->val.data = ones;
     }
-    if (rc == MOXI_OK && x->layout == MOXI_LAYOUT_SPARSE) rc = mx_check_sparse(f, number, k, c);
+    if (rc == MOXI_OK && x->layout == MOXI_LAYOUT_SPARSE) rc = mx_check_sparse(f, call, number, k, c);
     c->values = mx_array_values(&c->val);
-    if (rc != MOXI_OK) mx_free_chunk(f, c);
+    if (rc != MOXI_OK) mx_free_chunk(call, c);
     return rc;
 }
 
 /* What both ways of reading a matrix begin with: the number of the matrix, the
  * range of rows and the type. */
-static int mx_read_args(moxi_file *f, uint32_t number, uint64_t first, uint64_t *n_rows, uint8_t *type)
+static int mx_read_args(const moxi_file *f, mx_call *call, uint32_t number, uint64_t first, uint64_t *n_rows, uint8_t *type)
 {
     const moxi_matrix *x;
-    if (number >= f->m.n_matrices) return mx_fail(&f->err, MOXI_E_ARG, "matrix %u does not exist", number);
+    if (number >= f->m.n_matrices) return mx_fail(&call->err, MOXI_E_ARG, "matrix %u does not exist", number);
     x = &f->m.matrices[number];
     if (first > x->n_rows || (*n_rows != MOXI_ALL && *n_rows > x->n_rows - first))
-        return mx_fail(&f->err, MOXI_E_ARG, "matrix %u has %llu rows, and not all that are asked for", number, MX_U(x->n_rows));
+        return mx_fail(&call->err, MOXI_E_ARG, "matrix %u has %llu rows, and not all that are asked for", number, MX_U(x->n_rows));
     if (*n_rows == MOXI_ALL) *n_rows = x->n_rows - first;
     if (*type == 0) *type = x->elem_type == MOXI_BOOL ? MOXI_UINT8 : x->elem_type;
-    if (!mx_is_numeric(*type)) return mx_fail(&f->err, MOXI_E_ARG, "matrices are read as int8 to float64");
+    if (!mx_is_numeric(*type)) return mx_fail(&call->err, MOXI_E_ARG, "matrices are read as int8 to float64");
     return MOXI_OK;
 }
 
-static int mx_misfit(moxi_file *f, uint32_t number, uint8_t type)
+static int mx_misfit(mx_call *call, uint32_t number, uint8_t type)
 {
-    return mx_fail(&f->err, MOXI_E_RANGE, "matrix %u has a value that cannot be read as %s", number, moxi_type_name(type));
+    return mx_fail(&call->err, MOXI_E_RANGE, "matrix %u has a value that cannot be read as %s", number, moxi_type_name(type));
 }
 
 /* Is chunk k needed for rows first .. end-1? The other half of a row of a
@@ -2692,24 +2809,23 @@ static int mx_chunk_needed(const moxi_file *f, const moxi_matrix *x, uint32_t k,
     return c->row_start + c->row_count > first && (c->row_start < end || (x->flags & MOXI_MATRIX_SYMMETRIC) != 0) && first < end;
 }
 
-int moxi_read_matrix_dense(moxi_file *f, uint32_t number, uint64_t first, uint64_t n_rows, moxi_dense *out)
+static int mx_read_dense(const moxi_file *f, mx_call *call, uint32_t number, uint64_t first, uint64_t n_rows, moxi_dense *out)
 {
     const moxi_matrix *x;
     uint64_t cells, end, nc, r, i, j, to[MX_RUN], across, down;
     uint32_t k;
     unsigned es;
     int rc, sym;
-    if (f == NULL || out == NULL) return MOXI_E_ARG;
-    if ((rc = mx_read_args(f, number, first, &n_rows, &out->type)) != MOXI_OK) return rc;
+    if ((rc = mx_read_args(f, call, number, first, &n_rows, &out->type)) != MOXI_OK) return rc;
     x = &f->m.matrices[number];
     nc = x->n_cols;
     es = mx_elem_size(out->type);
     sym = (x->flags & MOXI_MATRIX_SYMMETRIC) != 0;
     if (!mx_mul(n_rows, nc, &cells) || cells > (uint64_t)SIZE_MAX / es)
-        return mx_fail(&f->err, MOXI_E_LIMIT, "matrix %u is too large to hold densely", number);
+        return mx_fail(&call->err, MOXI_E_LIMIT, "matrix %u is too large to hold densely", number);
     out->n_missing = 0;
     if (cells == 0) return MOXI_OK; /* also when the file claims any number of rows */
-    if (out->data == NULL) return mx_fail(&f->err, MOXI_E_ARG, "there is no memory for the cells");
+    if (out->data == NULL) return mx_fail(&call->err, MOXI_E_ARG, "there is no memory for the cells");
     memset(out->data, 0, (size_t)(cells * es));
     if (out->validity != NULL) {
         memset(out->validity, 0xFF, (size_t)mx_bitmap_bytes(cells));
@@ -2723,10 +2839,10 @@ int moxi_read_matrix_dense(moxi_file *f, uint32_t number, uint64_t first, uint64
         mx_chunk c;
         uint64_t at = 0;
         if (!mx_chunk_needed(f, x, k, first, end)) continue;
-        if ((rc = mx_read_chunk(f, number, k, &c)) != MOXI_OK) return rc;
+        if ((rc = mx_read_chunk(f, call, number, k, &c)) != MOXI_OK) return rc;
 #define MX_COPY(FROM, N, TO)                                                                                                 \
     if (rc == MOXI_OK && mx_copy(&c.values, FROM, N, out->type, out->data, TO, out->missing, out->validity, 1, &out->n_missing) != MOXI_OK) \
-        rc = mx_misfit(f, number, out->type)
+        rc = mx_misfit(call, number, out->type)
         for (r = c.row_start; r < c.row_start + c.row_count && rc == MOXI_OK; r++) {
             const int wanted = r >= first && r < end;
             /* the cells above the diagonal that this row stands for, too: rows first to top - 1 of column r */
@@ -2750,9 +2866,17 @@ int moxi_read_matrix_dense(moxi_file *f, uint32_t number, uint64_t first, uint64
             }
         }
 #undef MX_COPY
-        mx_free_chunk(f, &c);
+        mx_free_chunk(call, &c);
     }
     return rc;
+}
+
+int moxi_read_matrix_dense(moxi_file *f, uint32_t number, uint64_t first, uint64_t n_rows, moxi_dense *out)
+{
+    mx_call call;
+    if (f == NULL || out == NULL) return MOXI_E_ARG;
+    mx_begin(&call, f);
+    return mx_end(f, &call, mx_read_dense(f, &call, number, first, n_rows, out));
 }
 
 /* A sparse matrix that grows. */
@@ -2763,25 +2887,25 @@ typedef struct mx_grow {
     uint64_t n;
 } mx_grow;
 
-static int mx_reserve_entries(moxi_file *f, moxi_sparse *out, mx_grow *g, uint64_t more)
+static int mx_reserve_entries(mx_call *call, moxi_sparse *out, mx_grow *g, uint64_t more)
 {
     const unsigned es = mx_elem_size(out->type);
     uint64_t n = out->n_entries, need, bytes;
-    if (!mx_add(n, more, &need) || !mx_mul(need, es, &bytes) || mx_reserve(&f->al, &out->indices, &g->c_indices, n, need, sizeof *out->indices) != MOXI_OK ||
-        mx_reserve(&f->al, &out->values, &g->c_values, n * es, bytes, 1) != MOXI_OK ||
-        mx_reserve(&f->al, &out->validity, &g->c_validity, mx_bitmap_bytes(n), mx_bitmap_bytes(need), 1) != MOXI_OK)
-        return mx_fail(&f->err, MOXI_E_NOMEM, "out of memory");
+    if (!mx_add(n, more, &need) || !mx_mul(need, es, &bytes) || mx_reserve(call->al, &out->indices, &g->c_indices, n, need, sizeof *out->indices) != MOXI_OK ||
+        mx_reserve(call->al, &out->values, &g->c_values, n * es, bytes, 1) != MOXI_OK ||
+        mx_reserve(call->al, &out->validity, &g->c_validity, mx_bitmap_bytes(n), mx_bitmap_bytes(need), 1) != MOXI_OK)
+        return mx_fail(&call->err, MOXI_E_NOMEM, "out of memory");
     return MOXI_OK;
 }
 
-static int mx_flush_entries(moxi_file *f, uint32_t number, moxi_sparse *out, mx_grow *g, const mx_chunk *c)
+static int mx_flush_entries(mx_call *call, uint32_t number, moxi_sparse *out, mx_grow *g, const mx_chunk *c)
 {
-    int rc = mx_reserve_entries(f, out, g, g->n);
+    int rc = mx_reserve_entries(call, out, g, g->n);
     if (rc != MOXI_OK) return rc;
     if (g->n > 0) memcpy(out->indices + out->n_entries, g->col, (size_t)g->n * sizeof g->col[0]);
     if (mx_copy(&c->values, mx_listed(g->from, 0), g->n, out->type, out->values, mx_from(out->n_entries, 1), out->missing, out->validity, 1,
                 &out->n_missing) != MOXI_OK)
-        return mx_misfit(f, number, out->type);
+        return mx_misfit(call, number, out->type);
     out->n_entries += g->n;
     g->n = 0;
     return MOXI_OK;
@@ -2789,17 +2913,17 @@ static int mx_flush_entries(moxi_file *f, uint32_t number, moxi_sparse *out, mx_
 
 /* Puts other entries in place of those of a matrix: entry i is the old entry
  * from[i]. Takes over offsets and indices. */
-static int mx_rearrange(moxi_file *f, moxi_sparse *out, uint64_t *offsets, uint32_t *indices, const uint64_t *from, uint64_t n)
+static int mx_rearrange(mx_call *call, moxi_sparse *out, uint64_t *offsets, uint32_t *indices, const uint64_t *from, uint64_t n)
 {
     const unsigned es = mx_elem_size(out->type);
     moxi_values old;
-    void *values = mx_calloc(&f->al, n, es);
-    uint8_t *validity = (uint8_t *)mx_calloc(&f->al, mx_bitmap_bytes(n), 1);
+    void *values = mx_calloc(call->al, n, es);
+    uint8_t *validity = (uint8_t *)mx_calloc(call->al, mx_bitmap_bytes(n), 1);
     memset(&old, 0, sizeof old);
     old.data = out->values;
     old.type = out->type;
-    mx_free(&f->al, out->offsets);
-    mx_free(&f->al, out->indices);
+    mx_free(call->al, out->offsets);
+    mx_free(call->al, out->indices);
     out->offsets = offsets;
     out->indices = indices;
     if (values != NULL && validity != NULL) {
@@ -2811,23 +2935,23 @@ static int mx_rearrange(moxi_file *f, moxi_sparse *out, uint64_t *offsets, uint3
         }
         mx_copy(&old, mx_listed(from, 0), n, out->type, values, mx_from(0, 1), NULL, NULL, 1, &ignored); /* the same type, so it fits */
     }
-    mx_free(&f->al, out->values);
-    mx_free(&f->al, out->validity);
+    mx_free(call->al, out->values);
+    mx_free(call->al, out->validity);
     out->values = values;
     out->validity = validity;
     out->n_entries = n;
-    return values != NULL && validity != NULL ? MOXI_OK : mx_fail(&f->err, MOXI_E_NOMEM, "out of memory");
+    return values != NULL && validity != NULL ? MOXI_OK : mx_fail(&call->err, MOXI_E_NOMEM, "out of memory");
 }
 
 /* From the lower triangle, rows `first` on, to rows first .. first + n_rows - 1
  * of the whole matrix. Row r of that is row r of the lower triangle and then,
  * below the diagonal, its column r. */
-static int mx_mirror(moxi_file *f, moxi_sparse *out, uint64_t first, uint64_t n_rows, uint64_t n_stored_rows)
+static int mx_mirror(mx_call *call, moxi_sparse *out, uint64_t first, uint64_t n_rows, uint64_t n_stored_rows)
 {
     uint64_t *off2 = NULL, *from2 = NULL, *offsets = NULL, *from = NULL, r, i, n = 0;
     uint32_t *idx2 = NULL, *indices = NULL;
-    int pass, rc = mx_transpose(&f->al, n_stored_rows, out->n_cols, out->offsets, out->indices, &off2, &idx2, &from2);
-    if (rc == MOXI_OK) offsets = (uint64_t *)mx_calloc(&f->al, n_rows + 1, sizeof *offsets);
+    int pass, rc = mx_transpose(call->al, n_stored_rows, out->n_cols, out->offsets, out->indices, &off2, &idx2, &from2);
+    if (rc == MOXI_OK) offsets = (uint64_t *)mx_calloc(call->al, n_rows + 1, sizeof *offsets);
     if (offsets == NULL) rc = MOXI_E_NOMEM;
     for (pass = 0; pass < 2 && rc == MOXI_OK; pass++) { /* count, then fill */
         for (n = 0, r = 0; r < n_rows; r++) {
@@ -2841,47 +2965,51 @@ static int mx_mirror(moxi_file *f, moxi_sparse *out, uint64_t first, uint64_t n_
             offsets[r + 1] = n;
         }
         if (pass == 1) break;
-        indices = (uint32_t *)mx_calloc(&f->al, n, sizeof *indices);
-        from = (uint64_t *)mx_calloc(&f->al, n, sizeof *from);
+        indices = (uint32_t *)mx_calloc(call->al, n, sizeof *indices);
+        from = (uint64_t *)mx_calloc(call->al, n, sizeof *from);
         if (indices == NULL || from == NULL) rc = MOXI_E_NOMEM;
     }
     if (rc == MOXI_OK) {
-        rc = mx_rearrange(f, out, offsets, indices, from, n);
+        rc = mx_rearrange(call, out, offsets, indices, from, n);
     } else {
-        mx_free(&f->al, offsets);
-        mx_free(&f->al, indices);
-        mx_fail(&f->err, rc, "out of memory");
+        mx_free(call->al, offsets);
+        mx_free(call->al, indices);
+        mx_fail(&call->err, rc, "out of memory");
     }
-    mx_free(&f->al, off2);
-    mx_free(&f->al, idx2);
-    mx_free(&f->al, from2);
-    mx_free(&f->al, from);
+    mx_free(call->al, off2);
+    mx_free(call->al, idx2);
+    mx_free(call->al, from2);
+    mx_free(call->al, from);
     return rc;
 }
 
-void moxi_free_sparse(moxi_file *f, moxi_sparse *s)
+static void mx_free_sparse(const moxi_allocator *al, moxi_sparse *s)
 {
-    if (f == NULL || s == NULL) return;
-    mx_free(&f->al, s->offsets);
-    mx_free(&f->al, s->indices);
-    mx_free(&f->al, s->values);
-    mx_free(&f->al, s->validity);
+    mx_free(al, s->offsets);
+    mx_free(al, s->indices);
+    mx_free(al, s->values);
+    mx_free(al, s->validity);
     s->offsets = NULL;
     s->indices = NULL;
     s->values = NULL;
     s->validity = NULL;
 }
 
+void moxi_free_sparse(moxi_file *f, moxi_sparse *s)
+{
+    if (f != NULL && s != NULL) mx_free_sparse(&f->al, s);
+}
+
 /* Adds the entries of a chunk that are in rows first .. end-1, or stand for some
  * that are. */
-static int mx_add_chunk_entries(moxi_file *f, uint32_t number, const mx_chunk *c, uint64_t first, uint64_t end, moxi_sparse *out, mx_grow *g)
+static int mx_add_chunk_entries(const moxi_file *f, mx_call *call, uint32_t number, const mx_chunk *c, uint64_t first, uint64_t end, moxi_sparse *out, mx_grow *g)
 {
     const moxi_matrix *x = &f->m.matrices[number];
     const int sym = (x->flags & MOXI_MATRIX_SYMMETRIC) != 0, dense = x->layout == MOXI_LAYOUT_DENSE;
     const uint32_t *idx = (const uint32_t *)c->idx.data;
     uint64_t r, i, base = 0, to;
     int rc = MOXI_OK;
-    if (!dense) rc = mx_reserve_entries(f, out, g, c->idx.length); /* as many at most */
+    if (!dense) rc = mx_reserve_entries(call, out, g, c->idx.length); /* as many at most */
     for (r = c->row_start; r < c->row_start + c->row_count && rc == MOXI_OK && (r < end || sym); r++, base = to) {
         if (!dense) base = ((const uint64_t *)c->off.data)[r - c->row_start];
         to = !dense ? ((const uint64_t *)c->off.data)[r - c->row_start + 1] : base + (sym ? r + 1 : x->n_cols);
@@ -2891,114 +3019,121 @@ static int mx_add_chunk_entries(moxi_file *f, uint32_t number, const mx_chunk *c
             if (r >= end && (col < first || col >= end)) continue;
             g->from[g->n] = i;
             g->col[g->n++] = (uint32_t)col;
-            if (g->n == MX_RUN) rc = mx_flush_entries(f, number, out, g, c);
+            if (g->n == MX_RUN) rc = mx_flush_entries(call, number, out, g, c);
         }
         out->offsets[r - first + 1] = out->n_entries + g->n;
     }
-    return rc == MOXI_OK ? mx_flush_entries(f, number, out, g, c) : rc;
+    return rc == MOXI_OK ? mx_flush_entries(call, number, out, g, c) : rc;
 }
 
-int moxi_read_matrix_sparse(moxi_file *f, uint32_t number, uint64_t first, uint64_t n_rows, moxi_sparse *out)
+static int mx_read_sparse(const moxi_file *f, mx_call *call, uint32_t number, uint64_t first, uint64_t n_rows, moxi_sparse *out)
 {
     const moxi_matrix *x;
     mx_grow *g;
     uint64_t rows, limit;
     uint32_t k;
     int rc, sym;
-    if (f == NULL || out == NULL) return MOXI_E_ARG;
     out->n_rows = out->n_cols = out->n_entries = out->n_missing = 0;
     out->offsets = NULL;
     out->indices = NULL;
     out->values = NULL;
     out->validity = NULL;
-    if ((rc = mx_read_args(f, number, first, &n_rows, &out->type)) != MOXI_OK) return rc;
+    if ((rc = mx_read_args(f, call, number, first, &n_rows, &out->type)) != MOXI_OK) return rc;
     x = &f->m.matrices[number];
     sym = (x->flags & MOXI_MATRIX_SYMMETRIC) != 0;
     rows = sym ? x->n_rows - first : n_rows; /* those to look at */
     limit = f->max_block / 8; /* as many identifiers would be beyond the limit, too (5.3) */
     if (rows >= limit || (out->by_column && x->n_cols >= limit))
-        return mx_fail(&f->err, MOXI_E_LIMIT, "matrix %u is %llu x %llu, which exceeds the limit", number, MX_U(x->n_rows), MX_U(x->n_cols));
+        return mx_fail(&call->err, MOXI_E_LIMIT, "matrix %u is %llu x %llu, which exceeds the limit", number, MX_U(x->n_rows), MX_U(x->n_cols));
     out->n_rows = n_rows;
     out->n_cols = x->n_cols;
-    out->offsets = (uint64_t *)mx_calloc(&f->al, rows + 1, sizeof *out->offsets);
-    g = (mx_grow *)mx_calloc(&f->al, 1, sizeof *g);
-    if (out->offsets == NULL || g == NULL) rc = mx_fail(&f->err, MOXI_E_NOMEM, "out of memory");
-    else rc = mx_reserve_entries(f, out, g, 1);
+    out->offsets = (uint64_t *)mx_calloc(call->al, rows + 1, sizeof *out->offsets);
+    g = (mx_grow *)mx_calloc(call->al, 1, sizeof *g);
+    if (out->offsets == NULL || g == NULL) rc = mx_fail(&call->err, MOXI_E_NOMEM, "out of memory");
+    else rc = mx_reserve_entries(call, out, g, 1);
     for (k = 0; k < x->n_chunks && rc == MOXI_OK; k++) {
         mx_chunk c;
         if (!mx_chunk_needed(f, x, k, first, first + n_rows)) continue;
-        if ((rc = mx_read_chunk(f, number, k, &c)) != MOXI_OK) break;
-        rc = mx_add_chunk_entries(f, number, &c, first, first + n_rows, out, g);
-        mx_free_chunk(f, &c);
+        if ((rc = mx_read_chunk(f, call, number, k, &c)) != MOXI_OK) break;
+        rc = mx_add_chunk_entries(f, call, number, &c, first, first + n_rows, out, g);
+        mx_free_chunk(call, &c);
     }
-    mx_free(&f->al, g);
-    if (rc == MOXI_OK && sym && n_rows > 0) rc = mx_mirror(f, out, first, n_rows, rows);
+    mx_free(call->al, g);
+    if (rc == MOXI_OK && sym && n_rows > 0) rc = mx_mirror(call, out, first, n_rows, rows);
     if (rc == MOXI_OK && out->by_column && !(sym && n_rows == x->n_rows)) { /* a symmetric one is the same by column */
         uint64_t *offsets, *from;
         uint32_t *indices;
-        rc = mx_transpose(&f->al, n_rows, x->n_cols, out->offsets, out->indices, &offsets, &indices, &from);
+        rc = mx_transpose(call->al, n_rows, x->n_cols, out->offsets, out->indices, &offsets, &indices, &from);
         if (rc == MOXI_OK) {
-            rc = mx_rearrange(f, out, offsets, indices, from, out->n_entries);
+            rc = mx_rearrange(call, out, offsets, indices, from, out->n_entries);
         } else {
-            mx_fail(&f->err, rc, "out of memory");
-            mx_free(&f->al, offsets);
-            mx_free(&f->al, indices);
+            mx_fail(&call->err, rc, "out of memory");
+            mx_free(call->al, offsets);
+            mx_free(call->al, indices);
         }
-        mx_free(&f->al, from);
+        mx_free(call->al, from);
     }
     if (rc == MOXI_OK && out->n_missing == 0) {
-        mx_free(&f->al, out->validity);
+        mx_free(call->al, out->validity);
         out->validity = NULL;
     }
-    if (rc != MOXI_OK) moxi_free_sparse(f, out);
+    if (rc != MOXI_OK) mx_free_sparse(call->al, out);
     return rc;
+}
+
+int moxi_read_matrix_sparse(moxi_file *f, uint32_t number, uint64_t first, uint64_t n_rows, moxi_sparse *out)
+{
+    mx_call call;
+    if (f == NULL || out == NULL) return MOXI_E_ARG;
+    mx_begin(&call, f);
+    return mx_end(f, &call, mx_read_sparse(f, &call, number, first, n_rows, out));
 }
 
 /* ---- full validation ----------------------------------------------------- */
 
 /* Are the elements of a decoded string array all distinct (and, when asked,
  * non-empty)? */
-static int mx_strings_distinct(moxi_file *f, const moxi_array *a, int need_nonempty, const char *what, uint32_t no,
+static int mx_strings_distinct(mx_call *call, const moxi_array *a, int need_nonempty, const char *what, uint32_t no,
                                const char *section)
 {
     const uint64_t *off = (const uint64_t *)a->data;
     mx_key *keys;
     uint64_t i;
     int rc = MOXI_OK;
-    keys = (mx_key *)mx_calloc(&f->al, a->length, sizeof *keys);
-    if (keys == NULL) return mx_fail(&f->err, MOXI_E_NOMEM, "out of memory");
+    keys = (mx_key *)mx_calloc(call->al, a->length, sizeof *keys);
+    if (keys == NULL) return mx_fail(&call->err, MOXI_E_NOMEM, "out of memory");
     for (i = 0; i < a->length && rc == MOXI_OK; i++) {
         uint64_t len = off[i + 1] - off[i];
-        if (len > 0xFFFFFFFFu) rc = mx_fail(&f->err, MOXI_E_UNSUPPORTED, "%s %u: an element is longer than 4 GiB", what, no);
-        else if (need_nonempty && len == 0) rc = mx_fail(&f->err, MOXI_E_FORMAT, "%s %u: element %llu is empty (%s)", what, no, MX_U(i), section);
+        if (len > 0xFFFFFFFFu) rc = mx_fail(&call->err, MOXI_E_UNSUPPORTED, "%s %u: an element is longer than 4 GiB", what, no);
+        else if (need_nonempty && len == 0) rc = mx_fail(&call->err, MOXI_E_FORMAT, "%s %u: element %llu is empty (%s)", what, no, MX_U(i), section);
         keys[i].group = 0;
         keys[i].ptr = (const char *)a->extra + off[i];
         keys[i].len = (uint32_t)len;
     }
     if (rc == MOXI_OK && !mx_keys_unique(keys, a->length))
-        rc = mx_fail(&f->err, MOXI_E_FORMAT, "%s %u: two elements are the same (%s)", what, no, section);
-    mx_free(&f->al, keys);
+        rc = mx_fail(&call->err, MOXI_E_FORMAT, "%s %u: two elements are the same (%s)", what, no, section);
+    mx_free(call->al, keys);
     return rc;
 }
 
 /* Every value of a map is an entry of the axis, and none repeats (10.1). */
-static int mx_validate_map(moxi_file *f, uint32_t array_no, uint64_t axis_length, uint32_t matrix_no)
+static int mx_validate_map(const moxi_file *f, mx_call *call, uint32_t array_no, uint64_t axis_length, uint32_t matrix_no)
 {
     moxi_array a;
     uint64_t i;
     uint8_t *seen;
-    int rc = moxi_read_array(f, array_no, &a);
+    int rc = mx_read_array(f, call, array_no, &a);
     if (rc != MOXI_OK) return rc;
-    seen = (uint8_t *)mx_calloc(&f->al, mx_bitmap_bytes(axis_length), 1);
-    if (seen == NULL) rc = mx_fail(&f->err, MOXI_E_NOMEM, "out of memory");
+    seen = (uint8_t *)mx_calloc(call->al, mx_bitmap_bytes(axis_length), 1);
+    if (seen == NULL) rc = mx_fail(&call->err, MOXI_E_NOMEM, "out of memory");
     for (i = 0; i < a.length && rc == MOXI_OK; i++) {
         uint32_t v = ((const uint32_t *)a.data)[i];
         if (v >= axis_length || MOXI_BIT(seen, v))
-            rc = mx_fail(&f->err, MOXI_E_FORMAT, "matrix %u: a map value is out of range or repeated (10.1)", matrix_no);
+            rc = mx_fail(&call->err, MOXI_E_FORMAT, "matrix %u: a map value is out of range or repeated (10.1)", matrix_no);
         else seen[v >> 3] |= (uint8_t)(1u << (v & 7));
     }
-    mx_free(&f->al, seen);
-    moxi_free_array(f, &a);
+    mx_free(call->al, seen);
+    mx_free_array(call->al, &a);
     return rc;
 }
 
@@ -3040,7 +3175,7 @@ int moxi_check_tree(const uint32_t *parent, uint64_t n_nodes, uint64_t n_tips, c
     return rc;
 }
 
-static int mx_validate_tree(moxi_file *f, uint32_t no)
+static int mx_validate_tree(const moxi_file *f, mx_call *call, uint32_t no)
 {
     const moxi_tree *t = &f->m.trees[no];
     uint64_t n = f->m.axes[t->axis].length, i;
@@ -3049,56 +3184,62 @@ static int mx_validate_tree(moxi_file *f, uint32_t no)
     const double *len;
     int rc;
     memset(&la, 0, sizeof la);
-    rc = moxi_read_array(f, t->parent_array, &pa);
+    rc = mx_read_array(f, call, t->parent_array, &pa);
     if (rc != MOXI_OK) return rc;
     parent = (const uint32_t *)pa.data;
-    rc = mx_prefix(&f->err, mx_check_parents(&f->al, parent, t->n_nodes, n, &f->err), "tree %u", no);
+    rc = mx_prefix(&call->err, mx_check_parents(call->al, parent, t->n_nodes, n, &call->err), "tree %u", no);
     if (rc == MOXI_OK && t->length_array != MOXI_NONE) {
-        rc = moxi_read_array(f, t->length_array, &la);
+        rc = mx_read_array(f, call, t->length_array, &la);
         len = (const double *)la.data; /* zero where it is missing */
         for (i = 0; i < n && rc == MOXI_OK; i++)
             if (parent[i] == MOXI_NONE && len[i] != 0.0)
-                rc = mx_fail(&f->err, MOXI_E_FORMAT, "tree %u: tip %llu is not in the tree but has a branch length (11.3)", no, MX_U(i));
+                rc = mx_fail(&call->err, MOXI_E_FORMAT, "tree %u: tip %llu is not in the tree but has a branch length (11.3)", no, MX_U(i));
     }
-    moxi_free_array(f, &pa);
-    moxi_free_array(f, &la);
+    mx_free_array(call->al, &pa);
+    mx_free_array(call->al, &la);
     return rc;
 }
 
-int moxi_verify_sha256(moxi_file *f)
+static int mx_verify_sha256(const moxi_file *f, mx_call *call)
 {
     mx_sha256 sha;
     uint8_t digest[32], *buf;
     uint64_t pos = 0, size;
     const uint64_t step = 1u << 16;
-    if (f == NULL) return MOXI_E_ARG;
     size = f->src.size - sizeof digest; /* the hash itself is last */
-    buf = (uint8_t *)mx_alloc(&f->al, step);
-    if (buf == NULL) return mx_fail(&f->err, MOXI_E_NOMEM, "out of memory");
+    buf = (uint8_t *)mx_alloc(call->al, step);
+    if (buf == NULL) return mx_fail(&call->err, MOXI_E_NOMEM, "out of memory");
     mx_sha256_init(&sha);
     while (pos < size) {
         uint64_t n = size - pos < step ? size - pos : step;
         if (f->src.read_at(f->src.ctx, pos, buf, (size_t)n) != 0) {
-            mx_free(&f->al, buf);
-            return mx_fail(&f->err, MOXI_E_IO, "cannot read %llu bytes at offset %llu", MX_U(n), MX_U(pos));
+            mx_free(call->al, buf);
+            return mx_fail(&call->err, MOXI_E_IO, "cannot read %llu bytes at offset %llu", MX_U(n), MX_U(pos));
         }
         mx_sha256_update(&sha, buf, n);
         pos += n;
     }
-    mx_free(&f->al, buf);
+    mx_free(call->al, buf);
     mx_sha256_final(&sha, digest);
     if (memcmp(digest, f->info.sha256, 32) != 0)
-        return mx_fail(&f->err, MOXI_E_CHECKSUM, "the SHA-256 at the end does not match the bytes before it (4.1)");
+        return mx_fail(&call->err, MOXI_E_CHECKSUM, "the SHA-256 at the end does not match the bytes before it (4.1)");
     return MOXI_OK;
 }
 
-int moxi_default_matrix(moxi_file *f, uint32_t *matrix_no)
+int moxi_verify_sha256(moxi_file *f)
+{
+    mx_call call;
+    if (f == NULL) return MOXI_E_ARG;
+    mx_begin(&call, f);
+    return mx_end(f, &call, mx_verify_sha256(f, &call));
+}
+
+static int mx_default_matrix(const moxi_file *f, mx_call *call, uint32_t *matrix_no)
 {
     uint32_t attr, found;
     moxi_array a;
     moxi_str name;
     int rc;
-    if (f == NULL || matrix_no == NULL) return MOXI_E_ARG;
     *matrix_no = MOXI_NONE;
     attr = moxi_find_attr(f, MOXI_OWNER_FILE, 0, "default", 7);
     if (attr == MOXI_NONE) {
@@ -3106,115 +3247,130 @@ int moxi_default_matrix(moxi_file *f, uint32_t *matrix_no)
             *matrix_no = 0;
             return MOXI_OK;
         }
-        return mx_fail(&f->err, MOXI_E_ARG, "the file has %u matrices and no `default` attribute; name the matrix",
+        return mx_fail(&call->err, MOXI_E_ARG, "the file has %u matrices and no `default` attribute; name the matrix",
                        f->m.n_matrices);
     }
-    if ((rc = moxi_read_array(f, f->m.attrs[attr].array, &a)) != MOXI_OK) return rc;
+    if ((rc = mx_read_array(f, call, f->m.attrs[attr].array, &a)) != MOXI_OK) return rc;
     if (a.type != MOXI_STRING || a.logical != MOXI_L_NONE || a.length != 1 || a.null_count != 0 ||
         (f->m.attrs[attr].flags & MOXI_ATTR_SCALAR) == 0 || moxi_array_string(&a, 0, &name) != MOXI_OK) {
-        moxi_free_array(f, &a);
-        return mx_fail(&f->err, MOXI_E_FORMAT, "the `default` attribute must be one string (15.1)");
+        mx_free_array(call->al, &a);
+        return mx_fail(&call->err, MOXI_E_FORMAT, "the `default` attribute must be one string (15.1)");
     }
     found = moxi_find_matrix(f, name.ptr, name.len);
-    moxi_free_array(f, &a);
+    mx_free_array(call->al, &a);
     if (found == MOXI_NONE)
-        return mx_fail(&f->err, MOXI_E_FORMAT, "the `default` attribute names a matrix that does not exist (15.1)");
+        return mx_fail(&call->err, MOXI_E_FORMAT, "the `default` attribute names a matrix that does not exist (15.1)");
     *matrix_no = found;
     return MOXI_OK;
 }
 
-int moxi_validate(moxi_file *f)
+int moxi_default_matrix(moxi_file *f, uint32_t *matrix_no)
+{
+    mx_call call;
+    if (f == NULL || matrix_no == NULL) return MOXI_E_ARG;
+    mx_begin(&call, f);
+    return mx_end(f, &call, mx_default_matrix(f, &call, matrix_no));
+}
+
+static int mx_validate(const moxi_file *f, mx_call *call)
 {
     const mx_model *m;
     uint32_t i, chunk;
     int rc = MOXI_OK;
-    if (f == NULL) return MOXI_E_ARG;
     m = &f->m;
     /* Every array decodes and obeys the rules for its type. */
     for (i = 0; i < m->n_arrays && rc == MOXI_OK; i++) {
         moxi_array a;
-        rc = moxi_read_array(f, i, &a);
+        rc = mx_read_array(f, call, i, &a);
         if (rc == MOXI_OK && a.logical == MOXI_L_ENUM) {
             moxi_array lv;
-            rc = moxi_read_array(f, a.child_array, &lv);
-            if (rc == MOXI_OK) rc = mx_strings_distinct(f, &lv, 0, "enum levels of array", i, "7.4");
-            moxi_free_array(f, &lv);
+            rc = mx_read_array(f, call, a.child_array, &lv);
+            if (rc == MOXI_OK) rc = mx_strings_distinct(call, &lv, 0, "enum levels of array", i, "7.4");
+            mx_free_array(call->al, &lv);
         }
-        moxi_free_array(f, &a);
+        mx_free_array(call->al, &a);
     }
     for (i = 0; i < m->n_axes && rc == MOXI_OK; i++) {
         moxi_array ids;
-        rc = moxi_read_array(f, m->axes[i].ids_array, &ids);
-        if (rc == MOXI_OK) rc = mx_strings_distinct(f, &ids, 1, "identifiers of axis", i, "8.1");
-        moxi_free_array(f, &ids);
+        rc = mx_read_array(f, call, m->axes[i].ids_array, &ids);
+        if (rc == MOXI_OK) rc = mx_strings_distinct(call, &ids, 1, "identifiers of axis", i, "8.1");
+        mx_free_array(call->al, &ids);
     }
     for (i = 0; i < m->n_matrices && rc == MOXI_OK; i++) {
         const moxi_matrix *x = &m->matrices[i];
-        if (x->row_map != MOXI_NONE) rc = mx_validate_map(f, x->row_map, m->axes[x->row_axis].length, i);
+        if (x->row_map != MOXI_NONE) rc = mx_validate_map(f, call, x->row_map, m->axes[x->row_axis].length, i);
         if (rc == MOXI_OK && x->col_map != MOXI_NONE && x->col_map != x->row_map)
-            rc = mx_validate_map(f, x->col_map, m->axes[x->col_axis].length, i);
+            rc = mx_validate_map(f, call, x->col_map, m->axes[x->col_axis].length, i);
         for (chunk = 0; chunk < x->n_chunks && rc == MOXI_OK && x->layout == MOXI_LAYOUT_SPARSE; chunk++) { /* dense ones have no more rules */
             mx_chunk c;
-            rc = mx_read_chunk(f, i, chunk, &c);
-            if (rc == MOXI_OK) mx_free_chunk(f, &c);
+            rc = mx_read_chunk(f, call, i, chunk, &c);
+            if (rc == MOXI_OK) mx_free_chunk(call, &c);
         }
     }
-    for (i = 0; i < m->n_trees && rc == MOXI_OK; i++) rc = mx_validate_tree(f, i);
+    for (i = 0; i < m->n_trees && rc == MOXI_OK; i++) rc = mx_validate_tree(f, call, i);
     for (i = 0; i < m->n_levels && rc == MOXI_OK; i++) {
         /* a present value of a hierarchy level is never an empty string (12) */
         moxi_array a, lv;
         const moxi_array *strs;
         uint64_t k;
         memset(&lv, 0, sizeof lv);
-        rc = moxi_read_array(f, m->fields[m->levels[i].field].array, &a);
-        if (rc == MOXI_OK && a.logical == MOXI_L_ENUM) rc = moxi_read_array(f, a.child_array, &lv);
+        rc = mx_read_array(f, call, m->fields[m->levels[i].field].array, &a);
+        if (rc == MOXI_OK && a.logical == MOXI_L_ENUM) rc = mx_read_array(f, call, a.child_array, &lv);
         strs = a.logical == MOXI_L_ENUM ? &lv : &a;
         for (k = 0; rc == MOXI_OK && k < strs->length; k++) {
             const uint64_t *off = (const uint64_t *)strs->data;
             if (MOXI_IS_VALID(strs, k) && off[k + 1] == off[k])
-                rc = mx_fail(&f->err, MOXI_E_FORMAT, "level %u: a present value is an empty string (12)", i);
+                rc = mx_fail(&call->err, MOXI_E_FORMAT, "level %u: a present value is an empty string (12)", i);
         }
-        moxi_free_array(f, &a);
-        moxi_free_array(f, &lv);
+        mx_free_array(call->al, &a);
+        mx_free_array(call->al, &lv);
     }
     if (rc == MOXI_OK) {
         moxi_array a;
         moxi_str id;
-        rc = moxi_read_array(f, m->attrs[moxi_find_attr(f, MOXI_OWNER_FILE, 0, "file_writer", 11)].array, &a);
+        rc = mx_read_array(f, call, m->attrs[moxi_find_attr(f, MOXI_OWNER_FILE, 0, "file_writer", 11)].array, &a);
         if (rc == MOXI_OK && (moxi_array_string(&a, 0, &id) != MOXI_OK || id.len == 0))
-            rc = mx_fail(&f->err, MOXI_E_FORMAT, "`file_writer` is empty (15.1)");
-        moxi_free_array(f, &a);
+            rc = mx_fail(&call->err, MOXI_E_FORMAT, "`file_writer` is empty (15.1)");
+        mx_free_array(call->al, &a);
         if (rc == MOXI_OK) {
             /* identifier, when it is a present string, is not empty (15.1) */
             uint32_t no = moxi_find_attr(f, MOXI_OWNER_FILE, 0, "identifier", 10);
             if (no != MOXI_NONE) {
-                rc = moxi_read_array(f, m->attrs[no].array, &a);
+                rc = mx_read_array(f, call, m->attrs[no].array, &a);
                 if (rc == MOXI_OK && a.type == MOXI_STRING && (m->attrs[no].flags & MOXI_ATTR_SCALAR) != 0 && MOXI_IS_VALID(&a, 0) &&
                     ((const uint64_t *)a.data)[1] == 0)
-                    rc = mx_fail(&f->err, MOXI_E_FORMAT, "`identifier` is empty (15.1)");
-                moxi_free_array(f, &a);
+                    rc = mx_fail(&call->err, MOXI_E_FORMAT, "`identifier` is empty (15.1)");
+                mx_free_array(call->al, &a);
             }
         }
     }
     if (rc == MOXI_OK && moxi_find_attr(f, MOXI_OWNER_FILE, 0, "default", 7) != MOXI_NONE) {
         uint32_t ignored;
-        rc = moxi_default_matrix(f, &ignored);
+        rc = mx_default_matrix(f, call, &ignored);
     }
     for (i = 0; i < m->n_fields && rc == MOXI_OK; i++) {
         moxi_array v, r;
         uint64_t k;
         if (m->fields[i].reason_array == MOXI_NONE) continue;
         memset(&r, 0, sizeof r);
-        rc = moxi_read_array(f, m->fields[i].array, &v);
-        if (rc == MOXI_OK) rc = moxi_read_array(f, m->fields[i].reason_array, &r);
+        rc = mx_read_array(f, call, m->fields[i].array, &v);
+        if (rc == MOXI_OK) rc = mx_read_array(f, call, m->fields[i].reason_array, &r);
         for (k = 0; k < v.length && rc == MOXI_OK; k++)
             if (MOXI_IS_VALID(&v, k) && MOXI_IS_VALID(&r, k))
-                rc = mx_fail(&f->err, MOXI_E_FORMAT, "field %u: element %llu has both a value and a reason for missing it (9.4)", i, MX_U(k));
-        moxi_free_array(f, &v);
-        moxi_free_array(f, &r);
+                rc = mx_fail(&call->err, MOXI_E_FORMAT, "field %u: element %llu has both a value and a reason for missing it (9.4)", i, MX_U(k));
+        mx_free_array(call->al, &v);
+        mx_free_array(call->al, &r);
     }
-    if (rc == MOXI_OK) rc = moxi_verify_sha256(f);
+    if (rc == MOXI_OK) rc = mx_verify_sha256(f, call);
     return rc;
+}
+
+int moxi_validate(moxi_file *f)
+{
+    mx_call call;
+    if (f == NULL) return MOXI_E_ARG;
+    mx_begin(&call, f);
+    return mx_end(f, &call, mx_validate(f, &call));
 }
 
 #ifndef MOXI_NO_WRITER
@@ -3897,7 +4053,7 @@ int moxi_add_array(moxi_writer *w, const moxi_array_spec *s, uint32_t *array_no)
             memcpy(dcopy, data, (size_t)data_size);
             data = dcopy;
         }
-        mx_swap(dcopy, data_size / item, item);
+        mx_swap_bytes(dcopy, data_size / item, item);
     }
 
     rc = MX_PUSH(w, arrays, n_arrays, c_arrays);

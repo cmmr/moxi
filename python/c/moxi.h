@@ -17,6 +17,24 @@
  * functions that take a file path. Define MOXI_NO_WRITER to build the reader
  * alone, which then needs only the decoding half of zstd.
  *
+ * Threads. The library starts none and has no lock, and its caller needs none
+ * to read:
+ *
+ *   - Any number of threads may read from one moxi_file at the same time, with
+ *     every function that takes one but moxi_close. An open file never changes.
+ *     Decoding runs in parallel, so that several threads that each read some
+ *     arrays, or some rows of a matrix, share the work.
+ *   - The status that a call returns is its own. The message of moxi_errmsg is not:
+ *     it is that of the last call on the file to fail, in whatever thread. So ask
+ *     for it when no other thread is reading; or give each thread a moxi_file of
+ *     its own, which is cheap to open.
+ *   - moxi_close comes after everything else, in one thread.
+ *   - A moxi_writer belongs to one thread at a time. Different writers have nothing
+ *     in common.
+ *   - The allocator and the moxi_source of the caller are called from every thread
+ *     that reads, and must allow it. malloc does; a read_at that moves a file
+ *     position and then reads does not. (moxi_open_path reads at a given place.)
+ *
  * SPDX-License-Identifier: MIT
  */
 #ifndef MOXI_H
@@ -210,7 +228,8 @@ typedef struct moxi_values {
 typedef struct moxi_file moxi_file;
 
 /* Random-access input. read_at fills buf with n bytes from offset and
- * returns 0, or returns non-zero on failure. */
+ * returns 0, or returns non-zero on failure. When several threads read from the
+ * file, it is called by all of them at the same time. */
 typedef struct moxi_source {
     int (*read_at)(void *ctx, uint64_t offset, void *buf, size_t n);
     void *ctx;
@@ -241,7 +260,8 @@ int moxi_open_path(const char *path, const moxi_open_options *options, moxi_file
 #endif
 void moxi_close(moxi_file *file);
 
-/* The message that goes with the last failure on this file. Never NULL. */
+/* The message that goes with the last failure on this file, in any thread (see
+ * "Threads" at the top). Never NULL. */
 const char *moxi_errmsg(const moxi_file *file);
 
 /* Decodes every array and checks the rules that depend on array contents

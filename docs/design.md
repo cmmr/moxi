@@ -479,3 +479,44 @@ what they had in common.
 
 The files are the same, byte for byte, as those of version 0.2 of the library, but
 for its version number where it is recorded.
+
+## 18. Reading from several threads
+
+Requested by the owner on 2026-12-25, for mieco: its kernels run in several threads,
+and one of them may hold a file that all of them read. Until now a `moxi_file` could
+be used by one thread at a time, for three reasons: the decoder of zstd was kept in
+it from call to call, a file opened by path had one position that every read moved,
+and a failure wrote its message there.
+
+**The rule.** Any number of threads may read from one open file at the same time.
+What a call returns is its own; the message is that of the last call to fail. The
+complete text is at the top of `moxi.h`.
+
+- **Nothing shared rather than something guarded.** An open file does not change. A
+  call has its own decoder and its own message, on its stack, and passes them down to
+  the functions it uses. There is therefore no lock that a decoding thread could hold,
+  and none that a caller has to supply.
+  - *Locks from the caller*, given with the allocator, would have been one more thing
+    that every program has to get right, and the obvious places for them are around
+    the decoding, which is the part that is to run in parallel.
+  - *A handle for each thread* over one directory would have kept the three shared
+    things as they were. It needs a new function, a rule about the order in which
+    handles are closed, and callers that know how many threads they have.
+- **Read at a place.** `moxi_open_path` uses `pread`, and `ReadFile` with an offset, in
+  place of `fseek` and `fread`. On Windows it also lets others replace the file
+  meanwhile (section 19).
+- **Two atomic operations.** Making a decoder takes about 15 microseconds, thirty
+  times as long as decoding a small array. So a call that ends leaves its decoder in
+  the file, and the next one takes it: one pointer, exchanged atomically. A failing
+  call counts itself in and out while it copies its message, and leaves none when
+  another is doing the same. GCC, Clang and MSVC have these operations as built-in
+  functions, also in C99. With any other compiler reading is as safe, but decoders are
+  not kept.
+- **The message is the weak place.** A pointer into the file cannot be right for
+  several threads. Messages in thread-local storage would be global state, and an
+  argument for them in every function would burden the programs that have one thread.
+  A program that wants the message of each failure opens the file once for each thread.
+
+`c/tests/test_threads.c` reads everything in the test files from eight threads and
+compares it with what one thread reads. Continuous integration runs it on every system,
+and under the thread sanitizer.
