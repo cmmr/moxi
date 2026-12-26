@@ -36,6 +36,7 @@ which, after downloading, verifying and unpacking the tarball, runs this for
         -e '/^#include "dictBuilder\//d' \
         -e '/^#define ZSTD_STRIP_ERROR_STRINGS/d' \
         -e 's/^ \* Note: multithreading is enabled.*/ * Note: moxi removed ZSTD_MULTITHREAD and dictBuilder (see README.md)./' \
+        -e (after `#define ZSTD_TRACE 0`, the two lines on the sanitizers: see below) \
         $libs/$f-in.c > $libs/$f-moxi-in.c
     python -I -X utf8 $libs/combine.py -r zstd-1.6.0/lib \
         -x legacy/zstd_legacy.h -o $f.crlf $libs/$f-moxi-in.c
@@ -58,10 +59,24 @@ The `sed` step changes `zstd.c` in two ways:
   use dictionaries, and this code is the only part of zstd.c that refers to
   `stderr`, `assert`, `clock` and `qsort`, which `R CMD check` can object to.
 
-and `zstddeclib.c` in one:
+`zstddeclib.c` in one:
 
 - `ZSTD_STRIP_ERROR_STRINGS` is not defined, so that a damaged block is
   reported with zstd's own message. It costs about 3 KB of compiled code.
+
+and both in one more:
+
+- `ZSTD_ASAN_DONT_POISON_WORKSPACE` and `ZSTD_MSAN_DONT_POISON_WORKSPACE` are
+  defined, zstd's own switches (it sets them itself on MinGW). Without them, and
+  under the address or the memory sanitizer, the compressor marks the unused
+  parts of its workspace by calling `__asan_poison_memory_region()` and the
+  like, which zstd.c declares itself. A program that compiles zstd.c after
+  `#pragma GCC visibility push(hidden)`, to keep its symbols private, makes
+  these declarations hidden too, and then the linker doesn't find them in the
+  sanitizer's library. (`-fvisibility=hidden` doesn't: it is of definitions.)
+  No memory error was behind it. What is lost is that the sanitizers find
+  an access of the compressor to a part of its own workspace that it has not
+  taken; those beyond the workspace, and all of the decoder's, they still find.
 
 The output is the same bytes on Windows and Linux.
 

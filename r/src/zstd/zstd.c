@@ -44,6 +44,9 @@
 #define XXH_INLINE_ALL
 #define ZSTD_LEGACY_SUPPORT 0
 #define ZSTD_TRACE 0
+/* Added by moxi: no calls into the sanitizers, which fail to link where declarations are hidden (see README.md). */
+#define ZSTD_ASAN_DONT_POISON_WORKSPACE 1
+#define ZSTD_MSAN_DONT_POISON_WORKSPACE 1
 /* TODO: Can't amalgamate ASM function */
 #define ZSTD_DISABLE_ASM 1
 
