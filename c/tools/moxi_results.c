@@ -16,6 +16,8 @@
  *   a dendrogram of the samples       a tree over their axis
  *   what was done                     one more row in the history for each step
  *
+ * Each result says which matrix it was computed from (`computed_from`).
+ *
  * Every step makes a new dataset that shares its arrays with the one before. At the end the
  * last one is written, read again, and the results are looked up in it as a program would
  * that knows nothing but the format.
@@ -70,6 +72,12 @@ static void text_attr(moxi_writer *w, uint8_t kind, uint32_t owner, const char *
     W(moxi_add_attr(w, kind, owner, key, strlen(key), texts(w, &value, 1), 1));
 }
 
+/* Says what an object was computed from: one matrix here, but it is always a sequence. */
+static void computed_from(moxi_writer *w, uint8_t kind, uint32_t owner, const char *matrix)
+{
+    W(moxi_add_attr(w, kind, owner, "computed_from", 13, texts(w, &matrix, 1), 0));
+}
+
 static void field(moxi_writer *w, uint32_t axis, const char *name, uint32_t array)
 {
     W(moxi_add_field(w, MOXI_OWNER_AXIS, axis, name, strlen(name), array, MOXI_NONE, NULL));
@@ -97,54 +105,19 @@ static uint32_t matrix(moxi_writer *w, const char *name, uint32_t col_axis, uint
 
 /* ---- steps ------------------------------------------------------------------ */
 
-/* The history has one array for each column, so a row more means new columns: those of the
- * dataset so far are left out, and added again with one more element. */
-enum { N_COLS = 4 };
-static const char *const HISTORY[N_COLS] = {"tool", "version", "action", "parameters"};
-
-/* Starts a dataset that is `from`, and adds a row to its history. */
+/* Starts a dataset that is `from`, and one more row of the history. */
 static moxi_writer *begin_step(moxi_file *from, const char *action, const char *parameters)
 {
-    const char *const row[N_COLS] = {"moxi_results", "1.0", action, parameters};
     moxi_writer *w;
-    moxi_change ch;
-    moxi_object old[N_COLS];
-    moxi_array a[N_COLS];
-    int k;
-    uint32_t n_rows = 0;
-    memset(&ch, 0, sizeof ch);
-    memset(a, 0, sizeof a);
+    moxi_step step;
+    memset(&step, 0, sizeof step);
+    step.tool = "moxi_results";
+    step.version = "1.0";
+    step.action = action;
+    step.parameters = parameters;
     if (moxi_writer_open_dataset(NULL, &w) != MOXI_OK) die("open_dataset", "no memory");
-    for (k = 0; k < N_COLS && from != NULL; k++) {
-        moxi_field f;
-        old[k].kind = MOXI_OWNER_FIELD;
-        old[k].number = moxi_find_field(from, MOXI_OWNER_HISTORY, 0, HISTORY[k], strlen(HISTORY[k]));
-        if (moxi_get_field(from, old[k].number, &f) != MOXI_OK) die("history", "a column is missing");
-        R(from, moxi_read_array(from, f.array, &a[k]));
-        n_rows = (uint32_t)a[k].length;
-        ch.n_drop++;
-    }
-    ch.drop = old;
-    if (from != NULL) W(moxi_add_dataset(w, from, &ch));
-    for (k = 0; k < N_COLS; k++) {
-        const char **s = (const char **)calloc(n_rows + 1, sizeof *s);
-        uint64_t *len = (uint64_t *)calloc(n_rows + 1, sizeof *len);
-        uint32_t i, no;
-        if (s == NULL || len == NULL) die("history", "no memory");
-        for (i = 0; i < n_rows; i++) {
-            moxi_str t;
-            moxi_array_string(&a[k], i, &t);
-            s[i] = t.ptr;
-            len[i] = t.len;
-        }
-        s[n_rows] = row[k];
-        len[n_rows] = strlen(row[k]);
-        W(moxi_add_strings(w, s, len, n_rows + 1, &no));
-        W(moxi_add_field(w, MOXI_OWNER_HISTORY, 0, HISTORY[k], strlen(HISTORY[k]), no, MOXI_NONE, NULL));
-        free((void *)s);
-        free(len);
-        if (from != NULL) moxi_free_array(from, &a[k]);
-    }
+    if (from != NULL) W(moxi_add_dataset(w, from, NULL));
+    W(moxi_add_step(w, &step));
     return w;
 }
 
@@ -204,6 +177,7 @@ static void add_distances(moxi_file **data)
     no = matrix(w, "bray", 0, NS, D, 1);
     text_attr(w, MOXI_OWNER_MATRIX, no, "value_type", "distance");
     text_attr(w, MOXI_OWNER_MATRIX, no, "method", "bray_curtis");
+    computed_from(w, MOXI_OWNER_MATRIX, no, "counts");
     end_step(w, data);
 }
 
@@ -211,15 +185,19 @@ static void add_ordination(moxi_file **data)
 {
     static const char *const components[2] = {"PC1", "PC2"};
     /* the numbers do not matter here */
-    static const double scores[NS * 2] = {-0.31, 0.12, -0.25, -0.33, 0.51, 0.09, 0.05, 0.12}, share[2] = {0.64, 0.21};
+    static const double scores[NS * 2] = {-0.31, 0.12, -0.25, -0.33, 0.51, 0.09, 0.05, 0.12}, share[2] = {0.64, 0.21}, eigen[2] = {0.42, 0.14};
     moxi_writer *w = begin_step(*data, "pcoa", "{\"distances\": \"bray\"}");
     uint32_t axis, no;
     W(moxi_add_axis(w, "pcoa", 4, MOXI_ROLE_OTHER, texts(w, components, 2), &axis));
     text_attr(w, MOXI_OWNER_AXIS, axis, "feature_type", "component");
+    text_attr(w, MOXI_OWNER_AXIS, axis, "method", "pcoa");
+    computed_from(w, MOXI_OWNER_AXIS, axis, "bray");
     field(w, axis, "variance_explained", numbers(w, share, 2));
+    field(w, axis, "eigenvalue", numbers(w, eigen, 2));
     no = matrix(w, "pcoa", axis, 2, scores, 0);
     text_attr(w, MOXI_OWNER_MATRIX, no, "value_type", "coordinate");
     text_attr(w, MOXI_OWNER_MATRIX, no, "method", "pcoa");
+    computed_from(w, MOXI_OWNER_MATRIX, no, "bray");
     end_step(w, data);
 }
 
@@ -227,12 +205,14 @@ static void add_tests(moxi_file **data)
 {
     static const char *const rows[2] = {"asv2", "asv3"}; /* asv1 was not tested */
     static const uint32_t about[2] = {1, 2};
-    static const double p[2] = {0.03, 0.4}, statistic[2] = {12, 7};
+    static const double p[2] = {0.03, 0.4}, adjusted[2] = {0.06, 0.4}, statistic[2] = {12, 7};
     moxi_writer *w = begin_step(*data, "da_wilcoxon", "{\"groups\": \"site\"}");
     moxi_values v;
     uint32_t axis, a;
     W(moxi_add_axis(w, "wilcoxon", 8, MOXI_ROLE_OTHER, texts(w, rows, 2), &axis));
     text_attr(w, MOXI_OWNER_AXIS, axis, "description", "Wilcoxon rank sum tests, one for each feature");
+    text_attr(w, MOXI_OWNER_AXIS, axis, "method", "wilcoxon");
+    computed_from(w, MOXI_OWNER_AXIS, axis, "counts");
     memset(&v, 0, sizeof v);
     v.data = about;
     v.type = MOXI_UINT32;
@@ -240,6 +220,7 @@ static void add_tests(moxi_file **data)
     field(w, axis, "feature", a);
     field(w, axis, "statistic", numbers(w, statistic, 2));
     field(w, axis, "p_value", numbers(w, p, 2));
+    field(w, axis, "p_adjusted", numbers(w, adjusted, 2));
     end_step(w, data);
 }
 
@@ -265,6 +246,7 @@ static void add_dendrogram(moxi_file **data)
     t.length_array = numbers(w, height, NS + 3);
     W(moxi_add_tree(w, &t, &no));
     text_attr(w, MOXI_OWNER_TREE, no, "method", "average");
+    computed_from(w, MOXI_OWNER_TREE, no, "bray");
     end_step(w, data);
 }
 
@@ -309,6 +291,7 @@ static void look_up(moxi_file *f)
             ordinations++;
             NEED(attr_is(f, MOXI_OWNER_AXIS, x.col_axis, "feature_type", "component"));
             NEED(moxi_find_field(f, MOXI_OWNER_AXIS, x.col_axis, "variance_explained", 18) != MOXI_NONE);
+            NEED(attr_is(f, MOXI_OWNER_MATRIX, i, "computed_from", "bray") && moxi_find_matrix(f, "bray", 4) != MOXI_NONE);
         }
     }
     for (i = 0; i < n.n_axes; i++) { /* a table about features has a ref to them */
@@ -324,6 +307,7 @@ static void look_up(moxi_file *f)
             tables += a.logical == MOXI_L_REF && a.logical_param == 1;
         }
     }
+    NEED(attr_is(f, MOXI_OWNER_TREE, 0, "computed_from", "bray"));
     NEED(distances == 1 && ordinations == 1 && tables == 1 && n.n_trees == 1);
     {
         moxi_field c;

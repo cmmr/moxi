@@ -51,7 +51,7 @@ extern "C" {
 
 #define MOXI_FORMAT_MAJOR 0
 #define MOXI_FORMAT_MINOR 2
-#define MOXI_LIBRARY_VERSION "0.4.0"
+#define MOXI_LIBRARY_VERSION "0.5.0"
 
 /* "None" wherever a record refers to another, or a node to its parent, by
  * number. */
@@ -718,7 +718,7 @@ int moxi_add_attr(moxi_writer *writer, uint8_t owner_type, uint32_t owner,
  *
  *   file_written  microseconds since 1970-01-01T00:00:00Z
  *   file_writer   the program writing the file, with its version, for
- *                 example "mieco 1.2.0 (moxi-c 0.4.0)" */
+ *                 example "mieco 1.2.0 (moxi-c 0.5.0)" */
 int moxi_set_file_written(moxi_writer *writer, int64_t microseconds);
 int moxi_set_file_writer(moxi_writer *writer, const char *program);
 
@@ -812,7 +812,8 @@ int moxi_write_matrix(moxi_writer *writer, const moxi_matrix_spec *spec, const m
  *   moxi_add_dataset(w, study, NULL);                   without copying or decoding,
  *   moxi_add_values(w, &shannon, n, MOXI_L_NONE, 0, &a);
  *   moxi_add_field(w, MOXI_OWNER_AXIS, 0, "shannon", 7, a, MOXI_NONE, NULL);
- *   moxi_writer_finish_dataset(w, &result);             and one more field
+ *   moxi_add_step(w, &step);                            one more field, and a row in
+ *   moxi_writer_finish_dataset(w, &result);             the history that says so
  *   moxi_writer_close(w);
  *   moxi_close(study);                                  `result` holds on to the file
  *
@@ -895,6 +896,24 @@ typedef struct moxi_change {
  * are, after checking them, and writes an array that several objects share for each of
  * them. Unregistered keys are kept. After a failure the writer can only be closed. */
 int moxi_add_dataset(moxi_writer *writer, moxi_file *from, const moxi_change *change);
+
+/* A processing step, for the history (spec 14). NULL is what is not known. */
+typedef struct moxi_step {
+    const int64_t *time;    /* when it ran: microseconds since 1970-01-01T00:00:00Z. The
+                             * library never looks at the clock for it */
+    const char *tool;       /* the software that ran it */
+    const char *version;    /* the version of that */
+    const char *action;     /* what was done, for example the function called */
+    const char *parameters; /* the settings, preferably as a JSON object */
+} moxi_step;
+
+/* Adds a row to the end of the history of a dataset in memory that is being made: after
+ * moxi_add_dataset, one more than the dataset had. Columns that are new get missing values in
+ * the rows before, and columns of other names a missing value in this one. MOXI_E_ARG when
+ * a column that would get a value has another type than the specification gives it, and for
+ * the writer of a file, which has the history on disk already: make a dataset, and write
+ * that. */
+int moxi_add_step(moxi_writer *writer, const moxi_step *step);
 
 #endif /* MOXI_NO_WRITER */
 

@@ -1,3 +1,10 @@
+# moxi 0.5.0
+
+- The format registers two more attributes, for results: `computed_from`, the names of
+  the matrices that a matrix, a tree or an axis was computed from, which is always a
+  sequence; and `method` for an axis. Older versions of the package read files that have
+  them.
+
 # moxi 0.4.0
 
 - Programs that write the same file take turns. `moxi_write(lock = )` chooses between

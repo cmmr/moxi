@@ -939,6 +939,171 @@ static void test_derived(void)
     moxi_close(g);
 }
 
+/* ---- the history -------------------------------------------------------------- */
+
+/* One cell of the history as text; "NA" for a missing one, "-" without the column. */
+static const char *history(moxi_file *f, const char *name, uint64_t row)
+{
+    static char out[8][64];
+    static int k = 0;
+    char *to = out[k++ % 8];
+    moxi_field x;
+    moxi_array a;
+    moxi_str s;
+    if (moxi_get_field(f, moxi_find_field(f, MOXI_OWNER_HISTORY, 0, name, strlen(name)), &x) != MOXI_OK) return "-";
+    CHECK_OK(moxi_read_array(f, x.array, &a));
+    if (row >= a.length) strcpy(to, "no such row");
+    else if (!MOXI_IS_VALID(&a, row)) strcpy(to, "NA");
+    else if (a.type == MOXI_STRING) {
+        moxi_array_string(&a, row, &s);
+        sprintf(to, "%.*s", (int)s.len, s.ptr);
+    } else {
+        double *v = (double *)malloc((size_t)a.length * sizeof *v);
+        if (v == NULL) exit(2);
+        moxi_array_copy(&a, MOXI_FLOAT64, v, NULL);
+        sprintf(to, "%.0f", v[row]);
+        free(v);
+    }
+    moxi_free_array(f, &a);
+    return to;
+}
+#define ROW(f, row, a, b, c, d, e)                                                                                                                 \
+    (strcmp(history(f, "time", row), a) == 0 && strcmp(history(f, "tool", row), b) == 0 && strcmp(history(f, "version", row), c) == 0 && \
+     strcmp(history(f, "action", row), d) == 0 && strcmp(history(f, "parameters", row), e) == 0)
+
+static moxi_file *with_step(moxi_file *from, const moxi_step *one, const moxi_step *two)
+{
+    moxi_writer *w = dataset_writer();
+    moxi_file *g = NULL;
+    if (from != NULL) CHECK_OK(moxi_add_dataset(w, from, NULL));
+    else {
+        static const char *const id = "s";
+        CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, strings(w, &id, 1), NULL));
+    }
+    CHECK_OK(moxi_add_step(w, one));
+    if (two != NULL) CHECK_OK(moxi_add_step(w, two));
+    CHECK_OK(moxi_writer_finish_dataset(w, &g));
+    moxi_writer_close(w);
+    CHECK_OK(moxi_validate(g));
+    return g;
+}
+
+static void test_steps(void)
+{
+    static const int64_t when[2] = {1000000, 2000000};
+    static const int32_t cost[2] = {5, 6}, day = 3;
+    moxi_step a, b, c;
+    moxi_file *f, *g, *h;
+    moxi_writer *w;
+    moxi_values v;
+    moxi_attr t;
+    membuf m;
+    uint32_t no, field;
+    long at;
+    int rc;
+    memset(&a, 0, sizeof a);
+    memset(&b, 0, sizeof b);
+    memset(&c, 0, sizeof c);
+    a.tool = "x", a.action = "\xC3\xA9";
+    b.time = &when[0], b.tool = "", b.parameters = "{}";
+    c.version = "2";
+    /* the first says some things, the second others */
+    f = with_step(NULL, &a, &b);
+    CHECK(ROW(f, 0, "NA", "x", "-", "\xC3\xA9", "NA") && ROW(f, 1, "1000000", "", "-", "NA", "{}"));
+    g = with_step(f, &c, NULL); /* more, on a dataset that shares them */
+    CHECK(ROW(g, 0, "NA", "x", "NA", "\xC3\xA9", "NA") && ROW(g, 1, "1000000", "", "NA", "NA", "{}") && ROW(g, 2, "NA", "NA", "2", "NA", "NA"));
+    CHECK(strcmp(history(f, "tool", 2), "no such row") == 0); /* the older one is as it was */
+    /* and through a file, whose arrays are decoded for it; nothing superfluous is written */
+    write_file(g, NULL, -1, &m);
+    moxi_close(f);
+    f = open_bytes(m.p, m.n);
+    CHECK(same_dataset(f, g, 0));
+    h = with_step(f, &b, &a);
+    CHECK(ROW(h, 2, "NA", "NA", "2", "NA", "NA") && ROW(h, 3, "1000000", "", "NA", "NA", "{}") && ROW(h, 4, "NA", "x", "NA", "\xC3\xA9", "NA"));
+    {
+        moxi_info n;
+        membuf again;
+        write_file(h, NULL, -1, &again);
+        moxi_close(g);
+        g = open_bytes(again.p, again.n);
+        moxi_get_info(g, &n);
+        CHECK(n.n_arrays == 1 + 5 + n.n_attrs); /* one for the axis, each column and each attribute */
+        CHECK(same_dataset(g, h, 0));
+        moxi_close(g);
+        free(again.p);
+    }
+    moxi_close(h);
+
+    /* columns of other names, with an attribute and reasons; and an order of its own */
+    w = dataset_writer();
+    CHECK_OK(moxi_add_dataset(w, f, NULL));
+    CHECK(moxi_add_step(w, NULL) == MOXI_E_ARG);
+    memset(&c, 0, sizeof c);
+    CHECK(moxi_add_step(w, &c) == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), "says nothing") != NULL);
+    c.tool = "\xFF";
+    CHECK(moxi_add_step(w, &c) == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), "UTF-8") != NULL);
+    CHECK_OK(moxi_add_step(w, &a)); /* and it goes on after a mistake */
+    CHECK_OK(moxi_writer_finish_dataset(w, &g));
+    moxi_writer_close(w);
+    CHECK(ROW(g, 3, "NA", "x", "NA", "\xC3\xA9", "NA"));
+    moxi_close(g);
+    moxi_close(f);
+    free(m.p);
+
+    w = dataset_writer();
+    {
+        static const char *const id = "s", *const why[1] = {"free"};
+        static const uint8_t ok[1] = {1}, not_ok[1] = {2}, code[2] = {0, 0};
+        uint32_t lv, reason;
+        CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, strings(w, &id, 1), NULL));
+        memset(&v, 0, sizeof v);
+        v.data = cost, v.type = MOXI_INT32, v.validity = ok;
+        CHECK_OK(moxi_add_values(w, &v, 2, MOXI_L_NONE, 0, &no));
+        lv = strings(w, why, 1);
+        v.data = code, v.type = MOXI_UINT8, v.validity = not_ok;
+        CHECK_OK(moxi_add_enum(w, &v, 2, lv, 0, &reason));
+        CHECK_OK(moxi_add_field(w, MOXI_OWNER_HISTORY, 0, "lab cost", 8, no, reason, &field));
+        CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FIELD, field, "unit", 4, strings(w, why, 1), 1));
+        CHECK_OK(moxi_add_step(w, &b));
+    }
+    CHECK_OK(moxi_writer_finish_dataset(w, &f));
+    moxi_writer_close(w);
+    CHECK_OK(moxi_validate(f));
+    CHECK(strcmp(history(f, "lab cost", 0), "5") == 0 && strcmp(history(f, "lab cost", 1), "NA") == 0 && strcmp(history(f, "lab cost", 2), "NA") == 0);
+    CHECK(ROW(f, 2, "1000000", "", "-", "-", "{}") && ROW(f, 0, "NA", "NA", "-", "-", "NA"));
+    CHECK(moxi_get_attr(f, 0, &t) == MOXI_OK && t.owner_type == MOXI_OWNER_FIELD);
+
+    /* every allocation fails once; a step then leaves a writer that can only be closed */
+    for (at = 0, rc = MOXI_E_NOMEM; rc != MOXI_OK && at < 1000; at++) {
+        const long before = heap_live;
+        w = dataset_writer();
+        CHECK_OK(moxi_add_dataset(w, f, NULL));
+        heap_count = 0;
+        heap_fail_at = at;
+        rc = moxi_add_step(w, &a);
+        heap_fail_at = -1;
+        CHECK(rc == MOXI_OK || (rc == MOXI_E_NOMEM && moxi_writer_finish_dataset(w, &g) == MOXI_E_ARG));
+        moxi_writer_close(w);
+        CHECK(heap_live == before);
+    }
+    moxi_close(f);
+
+    /* a column of the wrong type; it does not matter for a step without a time */
+    w = dataset_writer();
+    memset(&v, 0, sizeof v);
+    v.data = &day, v.type = MOXI_INT32;
+    CHECK_OK(moxi_add_values(w, &v, 1, MOXI_L_DATE, 0, &no));
+    CHECK_OK(moxi_add_field(w, MOXI_OWNER_HISTORY, 0, "time", 4, no, MOXI_NONE, NULL));
+    CHECK(moxi_add_step(w, &b) == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), "`time`") != NULL);
+    CHECK_OK(moxi_add_step(w, &a));
+    moxi_writer_close(w);
+    /* a file has its history on disk */
+    w = file_writer(&m, -1);
+    CHECK(moxi_add_step(w, &a) == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), "in memory") != NULL);
+    moxi_writer_close(w);
+    free(m.p);
+}
+
 /* Every allocation fails once. */
 static void test_short_of_memory(moxi_file *f)
 {
@@ -1195,6 +1360,7 @@ int main(int argc, char **argv)
     test_shared();
     test_derived();
     test_no_copies();
+    test_steps();
     CHECK(lent == 0 && heap_live == 0);
     for (i = 1; i < argc; i++) {
         size_t n;

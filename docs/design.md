@@ -537,7 +537,7 @@ keep a writer from finishing.
 
 **The lock.** `moxi_writer_open_path` takes a lock and holds it until the file has its name
 or is given up. The option `lock` says what happens when another writer has it: wait (the
-default), fail with `MOXI_E_BUSY`, or go ahead.
+default, which the owner confirmed on 2026-12-25), fail with `MOXI_E_BUSY`, or go ahead.
 
 - **On a file beside it,** `NAME.lock`.
   - *The target itself* cannot be locked: it may not exist yet, and each writer puts
@@ -603,13 +603,14 @@ functions of the reader and the writer, a second time. So there is no second set
 `moxi_file` has its arrays in a file, in memory, or some here and some there, and every
 reading function takes it. A `moxi_writer` writes to a file or into memory, and every
 function that adds something works for both. Whoever knows how to read and write a file knows
-datasets, and whoever does not want them has four functions more in the header.
+datasets, and whoever does not want them has a few functions more in the header.
 
 | New | |
 |---|---|
 | `moxi_writer_open_dataset`, `moxi_writer_finish_dataset` | a writer that makes a dataset in memory |
 | `moxi_add_dataset` | adds all of a dataset, or all but some of it, to a writer of either kind |
 | `moxi_retain` | one more owner; `moxi_close` lets go |
+| `moxi_add_step` | one more row of the history (section 22) |
 | `release` in four structures | memory of the caller that is lent and not copied |
 
 Opening, building, deriving and writing are then combinations of the same steps: open a
@@ -709,38 +710,39 @@ stack, six times as fast.
 ## 22. Results in a file
 
 mieco keeps its results in moxi files. `c/tools/moxi_results.c` writes one of each kind with
-the objects that the format has, as an example and to find out what is missing. **Nothing had
-to be added to the format.**
+the objects that the format has, as an example and to find out what is missing. No new kind of
+object was needed. The table of what is stored as what is in the specification, section 15.6.
 
-| Result | Objects |
-|---|---|
-| distances | a symmetric matrix over the axis of the samples; `value_type` is `distance`, `method` names the metric |
-| ordination | an axis of role "other" with `feature_type` `component`; a matrix of samples by components, `value_type` `coordinate`; the share of the variance is a field of the components |
-| table of tests | an axis of role "other" with an entry for each row; the columns are its fields. A ref field says what each row is about |
-| dendrogram | a tree over the axis of the samples, `method` says how it was built |
-| how it was done | a row in the history |
+*Accepted* by the owner on 2026-12-25, and in the specification since:
 
-*Open: proposals for the specification.* Each is a registered key or a preferred name, which a
-minor version may add (specification, section 17). None is in the specification yet.
+- **`computed_from`**, on matrices, trees and axes: the names of the matrices that this was
+  computed from, as a sequence of strings. It is what a reader needs to put a result next to
+  its source, or to see that the source is gone. Before, only the text of the history said so.
+  A name may have no matrix: leaving a source out of a dataset is common, and the name then
+  still says what it was. So neither the reader nor `moxi_add_dataset` does anything about it.
+- **`method`** on axes, for components and tables of results. Matrices and trees had it.
+- **Preferred names of fields** for results: `variance_explained`, `eigenvalue`, `statistic`,
+  `p_value`, `p_adjusted`.
+- **`moxi_add_step`**, which adds a row to the history. Every column of the history is one array,
+  so without it a program has to take all of them apart and add them again. It works on
+  datasets in memory only. The writer of a file has put the columns on disk by then, and holding
+  them back would have changed the order of the arrays in every copy of a file; making a
+  dataset first costs microseconds. It takes no time by itself, since only the caller can say
+  whether output has to be repeatable (specification, section 16).
 
-1. **`computed_from`**, on matrices, trees and axes: the names of the matrices that this was
-   computed from, as a sequence of strings. The example has an ordination and a dendrogram
-   of the matrix `bray`, and only the text in the history says so. Recommended: it is what a
-   reader needs to put a result next to its source, or to see that the source is gone.
-2. **`method`** on axes, for tables of results. The key exists for matrices and trees.
-   Recommended.
-3. **Preferred names of fields:** `variance_explained` (a share, from 0 to 1) and
-   `eigenvalue` on components; `p_value`, `p_adjusted` and `statistic` in tables of tests.
-   Recommended. Every program would find the same names.
-4. **`test`** as a value of `feature_type`, for the axis of a table of tests. Not
-   recommended: a ref to a feature axis and a field `p_value` say as much.
+*Not accepted:* `test` as a `feature_type`, for the axis of a table of tests. A ref to a feature
+axis and a field `p_value` say as much.
+
+**The version stays 0.2.** Registered keys and preferred names are what a minor version may
+add, because a reader takes a key that it does not know and hands it on (specification, sections
+13 and 17). But while the major version is 0, a reader refuses every version it was not written
+for, so that a new number would shut out all readers of 0.2 for a change that none of them
+notices. Libraries 0.3.0 and 0.4.0 validate the new test file, `testdata/valid/results.moxi`.
+No other test file has changed. An older *writer* refuses the new keys, as it does every key
+that it does not know.
 
 *Awkward, but left as it is:*
 
-- **One more row of the history** needs new columns, and so about forty lines in the example.
-  A function for it, `moxi_add_step`, would be short, and useful to every program that keeps
-  a history. It is not in the library yet, because it would be the first to know the names of
-  fields.
 - **The order of the leaves** of a dendrogram, left to right, is not in a tree. Children of a
   node are in the order of their numbers, which is that of the samples. A program that wants to
   draw it again in the same way stores the order as a field of the samples.
