@@ -3907,12 +3907,13 @@ static int mx_w_not_open(const moxi_writer_options *o, int code, const char *fmt
     return code;
 }
 
-/* Makes a writer that has nowhere to write to yet. */
+/* Makes a writer that has nowhere to write to yet; NULL when it fails. */
 static int mx_w_new(const moxi_writer_options *options, moxi_writer **out)
 {
     moxi_allocator al;
     moxi_writer *w;
     int codec = -1;
+    *out = NULL;
     memset(&al, 0, sizeof al);
     if (options != NULL) {
         al = options->allocator;
