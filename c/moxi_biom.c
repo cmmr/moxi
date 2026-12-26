@@ -5,6 +5,7 @@
  */
 #include "moxi_biom.h"
 
+#include <inttypes.h>
 #include <locale.h>
 #include <math.h>
 #include <stdarg.h>
@@ -620,8 +621,8 @@ static int bm_read_table(bm *b, const char *p, const char *end, const moxi_biom_
         for (j = 0; j < n_cols; j++) {
             bm_number x;
             if (!bm_next_name(&rest, '\t', &cell))
-                return bm_fail(b, MOXI_E_FORMAT, "line %lu: the row has %llu cells, but the header has %llu", l.no, (unsigned long long)j + 1,
-                               (unsigned long long)n_cols + 1 + (unsigned)with_taxonomy);
+                return bm_fail(b, MOXI_E_FORMAT, "line %lu: the row has %" PRIu64 " cells, but the header has %" PRIu64, l.no, (uint64_t)j + 1,
+                               (uint64_t)n_cols + 1 + (unsigned)with_taxonomy);
             if (cell.len == 1 && cell.ptr[0] == '0') continue;
             got = bm_read_number(b, cell.ptr, cell.len, &x);
             if (got == 0) return bm_fail(b, MOXI_E_FORMAT, "line %lu: '%.*s' is not a number (column '%.*s')", l.no, BM_S(cell), BM_S(t->side[1].id[j]));
@@ -652,7 +653,7 @@ static const char *bm_space(const char *p, const char *end)
 
 static const char *bm_bad_json(bm *b, const char *p, const char *what)
 {
-    bm_fail(b, MOXI_E_FORMAT, "not valid JSON at byte %llu: %s", (unsigned long long)(p - b->begin), what);
+    bm_fail(b, MOXI_E_FORMAT, "not valid JSON at byte %" PRIu64 ": %s", (uint64_t)(p - b->begin), what);
     return NULL;
 }
 
@@ -823,8 +824,8 @@ static int bm_text(bm *b, const char *p, const char *end, moxi_str *out)
                 p += 6;
             }
         }
-        if (c == 0) return bm_fail(b, MOXI_E_FORMAT, "a text holds a zero byte (at byte %llu)", (unsigned long long)(p - b->begin));
-        if (c >= 0xD800 && c < 0xE000) return bm_fail(b, MOXI_E_FORMAT, "a \\u escape is half a character (at byte %llu)", (unsigned long long)(p - b->begin));
+        if (c == 0) return bm_fail(b, MOXI_E_FORMAT, "a text holds a zero byte (at byte %" PRIu64 ")", (uint64_t)(p - b->begin));
+        if (c >= 0xD800 && c < 0xE000) return bm_fail(b, MOXI_E_FORMAT, "a \\u escape is half a character (at byte %" PRIu64 ")", (uint64_t)(p - b->begin));
         if (c < 0x80) *to++ = (char)c;
         else if (c < 0x800) *to++ = (char)(0xC0 | c >> 6), *to++ = (char)(0x80 | (c & 63));
         else if (c < 0x10000) *to++ = (char)(0xE0 | c >> 12), *to++ = (char)(0x80 | (c >> 6 & 63)), *to++ = (char)(0x80 | (c & 63));
@@ -842,7 +843,7 @@ static int bm_read_metadata(bm *b, const char *p, const char *end, bm_side *s, u
     bm_iter i;
     uint64_t next = 0, k;
     if (bm_is_null(p, end)) return MOXI_OK;
-    if (*p != '{') return bm_fail(b, MOXI_E_FORMAT, "the metadata at byte %llu is not an object", (unsigned long long)(p - b->begin));
+    if (*p != '{') return bm_fail(b, MOXI_E_FORMAT, "the metadata at byte %" PRIu64 " is not an object", (uint64_t)(p - b->begin));
     bm_iterate(&i, p, end);
     while (bm_step(b, &i)) {
         bm_column *c;
@@ -854,7 +855,7 @@ static int bm_read_metadata(bm *b, const char *p, const char *end, bm_side *s, u
             if (s->col[next].name.len == name.len && memcmp(s->col[next].name.ptr, name.ptr, name.len) == 0) break;
         }
         if (k == s->n_col) {
-            if (name.len == 0) return bm_fail(b, MOXI_E_FORMAT, "the metadata at byte %llu has a value without a name", (unsigned long long)(p - b->begin));
+            if (name.len == 0) return bm_fail(b, MOXI_E_FORMAT, "the metadata at byte %" PRIu64 " has a value without a name", (uint64_t)(p - b->begin));
             if (s->n_col == BM_MAX_COLUMNS) return bm_fail(b, MOXI_E_LIMIT, "more than %d columns of metadata", BM_MAX_COLUMNS);
             if (!bm_grow(b, &s->col, s->n_col, &s->cap_col, sizeof *s->col)) return b->rc;
             next = s->n_col++;
@@ -864,7 +865,7 @@ static int bm_read_metadata(bm *b, const char *p, const char *end, bm_side *s, u
         c = &s->col[next++];
         if (bm_is_null(i.value, end)) continue;
         if (c->n > 0 && c->entry[c->n - 1] == entry)
-            return bm_fail(b, MOXI_E_FORMAT, "the metadata at byte %llu has '%.*s' twice", (unsigned long long)(p - b->begin), BM_S(name));
+            return bm_fail(b, MOXI_E_FORMAT, "the metadata at byte %" PRIu64 " has '%.*s' twice", (uint64_t)(p - b->begin), BM_S(name));
         if (!bm_grow(b, &c->entry, c->n, &c->cap, sizeof *c->entry) || !bm_grow(b, &c->at, c->n, &c->cap_at, sizeof *c->at)) return b->rc;
         c->entry[c->n] = entry;
         c->at[c->n++] = i.value;
@@ -881,7 +882,7 @@ static int bm_read_side(bm *b, const char *p, const char *end, const char *what,
     while (bm_step(b, &all)) {
         moxi_str key, id = {NULL, 0};
         const char *metadata = NULL;
-        if (*all.value != '{') return bm_fail(b, MOXI_E_FORMAT, "one of the `%s` is not an object (at byte %llu)", what, (unsigned long long)(all.value - b->begin));
+        if (*all.value != '{') return bm_fail(b, MOXI_E_FORMAT, "one of the `%s` is not an object (at byte %" PRIu64 ")", what, (uint64_t)(all.value - b->begin));
         bm_iterate(&one, all.value, end);
         while (bm_step(b, &one)) {
             if (bm_text(b, one.key.ptr, end, &key) != MOXI_OK) return b->rc;
@@ -896,7 +897,7 @@ static int bm_read_side(bm *b, const char *p, const char *end, const char *what,
             }
         }
         if (b->rc != MOXI_OK) return b->rc;
-        if (id.len == 0) return bm_fail(b, MOXI_E_FORMAT, "one of the `%s` has no id (at byte %llu)", what, (unsigned long long)(all.value - b->begin));
+        if (id.len == 0) return bm_fail(b, MOXI_E_FORMAT, "one of the `%s` has no id (at byte %" PRIu64 ")", what, (uint64_t)(all.value - b->begin));
         if (bm_add_id(b, s, id) != MOXI_OK) return b->rc;
         if (metadata != NULL && bm_read_metadata(b, metadata, end, s, (uint32_t)s->n - 1) != MOXI_OK) return b->rc;
     }
@@ -907,8 +908,8 @@ static int bm_json_number(bm *b, const char *p, const char *end, bm_number *x)
 {
     const int got = *p == '"' || *p == '[' || *p == '{' ? 0 : bm_read_number(b, p, (size_t)(bm_skip_word(p, end) - p), x);
     if (got > 0) return b->rc;
-    return bm_fail(b, got == 0 ? MOXI_E_FORMAT : MOXI_E_RANGE, got == 0 ? "the value at byte %llu of `data` is not a number" : "the integer at byte %llu is too large",
-                   (unsigned long long)(p - b->begin));
+    return bm_fail(b, got == 0 ? MOXI_E_FORMAT : MOXI_E_RANGE, got == 0 ? "the value at byte %" PRIu64 " of `data` is not a number" : "the integer at byte %" PRIu64 " is too large",
+                   (uint64_t)(p - b->begin));
 }
 
 static int bm_read_data(bm *b, const char *p, const char *end, int dense, bm_table *t)
@@ -920,22 +921,22 @@ static int bm_read_data(bm *b, const char *p, const char *end, int dense, bm_tab
     for (; bm_step(b, &all); row++) {
         bm_number x[3];
         uint64_t k = 0;
-        const unsigned long long at = (unsigned long long)(all.value - b->begin);
-        if (*all.value != '[') return bm_fail(b, MOXI_E_FORMAT, "`data` has something other than lists (at byte %llu)", at);
+        const unsigned long long at = (uint64_t)(all.value - b->begin);
+        if (*all.value != '[') return bm_fail(b, MOXI_E_FORMAT, "`data` has something other than lists (at byte %" PRIu64 ")", at);
         if (dense && row >= t->side[0].n) return bm_fail(b, MOXI_E_FORMAT, "`data` has more rows than there are `rows`");
         bm_iterate(&one, all.value, end);
         for (; bm_step(b, &one); k++) {
-            if (k >= (dense ? t->side[1].n : 3)) return bm_fail(b, MOXI_E_FORMAT, dense ? "the row at byte %llu of `data` has more cells than there are `columns`" : "the cell at byte %llu of `data` is not a row, a column and a value", at);
+            if (k >= (dense ? t->side[1].n : 3)) return bm_fail(b, MOXI_E_FORMAT, dense ? "the row at byte %" PRIu64 " of `data` has more cells than there are `columns`" : "the cell at byte %" PRIu64 " of `data` is not a row, a column and a value", at);
             if (bm_json_number(b, one.value, end, &x[dense ? 0 : k]) != MOXI_OK) return b->rc;
             if (dense && bm_add_cell(b, t, row, k, &x[0]) != MOXI_OK) return b->rc;
         }
         if (b->rc != MOXI_OK) return b->rc;
         if (dense) {
-            if (k != t->side[1].n) return bm_fail(b, MOXI_E_FORMAT, "the row at byte %llu of `data` has fewer cells than there are `columns`", at);
+            if (k != t->side[1].n) return bm_fail(b, MOXI_E_FORMAT, "the row at byte %" PRIu64 " of `data` has fewer cells than there are `columns`", at);
             continue;
         }
         if (k != 3 || !x[0].whole || !x[1].whole || x[0].i < 0 || x[1].i < 0 || (uint64_t)x[0].i >= t->side[0].n || (uint64_t)x[1].i >= t->side[1].n)
-            return bm_fail(b, MOXI_E_FORMAT, "the cell at byte %llu of `data` is not a row, a column and a value of this table", at);
+            return bm_fail(b, MOXI_E_FORMAT, "the cell at byte %" PRIu64 " of `data` is not a row, a column and a value of this table", at);
         if (bm_add_cell(b, t, (uint64_t)x[0].i, (uint64_t)x[1].i, &x[2]) != MOXI_OK) return b->rc;
     }
     if (b->rc == MOXI_OK && dense && row != t->side[0].n) return bm_fail(b, MOXI_E_FORMAT, "`data` has fewer rows than there are `rows`");
@@ -950,10 +951,10 @@ static int bm_lineage(bm *b, const char *p, const char *end, moxi_str *out)
     char *to;
     *out = bm_str(NULL, 0);
     if (*p == '"') return bm_text(b, p, end, out);
-    if (*p != '[') return bm_fail(b, MOXI_E_FORMAT, "the lineage at byte %llu is neither a text nor a list of names", (unsigned long long)(p - b->begin));
+    if (*p != '[') return bm_fail(b, MOXI_E_FORMAT, "the lineage at byte %" PRIu64 " is neither a text nor a list of names", (uint64_t)(p - b->begin));
     for (bm_iterate(&i, p, end); bm_step(b, &i);) {
         if (*i.value != '"' && !bm_is_null(i.value, end))
-            return bm_fail(b, MOXI_E_FORMAT, "the lineage at byte %llu is neither a text nor a list of names", (unsigned long long)(p - b->begin));
+            return bm_fail(b, MOXI_E_FORMAT, "the lineage at byte %" PRIu64 " is neither a text nor a list of names", (uint64_t)(p - b->begin));
         n += (uint64_t)(i.p - i.value) + 1;
     }
     if (b->rc != MOXI_OK || (to = (char *)bm_new(b, n + 1, 1)) == NULL) return b->rc;
@@ -1244,8 +1245,8 @@ static int bm_add_all(bm *b, moxi_writer *w, const bm_table *t, const char *end,
     int k;
     for (k = 0; k < 2; k++) /* names that hardly any entry has could take a lot of memory */
         if (t->side[k].n_col > 0 && t->side[k].n > (((uint64_t)(end - b->begin) << 4) + (1u << 22)) / t->side[k].n_col)
-            return bm_fail(b, MOXI_E_LIMIT, "%llu columns of metadata for %llu entries, and most of them empty", (unsigned long long)t->side[k].n_col,
-                           (unsigned long long)t->side[k].n);
+            return bm_fail(b, MOXI_E_LIMIT, "%" PRIu64 " columns of metadata for %" PRIu64 " entries, and most of them empty", (uint64_t)t->side[k].n_col,
+                           (uint64_t)t->side[k].n);
     names[0] = o->sample_axis != NULL ? o->sample_axis : "sample";
     names[1] = o->feature_axis != NULL ? o->feature_axis : "feature";
     for (k = 0; k < 2; k++) {
@@ -1394,7 +1395,7 @@ static void bm_date(char out[64], int64_t days)
     for (m = 1; m < 12 && d >= before[m] + (m > 1 ? leap : 0); m++) {}
     d -= before[m - 1] + (m > 2 ? leap : 0);
     y += era * 400;
-    sprintf(out, "%s%04lld-%02d-%02d", y < 0 ? "-" : y > 9999 ? "+" : "", (long long)(y < 0 ? -y : y), m % 100, (int)(d % 100) + 1);
+    sprintf(out, "%s%04" PRId64 "-%02d-%02d", y < 0 ? "-" : y > 9999 ? "+" : "", (int64_t)(y < 0 ? -y : y), m % 100, (int)(d % 100) + 1);
 }
 
 static void bm_datetime(char out[128], int64_t us, const char *zone)
@@ -1495,11 +1496,11 @@ static void bm_format(char out[40], uint8_t type, const void *data, uint64_t i, 
     case MOXI_INT8: sprintf(out, "%d", ((const int8_t *)data)[i]); break;
     case MOXI_INT16: sprintf(out, "%d", ((const int16_t *)data)[i]); break;
     case MOXI_INT32: sprintf(out, "%ld", (long)((const int32_t *)data)[i]); break;
-    case MOXI_INT64: sprintf(out, "%lld", (long long)((const int64_t *)data)[i]); break;
+    case MOXI_INT64: sprintf(out, "%" PRId64, (int64_t)((const int64_t *)data)[i]); break;
     case MOXI_UINT8: sprintf(out, "%u", ((const uint8_t *)data)[i]); break;
     case MOXI_UINT16: sprintf(out, "%u", ((const uint16_t *)data)[i]); break;
     case MOXI_UINT32: sprintf(out, "%lu", (unsigned long)((const uint32_t *)data)[i]); break;
-    case MOXI_UINT64: sprintf(out, "%llu", (unsigned long long)((const uint64_t *)data)[i]); break;
+    case MOXI_UINT64: sprintf(out, "%" PRIu64, (uint64_t)((const uint64_t *)data)[i]); break;
     case MOXI_FLOAT32: bm_write_double(out, (double)((const float *)data)[i], 1, point); break;
     default: bm_write_double(out, ((const double *)data)[i], 0, point); break;
     }
@@ -1813,7 +1814,7 @@ static void bm_write_json(bm_view *v, bm_out *o, const moxi_biom_options *opt, i
     }
     bm_puts(o, dense ? "dense" : "sparse");
     bm_puts(o, v->cells.type >= MOXI_FLOAT32 ? "\",\n\"matrix_element_type\": \"float\",\n" : "\",\n\"matrix_element_type\": \"int\",\n");
-    sprintf(text, "\"shape\": [%llu, %llu],\n\"data\": [", (unsigned long long)f->n, (unsigned long long)s->n);
+    sprintf(text, "\"shape\": [%" PRIu64 ", %" PRIu64 "],\n\"data\": [", (uint64_t)f->n, (uint64_t)s->n);
     bm_puts(o, text);
     for (r = 0; r < f->n && v->b->rc == MOXI_OK; r++) {
         at = v->cells.offsets[r];
@@ -1831,7 +1832,7 @@ static void bm_write_json(bm_view *v, bm_out *o, const moxi_biom_options *opt, i
             char cell[40];
             c = v->cells.indices[at];
             bm_next_cell(v, r, c, &at, "null", cell);
-            sprintf(text, "%s[%llu,%llu,%s]", first ? "\n" : ",", (unsigned long long)r, (unsigned long long)c, strcmp(cell, "NaN") == 0 ? "null" : cell);
+            sprintf(text, "%s[%" PRIu64 ",%" PRIu64 ",%s]", first ? "\n" : ",", (uint64_t)r, (uint64_t)c, strcmp(cell, "NaN") == 0 ? "null" : cell);
             bm_puts(o, text);
             first = 0;
         }

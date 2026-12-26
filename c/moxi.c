@@ -28,6 +28,7 @@
 
 #include "moxi.h"
 
+#include <inttypes.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -169,7 +170,7 @@ static int mx_fail(mx_err *e, int code, const char *fmt, ...)
     return code;
 }
 
-#define MX_U(x) ((unsigned long long)(x))
+#define MX_U(x) ((uint64_t)(x))
 
 const char *moxi_strerror(int status)
 {
@@ -880,11 +881,11 @@ static int mx_check_blocks(const mx_model *m, const moxi_allocator *al, mx_err *
     mx_sort(spans, (size_t)n, sizeof *spans, mx_span_cmp);
     for (k = 0; k < n; k++) {
         if (spans[k].offset < pos) {
-            rc = mx_fail(e, MOXI_E_FORMAT, "blocks overlap at offset %llu (5.1)", MX_U(spans[k].offset));
+            rc = mx_fail(e, MOXI_E_FORMAT, "blocks overlap at offset %" PRIu64 " (5.1)", MX_U(spans[k].offset));
             break;
         }
         if (spans[k].offset - pos >= 8) {
-            rc = mx_fail(e, MOXI_E_FORMAT, "gap of 8 or more bytes before offset %llu (5.1)", MX_U(spans[k].offset));
+            rc = mx_fail(e, MOXI_E_FORMAT, "gap of 8 or more bytes before offset %" PRIu64 " (5.1)", MX_U(spans[k].offset));
             break;
         }
         pos = spans[k].offset + spans[k].size;
@@ -1528,12 +1529,12 @@ static int mx_check_content(const moxi_array_info *a, const uint8_t *validity, c
         uint64_t end = a->type == MOXI_STRING ? extra_size : child_length;
         if (off[0] != 0) return mx_fail(e, MOXI_E_FORMAT, "the first offset is not zero (7.2)");
         for (i = 0; i < n; i++) {
-            if (off[i + 1] < off[i]) return mx_fail(e, MOXI_E_FORMAT, "offsets decrease at element %llu (7.2)", MX_U(i));
-            if (off[i + 1] > end) return mx_fail(e, MOXI_E_FORMAT, "an offset runs past the end at element %llu (7.2)", MX_U(i));
+            if (off[i + 1] < off[i]) return mx_fail(e, MOXI_E_FORMAT, "offsets decrease at element %" PRIu64 " (7.2)", MX_U(i));
+            if (off[i + 1] > end) return mx_fail(e, MOXI_E_FORMAT, "an offset runs past the end at element %" PRIu64 " (7.2)", MX_U(i));
             if (validity != NULL && !MOXI_BIT(validity, i) && off[i + 1] != off[i])
-                return mx_fail(e, MOXI_E_FORMAT, "missing element %llu is not empty (7.3)", MX_U(i));
+                return mx_fail(e, MOXI_E_FORMAT, "missing element %" PRIu64 " is not empty (7.3)", MX_U(i));
             if (a->type == MOXI_STRING && off[i + 1] > off[i] && !mx_utf8_ok(extra + off[i], off[i + 1] - off[i]))
-                return mx_fail(e, MOXI_E_FORMAT, "element %llu is not valid UTF-8 without zero bytes (2)", MX_U(i));
+                return mx_fail(e, MOXI_E_FORMAT, "element %" PRIu64 " is not valid UTF-8 without zero bytes (2)", MX_U(i));
         }
         if (off[n] != end) return mx_fail(e, MOXI_E_FORMAT, "the last offset does not match the data it indexes (7.2)");
         return MOXI_OK;
@@ -1546,7 +1547,7 @@ static int mx_check_content(const moxi_array_info *a, const uint8_t *validity, c
             if (MOXI_BIT(validity, i)) continue;
             for (k = 0; k < s; k++)
                 if (p[i * s + k] != 0)
-                    return mx_fail(e, MOXI_E_FORMAT, "data under missing element %llu is not zero (7.3)", MX_U(i));
+                    return mx_fail(e, MOXI_E_FORMAT, "data under missing element %" PRIu64 " is not zero (7.3)", MX_U(i));
         }
     }
     if (a->logical == MOXI_L_ENUM || a->logical == MOXI_L_REF) {
@@ -1554,7 +1555,7 @@ static int mx_check_content(const moxi_array_info *a, const uint8_t *validity, c
         for (i = 0; i < n; i++) {
             if (validity != NULL && !MOXI_BIT(validity, i)) continue;
             if (mx_load_code(data, a->type, i) >= limit)
-                return mx_fail(e, MOXI_E_FORMAT, "element %llu is out of range for its %s (7.4)", MX_U(i),
+                return mx_fail(e, MOXI_E_FORMAT, "element %" PRIu64 " is out of range for its %s (7.4)", MX_U(i),
                                a->logical == MOXI_L_ENUM ? "levels" : "axis");
         }
     }
@@ -2044,14 +2045,14 @@ static int mx_decode_block(const moxi_file *f, mx_call *call, const moxi_block_i
     int rc;
     *out = NULL;
     if (b->decoded_size > f->max_block || b->stored_size > f->max_block)
-        return mx_fail(&call->err, MOXI_E_LIMIT, "a block of %llu bytes exceeds the limit of %llu (5.3)",
+        return mx_fail(&call->err, MOXI_E_LIMIT, "a block of %" PRIu64 " bytes exceeds the limit of %" PRIu64 " (5.3)",
                        MX_U(b->decoded_size > b->stored_size ? b->decoded_size : b->stored_size),
                        MX_U(f->max_block));
     if (borrowed != NULL) *borrowed = 0;
     if (borrowed != NULL && f->mem != NULL && b->codec == MOXI_CODEC_NONE && b->filter == MOXI_FILTER_NONE && b->stored_size > 0 &&
         ((uintptr_t)(f->mem + b->offset) & 7) == 0) {
         if (mx_crc32(0, f->mem + b->offset, b->stored_size) != b->crc32)
-            return mx_fail(&call->err, MOXI_E_CHECKSUM, "CRC-32 mismatch in the block at offset %llu (5.1)", MX_U(b->offset));
+            return mx_fail(&call->err, MOXI_E_CHECKSUM, "CRC-32 mismatch in the block at offset %" PRIu64 " (5.1)", MX_U(b->offset));
         *out = (uint8_t *)(uintptr_t)(f->mem + b->offset); /* nobody writes to it */
         *borrowed = 1;
         return MOXI_OK;
@@ -2061,12 +2062,12 @@ static int mx_decode_block(const moxi_file *f, mx_call *call, const moxi_block_i
     if (b->stored_size > 0) {
         if (f->src.read_at(f->src.ctx, b->offset, stored, (size_t)b->stored_size) != 0) {
             mx_free(call->al, stored);
-            return mx_fail(&call->err, MOXI_E_IO, "cannot read %llu bytes at offset %llu", MX_U(b->stored_size), MX_U(b->offset));
+            return mx_fail(&call->err, MOXI_E_IO, "cannot read %" PRIu64 " bytes at offset %" PRIu64, MX_U(b->stored_size), MX_U(b->offset));
         }
     }
     if (mx_crc32(0, stored, b->stored_size) != b->crc32) {
         mx_free(call->al, stored);
-        return mx_fail(&call->err, MOXI_E_CHECKSUM, "CRC-32 mismatch in the block at offset %llu (5.1)", MX_U(b->offset));
+        return mx_fail(&call->err, MOXI_E_CHECKSUM, "CRC-32 mismatch in the block at offset %" PRIu64 " (5.1)", MX_U(b->offset));
     }
     if (b->codec == MOXI_CODEC_NONE) {
         plain = stored;
@@ -2318,7 +2319,7 @@ static int mx_check_total(const moxi_file *f, mx_call *call, uint64_t total)
     int ok = 1;
     for (i = 0; i < f->m.n_blocks && ok; i++) ok = mx_add(total, f->m.blocks[i].decoded_size, &total);
     if (ok && total <= f->max_total) return MOXI_OK;
-    return mx_fail(&call->err, MOXI_E_LIMIT, "the file decodes to %llu bytes%s, which exceeds the limit of %llu (5.3)",
+    return mx_fail(&call->err, MOXI_E_LIMIT, "the file decodes to %" PRIu64 " bytes%s, which exceeds the limit of %" PRIu64 " (5.3)",
                    MX_U(ok ? total : UINT64_MAX), ok ? "" : " or more", MX_U(f->max_total));
 }
 
@@ -2872,16 +2873,16 @@ static int mx_check_sparse(const moxi_file *f, mx_call *call, uint32_t number, u
     for (r = 0; r < c->row_count; r++)
         for (j = o[r]; j < o[r + 1]; j++) {
             if (sym && idx[j] > c->row_start + r && idx[j] < x->n_cols)
-                return mx_fail(&call->err, MOXI_E_FORMAT, "matrix %u, chunk %u: a cell above the diagonal is stored in row %llu (10.2)", number, k,
+                return mx_fail(&call->err, MOXI_E_FORMAT, "matrix %u, chunk %u: a cell above the diagonal is stored in row %" PRIu64 " (10.2)", number, k,
                                MX_U(c->row_start + r));
             if (idx[j] >= x->n_cols || (j > o[r] && idx[j] <= idx[j - 1]))
-                return mx_fail(&call->err, MOXI_E_FORMAT, "matrix %u, chunk %u: column numbers are out of range or out of order in row %llu (10.3)",
+                return mx_fail(&call->err, MOXI_E_FORMAT, "matrix %u, chunk %u: column numbers are out of range or out of order in row %" PRIu64 " (10.3)",
                                number, k, MX_U(c->row_start + r));
         }
     zero = mx_next(&c->val, 0, c->idx.length, 1);
     if (zero == c->idx.length) return MOXI_OK;
     for (r = 0; o[r + 1] <= zero; r++) {}
-    return mx_fail(&call->err, MOXI_E_FORMAT, "matrix %u, chunk %u: a zero is stored explicitly in row %llu (10.2)", number, k,
+    return mx_fail(&call->err, MOXI_E_FORMAT, "matrix %u, chunk %u: a zero is stored explicitly in row %" PRIu64 " (10.2)", number, k,
                    MX_U(c->row_start + r));
 }
 
@@ -2923,7 +2924,7 @@ static int mx_read_args(const moxi_file *f, mx_call *call, uint32_t number, uint
     if (number >= f->m.n_matrices) return mx_fail(&call->err, MOXI_E_ARG, "matrix %u does not exist", number);
     x = &f->m.matrices[number];
     if (first > x->n_rows || (*n_rows != MOXI_ALL && *n_rows > x->n_rows - first))
-        return mx_fail(&call->err, MOXI_E_ARG, "matrix %u has %llu rows, and not all that are asked for", number, MX_U(x->n_rows));
+        return mx_fail(&call->err, MOXI_E_ARG, "matrix %u has %" PRIu64 " rows, and not all that are asked for", number, MX_U(x->n_rows));
     if (*n_rows == MOXI_ALL) *n_rows = x->n_rows - first;
     if (*type == 0) *type = x->elem_type == MOXI_BOOL ? MOXI_UINT8 : x->elem_type;
     if (!mx_is_numeric(*type)) return mx_fail(&call->err, MOXI_E_ARG, "matrices are read as int8 to float64");
@@ -3294,7 +3295,7 @@ static int mx_read_sparse(const moxi_file *f, mx_call *call, uint32_t number, ui
     rows = sym ? x->n_rows - first : n_rows; /* those to look at */
     limit = f->max_block / 8; /* as many identifiers would be beyond the limit, too (5.3) */
     if (rows >= limit || (out->by_column && x->n_cols >= limit))
-        return mx_fail(&call->err, MOXI_E_LIMIT, "matrix %u is %llu x %llu, which exceeds the limit", number, MX_U(x->n_rows), MX_U(x->n_cols));
+        return mx_fail(&call->err, MOXI_E_LIMIT, "matrix %u is %" PRIu64 " x %" PRIu64 ", which exceeds the limit", number, MX_U(x->n_rows), MX_U(x->n_cols));
     out->n_rows = n_rows;
     out->n_cols = x->n_cols;
     if (out->by_column && !sym) {
@@ -3365,7 +3366,7 @@ static int mx_strings_distinct(mx_call *call, const moxi_array *a, int need_none
     for (i = 0; i < a->length && rc == MOXI_OK; i++) {
         uint64_t len = off[i + 1] - off[i];
         if (len > 0xFFFFFFFFu) rc = mx_fail(&call->err, MOXI_E_UNSUPPORTED, "%s %u: an element is longer than 4 GiB", what, no);
-        else if (need_nonempty && len == 0) rc = mx_fail(&call->err, MOXI_E_FORMAT, "%s %u: element %llu is empty (%s)", what, no, MX_U(i), section);
+        else if (need_nonempty && len == 0) rc = mx_fail(&call->err, MOXI_E_FORMAT, "%s %u: element %" PRIu64 " is empty (%s)", what, no, MX_U(i), section);
         keys[i].group = 0;
         keys[i].ptr = (const char *)a->extra + off[i];
         keys[i].len = (uint32_t)len;
@@ -3409,15 +3410,15 @@ static int mx_check_parents(const moxi_allocator *al, const uint32_t *parent, ui
     for (i = 0; i < total && rc == MOXI_OK; i++) {
         uint32_t p = parent[i];
         if (p == MOXI_NONE) {
-            if (i >= n && i != total - 1) rc = mx_fail(e, MOXI_E_FORMAT, "internal node %llu has no parent and is not the root (11.2)", MX_U(i));
+            if (i >= n && i != total - 1) rc = mx_fail(e, MOXI_E_FORMAT, "internal node %" PRIu64 " has no parent and is not the root (11.2)", MX_U(i));
         } else if (p < n || p <= i || p >= total) {
-            rc = mx_fail(e, MOXI_E_FORMAT, "the parent of node %llu is not an internal node that comes after it (11.2)", MX_U(i));
+            rc = mx_fail(e, MOXI_E_FORMAT, "the parent of node %" PRIu64 " is not an internal node that comes after it (11.2)", MX_U(i));
         } else {
             has_child[p - n] = 1;
         }
     }
     for (i = 0; i < total - n && rc == MOXI_OK; i++)
-        if (!has_child[i]) rc = mx_fail(e, MOXI_E_FORMAT, "internal node %llu has no children (11.2)", MX_U(n + i));
+        if (!has_child[i]) rc = mx_fail(e, MOXI_E_FORMAT, "internal node %" PRIu64 " has no children (11.2)", MX_U(n + i));
     mx_free(al, has_child);
     return rc;
 }
@@ -3453,7 +3454,7 @@ static int mx_validate_tree(const moxi_file *f, mx_call *call, uint32_t no)
         len = (const double *)la.data; /* zero where it is missing */
         for (i = 0; i < n && rc == MOXI_OK; i++)
             if (parent[i] == MOXI_NONE && len[i] != 0.0)
-                rc = mx_fail(&call->err, MOXI_E_FORMAT, "tree %u: tip %llu is not in the tree but has a branch length (11.3)", no, MX_U(i));
+                rc = mx_fail(&call->err, MOXI_E_FORMAT, "tree %u: tip %" PRIu64 " is not in the tree but has a branch length (11.3)", no, MX_U(i));
     }
     mx_free_array(call->al, &pa);
     mx_free_array(call->al, &la);
@@ -3475,7 +3476,7 @@ static int mx_verify_sha256(const moxi_file *f, mx_call *call)
         uint64_t n = size - pos < step ? size - pos : step;
         if (f->src.read_at(f->src.ctx, pos, buf, (size_t)n) != 0) {
             mx_free(call->al, buf);
-            return mx_fail(&call->err, MOXI_E_IO, "cannot read %llu bytes at offset %llu", MX_U(n), MX_U(pos));
+            return mx_fail(&call->err, MOXI_E_IO, "cannot read %" PRIu64 " bytes at offset %" PRIu64, MX_U(n), MX_U(pos));
         }
         mx_sha256_update(&sha, buf, n);
         pos += n;
@@ -3620,7 +3621,7 @@ static int mx_validate(const moxi_file *f, mx_call *call)
         if (rc == MOXI_OK) rc = mx_read_array(f, call, m->fields[i].reason_array, &r);
         for (k = 0; k < v.length && rc == MOXI_OK; k++)
             if (MOXI_IS_VALID(&v, k) && MOXI_IS_VALID(&r, k))
-                rc = mx_fail(&call->err, MOXI_E_FORMAT, "field %u: element %llu has both a value and a reason for missing it (9.4)", i, MX_U(k));
+                rc = mx_fail(&call->err, MOXI_E_FORMAT, "field %u: element %" PRIu64 " has both a value and a reason for missing it (9.4)", i, MX_U(k));
         mx_free_array(call->al, &v);
         mx_free_array(call->al, &r);
     }
@@ -3722,7 +3723,7 @@ static int mx_w_ready(moxi_writer *w)
 static int mx_w_write(moxi_writer *w, const void *buf, uint64_t n)
 {
     if (n == 0) return MOXI_OK;
-    if (w->sink.write(w->sink.ctx, buf, (size_t)n) != 0) return mx_w_fail(w, MOXI_E_IO, "cannot write %llu bytes", MX_U(n));
+    if (w->sink.write(w->sink.ctx, buf, (size_t)n) != 0) return mx_w_fail(w, MOXI_E_IO, "cannot write %" PRIu64 " bytes", MX_U(n));
     mx_sha256_update(&w->sha, (const uint8_t *)buf, n);
     w->pos += n;
     return MOXI_OK;
@@ -4261,7 +4262,7 @@ int moxi_writer_open_path(const char *path, const moxi_writer_options *options, 
             /* Any name will do that is not taken; O_EXCL finds out. */
             uint64_t id = ((uint64_t)time(NULL) << 20) ^ ((uint64_t)clock() << 40) ^ (uint64_t)(size_t)target ^ (uint64_t)tries;
             memcpy(temp, target, dir);
-            snprintf(temp + dir, 32, ".moxi-%016llx.tmp", MX_U(id * 0x9E3779B97F4A7C15u));
+            snprintf(temp + dir, 32, ".moxi-%016" PRIx64 ".tmp", MX_U(id * 0x9E3779B97F4A7C15u));
             errno = 0;
             fp = mx_create(&al, temp, target);
             if (fp == NULL && errno != EEXIST) break;
@@ -5233,14 +5234,14 @@ static int mx_w_compressed(moxi_writer *w, mx_source *s)
     s->off = off = (const uint64_t *)s->own[0];
     if (off[0] != 0 || off[n_major] != c->n_entries) return mx_w_fail(w, MOXI_E_ARG, "the offsets do not run from zero to the number of entries");
     for (i = 0; i < n_major; i++)
-        if (off[i + 1] < off[i]) return mx_w_fail(w, MOXI_E_ARG, "offsets decrease at %s %llu", major_name, MX_U(i));
+        if (off[i + 1] < off[i]) return mx_w_fail(w, MOXI_E_ARG, "offsets decrease at %s %" PRIu64, major_name, MX_U(i));
     if (c->n_entries > 0 && (c->indices == NULL || c->values.data == NULL)) return mx_w_fail(w, MOXI_E_ARG, "indices or values is NULL");
     if ((rc = mx_w_indices(w, c->indices, c->n_entries > 0 ? c->indices_type : (uint8_t)MOXI_UINT32, c->n_entries, MOXI_UINT32, &s->own[1])) != MOXI_OK) return rc;
     s->idx = idx = (const uint32_t *)s->own[1];
     for (i = 0; i < n_major; i++)
         for (j = off[i]; j < off[i + 1]; j++)
             if (idx[j] >= n_minor || (j > off[i] && idx[j] <= idx[j - 1]))
-                return mx_w_fail(w, MOXI_E_ARG, "%s numbers are out of range or out of order in %s %llu", minor_name, major_name, MX_U(i));
+                return mx_w_fail(w, MOXI_E_ARG, "%s numbers are out of range or out of order in %s %" PRIu64, minor_name, major_name, MX_U(i));
     if (!c->by_column) return MOXI_OK;
     {
         uint64_t *off2, *from2;
@@ -6172,9 +6173,9 @@ static int mx_c_block(mx_carry *c, const moxi_file *src, uint32_t no, uint32_t *
     stored = (uint8_t *)mx_alloc(&w->al, b.stored_size);
     if (stored == NULL) return mx_w_nomem(w);
     if (b.stored_size > 0 && src->src.read_at(src->src.ctx, b.offset, stored, (size_t)b.stored_size) != 0)
-        rc = mx_w_fail(w, MOXI_E_IO, "cannot read %llu bytes at offset %llu", MX_U(b.stored_size), MX_U(b.offset));
+        rc = mx_w_fail(w, MOXI_E_IO, "cannot read %" PRIu64 " bytes at offset %" PRIu64, MX_U(b.stored_size), MX_U(b.offset));
     else if (mx_crc32(0, stored, b.stored_size) != b.crc32)
-        rc = mx_w_fail(w, MOXI_E_CHECKSUM, "CRC-32 mismatch in the block at offset %llu (5.1)", MX_U(b.offset));
+        rc = mx_w_fail(w, MOXI_E_CHECKSUM, "CRC-32 mismatch in the block at offset %" PRIu64 " (5.1)", MX_U(b.offset));
     b.offset = w->pos;
     if (rc == MOXI_OK) rc = mx_w_write(w, stored, b.stored_size);
     mx_free(&w->al, stored);
