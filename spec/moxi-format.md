@@ -954,6 +954,8 @@ file in which it is anything else is invalid.
 | `target_subfragment` | string | targeted region, such as V4 (MIxS) |
 | `pcr_primers` | string | forward and reverse primers (MIxS) |
 | `lib_layout` | string | `single` or `paired` (MIxS) |
+| `method` | string | for an axis of results: the method that made its entries, such as `pcoa` or `wilcoxon` |
+| `computed_from` | string, sequence | names of the matrices that the axis and its fields were computed from (section 15.6) |
 
 ### 15.3 Field attributes
 
@@ -977,6 +979,16 @@ Preferred field names on the sample axis follow MIxS where a term exists
 Preferred field names on feature axes: `sequence`, `ncbi_taxid`, `length`,
 `formula`, `mass_to_charge`, `retention_time`, `inchikey`.
 
+Preferred field names on axes of role 3 that hold results (section 15.6):
+
+| Field name | Values |
+|---|---|
+| `variance_explained` | of a component: its share of the total variance, from 0 to 1 |
+| `eigenvalue` | of a component |
+| `statistic` | of a test: the value of its statistic |
+| `p_value` | of a test, before any adjustment for multiple tests |
+| `p_adjusted` | of a test, after it |
+
 ### 15.4 Matrix attributes
 
 | Key | Type | Meaning |
@@ -989,6 +1001,7 @@ Preferred field names on feature axes: `sequence`, `ncbi_taxid`, `length`,
 | `depth` | number | depth rarefied to, when `normalization` is `rarefied` |
 | `method` | string | method that produced a derived matrix, such as `bray_curtis` or `pcoa` |
 | `run_date` | date or datetime | when the instrument run that produced the data took place: the sequencing run, the mass-spectrometry acquisition, the plate read. Left out for matrices computed from other matrices |
+| `computed_from` | string, sequence | names of the matrices that this one was computed from (section 15.6) |
 | `companion_of` | string | name of the matrix this one describes |
 | `companion_role` | string | `imputed`, `below_detection`, `standard_error`, `confidence`, `detected` |
 
@@ -1017,6 +1030,7 @@ Trees:
 |---|---|---|
 | `description` | string | what the tree shows |
 | `method` | string | how the tree was built |
+| `computed_from` | string, sequence | names of the matrices that the tree was computed from (section 15.6) |
 | `source` | string | reference tree or database it came from |
 
 Hierarchies:
@@ -1030,6 +1044,24 @@ Hierarchies:
 
 Preferred levels for `reason_array` (section 9.4): `not_applicable`,
 `not_collected`, `not_provided`, `restricted_access`.
+
+### 15.6 Results
+
+What was computed from the matrices of a dataset is kept with the same objects as
+the data:
+
+| Result | Objects |
+|---|---|
+| distances | a symmetric matrix over one axis, with the `value_type` `distance` and the metric as `method` |
+| an ordination | an axis of role 3 with the `feature_type` `component`, whose entries are the components, and a matrix of samples by components with the `value_type` `coordinate` |
+| a table of tests | an axis of role 3 with an entry for each row. The columns are its fields; one of type ref (section 7.4) says which feature or sample each row is about |
+| a dendrogram | a tree |
+
+`computed_from` lists the names of the matrices that were the direct input, in any
+order and none of them missing. Each is meant as the name of a matrix of the same file.
+A name that no matrix of the file has stands for one that was left out. Readers do not
+check this. For files, the attribute `derived_from` (section 15.1) serves the same
+purpose.
 
 ## 16. Determinism
 
@@ -1092,6 +1124,11 @@ ignore without misreading the rest:
 - fields at the end of a record, which a reader steps over (section 6.1), and
   uses for reserved bytes, which it ignores (section 2);
 - registered keys and preferred names (section 15).
+
+While the major version is 0, registered keys and preferred names are added
+without a new version number, since a reader of 0.x would refuse the new number
+and does not need to know the new keys. Section 15.6 and the names in it were
+added to version 0.2 in this way.
 
 ## 18. Validation
 

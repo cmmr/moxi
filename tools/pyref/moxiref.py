@@ -110,17 +110,20 @@ REGISTERED = {
         "description": "string", "feature_type": "string",
         "seq_meth": "string", "target_gene": "string",
         "target_subfragment": "string", "pcr_primers": "string",
-        "lib_layout": "string"},
+        "lib_layout": "string", "method": "string",
+        "computed_from": "string*"},
     "field": {
         "description": "string", "unit": "string", "ontology": "string",
         "tz": "string"},
     "matrix": {
         "description": "string", "value_type": "string", "unit": "string",
         "transform": "string", "normalization": "string", "depth": "number",
-        "method": "string", "companion_of": "string",
+        "method": "string", "computed_from": "string*",
+        "companion_of": "string",
         "companion_role": "string", "run_date": "date or datetime"},
     "tree": {
-        "description": "string", "method": "string", "source": "string"},
+        "description": "string", "method": "string",
+        "computed_from": "string*", "source": "string"},
     "hierarchy": {
         "description": "string", "source": "string", "version": "string",
         "classifier": "string"},

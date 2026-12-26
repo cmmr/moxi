@@ -20,6 +20,7 @@ valid/attributes.moxi	valid	13	attributes of every kind of owner; single values,
 valid/unknown_keys.moxi	valid	13	a key without a namespace that is not registered, and a registered one with another type: a reader accepts both
 valid/history.moxi	valid	14	a history of two steps
 valid/replicates.moxi	valid	10.1	technical replicates: an axis of runs with a ref to the samples, and a matrix of means over the samples
+valid/results.moxi	valid	15.6	distances, an ordination, a table of tests and a dendrogram, with what they were computed from; one of the matrices named there is not in the file
 valid/filters.moxi	valid	5.2	filters without a codec: shuffled items of 2 and 8 bytes, and differences of items of 1, 4 and 8
 valid/zstd.moxi	valid	5.2	zstd frames made by hand, also for the directory: with and without a content size, a content checksum, one segment, the largest window that is allowed, and dictionary 0
 valid/later_minor_version.moxi	valid	6.1	what a later minor version may add, and a reader skips: an unknown table without the critical bit, and fields at the end of records. The tables are in another order than their entries

@@ -90,8 +90,8 @@ exist are ignored.
 
 Attributes are named lists. A vector of length one is stored as a single
 value, anything else as a sequence. Wrap a vector in \code{\link[=I]{I()}} to store a
-sequence of length one. \code{data_owner}, \code{data_citation}, \code{file_author} and
-\code{derived_from} are always sequences, as the format requires.
+sequence of length one. \code{data_owner}, \code{data_citation}, \code{file_author},
+\code{derived_from} and \code{computed_from} are always sequences, as the format requires.
 
 Keys without a namespace are defined by the format, for example \code{title},
 \code{description}, \code{data_license} and \code{identifier} for the file, or \code{unit} for

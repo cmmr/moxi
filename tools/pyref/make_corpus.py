@@ -574,6 +574,50 @@ def make_valid():
     valid("replicates", "10.1", "technical replicates: an axis of runs with a "
           "ref to the samples, and a matrix of means over the samples", m)
 
+    m = base(4)
+    m["axes"] += [
+        axis("asv", 3),
+        {"name": "pcoa", "role": "other", "ids": ["PC1", "PC2"]},
+        {"name": "wilcoxon", "role": "other", "ids": ["F2", "F3"]}]
+    m["fields"] = [
+        field("variance_explained", array("float64", [0.75, 0.125]), owner=2),
+        field("eigenvalue", array("float64", [1.5, 0.25]), owner=2),
+        field("feature", ref([1, 2], 1), owner=3),
+        field("statistic", array("float64", [12.0, 7.0]), owner=3),
+        field("p_value", array("float64", [0.03125, 0.5]), owner=3),
+        field("p_adjusted", array("float64", [0.0625, 0.5]), owner=3)]
+    m["matrices"] = [
+        mx.make_matrix("counts", 0, 1, [[10, 0, 30], [5, 5, 0], [0, 80, 20],
+                                        [40, 40, 20]], "uint8"),
+        mx.make_matrix("bray", 0, 0, [
+            [0, 0.5, 0.75, 0.25], [0.5, 0, 0.875, 0.75],
+            [0.75, 0.875, 0, 0.5], [0.25, 0.75, 0.5, 0]], "float64",
+            symmetric=True),
+        mx.make_matrix("pcoa", 0, 2, [[-0.5, 0.25], [-0.25, -0.5],
+                                      [0.5, 0.125], [0.25, 0.125]],
+                       "float64")]
+    m["trees"] = [tree("bray_average", 0, [4, 5, 5, 4, 6, 6, None],
+                       length=[.125, .25, .25, .125, .25, .125, None])]
+    m["attributes"] = [attr("default", text("counts"))] + m["attributes"] + [
+        attr("computed_from", text("bray"), "axis", 2, scalar=False),
+        attr("feature_type", text("component"), "axis", 2),
+        attr("method", text("pcoa"), "axis", 2),
+        attr("computed_from", text("counts", "rarefied"), "axis", 3,
+             scalar=False),
+        attr("method", text("wilcoxon"), "axis", 3),
+        attr("value_type", text("count"), "matrix", 0),
+        attr("computed_from", text("counts"), "matrix", 1, scalar=False),
+        attr("method", text("bray_curtis"), "matrix", 1),
+        attr("value_type", text("distance"), "matrix", 1),
+        attr("computed_from", text("bray"), "matrix", 2, scalar=False),
+        attr("method", text("pcoa"), "matrix", 2),
+        attr("value_type", text("coordinate"), "matrix", 2),
+        attr("computed_from", text("bray"), "tree", 0, scalar=False),
+        attr("method", text("average"), "tree", 0)]
+    valid("results", "15.6", "distances, an ordination, a table of tests and "
+          "a dendrogram, with what they were computed from; one of the "
+          "matrices named there is not in the file", m)
+
     # bytes
     m = base(4, fields=[
         field("i16", array("int16", [1, 2, 300, -1])),

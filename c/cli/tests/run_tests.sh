@@ -726,7 +726,7 @@ if cmp -s "$T/a.json" "$T/b.json"; then good; else bad "info --json"; fi
 for c in "" create export info validate dump types keys; do
     if "$MOXI" help $c | grep -Eq '^(usage: moxi|Types of columns|Attributes that)'; then good; else bad "help $c"; fi
 done
-if [ "$("$MOXI" help keys | grep -c '^  [a-z]')" -eq 40 ]; then good; else bad "help keys lists 40 keys"; fi
+if [ "$("$MOXI" help keys | grep -c '^  [a-z]')" -eq 44 ]; then good; else bad "help keys lists 44 keys"; fi
 if "$MOXI" --version | grep -q '^moxi [0-9]'; then good; else bad "--version"; fi
 
 echo "$pass passed, $fail failed"

@@ -75,8 +75,8 @@
 #' @section Attributes:
 #' Attributes are named lists. A vector of length one is stored as a single
 #' value, anything else as a sequence. Wrap a vector in [I()] to store a
-#' sequence of length one. `data_owner`, `data_citation`, `file_author` and
-#' `derived_from` are always sequences, as the format requires.
+#' sequence of length one. `data_owner`, `data_citation`, `file_author`,
+#' `derived_from` and `computed_from` are always sequences, as the format requires.
 #'
 #' Keys without a namespace are defined by the format, for example `title`,
 #' `description`, `data_license` and `identifier` for the file, or `unit` for

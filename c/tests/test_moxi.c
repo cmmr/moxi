@@ -1153,7 +1153,13 @@ static void test_tables(void)
         for (i = 0; (k = moxi_key_at(owner, i)) != NULL; i++, n++)
             CHECK(moxi_key_info(owner, k->key, strlen(k->key)) == k && strstr("string strings number datetime time", k->type) != NULL);
     }
-    CHECK(n == 40);
+    CHECK(n == 44);
+    for (owner = MOXI_OWNER_AXIS; owner <= MOXI_OWNER_TREE; owner++) {
+        k = moxi_key_info(owner, "computed_from", 13);
+        CHECK(owner == MOXI_OWNER_FIELD ? k == NULL : k != NULL && strcmp(k->type, "strings") == 0);
+        k = moxi_key_info(owner, "method", 6);
+        CHECK(owner == MOXI_OWNER_FIELD ? k == NULL : k != NULL && strcmp(k->type, "string") == 0);
+    }
 
     CHECK_OK(moxi_check_tree(good, 5, 3, err, sizeof err));
     CHECK(err[0] == '\0');

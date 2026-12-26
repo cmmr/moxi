@@ -1,0 +1,366 @@
+{
+  "version": [0,2],
+  "sha256": "83d5e0c04053742c29d3977826c6d0d1d536e49e2579300547c3f273bda4416f",
+  "axes": [
+    {
+      "name": "sample",
+      "role": "sample",
+      "ids": ["S1","S2","S3","S4"]
+    },
+    {
+      "name": "asv",
+      "role": "feature",
+      "ids": ["F1","F2","F3"]
+    },
+    {
+      "name": "pcoa",
+      "role": "other",
+      "ids": ["PC1","PC2"]
+    },
+    {
+      "name": "wilcoxon",
+      "role": "other",
+      "ids": ["F2","F3"]
+    }
+  ],
+  "fields": [
+    {
+      "name": "variance_explained",
+      "owner_type": "axis",
+      "owner": 2,
+      "values": {
+        "type": "float64",
+        "logical": "none",
+        "data": [0.75,0.125]
+      },
+      "reason": null
+    },
+    {
+      "name": "eigenvalue",
+      "owner_type": "axis",
+      "owner": 2,
+      "values": {
+        "type": "float64",
+        "logical": "none",
+        "data": [1.5,0.25]
+      },
+      "reason": null
+    },
+    {
+      "name": "feature",
+      "owner_type": "axis",
+      "owner": 3,
+      "values": {
+        "type": "uint32",
+        "logical": "ref",
+        "axis": 1,
+        "data": [1,2]
+      },
+      "reason": null
+    },
+    {
+      "name": "statistic",
+      "owner_type": "axis",
+      "owner": 3,
+      "values": {
+        "type": "float64",
+        "logical": "none",
+        "data": [12,7]
+      },
+      "reason": null
+    },
+    {
+      "name": "p_value",
+      "owner_type": "axis",
+      "owner": 3,
+      "values": {
+        "type": "float64",
+        "logical": "none",
+        "data": [0.03125,0.5]
+      },
+      "reason": null
+    },
+    {
+      "name": "p_adjusted",
+      "owner_type": "axis",
+      "owner": 3,
+      "values": {
+        "type": "float64",
+        "logical": "none",
+        "data": [0.0625,0.5]
+      },
+      "reason": null
+    }
+  ],
+  "matrices": [
+    {
+      "name": "counts",
+      "row_axis": 0,
+      "col_axis": 1,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 4,
+      "n_cols": 3,
+      "elem_type": "uint8",
+      "layout": "dense",
+      "symmetric": false,
+      "chunks": [
+        {
+          "row_count": 4,
+          "offsets": null,
+          "indices": null,
+          "values": [10,0,30,5,5,0,0,80,20,40,40,20]
+        }
+      ]
+    },
+    {
+      "name": "bray",
+      "row_axis": 0,
+      "col_axis": 0,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 4,
+      "n_cols": 4,
+      "elem_type": "float64",
+      "layout": "dense",
+      "symmetric": true,
+      "chunks": [
+        {
+          "row_count": 4,
+          "offsets": null,
+          "indices": null,
+          "values": [0,0.5,0,0.75,0.875,0,0.25,0.75,0.5,0]
+        }
+      ]
+    },
+    {
+      "name": "pcoa",
+      "row_axis": 0,
+      "col_axis": 2,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 4,
+      "n_cols": 2,
+      "elem_type": "float64",
+      "layout": "dense",
+      "symmetric": false,
+      "chunks": [
+        {
+          "row_count": 4,
+          "offsets": null,
+          "indices": null,
+          "values": [-0.5,0.25,-0.25,-0.5,0.5,0.125,0.25,0.125]
+        }
+      ]
+    }
+  ],
+  "trees": [
+    {
+      "name": "bray_average",
+      "axis": 0,
+      "rooted": true,
+      "parent": {
+        "type": "uint32",
+        "logical": "none",
+        "data": [4,5,5,4,6,6,4294967295]
+      },
+      "length": {
+        "type": "float64",
+        "logical": "none",
+        "data": [0.125,0.25,0.25,0.125,0.25,0.125,null]
+      },
+      "label": null,
+      "support": null
+    }
+  ],
+  "hierarchies": [],
+  "attributes": [
+    {
+      "key": "default",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["counts"]
+      }
+    },
+    {
+      "key": "file_writer",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["make_corpus 1"]
+      }
+    },
+    {
+      "key": "file_written",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int64",
+        "logical": "datetime",
+        "data": [1766448000000000]
+      }
+    },
+    {
+      "key": "computed_from",
+      "owner_type": "axis",
+      "owner": 2,
+      "scalar": false,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["bray"]
+      }
+    },
+    {
+      "key": "feature_type",
+      "owner_type": "axis",
+      "owner": 2,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["component"]
+      }
+    },
+    {
+      "key": "method",
+      "owner_type": "axis",
+      "owner": 2,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["pcoa"]
+      }
+    },
+    {
+      "key": "computed_from",
+      "owner_type": "axis",
+      "owner": 3,
+      "scalar": false,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["counts","rarefied"]
+      }
+    },
+    {
+      "key": "method",
+      "owner_type": "axis",
+      "owner": 3,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["wilcoxon"]
+      }
+    },
+    {
+      "key": "value_type",
+      "owner_type": "matrix",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["count"]
+      }
+    },
+    {
+      "key": "computed_from",
+      "owner_type": "matrix",
+      "owner": 1,
+      "scalar": false,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["counts"]
+      }
+    },
+    {
+      "key": "method",
+      "owner_type": "matrix",
+      "owner": 1,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["bray_curtis"]
+      }
+    },
+    {
+      "key": "value_type",
+      "owner_type": "matrix",
+      "owner": 1,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["distance"]
+      }
+    },
+    {
+      "key": "computed_from",
+      "owner_type": "matrix",
+      "owner": 2,
+      "scalar": false,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["bray"]
+      }
+    },
+    {
+      "key": "method",
+      "owner_type": "matrix",
+      "owner": 2,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["pcoa"]
+      }
+    },
+    {
+      "key": "value_type",
+      "owner_type": "matrix",
+      "owner": 2,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["coordinate"]
+      }
+    },
+    {
+      "key": "computed_from",
+      "owner_type": "tree",
+      "owner": 0,
+      "scalar": false,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["bray"]
+      }
+    },
+    {
+      "key": "method",
+      "owner_type": "tree",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["average"]
+      }
+    }
+  ]
+}

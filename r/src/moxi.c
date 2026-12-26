@@ -748,6 +748,8 @@ static const moxi_key MX_AXIS_KEYS[] = {
     {"target_subfragment", "string", "targeted region, such as V4 (MIxS)"},
     {"pcr_primers", "string", "forward and reverse primers (MIxS)"},
     {"lib_layout", "string", "single or paired (MIxS)"},
+    {"method", "string", "method that made the entries of an axis of results, such as pcoa or wilcoxon"},
+    {"computed_from", "strings", "names of the matrices that the axis and its fields were computed from"},
     {NULL, NULL, NULL}};
 static const moxi_key MX_FIELD_KEYS[] = {
     {"description", "string", "what the field means"},
@@ -764,12 +766,14 @@ static const moxi_key MX_MATRIX_KEYS[] = {
     {"depth", "number", "depth rarefied to, when normalization is rarefied"},
     {"method", "string", "method that produced a derived matrix, such as bray_curtis or pcoa"},
     {"run_date", "time", "when the instrument run that produced the data took place"},
+    {"computed_from", "strings", "names of the matrices that this one was computed from"},
     {"companion_of", "string", "name of the matrix this one describes"},
     {"companion_role", "string", "imputed, below_detection, standard_error, confidence or detected"},
     {NULL, NULL, NULL}};
 static const moxi_key MX_TREE_KEYS[] = {
     {"description", "string", "what the tree shows"},
     {"method", "string", "how the tree was built"},
+    {"computed_from", "strings", "names of the matrices that the tree was computed from"},
     {"source", "string", "reference tree or database it came from"},
     {NULL, NULL, NULL}};
 static const moxi_key MX_HIERARCHY_KEYS[] = {
@@ -1528,7 +1532,7 @@ static int mx_check_content(const moxi_array_info *a, const uint8_t *validity, c
             if (off[i + 1] > end) return mx_fail(e, MOXI_E_FORMAT, "an offset runs past the end at element %llu (7.2)", MX_U(i));
             if (validity != NULL && !MOXI_BIT(validity, i) && off[i + 1] != off[i])
                 return mx_fail(e, MOXI_E_FORMAT, "missing element %llu is not empty (7.3)", MX_U(i));
-            if (a->type == MOXI_STRING && !mx_utf8_ok(extra + off[i], off[i + 1] - off[i]))
+            if (a->type == MOXI_STRING && off[i + 1] > off[i] && !mx_utf8_ok(extra + off[i], off[i + 1] - off[i]))
                 return mx_fail(e, MOXI_E_FORMAT, "element %llu is not valid UTF-8 without zero bytes (2)", MX_U(i));
         }
         if (off[n] != end) return mx_fail(e, MOXI_E_FORMAT, "the last offset does not match the data it indexes (7.2)");
