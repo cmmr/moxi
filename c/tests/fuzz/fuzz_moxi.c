@@ -201,6 +201,22 @@ static void compare_rows(moxi_file *f, uint32_t no, uint64_t first, uint64_t n, 
     }
 }
 
+/* Are these the same numbers? Which NaN one is has no meaning (spec 7.3), and does change:
+ * on the way through a double a signaling NaN of 4 bytes becomes a quiet one. */
+static int same_cells(uint8_t type, const void *a, const void *b, uint64_t size)
+{
+    const uint8_t *p = (const uint8_t *)a, *q = (const uint8_t *)b;
+    uint64_t i;
+    if (type != MOXI_FLOAT32) return memcmp(a, b, (size_t)size) == 0;
+    for (i = 0; i < size; i += 4) {
+        float v, w;
+        memcpy(&v, p + i, 4);
+        memcpy(&w, q + i, 4);
+        if (memcmp(p + i, q + i, 4) != 0 && !(v != v && w != w)) return 0;
+    }
+    return 1;
+}
+
 static void use_matrix(moxi_file *f, uint32_t no)
 {
     moxi_matrix x;
@@ -244,7 +260,7 @@ static void use_matrix(moxi_file *f, uint32_t no)
             moxi_array a;
             if (moxi_read_matrix_array(f, no, x.elem_type, &a) == MOXI_OK && a.data != NULL) {
                 if (a.length != cells) DIE("the array of a matrix has the wrong length");
-                if (moxi_read_matrix_dense(f, no, 0, MOXI_ALL, &d) == MOXI_OK && memcmp(a.data, d.data, (size_t)a.data_size) != 0) DIE("the array of a matrix is another one");
+                if (moxi_read_matrix_dense(f, no, 0, MOXI_ALL, &d) == MOXI_OK && !same_cells(x.elem_type, a.data, d.data, a.data_size)) DIE("the array of a matrix is another one");
                 moxi_free_array(f, &a);
             }
         }
@@ -330,7 +346,7 @@ static void use_as_dataset(moxi_file *f, const heap *h, uint32_t way, int valid)
     uint64_t written = 0;
     int pass, rc;
     uint32_t *entries = NULL;
-    moxi_get_info(f, &n);
+    if (moxi_get_info(f, &n) != MOXI_OK) DIE("a record is missing");
     memset(&ch, 0, sizeof ch);
     ch.load = way & 1;
     ch.same_file = way >> 1 & 1;
@@ -371,6 +387,15 @@ static void use_as_dataset(moxi_file *f, const heap *h, uint32_t way, int valid)
         sink.ctx = &written;
         rc = pass == 0 ? moxi_writer_open_dataset(&o, &w) : moxi_writer_open(&sink, &o, &w);
         if (rc == MOXI_OK) rc = moxi_add_dataset(w, f, &ch);
+        if (rc == MOXI_OK && pass == 0 && (way >> 6 & 1)) {
+            const int64_t when = 0;
+            moxi_step step;
+            memset(&step, 0, sizeof step);
+            step.time = way >> 7 & 1 ? &when : NULL;
+            step.tool = "fuzz";
+            rc = moxi_add_step(w, &step);
+            if (rc == MOXI_E_ARG) rc = MOXI_OK; /* a column has another type; nothing has changed */
+        }
         if (rc == MOXI_OK) rc = pass == 0 ? moxi_writer_finish_dataset(w, &g) : moxi_writer_finish(w);
         if (rc != MOXI_OK && w != NULL && moxi_writer_errmsg(w)[0] == '\0') DIE("no message");
         if (rc != MOXI_OK && rc != MOXI_E_NOMEM && valid) DIE(moxi_writer_errmsg(w));
