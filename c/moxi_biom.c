@@ -22,6 +22,11 @@
 #define BM_MAX_DEPTH 200     /* of JSON values in one another */
 #define BM_MAX_COLUMNS 10000 /* of metadata */
 
+/* Bytes of the texts that functions write into what their caller has, with the final 0. */
+#define BM_NUMBER 40 /* a number */
+#define BM_DATE 64   /* a day */
+#define BM_TIME 128  /* a day and a time */
+
 /* What a call has for itself. Small things and things of a known size come from the pool,
  * which is freed as a whole at the end. */
 typedef struct bm_pool {
@@ -266,7 +271,7 @@ static int bm_read_number(bm *b, const char *p, size_t n, bm_number *out)
 
 /* The shortest text that gives the same number again. `point` makes a whole number look like
  * a floating-point one. */
-static void bm_write_double(char out[40], double v, int single, int point)
+static void bm_write_double(char out[BM_NUMBER], double v, int single, int point)
 {
     int prec;
     char *p;
@@ -279,16 +284,16 @@ static void bm_write_double(char out[40], double v, int single, int point)
         return;
     }
     if (v == floor(v) && fabs(v) < 1e15) {
-        sprintf(out, "%.0f", v);
+        snprintf(out, BM_NUMBER, "%.0f", v);
         if (v == 0.0 && 1.0 / v < 0) strcpy(out, "-0.0");
         else if (point) strcat(out, ".0");
         return;
     }
     for (prec = single ? 6 : 15; prec < 17; prec++) {
-        sprintf(out, "%.*g", prec, v);
+        snprintf(out, BM_NUMBER, "%.*g", prec, v);
         if (single ? (float)strtod(out, NULL) == (float)v : strtod(out, NULL) == v) break;
     }
-    if (prec == 17) sprintf(out, "%.17g", v);
+    if (prec == 17) snprintf(out, BM_NUMBER, "%.17g", v);
     for (p = out; *p != '\0'; p++) /* the decimal point of another locale */
         if (!bm_digit(*p) && *p != '-' && *p != '+' && *p != 'e') *p = '.';
 }
@@ -444,9 +449,10 @@ static int bm_lineages(bm *b, const moxi_str *text, uint64_t n, const char *rank
             if (unique) name = BM_RANKS[at_rank[l]].name;
             else if (depth == 7) name = BM_RANKS[l + 1].name;
             else {
-                char *own = (char *)bm_new(b, 16, 1);
+                const size_t size = 16;
+                char *own = (char *)bm_new(b, size, 1);
                 if (own == NULL) return b->rc;
-                sprintf(own, "Rank%u", (unsigned)l + 1);
+                snprintf(own, size, "Rank%u", (unsigned)l + 1);
                 name = own;
             }
             out->names[l] = bm_str(name, strlen(name));
@@ -1379,7 +1385,7 @@ static void bm_put_quoted_after(bm_out *o, const char *front, moxi_str s)
 static void bm_put_quoted(bm_out *o, moxi_str s) { bm_put_quoted_after(o, "", s); }
 
 /* YYYY-MM-DD; years outside of 0 to 9999 have a sign, as in ISO 8601. */
-static void bm_date(char out[64], int64_t days)
+static void bm_date(char out[BM_DATE], int64_t days)
 {
     static const int before[13] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365};
     int64_t y, d = days + 719528, era; /* days since 0000-01-01 */
@@ -1395,20 +1401,20 @@ static void bm_date(char out[64], int64_t days)
     for (m = 1; m < 12 && d >= before[m] + (m > 1 ? leap : 0); m++) {}
     d -= before[m - 1] + (m > 2 ? leap : 0);
     y += era * 400;
-    sprintf(out, "%s%04" PRId64 "-%02d-%02d", y < 0 ? "-" : y > 9999 ? "+" : "", (int64_t)(y < 0 ? -y : y), m % 100, (int)(d % 100) + 1);
+    snprintf(out, BM_DATE, "%s%04" PRId64 "-%02d-%02d", y < 0 ? "-" : y > 9999 ? "+" : "", (int64_t)(y < 0 ? -y : y), m % 100, (int)(d % 100) + 1);
 }
 
-static void bm_datetime(char out[128], int64_t us, const char *zone)
+static void bm_datetime(char out[BM_TIME], int64_t us, const char *zone)
 {
     const int64_t day = (int64_t)86400 * 1000000;
     int64_t days = us / day, rest = us % day;
-    char date[64];
+    char date[BM_DATE];
     int s;
     if (rest < 0) rest += day, days--;
     bm_date(date, days);
     s = (int)(rest / 1000000);
-    if (rest % 1000000 != 0) sprintf(out, "%sT%02d:%02d:%02d.%06d%s", date, s / 3600, s / 60 % 60, s % 60, (int)(rest % 1000000), zone);
-    else sprintf(out, "%sT%02d:%02d:%02d%s", date, s / 3600, s / 60 % 60, s % 60, zone);
+    if (rest % 1000000 != 0) snprintf(out, BM_TIME, "%sT%02d:%02d:%02d.%06d%s", date, s / 3600, s / 60 % 60, s % 60, (int)(rest % 1000000), zone);
+    else snprintf(out, BM_TIME, "%sT%02d:%02d:%02d%s", date, s / 3600, s / 60 % 60, s % 60, zone);
 }
 
 /* An array with what is needed to say what its elements are. */
@@ -1490,17 +1496,17 @@ static moxi_str bm_name_of(const bm_array *x, uint64_t i)
 }
 
 /* A number of any type. */
-static void bm_format(char out[40], uint8_t type, const void *data, uint64_t i, int point)
+static void bm_format(char out[BM_NUMBER], uint8_t type, const void *data, uint64_t i, int point)
 {
     switch (type) {
-    case MOXI_INT8: sprintf(out, "%d", ((const int8_t *)data)[i]); break;
-    case MOXI_INT16: sprintf(out, "%d", ((const int16_t *)data)[i]); break;
-    case MOXI_INT32: sprintf(out, "%ld", (long)((const int32_t *)data)[i]); break;
-    case MOXI_INT64: sprintf(out, "%" PRId64, (int64_t)((const int64_t *)data)[i]); break;
-    case MOXI_UINT8: sprintf(out, "%u", ((const uint8_t *)data)[i]); break;
-    case MOXI_UINT16: sprintf(out, "%u", ((const uint16_t *)data)[i]); break;
-    case MOXI_UINT32: sprintf(out, "%lu", (unsigned long)((const uint32_t *)data)[i]); break;
-    case MOXI_UINT64: sprintf(out, "%" PRIu64, (uint64_t)((const uint64_t *)data)[i]); break;
+    case MOXI_INT8: snprintf(out, BM_NUMBER, "%d", ((const int8_t *)data)[i]); break;
+    case MOXI_INT16: snprintf(out, BM_NUMBER, "%d", ((const int16_t *)data)[i]); break;
+    case MOXI_INT32: snprintf(out, BM_NUMBER, "%ld", (long)((const int32_t *)data)[i]); break;
+    case MOXI_INT64: snprintf(out, BM_NUMBER, "%" PRId64, (int64_t)((const int64_t *)data)[i]); break;
+    case MOXI_UINT8: snprintf(out, BM_NUMBER, "%u", ((const uint8_t *)data)[i]); break;
+    case MOXI_UINT16: snprintf(out, BM_NUMBER, "%u", ((const uint16_t *)data)[i]); break;
+    case MOXI_UINT32: snprintf(out, BM_NUMBER, "%lu", (unsigned long)((const uint32_t *)data)[i]); break;
+    case MOXI_UINT64: snprintf(out, BM_NUMBER, "%" PRIu64, (uint64_t)((const uint64_t *)data)[i]); break;
     case MOXI_FLOAT32: bm_write_double(out, (double)((const float *)data)[i], 1, point); break;
     default: bm_write_double(out, ((const double *)data)[i], 0, point); break;
     }
@@ -1692,7 +1698,7 @@ static void bm_close_view(bm_view *v)
 
 /* The cells of feature r from the first on; entry at is the next one that is not zero. Returns
  * whether there is a cell in column c, whose text is then in `text`. */
-static int bm_next_cell(const bm_view *v, uint64_t r, uint64_t c, uint64_t *at, const char *missing, char text[40])
+static int bm_next_cell(const bm_view *v, uint64_t r, uint64_t c, uint64_t *at, const char *missing, char text[BM_NUMBER])
 {
     const moxi_sparse *s = &v->cells;
     if (*at >= s->offsets[r + 1] || s->indices[*at] != c) return 0;
@@ -1707,7 +1713,7 @@ static void bm_write_table(bm_view *v, bm_out *o)
     const bm_part *f = &v->part[0], *s = &v->part[1];
     uint64_t r, c, at;
     uint32_t l, n;
-    char text[40];
+    char text[BM_NUMBER];
     int which;
     for (which = 0; which < 2; which++)
         for (r = 0; r < v->part[which].n; r++) {
@@ -1769,7 +1775,7 @@ static void bm_write_part(bm_view *v, bm_out *o, int which)
                 const moxi_str name = bm_taxon(v, l, entry);
                 char prefix[8] = "";
                 if (l > 0) bm_puts(o, ", ");
-                if (v->letters[l] != NULL) sprintf(prefix, "%s__", v->letters[l]);
+                if (v->letters[l] != NULL) snprintf(prefix, sizeof prefix, "%s__", v->letters[l]);
                 bm_put_quoted_after(o, prefix, name);
             }
             bm_puts(o, "]");
@@ -1814,7 +1820,7 @@ static void bm_write_json(bm_view *v, bm_out *o, const moxi_biom_options *opt, i
     }
     bm_puts(o, dense ? "dense" : "sparse");
     bm_puts(o, v->cells.type >= MOXI_FLOAT32 ? "\",\n\"matrix_element_type\": \"float\",\n" : "\",\n\"matrix_element_type\": \"int\",\n");
-    sprintf(text, "\"shape\": [%" PRIu64 ", %" PRIu64 "],\n\"data\": [", (uint64_t)f->n, (uint64_t)s->n);
+    snprintf(text, sizeof text, "\"shape\": [%" PRIu64 ", %" PRIu64 "],\n\"data\": [", (uint64_t)f->n, (uint64_t)s->n);
     bm_puts(o, text);
     for (r = 0; r < f->n && v->b->rc == MOXI_OK; r++) {
         at = v->cells.offsets[r];
@@ -1829,10 +1835,10 @@ static void bm_write_json(bm_view *v, bm_out *o, const moxi_biom_options *opt, i
             continue;
         }
         while (at < v->cells.offsets[r + 1]) {
-            char cell[40];
+            char cell[BM_NUMBER];
             c = v->cells.indices[at];
             bm_next_cell(v, r, c, &at, "null", cell);
-            sprintf(text, "%s[%" PRIu64 ",%" PRIu64 ",%s]", first ? "\n" : ",", (uint64_t)r, (uint64_t)c, strcmp(cell, "NaN") == 0 ? "null" : cell);
+            snprintf(text, sizeof text, "%s[%" PRIu64 ",%" PRIu64 ",%s]", first ? "\n" : ",", (uint64_t)r, (uint64_t)c, strcmp(cell, "NaN") == 0 ? "null" : cell);
             bm_puts(o, text);
             first = 0;
         }
