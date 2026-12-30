@@ -1,6 +1,6 @@
 {
-  "version": [0,2],
-  "sha256": "1d5f3eb61b18a027f6cdda504e85d1d95ebf3d6f911cd498ad341e76fd0b593d",
+  "version": [0,3],
+  "sha256": "8b6832ce6a90774788e265a846de6f5017bdaa49a64050adc32a1709ccb571db",
   "axes": [
     {
       "name": "sample",
@@ -26,9 +26,37 @@
       "name": "Gene",
       "role": "feature",
       "ids": ["F1","F2"]
+    },
+    {
+      "name": "person",
+      "role": "subject",
+      "ids": ["P1","P2"]
+    },
+    {
+      "name": "nobody",
+      "role": "subject",
+      "ids": []
+    },
+    {
+      "name": "visit",
+      "role": "event",
+      "ids": ["V1","V2","V3"]
     }
   ],
-  "fields": [],
+  "fields": [
+    {
+      "name": "of",
+      "owner_type": "axis",
+      "owner": 7,
+      "values": {
+        "type": "uint32",
+        "logical": "ref",
+        "axis": 5,
+        "data": [1,null,0]
+      },
+      "reason": null
+    }
+  ],
   "matrices": [
     {
       "name": "gene",
@@ -74,6 +102,17 @@
         "type": "int64",
         "logical": "datetime",
         "data": [1766448000000000]
+      }
+    },
+    {
+      "key": "subject_key",
+      "owner_type": "axis",
+      "owner": 7,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["of"]
       }
     }
   ]

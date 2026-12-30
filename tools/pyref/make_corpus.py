@@ -404,7 +404,11 @@ def make_valid():
 
     m = base(2)
     m["axes"] += [axis("gene", 2), axis("component", 1, "other", "PC"),
-                  axis("empty", 0, "other"), axis("Gene", 2)]
+                  axis("empty", 0, "other"), axis("Gene", 2),
+                  axis("person", 2, "subject", "P"),
+                  axis("nobody", 0, "subject"), axis("visit", 3, "event", "V")]
+    m["fields"] = [field("of", ref([1, None, 0], 5), owner=7)]
+    m["attributes"].append(attr("subject_key", text("of"), "axis", 7))
     m["matrices"] = [mx.make_matrix("gene", 0, 1, [[1, 2], [3, 4]], "uint8")]
     valid("axes", "8.1", "axes of every role, one without entries, names that "
           "differ only in case, and a matrix with the name of an axis", m)
@@ -618,6 +622,8 @@ def make_valid():
           "a dendrogram, with what they were computed from; one of the "
           "matrices named there is not in the file", m)
 
+    make_related()
+
     # bytes
     m = base(4, fields=[
         field("i16", array("int16", [1, 2, 300, -1])),
@@ -699,6 +705,97 @@ def make_valid():
     p.set(BLOCK, p.get(ARRAY, 1, 12), 0, "Q", 16)
     valid("empty_block", "5.1", "an empty block that points into another one, "
           "which is not an overlap", p.done())
+
+
+def related():
+    """The example of section 15.7."""
+    def ids(name, n):
+        return ["%s:%d" % (name, i + 1) for i in range(n)]
+
+    def days(*data):
+        return array("int32", data, "date")
+    m = base(4)
+    m["axes"] += [
+        {"name": "subject", "role": "subject", "ids": ["anna", "ben"]},
+        {"name": "medication", "role": "event", "ids": ids("medication", 3)},
+        {"name": "reading", "role": "event", "ids": ids("reading", 4)},
+        {"name": "drug", "role": "other", "ids": ["D1", "D2"]}]
+    m["fields"] = [
+        field("subject", ref([0, 0, 1, 1], 1)),
+        field("date", days(20000, 20030, 20001, None)),
+        field("samp_category", enum([0, 0, 0, 1],
+                                    ["sample", "negative control"])),
+        field("neg_cont_type", text(None, None, None, "sterile swab")),
+        field("country_of_birth", text("Ghana", None), owner=1),
+        field("countries_visited", array(
+            "list", [2, None], child=text("Ghana", "Peru")), owner=1),
+        field("sex", enum([0, 1], ["female", "male"]), owner=1),
+        field("subject", ref([0, 0, 1], 1), owner=2),
+        field("drug", ref([0, 1, 0], 4), owner=2),
+        field("date", days(19990, 20010, 19000), owner=2),
+        field("end", days(20005, 20010, None), owner=2),
+        field("dose", array("float64", [0.5, 250, 0.5]), owner=2),
+        field("subject", ref([0, 0, 1, 1], 1), owner=3),
+        field("date", days(20000, 20030, 20001, 20001), owner=3),
+        field("variable", enum([0, 0, 0, 1], ["weight", "height"]), owner=3),
+        field("value", array("float64", [61.5, 62.25, 80, 1.75]), owner=3),
+        field("name", text("amoxicillin", "metformin"), owner=4),
+        field("class", text("antibiotic", None), owner=4)]
+    m["attributes"] += [
+        attr("subject_key", text("subject")), attr("time_key", text("date")),
+        attr("time_end_key", text("end"), "axis", 2)]
+    return m
+
+
+def make_related():
+    valid("related", "15.7", "the example of the specification: subjects, "
+          "their medications and readings, and the drugs, tied together by "
+          "refs and by keys; no matrix", related())
+
+    m = base(3)
+    m["axes"] += [
+        {"name": "person", "role": "subject", "ids": ["anna", "ben"]},
+        {"name": "site", "role": "subject", "ids": ["pond", "well"]},
+        axis("symptom", 2, "event", "E"), axis("rain", 3, "event", "R")]
+    m["fields"] = [
+        field("subject", ref([0, 1, 1], 1)),
+        field("site", ref([0, 0, 1], 2)),
+        field("day", ints(0, 0, 14)),
+        field("subject", ref([1, 1], 1), owner=3),
+        field("day", ints(2, 9), owner=3),
+        field("subject", ref([0, 1, 1], 2), owner=4),
+        field("day", ints(-3, 1, 2), owner=4),
+        field("mm", array("float64", [4.5, 0.5, 12]), owner=4)]
+    m["attributes"] += [
+        attr("subject_key", text("subject")), attr("time_key", text("day")),
+        *(attr("unit", text("days"), "field", i) for i in (2, 4, 6))]
+    valid("related-sites", "15.1", "two axes of subjects, people and sites: "
+          "the ref of a table says which it means", m)
+
+    m = base(3)
+    m["axes"] += [
+        {"name": "subject", "role": "subject", "ids": ["anna", "ben"]},
+        axis("biopsy", 2, "event", "B"), axis("stay", 2, "event", "H")]
+    m["fields"] = [
+        field("subject", ref([0, 1, None], 1)),
+        field("visit", enum([1, 0, 1], ["before", "after"], ordered=True)),
+        field("of", ref([2, 0], 0), owner=2),
+        field("stage", ints(1, 3), owner=2),
+        # not what the key of the file means, which is a name
+        field("subject", text("knee", "hip"), owner=3),
+        field("patient", ref([1, 1], 1), owner=3),
+        field("from", array("int64", [0, 1766448000000000], "datetime"),
+              owner=3),
+        field("to", array("int64", [10**12, None], "datetime"), owner=3)]
+    m["attributes"] += [
+        attr("sample_key", text("of")), attr("subject_key", text("subject")),
+        attr("time_end_key", text(None)), attr("time_key", text("visit")),
+        attr("subject_key", text("patient"), "axis", 3),
+        attr("time_end_key", text("to"), "axis", 3),
+        attr("time_key", text("from"), "axis", 3)]
+    valid("keys", "15.1", "keys on the file, and on an axis that differs from "
+          "it; an event that belongs to a sample and to no subject; a time "
+          "that is an enum; a key whose value is missing", m)
 
 
 # ---------------------------------------------------------------------------
@@ -859,15 +956,15 @@ def make_unsupported():
         good[:9] + bytes([major + 1, 0]) + good[11:]))
     unsupported("minor_version", "the next minor version of major version 0",
                 stamped(good[:10] + bytes([minor + 1]) + good[11:]))
-    unsupported("older_version", "version 0.1", stamped(
-        good[:9] + b"\0\1" + good[11:]))
+    unsupported("older_version", "version 0.2, in which role 3 was `other`",
+                stamped(good[:9] + b"\0\2" + good[11:]))
     patched("codec", "codec 2", BLOCK, 0, 28, "B", 2)
     patched("filter", "filter 3", BLOCK, 0, 29, "B", 3)
     patched("array_type", "physical type 14", ARRAY, 2, 0, "B", 14)
     patched("logical_type", "logical type 5", ARRAY, 2, 1, "B", 5)
     patched("array_flag", "bit 1 of the flags of an array", ARRAY, 2, 2, "H",
             2)
-    patched("role", "role 4", AXIS, 1, 0, "B", 4)
+    patched("role", "role 5", AXIS, 1, 0, "B", 5)
     patched("field_owner", "a field with owner code 9", FIELD, -1, 0, "B", 9)
     patched("attribute_owner", "an attribute with owner code 9", ATTR, -1, 0,
             "B", 9)
@@ -1374,6 +1471,61 @@ def make_object_errors():
 # Output
 # ---------------------------------------------------------------------------
 
+def make_key_errors():
+    """The rules of sections 8.1 and 15.1 for events and structural keys."""
+    def go(name, what, change, section="15.1"):
+        """The attributes are after those that every file has: subject_key,
+        time_key, and time_end_key of the axis 2."""
+        m = related()
+        change(m, m["attributes"], {(f["owner"], f["name"]): f
+                                    for f in m["fields"]})
+        invalid(name, section, what, m)
+
+    def named(i, name):
+        def change(m, attributes, fields):
+            attributes[i] = {**attributes[i], "value": text(name)}
+        return change
+
+    def holds(owner, name, values):
+        def change(m, attributes, fields):
+            fields[owner, name]["values"] = values
+        return change
+    go("key_of_no_field", "`time_key` of the file names a field that no axis "
+       "has", named(3, "day"))
+    go("key_of_a_field_elsewhere", "`time_end_key` of an axis names a field "
+       "that only another axis has", named(4, "value"))
+    go("subject_is_text", "the field of `subject_key` is not a ref",
+       holds(0, "subject", text(*"abcd")))
+    go("subject_is_no_subject", "the field of `subject_key` is a ref to an "
+       "axis of role other", holds(0, "subject", ref([0, 0, 1, 1], 4)))
+
+    def by_sample(m, attributes, fields):
+        attributes.insert(2, attr("sample_key", text("subject")))
+        del attributes[3]
+    go("sample_is_no_sample", "the field of `sample_key` is a ref to the "
+       "subjects", by_sample)
+    go("event_of_nobody", "an axis of events has neither a subject nor a "
+       "sample", lambda m, a, f: f[3, "subject"].update(name="patient"), "8.1")
+
+    def no_time(m, attributes, fields):
+        fields[2, "date"]["name"] = "start"
+    go("end_without_time", "an axis has a `time_end_key` and no `time_key`",
+       no_time)
+    go("time_is_text", "the field of `time_key` is a string",
+       holds(3, "date", text(*"abcd")))
+    go("end_of_another_type", "the end of an event is a datetime, and its "
+       "start a date", holds(2, "end", array("int64", [1, 2, 3], "datetime")))
+
+    def change_key(**parts):
+        def change(m, attributes, fields):
+            attributes[2] = {**attributes[2], **parts}
+        return change
+    go("key_is_a_sequence", "`subject_key` is a sequence of one string",
+       change_key(scalar=False))
+    go("key_is_a_number", "`subject_key` is a number",
+       change_key(value=ints(1)))
+
+
 def build():
     """All files as {path: bytes}. Checks that moxiref says of each what the
     manifest says."""
@@ -1383,6 +1535,7 @@ def build():
     make_unsupported()
     make_array_errors()
     make_object_errors()
+    make_key_errors()
     out, lines, bad = {}, ["file\tresult\tsection\tshows"], []
     for name, result, section, what, data in FILES:
         path = name + ".moxi"

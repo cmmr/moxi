@@ -1,4 +1,4 @@
-"""Independent pure-Python reader and writer for the moxi file format, 0.2.
+"""Independent pure-Python reader and writer for the moxi file format, 0.3.
 
 Written from spec/moxi-format.md alone, as a cross-check of the C library.
 See README.md for the model schema and the JSON layout printed by "dump".
@@ -20,11 +20,11 @@ from itertools import accumulate
 __all__ = ["MoxiError", "MoxiUnsupported", "MoxiLimit", "read", "write",
            "loads", "dumps",
            "to_json", "array", "make_matrix", "matrix_cells",
-           "default_matrix", "complete", "derive",
+           "default_matrix", "axis_key", "complete", "derive",
            "file_sha256"]
 
-VERSION = (0, 2)
-WRITER = "moxiref 0.2"          # the default `file_writer`
+VERSION = (0, 3)
+WRITER = "moxiref 0.3"          # the default `file_writer`
 MAGIC = b"\x89MOXI\r\n\x1a\n"
 END_MAGIC = b"\x89MOXIEND"
 NONE = 0xFFFFFFFF
@@ -61,7 +61,8 @@ LOGICAL_PHYSICAL = {
     "ref": ("uint32",),
 }
 
-ROLE_CODES = {"sample": 1, "feature": 2, "other": 3}
+ROLE_CODES = {"sample": 1, "feature": 2, "subject": 3, "event": 4,
+              "other": 255}
 ROLE_NAMES = {v: k for k, v in ROLE_CODES.items()}
 LAYOUT_CODES = {"dense": 1, "sparse": 2}
 LAYOUT_NAMES = {v: k for k, v in LAYOUT_CODES.items()}
@@ -98,6 +99,7 @@ S_TABLE = struct.Struct("<HHIQQ")
 
 # Section 15. "string*" means "string, sequence".
 REQUIRED = ("file_written", "file_writer")
+STRUCTURAL = ("subject_key", "time_key", "time_end_key", "sample_key")
 REGISTERED = {
     "file": {
         "title": "string", "description": "string", "comment": "string",
@@ -105,13 +107,13 @@ REGISTERED = {
         "data_license": "string", "data_citation": "string*",
         "file_written": "datetime", "file_writer": "string",
         "file_author": "string*", "derived_from": "string*",
-        "default": "string"},
+        "default": "string", **dict.fromkeys(STRUCTURAL, "string")},
     "axis": {
         "description": "string", "feature_type": "string",
         "seq_meth": "string", "target_gene": "string",
         "target_subfragment": "string", "pcr_primers": "string",
         "lib_layout": "string", "method": "string",
-        "computed_from": "string*"},
+        "computed_from": "string*", **dict.fromkeys(STRUCTURAL, "string")},
     "field": {
         "description": "string", "unit": "string", "ontology": "string",
         "tz": "string"},
@@ -1162,6 +1164,9 @@ class _Reader:
                       "missing its value", key)
                 _need(a.data[0] != "", "15.1", "the attribute %r is empty",
                       key)
+            elif want and key in STRUCTURAL:
+                _need(not _wrong_type(want, value, scalar), "15.1",
+                      "%s: %r is not a scalar string", what, key)
             elif want and _wrong_type(want, value, scalar):
                 self.warn("15", "%s: %r is not a %s" % (
                     what, key, want.replace("*", ", sequence")))
@@ -1193,6 +1198,43 @@ class _Reader:
                       "'run_date' both as an attribute and as a field",
                       t["owner"])
 
+    def check_keys(self, axes, fields, attributes):
+        """Sections 8.1 and 15.1: what the structural keys name."""
+        columns = [{} for _ in axes]        # of each axis, by name
+        for f in fields:
+            if f["owner_type"] == "axis":
+                columns[f["owner"]][f["name"]] = f["values"]
+        of_file, of_axis = structural_keys(attributes, len(axes))
+        for key, name in of_file.items():
+            _need(any(name in c for c in columns), "15.1", "%r of the file "
+                  "names the field %r, which no axis has", key, name)
+        for i, (x, own, has) in enumerate(zip(axes, of_axis, columns)):
+            for key, name in own.items():
+                _need(name in has, "15.1", "axis %d: %r names the field %r, "
+                      "which the axis does not have", i, key, name)
+            at = {k: has[n] for k, n in {**{k: n for k, n in of_file.items()
+                                            if n in has}, **own}.items()}
+            a = at.get("subject_key")
+            _need(a is None or a["logical"] == "ref" and
+                  axes[a["axis"]]["role"] == "subject", "15.1", "axis %d: the "
+                  "field of 'subject_key' is not a ref to subjects", i)
+            a = at.get("sample_key")
+            _need(a is None or a["logical"] == "ref" and a["axis"] == 0,
+                  "15.1", "axis %d: the field of 'sample_key' is not a ref to "
+                  "the sample axis", i)
+            a, b = at.get("time_key"), at.get("time_end_key")
+            _need(a is None or a["logical"] in ("date", "datetime", "enum") or
+                  a["logical"] == "none" and a["type"] in _NUMERIC, "15.1",
+                  "axis %d: the field of 'time_key' is no time", i)
+            _need(b is None or a is not None, "15.1", "axis %d has a "
+                  "'time_end_key' and no 'time_key'", i)
+            _need(b is None or (a["type"], a["logical"]) ==
+                  (b["type"], b["logical"]), "15.1", "axis %d: the fields of "
+                  "'time_key' and 'time_end_key' differ in type", i)
+            _need(x["role"] != "event" or "subject_key" in at or
+                  "sample_key" in at, "8.1", "axis %d holds events and has "
+                  "neither a subject nor a sample", i)
+
     def read_model(self):
         self.read_frame()
         self.read_directory()
@@ -1204,6 +1246,7 @@ class _Reader:
         trees, hierarchies = self.read_trees(), self.read_hierarchies()
         attributes = self.read_attributes(matrices)
         self.check_run_dates(fields, attributes)
+        self.check_keys(axes, fields, attributes)
         return {"version": list(VERSION), "sha256": self.sha256.hex(),
                 "axes": axes, "fields": fields, "matrices": matrices,
                 "trees": trees, "hierarchies": hierarchies,
@@ -1230,6 +1273,31 @@ class _Reader:
         used = {b for r in t[T_ARRAY] for b in r[3:6]}
         for i in range(len(t[T_BLOCK])):
             _need(i in used, "16", "nothing refers to block %d", i)
+
+
+def structural_keys(attributes, n_axes):
+    """The names of fields that the structural keys of the file give, and
+    those of each axis. A key whose value is missing is left out."""
+    of_file, of_axis = {}, [{} for _ in range(n_axes)]
+    for t in attributes:
+        if t["key"] in STRUCTURAL and t["owner_type"] in ("file", "axis") and \
+                t["value"]["data"][0] is not None:
+            to = of_file if t["owner_type"] == "file" else of_axis[t["owner"]]
+            to[t["key"]] = t["value"]["data"][0]
+    return of_file, of_axis
+
+
+def axis_key(model, axis, key):
+    """The number of the field that a structural key names for an axis of a
+    valid model, or None (section 15.1)."""
+    of_file, of_axis = structural_keys(model["attributes"],
+                                       len(model["axes"]))
+    name = of_axis[axis].get(key, of_file.get(key))
+    for i, f in enumerate(model["fields"]):
+        if f["owner_type"] == "axis" and f["owner"] == axis and \
+                f["name"] == name:
+            return i
+    return None
 
 
 def file_sha256(data):
@@ -1958,7 +2026,7 @@ def to_json(model):
 def main(argv=None):
     import argparse
     p = argparse.ArgumentParser(prog="moxiref.py", description="Independent "
-                                "reader for moxi files, version 0.2.")
+                                "reader for moxi files, version 0.3.")
     sub = p.add_subparsers(dest="command", required=True)
     c = sub.add_parser("check", help="validate a file")
     c.add_argument("--canonical", action="store_true",

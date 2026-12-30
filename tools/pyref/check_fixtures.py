@@ -305,7 +305,7 @@ def check_attributes(c, model, info):
     c.same(take("file", 0, "file_written"), max(dates), "file_written")
     c.same(take("file", 0, "identifier"), c.study, "identifier")
     c.same(info["study"], c.study, "study name")
-    c.same(take("file", 0, "file_writer"), "moxiref build_fixtures 0.2",
+    c.same(take("file", 0, "file_writer"), "moxiref build_fixtures 0.3",
            "file_writer")
     c.same(sorted(found), [], "unexpected attributes")
 

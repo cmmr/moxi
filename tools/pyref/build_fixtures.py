@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
 SOURCE = os.path.join(ROOT, "testdata", "source")
 TARGET = os.path.join(ROOT, "testdata", "moxi")
 LEVEL = 19
-FILE_WRITER = "moxiref build_fixtures 0.2"
+FILE_WRITER = "moxiref build_fixtures 0.3"
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 # BIOM root attribute: registered file key. An `id` is a short name for people,

@@ -1,6 +1,6 @@
 # moxiref: an independent moxi reader and writer in Python
 
-`moxiref.py` reads and writes moxi files, format version 0.2. It was written
+`moxiref.py` reads and writes moxi files, format version 0.3. It was written
 from `spec/moxi-format.md` alone, without looking at the C library, so that
 the two can check each other and the specification. It favours strictness over
 speed, holds whole files in memory, and is not meant for production use.
@@ -70,7 +70,7 @@ model = mx.loads(data)
 - `write(model, path, *, codec, level)` returns the model as it was written, and
   leaves its argument alone. The writer adds the file attributes of section 15.1
   that the model does not have: the current time as `file_written`, and
-  `moxiref 0.2` as `file_writer`. Values that the model does have are kept, or
+  `moxiref 0.3` as `file_writer`. Values that the model does have are kept, or
   refused when they are malformed. The writer then computes the hash from the
   bytes of the file, and the returned model has it as `sha256`. It cannot be
   chosen: a `sha256` in the argument is ignored.
@@ -106,6 +106,8 @@ model = mx.loads(data)
 - `array()` and `make_matrix()` help to build models. `matrix_cells()` expands
   a matrix model to full rows. `default_matrix(model)` returns the matrix to use
   when none is named, by the three steps of section 15.1, or raises `MoxiError`.
+  `axis_key(model, axis, key)` gives the number of the field that a structural key
+  such as `"subject_key"` names for an axis, or None.
 
 The writer stores what the model says. It does not narrow integers, turn floats
 into integers or change a layout; the SHOULD rules of sections 7.5 and 10.2 are
@@ -139,7 +141,7 @@ take `None` when the file has `NONE`.
 
 | Key | Value |
 |---|---|
-| `version` | `[0, 2]` |
+| `version` | `[0, 3]` |
 | `sha256` | the hash of the file (section 4.1) in text form, 64 hexadecimal digits; ignored when writing |
 | `axes`, `fields`, `matrices`, `trees`, `hierarchies`, `attributes` | lists of the objects below, in the order of their tables |
 
@@ -148,7 +150,7 @@ take `None` when the file has `NONE`.
 | Key | Value |
 |---|---|
 | `name` | string |
-| `role` | `"sample"`, `"feature"` or `"other"` |
+| `role` | `"sample"`, `"feature"`, `"subject"`, `"event"` or `"other"` |
 | `ids` | list of strings; its length is the axis length |
 
 **Field**
@@ -309,7 +311,7 @@ level 19. Running it again gives the same bytes, given the same version of zstd.
 | first table, when there are several | file attribute `default` |
 | name of the study | file attribute `identifier` |
 | latest BIOM `creation-date` of the study | file attribute `file_written` |
-| nothing | file attribute `file_writer` = `moxiref build_fixtures 0.2` |
+| nothing | file attribute `file_writer` = `moxiref build_fixtures 0.3` |
 
 The writer would supply a new `file_written` each time. To keep the output
 reproducible, the builder sets it to the time of the study's last BIOM file. It
@@ -344,7 +346,7 @@ and need no change.
 ## Specification issues
 
 [SPEC-ISSUES.md](SPEC-ISSUES.md) lists the points at which the specification
-used to be ambiguous. None is open. Where a reader has a choice, `check` does
+used to be ambiguous, and three that are open. Where a reader has a choice, `check` does
 this:
 
 - registered keys with the wrong type or shape, unregistered keys without a

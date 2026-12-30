@@ -1,6 +1,6 @@
 {
-  "version": [0,2],
-  "sha256": "61a88331578e013453bc7a3a66d2184cdfbc5e079c3931c9623a83bf12fc1d33",
+  "version": [0,3],
+  "sha256": "bf95cd0d34949a03186eaaf2283890831ad378923bd726de50ac86b38b0f4f99",
   "axes": [
     {
       "name": "sample",

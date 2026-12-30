@@ -1,8 +1,9 @@
 # Issues found in spec/moxi-format.md
 
 Points at which the specification was ambiguous when `moxiref.py` was written
-from it, and how each was settled. None is open. A new one is added at the end,
-with what `moxiref.py` does until it is settled.
+from it, and how each was settled. A new one is added at the end, with what
+`moxiref.py`, and the C library, do until it is settled. Those from number 6 on
+are open.
 
 1. **A bad `identifier` or `derived_from`.** Section 15 names the keys on which a
    reader is strict, and an empty `identifier` was not among them, though
@@ -32,3 +33,22 @@ with what `moxiref.py` does until it is settled.
    there, and higher ones are unknown. The C library called all of them invalid.
    *Settled in 17:* a known code in a place where it is not allowed is invalid, an
    unknown one unsupported.
+
+6. **The type of an end.** Section 15.1 asks for the same physical type of the
+   fields that `time_key` and `time_end_key` name. Section 7.5 has integers
+   stored in the narrowest type that holds them, which differs between two
+   columns: starts of 0 to 200 are uint8, and ends of 7 to 300 uint16. A writer
+   that follows 7.5 makes an invalid file. *Now:* the rule is checked as it is
+   written, and `moxi create` and the R and Python packages store both columns in
+   the wider of the two types. The same *kind* (section 7.5) could be asked for
+   instead. Nothing is said of the levels when both are enums: they may differ.
+
+7. **`sample_key` and the sample axis.** The table of section 15.1 says that the
+   key is "on an axis other than the sample axis". Is a file invalid in which the
+   file's `sample_key` is `sample` and the sample axis has a field of that name
+   with text? *Now:* yes. The key names that field, by the rule for all axes, so
+   it must be a ref to the sample axis.
+
+8. **A structural key whose value is missing.** Section 15.4 says of optional
+   keys that a missing value is the same as no key, with `default` as the only
+   exception. *Now:* so it is for the structural keys, too.

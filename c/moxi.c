@@ -6382,11 +6382,16 @@ static int mx_c_dangles(const mx_carry *c, uint32_t no)
     return a->logical == MOXI_L_REF && c->axis[a->logical_param] == MOXI_NONE;
 }
 
-/* Do the events of an axis belong to subjects that are left out, and to nothing else? */
+/* Do the events of an axis belong to subjects that are left out, and to nothing else? Without
+ * the axis's own key that of the file may name another field, which need not be a ref. */
 static int mx_c_orphans(const mx_carry *c, uint32_t axis)
 {
-    const uint32_t f = c->m->axes[axis].role == MOXI_ROLE_EVENT ? mx_c_key(c, axis, MX_SUBJECT, 0) : MOXI_NONE;
-    return f != MOXI_NONE && mx_c_dangles(c, c->m->fields[f].array) && mx_c_key(c, axis, MX_SUBJECT, 1) == MOXI_NONE && mx_c_key(c, axis, MX_SAMPLE, 1) == MOXI_NONE;
+    const mx_model *m = c->m;
+    const uint32_t f = m->axes[axis].role == MOXI_ROLE_EVENT ? mx_c_key(c, axis, MX_SUBJECT, 0) : MOXI_NONE;
+    uint32_t now;
+    if (f == MOXI_NONE || !mx_c_dangles(c, m->fields[f].array) || mx_c_key(c, axis, MX_SAMPLE, 1) != MOXI_NONE) return 0;
+    now = mx_c_key(c, axis, MX_SUBJECT, 1);
+    return now == MOXI_NONE || m->arrays[m->fields[now].array].logical != MOXI_L_REF;
 }
 
 static int mx_c_drop(mx_carry *c, const moxi_change *ch)

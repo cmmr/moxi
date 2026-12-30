@@ -274,7 +274,7 @@ static int use_all(moxi_file *f, size_t size)
 {
     moxi_info n;
     uint32_t i;
-    int rc;
+    int rc, key;
     if (moxi_get_info(f, &n) != MOXI_OK) DIE("a record is missing");
     rc = moxi_validate(f);
     if (rc != MOXI_OK && moxi_errmsg(f)[0] == '\0') DIE("no message");
@@ -322,6 +322,15 @@ static int use_all(moxi_file *f, size_t size)
         use_owner(f, MOXI_OWNER_HIERARCHY, i);
     }
     moxi_default_matrix(f, &i);
+    for (i = 0; i < n.n_axes; i++)
+        for (key = MOXI_KEY_SUBJECT; key <= MOXI_KEY_SAMPLE; key++) {
+            uint32_t no = 0;
+            moxi_field fd;
+            const int got = moxi_axis_key(f, i, key, &no);
+            if (rc == MOXI_OK && got != MOXI_OK && got != MOXI_E_NOMEM) DIE("a valid file whose keys are wrong");
+            if (no != MOXI_NONE && (got != MOXI_OK || moxi_get_field(f, no, &fd) != MOXI_OK || fd.owner_type != MOXI_OWNER_AXIS || fd.owner != i))
+                DIE("a key that names no field of its axis");
+        }
     return rc;
 }
 
@@ -332,9 +341,16 @@ static int count_bytes(void *ctx, const void *buf, size_t n)
     return 0;
 }
 
+/* The rules that something breaks which is left without what it needs; and an axis that has
+ * gone with its subjects cannot have its entries chosen. */
+static int refused_for_keys(const char *msg)
+{
+    return strstr(msg, "(15.1)") != NULL || strstr(msg, "(8.1)") != NULL || strstr(msg, "to choose entries of") != NULL;
+}
+
 /* Makes a dataset of the file and reads that; and writes one into a file. `way` chooses the
  * entries of an axis, what to leave out, and whether to decode everything first. Of a file
- * that is valid, each of these must work. */
+ * that is valid, each of these must work, but that what a structural key names may be needed. */
 static void use_as_dataset(moxi_file *f, const heap *h, uint32_t way, int valid)
 {
     moxi_writer_options o;
@@ -398,6 +414,7 @@ static void use_as_dataset(moxi_file *f, const heap *h, uint32_t way, int valid)
         }
         if (rc == MOXI_OK) rc = pass == 0 ? moxi_writer_finish_dataset(w, &g) : moxi_writer_finish(w);
         if (rc != MOXI_OK && w != NULL && moxi_writer_errmsg(w)[0] == '\0') DIE("no message");
+        if (rc == MOXI_E_ARG && ch.n_drop > 0 && refused_for_keys(moxi_writer_errmsg(w))) rc = MOXI_E_NOMEM;
         if (rc != MOXI_OK && rc != MOXI_E_NOMEM && valid) DIE(moxi_writer_errmsg(w));
         moxi_writer_close(w);
         if (g != NULL) {

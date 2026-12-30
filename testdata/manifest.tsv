@@ -21,6 +21,9 @@ valid/unknown_keys.moxi	valid	13	a key without a namespace that is not registere
 valid/history.moxi	valid	14	a history of two steps
 valid/replicates.moxi	valid	10.1	technical replicates: an axis of runs with a ref to the samples, and a matrix of means over the samples
 valid/results.moxi	valid	15.6	distances, an ordination, a table of tests and a dendrogram, with what they were computed from; one of the matrices named there is not in the file
+valid/related.moxi	valid	15.7	the example of the specification: subjects, their medications and readings, and the drugs, tied together by refs and by keys; no matrix
+valid/related-sites.moxi	valid	15.1	two axes of subjects, people and sites: the ref of a table says which it means
+valid/keys.moxi	valid	15.1	keys on the file, and on an axis that differs from it; an event that belongs to a sample and to no subject; a time that is an enum; a key whose value is missing
 valid/filters.moxi	valid	5.2	filters without a codec: shuffled items of 2 and 8 bytes, and differences of items of 1, 4 and 8
 valid/zstd.moxi	valid	5.2	zstd frames made by hand, also for the directory: with and without a content size, a content checksum, one segment, the largest window that is allowed, and dictionary 0
 valid/later_minor_version.moxi	valid	6.1	what a later minor version may add, and a reader skips: an unknown table without the critical bit, and fields at the end of records. The tables are in another order than their entries
@@ -70,13 +73,13 @@ invalid/too_many_names.moxi	invalid	6.3	NAMES has one name more than there are r
 invalid/last_name_not_ended.moxi	invalid	6.3	the last name has no zero byte after it
 invalid/major_version.moxi	unsupported	17	the next major version
 invalid/minor_version.moxi	unsupported	17	the next minor version of major version 0
-invalid/older_version.moxi	unsupported	17	version 0.1
+invalid/older_version.moxi	unsupported	17	version 0.2, in which role 3 was `other`
 invalid/codec.moxi	unsupported	17	codec 2
 invalid/filter.moxi	unsupported	17	filter 3
 invalid/array_type.moxi	unsupported	17	physical type 14
 invalid/logical_type.moxi	unsupported	17	logical type 5
 invalid/array_flag.moxi	unsupported	17	bit 1 of the flags of an array
-invalid/role.moxi	unsupported	17	role 4
+invalid/role.moxi	unsupported	17	role 5
 invalid/field_owner.moxi	unsupported	17	a field with owner code 9
 invalid/attribute_owner.moxi	unsupported	17	an attribute with owner code 9
 invalid/elem_type.moxi	unsupported	17	a matrix with element type 14
@@ -240,3 +243,14 @@ invalid/default_absent.moxi	invalid	15.1	`default` names a matrix that does not 
 invalid/default_is_a_number.moxi	invalid	15.1	`default` is not a string
 invalid/run_date_is_a_number.moxi	invalid	15.4	the field `run_date` of the rows of a matrix is neither a date nor a datetime
 invalid/run_date_twice.moxi	invalid	15.4	a matrix has `run_date` as a field and as an attribute, whose value is missing
+invalid/key_of_no_field.moxi	invalid	15.1	`time_key` of the file names a field that no axis has
+invalid/key_of_a_field_elsewhere.moxi	invalid	15.1	`time_end_key` of an axis names a field that only another axis has
+invalid/subject_is_text.moxi	invalid	15.1	the field of `subject_key` is not a ref
+invalid/subject_is_no_subject.moxi	invalid	15.1	the field of `subject_key` is a ref to an axis of role other
+invalid/sample_is_no_sample.moxi	invalid	15.1	the field of `sample_key` is a ref to the subjects
+invalid/event_of_nobody.moxi	invalid	8.1	an axis of events has neither a subject nor a sample
+invalid/end_without_time.moxi	invalid	15.1	an axis has a `time_end_key` and no `time_key`
+invalid/time_is_text.moxi	invalid	15.1	the field of `time_key` is a string
+invalid/end_of_another_type.moxi	invalid	15.1	the end of an event is a datetime, and its start a date
+invalid/key_is_a_sequence.moxi	invalid	15.1	`subject_key` is a sequence of one string
+invalid/key_is_a_number.moxi	invalid	15.1	`subject_key` is a number

@@ -69,7 +69,7 @@ def identified(model):
 
 def base(n=4, **parts):
     """A model with a sample axis of n entries and nothing else."""
-    m = {"version": [0, 2],
+    m = {"version": [0, 3],
          "axes": [{"name": "samples", "role": "sample",
                    "ids": ["S%d" % i for i in range(n)]}],
          "fields": [], "matrices": [], "trees": [], "hierarchies": [],
@@ -271,7 +271,7 @@ class TestBytes(Base):
         offsets = struct.pack("<3Q", 0, 1, 3)
         text = b"abc"
         when, eight = struct.pack("<q", 10**15), struct.pack("<2Q", 0, 8)
-        out = bytes.fromhex("894d4f58490d0a1a0a") + b"\0\2" + bytes(5)
+        out = bytes.fromhex("894d4f58490d0a1a0a") + b"\0\3" + bytes(5)
         out += offsets + text + bytes(5) + eight + b"test 1.0" + when
         tables = {
             1: (1, 27, b"s\0file_writer\0file_written\0"),
@@ -734,7 +734,7 @@ class TestCorruptFrame(Base):
         self.bad(self.p.done(), "4", "end magic")
 
     def test_version(self):
-        for at, v in ((9, 1), (10, 1), (10, 3)):
+        for at, v in ((9, 1), (10, 1), (10, 2), (10, 4)):
             q = Patch(self.model)
             q.buf[at] = v
             self.bad(q.done(), "17", "version", MoxiUnsupported)
@@ -1204,10 +1204,65 @@ class TestInvalidModels(Base):
         p.set(AXIS, 0, 8, "Q", 3)
         self.bad(p.done(), "8.1", "2 elements, not 3")
         p = Patch(base(2))
-        p.set(AXIS, 0, 0, "B", 4)
+        p.set(AXIS, 0, 0, "B", 5)
         self.bad(p.done(), "17", "role: unknown code", MoxiUnsupported)
         p.set(AXIS, 0, 0, "B", 0)
         self.bad(p.done(), "17", "never valid")
+
+    def test_structural_keys(self):
+        def model(*attributes, role="subject", **values):
+            """An event axis with these fields, and subjects."""
+            m = base(3)
+            m["axes"] += [axis("who", 2, role), axis("event", 2, "event")]
+            m["fields"] = [field(k, v, owner=2) for k, v in values.items()]
+            m["attributes"] += attributes
+            m["attributes"].sort(key=lambda a: (
+                a["owner_type"] != "file", a["owner"], a["key"]))
+            return m
+        def key(k, name, *owner, scalar=True):
+            return attr(k + "_key", array("string", [name]), *owner,
+                        scalar=scalar)
+        who = array("uint32", [1, 0], "ref", axis=1)
+        of = array("uint32", [2, None], "ref", axis=0)
+        day = array("int32", [1, 2], "date")
+        a = ("axis", 2)
+        subject = key("subject", "s")
+        m = self.rt(model(subject, key("time", "t"), key("time_end", "e", *a),
+                          s=who, t=day, e=day))
+        self.assertEqual([mx.axis_key(m, 2, k) for k in mx.STRUCTURAL],
+                         [0, 1, 2, None])
+        self.assertIsNone(mx.axis_key(m, 1, "subject_key"))
+        m = self.rt(model(key("subject", "s", *a), key("subject", "o"),
+                          s=who, o=who))
+        self.assertEqual(mx.axis_key(m, 2, "subject_key"), 0)
+        m = self.rt(model(key("sample", "o"), key("time", None), o=of))
+        self.assertEqual(mx.axis_key(m, 2, "sample_key"), 0)
+        self.assertIsNone(mx.axis_key(m, 2, "time_key"))
+        for t in ("int8", "uint64", "float32", "float64"):
+            self.rt(model(subject, key("time", "t"), s=who,
+                          t=array(t, [1, None])))
+        self.rt(model(subject, key("time", "t"), s=who, t=array(
+            "uint8", [0, 1], "enum", levels=["a", "b"], ordered=True)))
+
+        def bad(text, *attributes, section="15.1", role="subject", **values):
+            self.refuse(model(*attributes, role=role, **values), section, text)
+        bad("neither", section="8.1", s=who)
+        bad("neither", key("subject", None), section="8.1", s=who)
+        bad("no axis has", key("subject", "x"), s=who)
+        bad("does not have", subject, key("time", "x", *a), s=who)
+        bad("not a ref to subj", subject, s=array("string", ["a", "b"]))
+        bad("not a ref to subj", subject, s=of)
+        bad("not a ref to subj", subject, role="other", s=who)
+        bad("not a ref to the", key("sample", "s"), s=who)
+        for t in (array("string", ["a", "b"]), array("bool", [True, None]),
+                  who, array("list", [1, 1], child=day)):
+            bad("no time", subject, key("time", "t"), s=who, t=t)
+        bad("no 'time_key'", subject, key("time_end", "t"), s=who, t=day)
+        bad("differ", subject, key("time", "t"), key("time_end", "e"), s=who,
+            t=array("int8", [1, 2]), e=array("int16", [1, 2]))
+        bad("scalar string", key("subject", "s", scalar=False), s=who)
+        bad("scalar string", subject, attr("time_key", array("int8", [1])),
+            s=who)
 
     def test_longest_axis(self):
         """Known from the record alone, before anything is decoded."""
@@ -1903,7 +1958,7 @@ class TestCommandLine(Base):
         m["sha256"] = HASH      # the order of the keys comes from the layout
         self.assertEqual(mx.to_json(m), """\
 {
-  "version": [0,2],
+  "version": [0,3],
   "sha256": \
 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   "axes": [

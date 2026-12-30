@@ -1,0 +1,306 @@
+{
+  "version": [0,3],
+  "sha256": "147d62ed97fc3e6f36ae97c8ebefbd31bc707ce07a2df965dbae6d504c6b2851",
+  "axes": [
+    {
+      "name": "sample",
+      "role": "sample",
+      "ids": ["S1","S2","S3","S4"]
+    },
+    {
+      "name": "subject",
+      "role": "subject",
+      "ids": ["anna","ben"]
+    },
+    {
+      "name": "medication",
+      "role": "event",
+      "ids": ["medication:1","medication:2","medication:3"]
+    },
+    {
+      "name": "reading",
+      "role": "event",
+      "ids": ["reading:1","reading:2","reading:3","reading:4"]
+    },
+    {
+      "name": "drug",
+      "role": "other",
+      "ids": ["D1","D2"]
+    }
+  ],
+  "fields": [
+    {
+      "name": "subject",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "uint32",
+        "logical": "ref",
+        "axis": 1,
+        "data": [0,0,1,1]
+      },
+      "reason": null
+    },
+    {
+      "name": "date",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "int32",
+        "logical": "date",
+        "data": [20000,20030,20001,null]
+      },
+      "reason": null
+    },
+    {
+      "name": "samp_category",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "uint8",
+        "logical": "enum",
+        "ordered": false,
+        "levels": ["sample","negative control"],
+        "data": [0,0,0,1]
+      },
+      "reason": null
+    },
+    {
+      "name": "neg_cont_type",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "string",
+        "logical": "none",
+        "data": [null,null,null,"sterile swab"]
+      },
+      "reason": null
+    },
+    {
+      "name": "country_of_birth",
+      "owner_type": "axis",
+      "owner": 1,
+      "values": {
+        "type": "string",
+        "logical": "none",
+        "data": ["Ghana",null]
+      },
+      "reason": null
+    },
+    {
+      "name": "countries_visited",
+      "owner_type": "axis",
+      "owner": 1,
+      "values": {
+        "type": "list",
+        "logical": "none",
+        "data": [2,null],
+        "child": {
+          "type": "string",
+          "logical": "none",
+          "data": ["Ghana","Peru"]
+        }
+      },
+      "reason": null
+    },
+    {
+      "name": "sex",
+      "owner_type": "axis",
+      "owner": 1,
+      "values": {
+        "type": "uint8",
+        "logical": "enum",
+        "ordered": false,
+        "levels": ["female","male"],
+        "data": [0,1]
+      },
+      "reason": null
+    },
+    {
+      "name": "subject",
+      "owner_type": "axis",
+      "owner": 2,
+      "values": {
+        "type": "uint32",
+        "logical": "ref",
+        "axis": 1,
+        "data": [0,0,1]
+      },
+      "reason": null
+    },
+    {
+      "name": "drug",
+      "owner_type": "axis",
+      "owner": 2,
+      "values": {
+        "type": "uint32",
+        "logical": "ref",
+        "axis": 4,
+        "data": [0,1,0]
+      },
+      "reason": null
+    },
+    {
+      "name": "date",
+      "owner_type": "axis",
+      "owner": 2,
+      "values": {
+        "type": "int32",
+        "logical": "date",
+        "data": [19990,20010,19000]
+      },
+      "reason": null
+    },
+    {
+      "name": "end",
+      "owner_type": "axis",
+      "owner": 2,
+      "values": {
+        "type": "int32",
+        "logical": "date",
+        "data": [20005,20010,null]
+      },
+      "reason": null
+    },
+    {
+      "name": "dose",
+      "owner_type": "axis",
+      "owner": 2,
+      "values": {
+        "type": "float64",
+        "logical": "none",
+        "data": [0.5,250,0.5]
+      },
+      "reason": null
+    },
+    {
+      "name": "subject",
+      "owner_type": "axis",
+      "owner": 3,
+      "values": {
+        "type": "uint32",
+        "logical": "ref",
+        "axis": 1,
+        "data": [0,0,1,1]
+      },
+      "reason": null
+    },
+    {
+      "name": "date",
+      "owner_type": "axis",
+      "owner": 3,
+      "values": {
+        "type": "int32",
+        "logical": "date",
+        "data": [20000,20030,20001,20001]
+      },
+      "reason": null
+    },
+    {
+      "name": "variable",
+      "owner_type": "axis",
+      "owner": 3,
+      "values": {
+        "type": "uint8",
+        "logical": "enum",
+        "ordered": false,
+        "levels": ["weight","height"],
+        "data": [0,0,0,1]
+      },
+      "reason": null
+    },
+    {
+      "name": "value",
+      "owner_type": "axis",
+      "owner": 3,
+      "values": {
+        "type": "float64",
+        "logical": "none",
+        "data": [61.5,62.25,80,1.75]
+      },
+      "reason": null
+    },
+    {
+      "name": "name",
+      "owner_type": "axis",
+      "owner": 4,
+      "values": {
+        "type": "string",
+        "logical": "none",
+        "data": ["amoxicillin","metformin"]
+      },
+      "reason": null
+    },
+    {
+      "name": "class",
+      "owner_type": "axis",
+      "owner": 4,
+      "values": {
+        "type": "string",
+        "logical": "none",
+        "data": ["antibiotic",null]
+      },
+      "reason": null
+    }
+  ],
+  "matrices": [],
+  "trees": [],
+  "hierarchies": [],
+  "attributes": [
+    {
+      "key": "file_writer",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["make_corpus 1"]
+      }
+    },
+    {
+      "key": "file_written",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int64",
+        "logical": "datetime",
+        "data": [1766448000000000]
+      }
+    },
+    {
+      "key": "subject_key",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["subject"]
+      }
+    },
+    {
+      "key": "time_key",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["date"]
+      }
+    },
+    {
+      "key": "time_end_key",
+      "owner_type": "axis",
+      "owner": 2,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["end"]
+      }
+    }
+  ]
+}
