@@ -1274,6 +1274,10 @@ class TestInvalidModels(Base):
         self.assertEqual(mx.axis_key(m, 2, "subject_key"), 0)
         m = self.rt(model(key("time", None), s=who))
         self.assertIsNone(mx.axis_key(m, 2, "time_key"))
+        m = self.rt(model(subject, key("subject", None, *a), key(
+            "time", None), s=array("string", ["knee", "hip"]), t=day))
+        self.assertIsNone(mx.axis_key(m, 2, "subject_key"))
+        self.assertIsNone(mx.axis_key(m, 2, "time_key"))
         for t in ("int8", "uint64", "float32", "float64"):
             self.rt(model(key("time", "t"), t=array(t, [1, None])))
         self.rt(model(key("time", "t"), t=array(
@@ -1289,7 +1293,12 @@ class TestInvalidModels(Base):
         for t in (array("string", ["a", "b"]), array("bool", [True, None]),
                   who, array("list", [1, 1], child=day)):
             bad("no time", key("time", "t"), t=t)
+        bad("no axis has", subject, key("subject", None, *a), x=who)
+        bad("not a ref to subj", subject, key("subject", None, "axis", 1),
+            s=of)
         bad("scalar string", key("subject", "s", scalar=False), s=who)
+        bad("scalar string", subject, attr("subject_key", array(
+            "int8", [None]), *a), s=of)
         bad("scalar string", subject, attr("time_key", array("int8", [1])),
             s=who)
 

@@ -16,8 +16,9 @@ existing file, which was a plan of its own (`docs/design.md`, sections 25 and
    included, is unsupported (section 17 of the specification).
 2. A key on an axis names a field of that axis. A key on the file names a
    field of at least one axis.
-3. For an axis, a key resolves to: the axis's own attribute; else the file's,
-   when the axis has a field of that name; else none.
+3. For an axis, a key resolves to: the axis's own attribute, and to none when
+   that has a missing value; else the file's, when the axis has a field of that
+   name; else none.
 4. The field that `subject_key` resolves to is a ref to an axis of role
    subject.
 5. The field of `time_key` is a date, a datetime, an integer, a float or an
@@ -32,10 +33,18 @@ existing file, which was a plan of its own (`docs/design.md`, sections 25 and
    negative zero is a value. The writer chooses the implicit value by size, like dense or
    sparse, and drops the zeros that it is handed (`docs/design.md`, section 27).
 
-## To be decided by the owner
+## Decided by the owner, 2026-12-30
 
-Point 6 of [tools/pyref/SPEC-ISSUES.md](../tools/pyref/SPEC-ISSUES.md): whether a
-structural key may have a missing value, which now means the same as no key.
+- **An axis can opt out of a key of the file**: its own key has a missing value (rule 3;
+  point 6 of [tools/pyref/SPEC-ISSUES.md](../tools/pyref/SPEC-ISSUES.md)). Done.
+- **An unknown role code stays "unsupported"**, code 4 included, as section 17 of the
+  specification has it for every unknown code.
+- **The R and the Python package get no argument that forces a way to store a matrix.** The
+  writer picks the smallest; only the C library and the text form of a file can ask for one.
+- **Whether memberships are direct or propagated** (GO, KEGG) is written in the `description` or
+  the `method` of the matrix. That is documentation (`docs/design.md`, section 28) and no
+  attribute.
+- **The R package needs R 4.0 or later.**
 
 ## Every other moxi file that can be found
 

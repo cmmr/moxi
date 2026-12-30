@@ -1025,6 +1025,12 @@ itself: a key says which field plays the part, whatever it is called.
 - A key is an attribute of the file or of an axis. For an axis, the key is
   **the axis's own when it has one; otherwise the file's, when the axis has
   a field of that name; otherwise the axis has none.**
+- An axis can say that it has no such key: its own attribute then has a
+  **missing value**, and the file's key does not apply to it, also when the
+  axis has a field of that name. A program that adds a table to a file, such as
+  one of results, does this when a field of the table happens to have the name
+  and holds something else, or holds it in another form. On the file, a missing
+  value is the same as no key.
 - Writers SHOULD set the keys on the file and give a field the same name on
   every axis where it holds the same property, so that a study says
   `subject_key = "subject"` and `time_key = "date"` once. A key on an axis is
@@ -1054,7 +1060,7 @@ itself: a key says which field plays the part, whatever it is called.
 | `lib_layout` | string | `single` or `paired` (MIxS) |
 | `method` | string | for an axis of results: the method that made its entries, such as `pcoa` or `wilcoxon` |
 | `computed_from` | string, sequence | names of the matrices that the axis and its fields were computed from (section 15.6) |
-| `subject_key`, `time_key` | string | the structural keys of this axis, where they differ from the file's (section 15.1) |
+| `subject_key`, `time_key` | string | the structural keys of this axis, where they differ from the file's; a missing value says that it has none (section 15.1) |
 
 ### 15.3 Field attributes
 
@@ -1132,7 +1138,9 @@ In these tables "string", "number", "date" and "datetime" mean a scalar unless
 means the physical type string with logical type none, and "number" a
 physical type from int8 to float64 with logical type none. The value of an
 optional scalar key MAY be missing, which means the same as leaving the key
-out; `default` is the exception and is never missing.
+out. There are two exceptions: `default` is never missing, and a structural
+key of an axis with a missing value says that the axis has no such key, whatever
+that of the file is (section 15.1).
 
 ### 15.5 Tree and hierarchy attributes, and missing-value reasons
 

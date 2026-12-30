@@ -428,7 +428,8 @@ int moxi_default_matrix(moxi_file *file, uint32_t *matrix_no);
 enum { MOXI_KEY_SUBJECT = 1, MOXI_KEY_TIME = 2 };
 /* The field that a key names for an axis: the one that the axis's own attribute names;
  * without that, the one that the file's names, when the axis has a field of that name.
- * Otherwise MOXI_OK with *field_no MOXI_NONE. MOXI_E_FORMAT when the keys of the file or of
+ * Otherwise, and when the axis's own attribute has a missing value, by which an axis says
+ * that it has no such key, MOXI_OK with *field_no MOXI_NONE. MOXI_E_FORMAT when the keys of the file or of
  * this axis, either of the two, break a rule: opening a file does not check them. */
 int moxi_axis_key(moxi_file *file, uint32_t axis, int key, uint32_t *field_no);
 /* The run of FIELD records that belong to one owner: first number and count. */
@@ -900,8 +901,10 @@ typedef struct moxi_change {
      * and attributes that refer to its entries; with a field, the level of a hierarchy
      * that it is, and with its last level the hierarchy; with a matrix, the fields of its
      * rows and columns and the attribute `default` that names it; and with any object its
-     * attributes. A structural key goes when no field that it names is left, and that of
-     * the file also when an axis without its own would have a field by it that cannot be one. */
+     * attributes. A structural key goes when no field that it names is left. That of an axis
+     * gets a missing value instead (no such key) when the file's would take its place there;
+     * with a key itself left out, only when the file's would name a field that cannot be one.
+     * It gets it when the writer finishes, if the caller has not added a key by then. */
     const moxi_object *drop;
     uint32_t n_drop;
 

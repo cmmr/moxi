@@ -2360,10 +2360,10 @@ static void test_roles(void)
 enum {
     AS_IT_IS,
     /* these are right, too */
-    ON_THE_AXIS, NUMBER_TIME, FLOAT_TIME, DATETIME_TIME, ENUM_TIME, MISSING_KEY, LAST_GOOD = MISSING_KEY,
+    ON_THE_AXIS, NUMBER_TIME, FLOAT_TIME, DATETIME_TIME, ENUM_TIME, MISSING_KEY, NO_KEY_HERE, NO_KEY_OF_FILE, LAST_GOOD = NO_KEY_OF_FILE,
     /* and these are not */
     NO_SUCH_FIELD, NO_SUCH_FIELD_OF_AXIS, EMPTY_NAME, SUBJECT_IS_TEXT, SUBJECT_IS_NO_SUBJECT, TIME_IS_TEXT, TIME_IS_BOOL,
-    TIME_IS_REF, KEY_IS_SEQUENCE, KEY_IS_NUMBER, NO_SUCH_DEFAULT, DEFAULT_IS_NUMBER,
+    TIME_IS_REF, KEY_IS_SEQUENCE, KEY_IS_NUMBER, NO_KEY_IS_NUMBER, NO_KEY_ELSEWHERE, NO_SUCH_DEFAULT, DEFAULT_IS_NUMBER,
     N_STUDIES
 };
 
@@ -2396,10 +2396,13 @@ static void add_times(moxi_writer *w, uint32_t axis, const char *name, const int
     CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, axis, name, strlen(name), a, MOXI_NONE, NULL));
 }
 
+/* The medications have a field `subject` that is not what the file's key means. */
+#define SUBJECT_IS_ELSE(k) ((k) == ON_THE_AXIS || (k) == NO_KEY_HERE || (k) == NO_KEY_ELSEWHERE)
+
 /* Three samples of two subjects from a site, and a table of two medications. */
 static int study(moxi_writer *w, int k)
 {
-    static const char *const ids[4] = {"a", "b", "c", "d"};
+    static const char *const ids[4] = {"a", "b", "c", "d"}, *const absent[1] = {NULL};
     static const int32_t of[3] = {1, 0, 1}, date[3] = {1, 2, 3};
     static const uint8_t types[4] = {MOXI_INT8, MOXI_FLOAT64, MOXI_INT64, MOXI_INT32};
     static const uint8_t logicals[4] = {MOXI_L_NONE, MOXI_L_NONE, MOXI_L_DATETIME, MOXI_L_ENUM};
@@ -2414,15 +2417,21 @@ static int study(moxi_writer *w, int k)
     add_times(w, 0, "subject", of, 3, k == SUBJECT_IS_TEXT ? MOXI_STRING : MOXI_INT32, MOXI_L_REF, k == SUBJECT_IS_NO_SUBJECT ? 3 : 1);
     add_times(w, 0, "date", date, 3, t, l, 3);
     add_times(w, 1, "age", date, 2, MOXI_FLOAT64, MOXI_L_NONE, 0);
-    add_times(w, 4, k == ON_THE_AXIS ? "host" : "subject", of + 1, 2, MOXI_INT32, MOXI_L_REF, k == ON_THE_AXIS ? 2 : 1);
-    if (k == ON_THE_AXIS) add_times(w, 4, "subject", of, 2, MOXI_STRING, MOXI_L_NONE, 0); /* not what the file's key means */
+    add_times(w, 4, SUBJECT_IS_ELSE(k) ? "host" : "subject", of + 1, 2, MOXI_INT32, MOXI_L_REF, SUBJECT_IS_ELSE(k) ? 2 : 1);
+    if (SUBJECT_IS_ELSE(k)) add_times(w, 4, "subject", of, 2, MOXI_STRING, MOXI_L_NONE, 0); /* not what the file's key means */
     add_times(w, 4, "date", date, 2, t, l, 3);
     if (k == ON_THE_AXIS) add_str_attr(w, MOXI_OWNER_AXIS, 4, "subject_key", "host");
-    add_str_attr(w, MOXI_OWNER_FILE, 0, "subject_key", k == NO_SUCH_FIELD ? "subjects" : k == EMPTY_NAME ? "" : "subject");
+    if (k == NO_KEY_HERE || k == NO_KEY_ELSEWHERE) CHECK_OK(moxi_add_attr(w, MOXI_OWNER_AXIS, k == NO_KEY_HERE ? 4 : 0, "subject_key", 11, add_strs(w, absent, 1), 1));
+    if (k == NO_KEY_IS_NUMBER) {
+        CHECK_OK(add_integers(w, (const int64_t[1]){1}, 1, (const uint8_t[1]){0}, &a, (uint8_t[1]){0}));
+        CHECK_OK(moxi_add_attr(w, MOXI_OWNER_AXIS, 4, "subject_key", 11, a, 1));
+    }
+    if (k == NO_KEY_OF_FILE) CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "subject_key", 11, add_strs(w, absent, 1), 1));
+    else add_str_attr(w, MOXI_OWNER_FILE, 0, "subject_key", k == NO_SUCH_FIELD ? "subjects" : k == EMPTY_NAME ? "" : "subject");
     add_str_attr(w, MOXI_OWNER_FILE, 0, "time_key", "date");
     if (k == NO_SUCH_FIELD_OF_AXIS) add_str_attr(w, MOXI_OWNER_AXIS, 1, "time_key", "date");
     if (k == MISSING_KEY || k == KEY_IS_SEQUENCE || k == KEY_IS_NUMBER) {
-        static const char *const absent[1] = {NULL}, *const one[1] = {"age"};
+        static const char *const one[1] = {"age"};
         if (k == KEY_IS_NUMBER) CHECK_OK(add_integers(w, (const int64_t[1]){1}, 1, NULL, &a, (uint8_t[1]){0}));
         else a = add_strs(w, k == MISSING_KEY ? absent : one, 1);
         CHECK_OK(moxi_add_attr(w, MOXI_OWNER_AXIS, 1, "time_key", 8, a, k != KEY_IS_SEQUENCE));
@@ -2453,7 +2462,8 @@ static void test_keys(void)
         "not a ref to an axis of role subject (15.1)", "not a ref to an axis of role subject (15.1)",
         "is not a date, a datetime, a number or an enum (15.1)", "is not a date, a datetime, a number or an enum (15.1)",
         "is not a date, a datetime, a number or an enum (15.1)",
-        "must be one string (15.1)", "must be one string (15.1)", "names a matrix that does not exist (15.1)", "`default` attribute must be one string (15.1)"};
+        "must be one string (15.1)", "must be one string (15.1)", "axis 4: its `subject_key` must be one string (15.1)",
+        "the `subject_key` of axis 4, is not a ref to an axis of role subject (15.1)", "names a matrix that does not exist (15.1)", "`default` attribute must be one string (15.1)"};
     membuf m;
     int k, codec;
     CHECK(MX_COUNT(why) == N_STUDIES - LAST_GOOD - 1);
@@ -2470,9 +2480,9 @@ static void test_keys(void)
             if (rc == MOXI_OK) {
                 CHECK_OK(moxi_open_memory(m.p, m.n, NULL, &f));
                 CHECK_OK(moxi_validate(f));
-                CHECK(key_is(f, 0, MOXI_KEY_SUBJECT, "subject") && key_is(f, 0, MOXI_KEY_TIME, "date"));
+                CHECK(key_is(f, 0, MOXI_KEY_SUBJECT, k == NO_KEY_OF_FILE ? "-" : "subject") && key_is(f, 0, MOXI_KEY_TIME, "date"));
                 CHECK(key_is(f, 1, MOXI_KEY_SUBJECT, "-") && key_is(f, 1, MOXI_KEY_TIME, "-"));
-                CHECK(key_is(f, 4, MOXI_KEY_SUBJECT, k == ON_THE_AXIS ? "host" : "subject") && key_is(f, 4, MOXI_KEY_TIME, "date")); /* whatever the role */
+                CHECK(key_is(f, 4, MOXI_KEY_SUBJECT, k == ON_THE_AXIS ? "host" : k == NO_KEY_HERE || k == NO_KEY_OF_FILE ? "-" : "subject") && key_is(f, 4, MOXI_KEY_TIME, "date")); /* whatever the role */
                 {
                     uint32_t no = 1;
                     CHECK(moxi_axis_key(f, 9, MOXI_KEY_TIME, &no) == MOXI_E_ARG && no == MOXI_NONE);

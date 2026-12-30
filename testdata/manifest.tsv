@@ -26,6 +26,7 @@ valid/results.moxi	valid	15.6	distances, an ordination, a table of tests and a d
 valid/related.moxi	valid	15.7	the example of the specification: subjects, their medications and the drugs, tied together by refs and by keys; no matrix
 valid/related-sites.moxi	valid	15.1	two axes of subjects, people and sites: the ref of a table says which it means
 valid/keys.moxi	valid	15.1	keys on the file, and on an axis that differs from it; a table that belongs to samples, by a ref; a time that is an enum; a key whose value is missing
+valid/no_key.moxi	valid	15.1	an axis says with missing values that it has none of the keys of the file, although it has fields of these names, which are text
 valid/filters.moxi	valid	5.2	filters without a codec: shuffled items of 2 and 8 bytes, and differences of items of 1, 4 and 8
 valid/zstd.moxi	valid	5.2	zstd frames made by hand, also for the directory: with and without a content size, a content checksum, one segment, the largest window that is allowed, and dictionary 0
 valid/later_minor_version.moxi	valid	6.1	what a later minor version may add, and a reader skips: an unknown table without the critical bit, and fields at the end of records. The tables are in another order than their entries
@@ -253,3 +254,5 @@ invalid/subject_is_no_subject.moxi	invalid	15.1	the field of `subject_key` is a 
 invalid/time_is_text.moxi	invalid	15.1	the field of `time_key` is a string
 invalid/key_is_a_sequence.moxi	invalid	15.1	`subject_key` is a sequence of one string
 invalid/key_is_a_number.moxi	invalid	15.1	`subject_key` is a number
+invalid/no_key_elsewhere.moxi	invalid	15.1	an axis says with a missing value that it has no `subject_key`, and the field of another, for which that of the file holds, is not a ref
+invalid/no_key_is_a_number.moxi	invalid	15.1	`subject_key` of an axis is a number whose value is missing

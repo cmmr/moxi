@@ -846,6 +846,14 @@ example and test file is written again.
 wins, and a file's key applies to every axis that has a field of that name.
 Users should set them on the file and reuse the same field names.
 
+- **An axis can opt out** (the owner, 2026-12-30). A key of an axis with a missing value says
+  that the axis has no such key, although the file's names a field that it has. The
+  file's key also reaches tables that a program adds later and that know nothing of it: a table
+  of results with a column `subject` that is text would have made the file invalid, or its
+  column would have had to be renamed.
+  Naming another field does not help such a table, since there is none to name. No new
+  attribute was needed, because a missing value had no meaning of its own: it was the
+  same as leaving the key out. On the file it still is.
 - `time_key` was chosen over `longitudinal_key`.
 - The field that `subject_key` names is **always a ref** to an axis of role
   subject: to use the key, a file has a table of subjects, even a paired design
@@ -910,8 +918,11 @@ it was asked for.
 **Leaving something out.** When `moxi_add_dataset` leaves out a field that a key names, or
 an axis of subjects and with it the refs to them, the key goes if no field that it names is
 left. An axis that has lost its own key would fall back to that of the file, which can name
-a field there that is something else, as "subject" can be a part of the body; then that key
-goes, too. So leaving something out of a valid dataset always gives a valid one.
+a field there that is something else, as "subject" can be a part of the body; so its key gets
+a missing value, by which it has none, and the file's key stays for the other tables. Who
+leaves out the attribute itself asks for the file's key, and gets it when the field can be
+one. The writer adds the missing value when it finishes, so that a caller can still add another
+key for the axis. So leaving something out of a valid dataset always gives a valid one.
 
 **Plain identifiers become references** in the command-line program and in the packages,
 and not in the library, which knows no table of a user. All three follow the same rules:

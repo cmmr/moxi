@@ -2,7 +2,7 @@
 
 Points at which the specification was ambiguous when `moxiref.py` was written
 from it, and how each was settled. A new one is added at the end, with what
-`moxiref.py`, and the C library, do until it is settled. Number 6 is open.
+`moxiref.py`, and the C library, do until it is settled. None is open.
 
 1. **A bad `identifier` or `derived_from`.** Section 15 names the keys on which a
    reader is strict, and an empty `identifier` was not among them, though
@@ -35,4 +35,7 @@ from it, and how each was settled. A new one is added at the end, with what
 
 6. **A structural key whose value is missing.** Section 15.4 says of optional
    keys that a missing value is the same as no key, with `default` as the only
-   exception. *Now:* so it is for the structural keys, too.
+   exception. An axis then had no way to say that the file's key is not meant for
+   it. *Settled in 15.1 and 15.4* (the owner, 2026-12-30): a structural key of an
+   axis with a missing value says that the axis has no such key, and the file's
+   does not apply there. On the file, a missing value is the same as no key.

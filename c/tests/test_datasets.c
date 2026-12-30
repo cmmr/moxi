@@ -1022,6 +1022,101 @@ static void test_keys(void)
     }
 }
 
+/* Is there an attribute `subject_key` of the owner with a missing value? */
+static int says_no_key(moxi_file *f, uint8_t owner_type, uint32_t owner)
+{
+    const uint32_t no = moxi_find_attr(f, owner_type, owner, "subject_key", 11);
+    moxi_attr t;
+    moxi_array_info a;
+    return no != MOXI_NONE && moxi_get_attr(f, no, &t) == MOXI_OK && moxi_get_array(f, t.array, &a) == MOXI_OK && a.type == MOXI_STRING && a.null_count == 1;
+}
+
+/* Samples, pains and remedies, each with the part of the body as `subject`, or what the file
+ * means by it, or both; the pains and the remedies differ from the file. */
+static moxi_file *with_parts(int fits)
+{
+    static const char *const ids[3] = {"a", "b", "c"}, *const keys[3] = {"subject", "whose", NULL};
+    static const uint32_t of[3] = {1, 0, 1};
+    moxi_writer *w = dataset_writer();
+    moxi_file *f = NULL;
+    CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, strings(w, ids, 3), NULL));
+    CHECK_OK(moxi_add_axis(w, "subject", 7, MOXI_ROLE_SUBJECT, strings(w, ids, 2), NULL));
+    CHECK_OK(moxi_add_axis(w, "pain", 4, MOXI_ROLE_OTHER, strings(w, ids, 3), NULL));
+    CHECK_OK(moxi_add_axis(w, "remedy", 6, MOXI_ROLE_OTHER, strings(w, ids, 3), NULL));
+    CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 0, "subject", 7, refs(w, of, 3, 1), MOXI_NONE, NULL));
+    CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 2, "subject", 7, fits ? refs(w, of, 3, 1) : strings(w, ids, 3), MOXI_NONE, NULL));
+    CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 2, "whose", 5, refs(w, of, 3, 1), MOXI_NONE, NULL));
+    CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 3, "subject", 7, fits ? refs(w, of, 3, 1) : strings(w, ids, 3), MOXI_NONE, NULL));
+    CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "subject_key", 11, strings(w, keys, 1), 1));
+    CHECK_OK(moxi_add_attr(w, MOXI_OWNER_AXIS, 2, "subject_key", 11, strings(w, keys + 1, 1), 1));
+    CHECK_OK(moxi_add_attr(w, MOXI_OWNER_AXIS, 3, "subject_key", 11, strings(w, keys + 2, 1), 1));
+    CHECK_OK(moxi_writer_finish_dataset(w, &f));
+    CHECK_OK(moxi_writer_close(w));
+    return f;
+}
+
+/* An axis that says that it has no such key goes on saying so, and one that loses the field of
+ * its own key begins to, where the file's would take over. */
+static void test_no_key(void)
+{
+    int fits;
+    for (fits = 0; fits < 2; fits++) {
+        moxi_file *f = with_parts(fits), *g;
+        moxi_change ch;
+        moxi_object o[2];
+        uint32_t no;
+        CHECK(moxi_axis_key(f, 3, MOXI_KEY_SUBJECT, &no) == MOXI_OK && no == MOXI_NONE);
+        g = derive(f, NULL); /* everything */
+        CHECK(says_no_key(g, MOXI_OWNER_AXIS, 3) && !says_no_key(g, MOXI_OWNER_AXIS, 2) && !says_no_key(g, MOXI_OWNER_FILE, 0));
+        moxi_close(g);
+        memset(&ch, 0, sizeof ch);
+        ch.drop = o;
+        ch.n_drop = 1;
+        o[0].kind = o[1].kind = MOXI_OWNER_FIELD;
+        o[0].number = moxi_find_field(f, MOXI_OWNER_AXIS, 2, "whose", 5);
+        g = derive(f, &ch);
+        CHECK(says_no_key(g, MOXI_OWNER_AXIS, 2) && says_no_key(g, MOXI_OWNER_AXIS, 3));
+        CHECK(moxi_axis_key(g, 2, MOXI_KEY_SUBJECT, &no) == MOXI_OK && no == MOXI_NONE);
+        CHECK(moxi_axis_key(g, 0, MOXI_KEY_SUBJECT, &no) == MOXI_OK && no != MOXI_NONE);
+        moxi_close(g);
+        /* without the other field, there is nothing to say */
+        ch.n_drop = 2;
+        o[1].number = moxi_find_field(f, MOXI_OWNER_AXIS, 2, "subject", 7);
+        g = derive(f, &ch);
+        CHECK(moxi_find_attr(g, MOXI_OWNER_AXIS, 2, "subject_key", 11) == MOXI_NONE);
+        moxi_close(g);
+        /* the keys themselves: then the file's holds, if it can */
+        o[0].kind = o[1].kind = MOXI_ATTRIBUTE;
+        o[0].number = moxi_find_attr(f, MOXI_OWNER_AXIS, 2, "subject_key", 11);
+        o[1].number = moxi_find_attr(f, MOXI_OWNER_AXIS, 3, "subject_key", 11);
+        g = derive(f, &ch);
+        CHECK(moxi_axis_key(g, 2, MOXI_KEY_SUBJECT, &no) == MOXI_OK && (no == MOXI_NONE) == !fits);
+        CHECK(moxi_axis_key(g, 3, MOXI_KEY_SUBJECT, &no) == MOXI_OK && (no == MOXI_NONE) == !fits);
+        CHECK(says_no_key(g, MOXI_OWNER_AXIS, 2) == !fits && says_no_key(g, MOXI_OWNER_AXIS, 3) == !fits);
+        moxi_close(g);
+        {   /* one that is added takes the place of the missing value */
+            static const char *const whose[1] = {"whose"};
+            moxi_writer *w = dataset_writer();
+            CHECK_OK(moxi_add_dataset(w, f, &ch));
+            CHECK_OK(moxi_add_attr(w, MOXI_OWNER_AXIS, 2, "subject_key", 11, strings(w, whose, 1), 1));
+            CHECK_OK(moxi_writer_finish_dataset(w, &g));
+            CHECK_OK(moxi_writer_close(w));
+            CHECK_OK(moxi_validate(g));
+            CHECK(moxi_axis_key(g, 2, MOXI_KEY_SUBJECT, &no) == MOXI_OK && no == moxi_find_field(g, MOXI_OWNER_AXIS, 2, "whose", 5));
+            CHECK(says_no_key(g, MOXI_OWNER_AXIS, 3) == !fits);
+            moxi_close(g);
+        }
+        /* and that of the file */
+        o[0].number = moxi_find_attr(f, MOXI_OWNER_FILE, 0, "subject_key", 11);
+        ch.n_drop = 1;
+        g = derive(f, &ch);
+        CHECK(moxi_find_attr(g, MOXI_OWNER_FILE, 0, "subject_key", 11) == MOXI_NONE && says_no_key(g, MOXI_OWNER_AXIS, 3));
+        CHECK(moxi_axis_key(g, 2, MOXI_KEY_SUBJECT, &no) == MOXI_OK && no == moxi_find_field(g, MOXI_OWNER_AXIS, 2, "whose", 5));
+        moxi_close(g);
+        moxi_close(f);
+    }
+}
+
 static const char *history(moxi_file *f, const char *name, uint64_t row);
 
 /* ---- adding to a file ------------------------------------------------------------ */
@@ -1535,6 +1630,7 @@ int main(int argc, char **argv)
     test_no_copies();
     test_steps();
     test_keys();
+    test_no_key();
     test_add_file();
     CHECK(lent == 0 && heap_live == 0);
     for (i = 1; i < argc; i++) {

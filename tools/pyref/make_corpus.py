@@ -841,6 +841,16 @@ def make_related():
           "it; a table that belongs to samples, by a ref; a time that is an "
           "enum; a key whose value is missing", m)
 
+    m = related()
+    m["fields"] += [field("subject", text("throat", "blood"), owner=3),
+                    field("date", text("1928", None), owner=3)]
+    m["fields"].sort(key=lambda f: (f["owner_type"] != "axis", f["owner"]))
+    m["attributes"] += [attr("subject_key", text(None), "axis", 3),
+                        attr("time_key", text(None), "axis", 3)]
+    valid("no_key", "15.1", "an axis says with missing values that it has "
+          "none of the keys of the file, although it has fields of these "
+          "names, which are text", m)
+
 
 # ---------------------------------------------------------------------------
 # Files that a reader must refuse
@@ -1566,6 +1576,18 @@ def make_key_errors():
        change_key(scalar=False))
     go("key_is_a_number", "`subject_key` is a number",
        change_key(value=ints(1)))
+
+
+    def no_key(value, owner):
+        def change(m, attributes, fields):
+            fields[2, "subject"]["values"] = text("knee", "hip", None)
+            attributes.append(attr("subject_key", value, "axis", owner))
+        return change
+    go("no_key_elsewhere", "an axis says with a missing value that it has no "
+       "`subject_key`, and the field of another, for which that of the file "
+       "holds, is not a ref", no_key(text(None), 0))
+    go("no_key_is_a_number", "`subject_key` of an axis is a number whose "
+       "value is missing", no_key(ints(None), 2))
 
 
 def build():

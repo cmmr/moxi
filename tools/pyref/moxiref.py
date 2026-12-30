@@ -1220,10 +1220,10 @@ class _Reader:
                   "names the field %r, which no axis has", key, name)
         for i, (own, has) in enumerate(zip(of_axis, columns)):
             for key, name in own.items():
-                _need(name in has, "15.1", "axis %d: %r names the field %r, "
+                _need(name is None or name in has, "15.1", "axis %d: %r names the field %r, "
                       "which the axis does not have", i, key, name)
-            at = {k: has[n] for k, n in {**{k: n for k, n in of_file.items()
-                                            if n in has}, **own}.items()}
+            at = {k: has[n] for k, n in {**of_file, **own}.items()
+                  if n in has}
             a = at.get("subject_key")
             _need(a is None or a["logical"] == "ref" and
                   axes[a["axis"]]["role"] == "subject", "15.1", "axis %d: the "
@@ -1275,13 +1275,16 @@ class _Reader:
 
 def structural_keys(attributes, n_axes):
     """The names of fields that the structural keys of the file give, and
-    those of each axis. A key whose value is missing is left out."""
+    those of each axis. A key of the file whose value is missing is left out;
+    that of an axis is None, which says that the axis has no such key."""
     of_file, of_axis = {}, [{} for _ in range(n_axes)]
     for t in attributes:
-        if t["key"] in STRUCTURAL and t["owner_type"] in ("file", "axis") and \
-                t["value"]["data"][0] is not None:
-            to = of_file if t["owner_type"] == "file" else of_axis[t["owner"]]
-            to[t["key"]] = t["value"]["data"][0]
+        if t["key"] in STRUCTURAL and t["owner_type"] in ("file", "axis"):
+            name = t["value"]["data"][0]
+            if t["owner_type"] == "axis":
+                of_axis[t["owner"]][t["key"]] = name
+            elif name is not None:
+                of_file[t["key"]] = name
     return of_file, of_axis
 
 
