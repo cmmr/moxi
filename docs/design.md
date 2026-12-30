@@ -324,8 +324,9 @@ None of these has been reviewed by the owner yet.
 
 Settled:
 
-- A missing value in key-value metadata is a missing element of the value's
-  array. Every attribute value is an array.
+- The value of an attribute is stored in an array, and the scalar flag of the
+  attribute says whether it is one value or a sequence. A missing value is a
+  missing element of the array.
 - Chunks hold whole rows and close before 2^22 stored entries.
 - First-draft vocabularies for `value_type`, `transform`, `normalization`,
   sample role and missing-value reasons are in section 15 of the
@@ -893,6 +894,11 @@ file may carry them as any other fields.
   uses it. Vocabulary to draw on then: "study factor" (ISA-Tab, the Experimental
   Factor Ontology), a blocking variable (STATO), exposure, outcome and
   confounder (epidemiology).
+- *Tags on objects*, keys without a value such as `rarefied` on a matrix (the owner,
+  2026-12-30): considered and left out. A boolean attribute with a namespace, such as
+  `lab:rarefied = true`, already serves; nothing would read tags; and each addition to the
+  format costs four implementations: the C library with its program, the reference
+  tools, and the R and the Python package.
 - *An axis of events* (the owner, 2026-12-30), for things that happen to a subject
   or a sample over an interval, such as a course of antibiotics. A role `event`,
   with the keys `time_end_key` and `sample_key`, was specified and implemented, and
@@ -909,6 +915,11 @@ file may carry them as any other fields.
 - *Appending to a file in place*: a file is written once. Adding a matrix or a
   table is read, add, write, which replaces the file only when it has been
   written whole; there is one call for it (section 26).
+
+**The rule for additions** (the owner, 2026-12-30). A feature goes into the specification only
+when a named tool will read it. moxi stores one kind of dataset, and is not a container for
+anything. Free-form attributes are an escape hatch, which stays small and flat: scalars and short
+sequences, no nesting, and no kinds of objects of one's own. Tools must not depend on them.
 
 ## 25. How the keys are read and checked (library 0.6.0)
 
