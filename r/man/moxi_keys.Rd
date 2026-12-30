@@ -16,7 +16,8 @@ moxi_keys(x, axis = NULL) <- value
 
 \item{value}{Names of columns: a character vector or a list, with names from the table
 above, such as \code{c(subject = "patient", time = "visit_date")}. All
-keys are replaced; \code{NULL} removes them.}
+keys are replaced; \code{NULL} removes them. For an axis, \code{NA} in place of a
+name says that the axis has no such key; see \emph{Details}.}
 }
 \value{
 \code{moxi_keys(x)} returns the keys of the file, and \code{moxi_keys(x, axis)} those that
@@ -41,6 +42,11 @@ identifiers, text or whole numbers, becomes one when the key is given, here or i
 with the name \code{"subject"} is made of the identifiers in the column. As long as that axis
 has nothing but identifiers, new ones are added to it. Otherwise it is an error when an
 identifier is not there.
+
+A key of the file also reaches a table whose column of that name is something else, such as
+a \code{subject} that is a part of the body. \code{moxi_keys(x, axis) <- c(subject = NA)} says that the
+axis has no such key; so does \code{keys = c(subject = NA)} of \code{\link[=moxi_add_axis]{moxi_add_axis()}}. The column then
+stays as it is.
 
 Times are \code{Date}, \code{POSIXct}, numbers, or a factor, whose levels should be ordered.
 

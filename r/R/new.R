@@ -132,8 +132,9 @@ moxi_new <- function (matrices = list(), samples = NULL, features = NULL, trees 
 #' @param field_info A named list with attributes of the fields and reasons for
 #'                   missing values; see *Fields* in [moxi-package].
 #' @param keys       The structural keys of this axis where they differ from those
-#'                   of the object, such as `c(time = "visit")`; see
-#'                   [moxi_keys()].
+#'                   of the object, such as `c(time = "visit")`, or
+#'                   `c(subject = NA)` for a table that has a column of that name
+#'                   and does not mean a subject by it; see [moxi_keys()].
 #'
 #' @return `x` with the axis added, or for a file its new hash, invisibly.
 #' @inheritSection moxi_add_matrix Adding to a file

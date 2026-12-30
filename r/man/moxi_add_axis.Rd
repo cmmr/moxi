@@ -37,8 +37,9 @@ to. The first axis of an object, and only that one, has
 missing values; see \emph{Fields} in \link{moxi-package}.}
 
 \item{keys}{The structural keys of this axis where they differ from those
-of the object, such as \code{c(time = "visit")}; see
-\code{\link[=moxi_keys]{moxi_keys()}}.}
+of the object, such as \code{c(time = "visit")}, or
+\code{c(subject = NA)} for a table that has a column of that name
+and does not mean a subject by it; see \code{\link[=moxi_keys]{moxi_keys()}}.}
 }
 \value{
 \code{x} with the axis added, or for a file its new hash, invisibly.

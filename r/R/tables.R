@@ -14,7 +14,8 @@
 #' @param axis   Name of an axis. When it is left out, the keys are those of the file.
 #' @param value  Names of columns: a character vector or a list, with names from the table
 #'               above, such as `c(subject = "patient", time = "visit_date")`. All
-#'               keys are replaced; `NULL` removes them.
+#'               keys are replaced; `NULL` removes them. For an axis, `NA` in place of a
+#'               name says that the axis has no such key; see *Details*.
 #'
 #' @details
 #' A subject is a reference to an entry of another axis (see [moxi_ref()]). A column of plain
@@ -23,6 +24,11 @@
 #' with the name `"subject"` is made of the identifiers in the column. As long as that axis
 #' has nothing but identifiers, new ones are added to it. Otherwise it is an error when an
 #' identifier is not there.
+#'
+#' A key of the file also reaches a table whose column of that name is something else, such as
+#' a `subject` that is a part of the body. `moxi_keys(x, axis) <- c(subject = NA)` says that the
+#' axis has no such key; so does `keys = c(subject = NA)` of [moxi_add_axis()]. The column then
+#' stays as it is.
 #'
 #' Times are `Date`, `POSIXct`, numbers, or a factor, whose levels should be ordered.
 #'
@@ -62,11 +68,11 @@ moxi_keys <- function (x, axis = NULL) {
 #' @export
 `moxi_keys<-` <- function (x, axis = NULL, value) {
   check_moxi(x)
-  value <- check_keys(value)
+  value <- check_keys(value, !is.null(axis))
   if (is.null(axis)) {
     x$attributes <- set_keys(x$attributes, value)
   } else {
-    absent <- setdiff(value, names(x$axes[[check_axis(x, axis)]]$fields))
+    absent <- setdiff(value, c(NA_character_, names(x$axes[[check_axis(x, axis)]]$fields)))
     if (length(absent) > 0L) fail("axis '", axis, "' has no field '", absent[[1L]], "'")
     x$axes[[axis]]$attributes <- set_keys(x$axes[[axis]]$attributes, value)
   }
@@ -115,22 +121,27 @@ key_value <- function (attributes, key) {
   if (is.character(v) && length(v) == 1L && !is.na(v)) v
 }
 
-# The same for an axis: its own, or that of the file when it has such a field.
+# The same for an axis: its own, or that of the file when it has such a field. Its own that is
+# NA says that it has none.
 axis_key <- function (x, axis, key) {
   a   <- x$axes[[axis]]
   own <- key_value(a$attributes, key)
   if (!is.null(own)) return(own)
+  if (is_no_key(a$attributes[[paste0(key, "_key"), exact = TRUE]])) return(NULL)
   all <- key_value(x$attributes, key)
   if (!is.null(all) && all %in% names(a$fields)) all
 }
 
-check_keys <- function (keys) {
+is_no_key <- function (v) is.atomic(v) && !is.object(v) && length(v) == 1L && is.na(v)
+
+check_keys <- function (keys, of_axis) {
   keys <- as.list(keys)
+  if (of_axis) keys[vapply(keys, is_no_key, NA)] <- NA_character_
   if (length(keys) == 0L) return(list())
   if (is.null(names(keys)) || !all(names(keys) %in% key_names) || anyDuplicated(names(keys)))
     fail("keys have the names ", paste0("'", key_names, "'", collapse = ", "), ", each once")
-  if (!all(vapply(keys, function (k) is.character(k) && length(k) == 1L && !is.na(k) && k != "", NA)))
-    fail("each key must be the name of one column")
+  if (!all(vapply(keys, function (k) is.character(k) && length(k) == 1L && (if (is.na(k)) of_axis else k != ""), NA)))
+    fail("each key must be the name of one column", if (of_axis) ", or NA for none")
   lapply(keys, as.vector)
 }
 

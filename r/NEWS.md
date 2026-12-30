@@ -7,6 +7,8 @@
 - `moxi_keys()`, and `keys` of `moxi_new()` and `moxi_add_axis()`, say which columns hold
   the subject and the time. A column of plain identifiers of subjects then becomes a
   reference, and the axis of subjects is made when there is none.
+- A table can say that it has no such key, although the file has one and the table a column
+  of that name: `moxi_add_axis(keys = c(subject = NA))`, or `moxi_keys(x, axis) <- c(subject = NA)`.
 - `moxi_ref()` makes a column that refers to the entries of any axis, and `moxi_fields()`
   shows such columns as identifiers; `moxi_fields(ids = FALSE)` gives the numbers.
 - `moxi_add_matrix()`, `moxi_add_axis()`, `moxi_add_tree()` and `moxi_add_hierarchy()` add
@@ -19,6 +21,7 @@
   `implicit`.
 - The preferred names `sample_role`, `subject` and `time_point` of the format are gone.
   Controls are marked by `samp_category`, `neg_cont_type` and `pos_cont_type` of MIxS.
+- Needs R 4.0 or later.
 
 # moxi 0.5.0
 

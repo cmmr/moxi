@@ -82,6 +82,32 @@ expect_equal(moxi_keys(y, "stay"), c(subject = "patient", time = "from"))
 expect_equal(as.list(moxi_fields(y, "stay")[c("patient", "subject", "of")]), list(patient = "ben", subject = "knee", of = "s2"))
 expect_identical(y$axes$stay$fields$from, fixed_time)
 
+# an axis that has none of the keys, although it has columns of these names
+part <- data.frame(subject = c("knee", NA), date = c("1928", "x"), p = c(0.5, 1), row.names = c("r1", "r2"), stringsAsFactors = FALSE)
+x <- moxi_new(samples = samples, keys = keys)
+z <- moxi_add_axis(x, "result", part, role = "other", keys = c(subject = NA, time = NA))
+y <- round_trip(z)
+expect_equal(moxi_keys(y, "result"), structure(character(), names = character()))
+expect_equal(moxi_keys(y, "sample"), keys)
+expect_identical(y$axes$result$attributes, list(subject_key = NA_character_, time_key = NA_character_))
+expect_equal(moxi_fields(y, "result"), part)
+expect_equal(row.names(y$axes$subject$fields), c("anna", "ben"))
+expect_true(same(y, round_trip(y)))
+expect_error(moxi_write(moxi_add_axis(x, "result", part, role = "other", keys = c(subject = NA)), temp_moxi()), "times are Date")
+moxi_keys(z, "result") <- NULL # and the file's hold again
+expect_equal(moxi_keys(z, "result"), keys)
+expect_equal(row.names(z$axes$subject$fields), c("anna", "ben", "knee"))
+expect_error({ moxi_keys(x) <- c(subject = NA) }, "name of one column")
+z <- moxi_add_axis(x, "result", part, role = "other", keys = c(subject = NA, time = NA))
+z$axes$result$attributes <- list(subject_key = NA_character_, time_key = NA_character_) # as attributes
+expect_equal(moxi_fields(round_trip(z), "result"), part)
+f <- temp_moxi() # to a file
+moxi_write(x, f)
+moxi_add_axis(f, "result", part, role = "other", keys = c(subject = NA, time = NA))
+expect_equal(moxi_fields(moxi_read(f), "result"), part)
+x$attributes$subject_key <- NA_character_ # of the file: no key
+expect_equal(moxi_keys(round_trip(x)), c(time = "date"))
+
 # references of any kind
 x <- moxi_new(samples = c("a", "b"))
 x <- moxi_add_axis(x, "tag", c("t1", "t2"), role = "other")
