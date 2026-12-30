@@ -28,7 +28,7 @@ OWNER_CODES = {
     "matrix_rows": 6, "matrix_cols": 7, "history": 8,
 }
 OWNER_NAMES = {code: name for name, code in OWNER_CODES.items()}
-DENSE, SPARSE = 1, 2
+IMPLICIT = ("zero", "missing")  # what the cells are that compressed rows do not store
 
 INTEGER_TYPES = ("int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64")
 FLOAT_TYPES = ("float32", "float64")
@@ -208,8 +208,9 @@ class CSR:
 
     It has the attributes of a SciPy ``csr_array`` - ``data``, ``indices``,
     ``indptr`` and ``shape`` - but ``data`` can be a masked array, which marks
-    missing cells. Cells that are not stored are zero. Within a row the column
-    numbers increase.
+    missing cells. Cells that are not stored are zero, unless the ``Matrix`` that
+    it belongs to says that they are missing (``Matrix.implicit``). Within a row
+    the column numbers increase.
     """
 
     def __init__(self, data: Any, indices: Any, indptr: Any, shape: Tuple[int, int]):

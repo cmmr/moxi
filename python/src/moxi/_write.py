@@ -16,7 +16,7 @@ from ._cells import is_symmetric, to_cells, write_cells
 from ._columns import add_column, add_numbers, add_strings, pandas_or_none, table_columns, to_column, to_datetime64
 from ._core import MoxiError, UsageError
 from ._keys import check_axes, linked, make_ref
-from ._dataset import Axis, Dataset, FieldInfo, Matrix, entry_map, to_ids
+from ._dataset import Axis, Dataset, FieldInfo, Matrix, check_implicit, entry_map, to_ids
 from ._tree import file_parents, parent_array
 from ._types import INTEGER_TYPES, NONE, OWNER_CODES, ROLE_CODES, Ref, quoted, with_mask
 from ._version import __version__
@@ -231,6 +231,7 @@ class _Writing:
         what = f"matrix '{name}'"
         if not isinstance(m, Matrix):
             raise UsageError(f"{what}: it must be a Matrix")
+        check_implicit(m.implicit, what)
         axes = [self.axis(m.row_axis, what), self.axis(m.col_axis, what)]
         cells = to_cells(m.values, what)
         sides = []
@@ -243,13 +244,13 @@ class _Writing:
             sides.append(entry_map(ids, self.ids[axis], where))
         rows, cols = sides
         same = (rows is None and cols is None) or (rows is not None and cols is not None and np.array_equal(rows, cols))
-        if m.symmetric and not (axes[0] == axes[1] and same and is_symmetric(cells)):
+        if m.symmetric and not (axes[0] == axes[1] and same and is_symmetric(cells, m.implicit)):
             raise UsageError(f"{what}: it is marked as symmetric but is not")
         # A symmetric matrix has one map for both sides.
         maps = [NONE if entries is None else add_numbers(self.w, entries, None, "uint32")
                 for entries in (rows, None if m.symmetric else cols)]
         try:
-            write_cells(self.w, name, axes, maps, bool(m.symmetric), cells)
+            write_cells(self.w, name, axes, maps, bool(m.symmetric), m.implicit, cells)
         except MoxiError as e:
             raise type(e)(f"{what}: {e}") from None
         for owner_type, fields, infos, ids, side in (("matrix_rows", m.row_fields, m.row_field_info, m.row_ids, "rows"),

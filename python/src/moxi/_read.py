@@ -17,7 +17,7 @@ from ._core import InvalidError, MoxiError, UsageError
 from ._dataset import Axis, Dataset, FieldInfo, Hierarchy, Matrix, Tree, pick_matrix
 from ._info import AxisInfo, HierarchyInfo, Info, MatrixInfo, TreeInfo
 from ._tree import check_parents, from_file_parents
-from ._types import NONE, OWNER_CODES, ROLE_NAMES, TYPE_CODES, TYPE_NAMES, Ref
+from ._types import IMPLICIT, NONE, OWNER_CODES, ROLE_NAMES, TYPE_CODES, TYPE_NAMES, Ref
 
 
 def read(path: Any, *, verify: bool = True, sparse: bool = False, pandas: Optional[bool] = None,
@@ -31,7 +31,9 @@ def read(path: Any, *, verify: bool = True, sparse: bool = False, pandas: Option
     sparse: return the matrices that the file stores as sparse in compressed
             rows, as a SciPy ``csr_array``. Without SciPy, and for a matrix
             with missing cells, it is a ``moxi.CSR``. With False every matrix
-            is an ordinary array.
+            is an ordinary array, a masked one if cells are missing. When
+            ``Matrix.implicit`` is ``"missing"``, the cells that compressed rows
+            do not store are missing, and SciPy takes them for zeros.
     pandas: return metadata as DataFrames (True) or as dicts of arrays (False).
             The default is a DataFrame if pandas is installed.
     float32: return numbers that the file stores as float32 as float32 arrays.
@@ -95,7 +97,7 @@ def info(path: Any) -> Info:
             axes=[AxisInfo(name, ROLE_NAMES[role], length, len(reader.owned("fields", "axis", i)))
                   for i, (name, role, _, length) in enumerate(axes)],
             matrices=[MatrixInfo(m[0], names[m[1]], names[m[2]], m[5], m[6], TYPE_NAMES[m[8]],
-                                 "dense" if m[9] == 1 else "sparse", m[10], m[7]) for m in matrices],
+                                 "sparse" if m[9] else "dense", m[11], m[7], IMPLICIT[m[10]] if m[9] else None) for m in matrices],
             trees=[TreeInfo(t[0], names[t[1]], t[2], t[3] - axes[t[1]][3]) for t in d["trees"]],
             hierarchies=[HierarchyInfo(name, names[axis], [fields[f][0] for f, _ in d["levels"][first:first + n]])
                          for name, axis, first, n in d["hierarchies"]],
@@ -228,7 +230,7 @@ class _Reader:
         return ("list", type_of(self.file, child)) if type == TYPE_CODES["list"] else None
 
     def matrix(self, i: int, sparse: bool, wanted: Any = None) -> Matrix:
-        name, row_axis, col_axis, row_map, col_map, n_rows, n_cols, _, elem, layout, symmetric = self.directory["matrices"][i]
+        name, row_axis, col_axis, row_map, col_map, n_rows, n_cols, _, elem, stored_sparse, implicit, symmetric = self.directory["matrices"][i]
         rows = self._side(row_axis, row_map, name)
         cols = rows if (row_axis, row_map) == (col_axis, col_map) else self._side(col_axis, col_map, name)
         at = None if wanted is None else _positions(wanted, rows, f"matrix '{name}'")
@@ -236,7 +238,7 @@ class _Reader:
         if at is not None:
             first, n = (int(at.min()), int(at.max() - at.min()) + 1) if len(at) else (0, 0)
         try:
-            values = read_cells(self.file, i, (n_cols, elem, layout), first, n, sparse, self.float32)
+            values = read_cells(self.file, i, (n_cols, elem, stored_sparse), first, n, sparse, self.float32)
         except MoxiError as e:
             raise type(e)(f"matrix '{name}': {e}") from None
         if at is not None:
@@ -247,7 +249,8 @@ class _Reader:
         row_fields, row_info = self.table("matrix_rows", i, rows, at) if self.owned("fields", "matrix_rows", i) else (None, {})
         col_fields, col_info = self.table("matrix_cols", i, cols) if self.owned("fields", "matrix_cols", i) else (None, {})
         return Matrix(values, self.axis_names[row_axis], self.axis_names[col_axis], rows, cols, symmetric,
-                      row_fields, col_fields, row_info, col_info, self.attributes("matrix", i))
+                      row_fields, col_fields, row_info, col_info, self.attributes("matrix", i),
+                      IMPLICIT[implicit and not isinstance(values, np.ndarray)])
 
     def _side(self, axis: int, map_array: int, name: str) -> np.ndarray:
         ids = self.ids(axis)

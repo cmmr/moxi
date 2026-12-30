@@ -6,6 +6,7 @@ import math
 import numpy as np
 
 import moxi
+from moxi._cells import expand as expand_rows
 from helper import plain
 
 
@@ -56,6 +57,8 @@ def dense(m):
     cells = [[0] * m["n_cols"] for _ in range(m["n_rows"])]
     if m["elem_type"] == "bool":
         cells = [[False] * m["n_cols"] for _ in range(m["n_rows"])]
+    if m["implicit_missing"]:
+        cells = [[None] * m["n_cols"] for _ in range(m["n_rows"])]
     r = 0
     for chunk in m["chunks"]:
         at = 0
@@ -127,7 +130,8 @@ def compare(path, d):
             assert m.values.dtype == kind(b["elem_type"])
         assert [[number(v) for v in row] for row in m.values.tolist()] == dense(b)
         s = moxi.read_matrix(path, m_name(x, m), sparse=True, pandas=False)
-        s = s.values if isinstance(s.values, np.ndarray) else s.values.toarray()
+        assert s.implicit == ("missing" if b["implicit_missing"] else "zero") and m.implicit == "zero"
+        s = s.values if isinstance(s.values, np.ndarray) else expand_rows(s.values, s.implicit)
         assert plain(np.ma.asarray(s)) == plain(np.ma.asarray(m.values))
 
     for t, b in zip(x.trees, d["trees"]):

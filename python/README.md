@@ -228,6 +228,12 @@ missing cells, and every one if SciPy is not installed, is a `moxi.CSR`. It has
 the attributes `data`, `indices`, `indptr` and `shape` too, but `data` can be a
 masked array.
 
+A matrix is stored dense, sparse without its zeros or sparse without its missing
+cells, whichever is the smallest. As an array it reads the same, with its missing
+cells masked. In compressed rows, the cells that are not stored count as zero for
+SciPy; when `Matrix.implicit` is `"missing"`, and not `"zero"`, they are unknown.
+`add_matrix(..., implicit="missing")` says so of compressed rows of your own.
+
 ### Limits
 
 - A list field without a single element, and an attribute that is one missing
@@ -237,7 +243,6 @@ masked array.
   UTC; the time zone of others is not stored, only the moment. The format has the
   field attribute `tz` for it.
 - The datetime -2^63, some 292,000 years ago, is read as `NaT`.
-- The sign of a negative zero is lost in a matrix that is stored as sparse.
 - The categories of a `Categorical` must be strings.
 - Newick text can be written but not read.
 

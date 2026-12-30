@@ -10,7 +10,7 @@ import numpy as np
 
 from ._columns import _from_pandas, cast, fits, from_bitmap, from_buffer, in_memory, native, pandas_or_none, to_integers
 from ._core import MoxiError, UsageError
-from ._types import CELL_TYPES, CSR, FLOAT_TYPES, SPARSE, TYPE_CODES, TYPE_NAMES, split_mask, with_mask
+from ._types import CELL_TYPES, CSR, FLOAT_TYPES, TYPE_CODES, TYPE_NAMES, split_mask, with_mask
 
 
 @dataclass
@@ -133,7 +133,7 @@ def with_type(c: Cells, type: str) -> Cells:
     return Cells(c.shape, data, c.missing, c.indices, c.indptr)
 
 
-def is_symmetric(c: Cells) -> bool:
+def is_symmetric(c: Cells, implicit: str = "zero") -> bool:
     if c.shape[0] != c.shape[1]:
         return False
     if not c.is_sparse:
@@ -149,7 +149,7 @@ def is_symmetric(c: Cells) -> bool:
         return bool(same.all())
     rows, cols, data = c.rows(), c.indices, c.data
     missing = np.zeros(len(data), dtype=bool) if c.missing is None else c.missing
-    keep = missing | (data != 0)
+    keep = ~missing if implicit == "missing" else missing | (data != 0)
     rows, cols, data, missing = rows[keep], cols[keep], data[keep], missing[keep]
     turned = np.lexsort((rows, cols))
     if not (np.array_equal(rows, cols[turned]) and np.array_equal(cols, rows[turned])
@@ -175,7 +175,8 @@ def to_float32(c: Cells, what: str) -> Cells:
 # ---- to the file and back ----------------------------------------------------------
 
 
-def write_cells(writer, name: str, axes: Tuple[int, int], maps: Tuple[int, int], symmetric: bool, c: Cells) -> int:
+def write_cells(writer, name: str, axes: Tuple[int, int], maps: Tuple[int, int], symmetric: bool, implicit: str,
+                c: Cells) -> int:
     """Hands the cells to the library, which chooses the type, the layout and
     the chunks. Returns the number of the matrix."""
     data, missing, by_column = c.data, c.missing, False
@@ -188,20 +189,20 @@ def write_cells(writer, name: str, axes: Tuple[int, int], maps: Tuple[int, int],
     if c.is_sparse:
         offsets, indices = np.ascontiguousarray(c.indptr), np.ascontiguousarray(c.indices)
         index = TYPE_CODES[offsets.dtype.name]
-    return writer.add_matrix(name, *axes, *maps, *c.shape, symmetric, *numbers, by_column, offsets, indices, index)
+    return writer.add_matrix(name, *axes, *maps, *c.shape, symmetric, implicit == "missing", *numbers, by_column, offsets, indices, index)
 
 
 def read_cells(file, number: int, record: tuple, first: int, n_rows: int, sparse: bool, float32: bool = False) -> Any:
     """Some rows of a matrix as an array or, if the file has it as sparse and that
     is wanted, as compressed rows. Integers come as int64, or as uint64 if one is
     too large for that, and floats as float64 unless float32 is to stay."""
-    n_cols, elem_type, layout = record
+    n_cols, elem_type, stored_sparse = record
     elem = TYPE_NAMES[elem_type]
     if elem in ("bool", "uint64"):
         want = 0
     else:
         want = TYPE_CODES["int64" if elem not in FLOAT_TYPES else elem if float32 else "float64"]
-    is_sparse = sparse and layout == SPARSE
+    is_sparse = sparse and stored_sparse
     type, *parts = (file.sparse if is_sparse else file.dense)(number, first, n_rows, want)
     data = from_buffer(parts[-2], "bool" if elem == "bool" else TYPE_NAMES[type])
     missing = from_bitmap(parts[-1], len(data))
@@ -213,6 +214,18 @@ def read_cells(file, number: int, record: tuple, first: int, n_rows: int, sparse
     indptr, indices = from_buffer(parts[0], np.uint64), from_buffer(parts[1], np.uint32)
     index = np.int32 if max(n_rows, n_cols, len(data)) <= np.iinfo(np.int32).max else np.int64
     return to_values(Cells((n_rows, n_cols), data, missing, indices.astype(index), indptr.astype(index)))
+
+
+def expand(values: Any, implicit: str) -> np.ndarray:
+    """Compressed rows as an ordinary array, or a masked one if cells are missing."""
+    c = to_cells(values, "the matrix")
+    full = CSR(with_mask(c.data, c.missing), c.indices, c.indptr, c.shape).toarray()
+    if implicit != "missing":
+        return full
+    data, missing = split_mask(full)
+    unknown = np.ones(c.shape, dtype=bool)
+    unknown[c.rows(), c.indices] = False
+    return with_mask(data, unknown if missing is None else unknown | missing)
 
 
 def take_rows(values: Any, rows: np.ndarray) -> Any:

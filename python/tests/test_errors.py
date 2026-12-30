@@ -111,7 +111,7 @@ def test_core_checks_buffers(tmp_path):
                         ((2, 2), (*two, ptr[::-1].copy(), idx, 4)), ((2, 2), (*two, ptr, -idx, 4)), ((2 ** 62, 2), (*two, ptr, idx, 4)),
                         ((2, 2), (*two, ptr + 1, idx, 4)), ((2, 2), (np.array([1, 2], np.uint8), 6, 1, 2, None, False, ptr, idx, 4))]:
         with pytest.raises(moxi.UsageError):
-            w.add_matrix("m", 0, 0, N, N, *shape, False, *rest)
+            w.add_matrix("m", 0, 0, N, N, *shape, False, False, *rest)
     with pytest.raises(TypeError):
         w.add_values("text", 4, 0, 1, None, 0, 0)
     with pytest.raises((BufferError, ValueError)):

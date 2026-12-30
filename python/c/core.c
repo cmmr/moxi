@@ -297,10 +297,10 @@ static PyObject *rec_matrix(const moxi_file *f, uint32_t i)
 {
     moxi_matrix x;
     moxi_get_matrix(f, i, &x);
-    return Py_BuildValue("(NIIIIKKKiiO)", core_str(x.name), x.row_axis, x.col_axis, x.row_map, x.col_map,
+    return Py_BuildValue("(NIIIIKKKiOOO)", core_str(x.name), x.row_axis, x.col_axis, x.row_map, x.col_map,
                          (unsigned long long)x.n_rows, (unsigned long long)x.n_cols, (unsigned long long)x.n_stored,
-                         (int)x.elem_type, (int)x.layout,
-                         (x.flags & MOXI_MATRIX_SYMMETRIC) != 0 ? Py_True : Py_False);
+                         (int)x.elem_type, (x.flags & MOXI_MATRIX_SPARSE) != 0 ? Py_True : Py_False,
+                         (x.flags & MOXI_MATRIX_IMPLICIT_MISSING) != 0 ? Py_True : Py_False, (x.flags & MOXI_MATRIX_SYMMETRIC) != 0 ? Py_True : Py_False);
 }
 
 static PyObject *rec_tree(const moxi_file *f, uint32_t i)
@@ -590,7 +590,8 @@ static PyObject *file_dense(PyObject *self, PyObject *args)
 }
 
 /* sparse(matrix, first, n, type) -> (type, offsets as uint64, column numbers as
- * uint32, values, validity or None), in compressed rows */
+ * uint32, values, validity or None), in compressed rows. In a matrix of implicit
+ * missing, a cell that is not listed is missing, and all that are listed are valid */
 static PyObject *file_sparse(PyObject *self, PyObject *args)
 {
     unsigned int no;
@@ -1102,8 +1103,8 @@ static PyObject *writer_add_matrix(PyObject *self, PyObject *args)
     Numbers x;
     memset(&m, 0, sizeof m);
     memset(&c, 0, sizeof c);
-    if (!PyArg_ParseTuple(args, "s#IIIIKKpOiiKOpOOi:add_matrix", &m.name, &len, &row_axis, &col_axis, &row_map, &col_map, &n_rows, &n_cols,
-                          &m.symmetric, &data, &type, &store, &n, &validity, &by_column, &offsets, &indices, &index_type))
+    if (!PyArg_ParseTuple(args, "s#IIIIKKppOiiKOpOOi:add_matrix", &m.name, &len, &row_axis, &col_axis, &row_map, &col_map, &n_rows, &n_cols,
+                          &m.symmetric, &c.unlisted_missing, &data, &type, &store, &n, &validity, &by_column, &offsets, &indices, &index_type))
         return NULL;
     if ((w = writer_ready(self)) == NULL || numbers_get(&x, data, type, store, n, validity) < 0) return NULL;
     m.name_len = (size_t)len;

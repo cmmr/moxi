@@ -7,8 +7,9 @@ import numpy as np
 import pytest
 
 import moxi
+from moxi._cells import expand
 from helper import (
-    CLEF, FIXED, HAS_PANDAS, HAS_SCIPY, HMP50, SAMPLES, STUDIES, as_read, full_dataset, lists, masked, plain,
+    CLEF, FIXED, HAS_PANDAS, HAS_SCIPY, HMP50, SAMPLES, STUDIES, TESTDATA, as_read, full_dataset, lists, masked, plain,
     round_trip, sample_fields)
 
 files = pytest.mark.parametrize("path", STUDIES, ids=lambda p: p.stem)
@@ -224,6 +225,105 @@ def test_scipy(tmp_path):
     c = moxi.CSR(np.ma.masked_array([1, 2], mask=[False, True]), [0, 1], [0, 1, 2], (2, 2))
     assert np.isnan(c.to_scipy().toarray()[1, 1])
     assert c.to_scipy(missing=-1).toarray()[1, 1] == -1
+
+
+@pytest.mark.parametrize("dtype", ["bool", "int64", "float64"])
+def test_implicit_missing(tmp_path, dtype):
+    rng = np.random.default_rng(3)
+    data = rng.integers(0, 3, (20, 30)).astype(dtype)
+    mask = rng.random((20, 30)) < 0.95
+    data[mask] = 0
+    names = [f"s{i}" for i in range(20)]
+    ds = moxi.Dataset(samples=names)
+    ds.add_matrix("m", np.ma.masked_array(data, mask), col_ids=[f"p{i}" for i in range(30)])
+    path = tmp_path / "m.moxi"
+    hash = moxi.write(ds, path, file_written=FIXED)
+    info = moxi.info(path).matrices[0]
+    n = int((~mask).sum())
+    assert (info.layout, info.implicit, info.n_stored) == ("sparse", "missing", n)  # nobody asked for it
+    assert "sparse, implicit missing" in repr(moxi.info(path))
+
+    # an array has its missing cells masked, however the file stores them
+    got = moxi.read_matrix(path)
+    assert got.implicit == "zero"
+    np.testing.assert_array_equal(np.ma.getmaskarray(got.values), mask)
+    np.testing.assert_array_equal(got.values.filled(0), data)
+
+    # compressed rows are those of the file: what is not in them counts as zero, and
+    # `implicit` says that it is missing
+    s = moxi.read_matrix(path, sparse=True)
+    assert s.implicit == "missing" and "implicit missing" in repr(s)
+    assert isinstance(s.values, moxi.CSR) != HAS_SCIPY
+    assert s.values.nnz == n
+    np.testing.assert_array_equal(np.asarray(s.values.toarray()), data)
+    some = moxi.read_matrix(path, rows=["s9", "s2"], sparse=True)
+    assert some.implicit == "missing" and some.values.nnz == (~mask[[9, 2]]).sum()
+    if HAS_PANDAS:
+        assert s.to_dataframe().isna().to_numpy().tolist() == mask.tolist()
+
+    # and all of it can be written again
+    for sparse in (False, True):
+        assert moxi.write(moxi.read(path, sparse=sparse), tmp_path / "b.moxi", file_written=FIXED) == hash
+    ds = moxi.Dataset(samples=names)
+    ds.add_matrix("m", s.values, col_ids=s.col_ids, implicit="missing")
+    assert ds.matrix().implicit == "missing"
+    assert moxi.write(ds, tmp_path / "b.moxi", file_written=FIXED) == hash
+
+    ds.matrices["m"].implicit = "none"
+    with pytest.raises(moxi.UsageError, match="`implicit` must be"):
+        moxi.write(ds, tmp_path / "z.moxi")
+    with pytest.raises(moxi.UsageError, match="`implicit` must be"):
+        ds.add_matrix("n", s.values, "m", implicit=0)
+    with pytest.raises(moxi.UsageError, match="cells that are not stored"):
+        ds.add_matrix("n", data, "m", implicit="missing")
+
+
+def test_zeros_never_become_missing(tmp_path):
+    """A sparse matrix marks a missing cell by a stored zero, so a zero of the input is not stored."""
+    ds = moxi.Dataset(samples=[f"s{i}" for i in range(10)])
+    data = np.ma.masked_array([1.5, 0.0, 0.0, -0.0, 2.0], mask=[False, False, True, False, False])
+    ds.add_matrix("m", moxi.CSR(data, [1, 2, 3, 4, 0], [0, 4, 5] + [5] * 8, (10, 9)), col_ids=list("abcdefghi"))
+    if HAS_SCIPY:
+        import scipy.sparse as sp
+        ds.add_matrix("zeros", sp.csr_array((np.zeros(3), ([0, 1, 2], [0, 1, 2])), shape=(10, 9)), "m")
+        nans = sp.csr_array((np.array([np.nan, 0, 3]), ([0, 1, 2], [0, 1, 2])), shape=(10, 9))
+        ds.add_matrix("nan", nans, "m")
+    moxi.write(ds, tmp_path / "m.moxi")
+    for sparse in (False, True):
+        got = moxi.read(tmp_path / "m.moxi", sparse=sparse).matrices
+        full = {k: m.values if isinstance(m.values, np.ndarray) else expand(m.values, m.implicit) for k, m in got.items()}
+        v = full["m"]
+        assert np.argwhere(np.ma.getmaskarray(v)).tolist() == [[0, 3]]
+        assert v.filled(9)[0].tolist() == [0, 1.5, 0, 9, 0, 0, 0, 0, 0] and np.signbit(v.data[0, 4]) and not np.signbit(v.data[0, 2])
+        if HAS_SCIPY:
+            assert not np.ma.getmaskarray(full["zeros"]).any() and not full["zeros"].any()
+            assert not np.ma.getmaskarray(full["nan"]).any() and np.isnan(full["nan"][0, 0]) and full["nan"][2, 2] == 3
+    assert [m.n_stored for m in moxi.info(tmp_path / "m.moxi").matrices] == [4, 0, 2][:len(ds.matrices)]
+    assert {m.implicit for m in moxi.info(tmp_path / "m.moxi").matrices} == {"zero"}
+
+
+def test_implicit_missing_is_symmetric_or_not():
+    ds = moxi.Dataset(samples=["a", "b", "c"])
+    one = moxi.CSR([0], [1], [0, 1, 1, 1], (3, 3))  # a zero whose mirror image is not stored
+    assert ds.add_matrix("zero", one, "sample").symmetric
+    assert not ds.add_matrix("missing", one, "sample", implicit="missing").symmetric
+    two = moxi.CSR([0, 0], [1, 0], [0, 1, 2, 2], (3, 3))
+    assert ds.add_matrix("both", two, "sample", implicit="missing").symmetric
+
+
+def test_three_ways():
+    """One matrix stored as dense, without its zeros and without its missing cells."""
+    path = os.path.join(TESTDATA, "valid", "three_ways.moxi")
+    assert [(m.layout, m.implicit) for m in moxi.info(path).matrices] == [
+        ("dense", None), ("sparse", "zero"), ("sparse", "missing")] * 2
+    for sparse in (False, True):
+        m = list(moxi.read(path, sparse=sparse).matrices.values())
+        full = [x.values if isinstance(x.values, np.ndarray) else expand(x.values, x.implicit) for x in m]
+        for k in (0, 3):
+            for other in full[k + 1:k + 3]:
+                assert np.ma.getmaskarray(full[k]).any()
+                np.testing.assert_array_equal(np.ma.getmaskarray(other), np.ma.getmaskarray(full[k]))
+                np.testing.assert_array_equal(np.ma.filled(other, 0), np.ma.filled(full[k], 0))
 
 
 def test_csr_checks():

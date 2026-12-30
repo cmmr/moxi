@@ -8,12 +8,12 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 import numpy as np
 
 from ._attributes import is_hash
-from ._cells import is_scipy, is_symmetric, to_cells, to_float32, to_values, with_type
+from ._cells import expand, is_scipy, is_symmetric, to_cells, to_float32, to_values, with_type
 from ._columns import Type, fits, pandas_or_none, table_columns
 from ._core import UsageError
 from ._keys import KEYS, axis_key, check_keys, key_value, link_keys, make_ref, set_keys, show_ids
 from ._tree import check_parents, parent_array, to_newick
-from ._types import CSR, ROLE_CODES, Ref, object_array, quoted
+from ._types import CSR, IMPLICIT, ROLE_CODES, Ref, object_array, quoted
 
 
 @dataclass
@@ -72,6 +72,11 @@ class Axis:
         return f"<Axis: {self.role}, {len(self.ids)} entries, fields: {', '.join(map(str, self.fields)) or 'none'}>"
 
 
+def check_implicit(implicit: Any, what: str) -> None:
+    if not isinstance(implicit, str) or implicit not in IMPLICIT:
+        raise UsageError(f"{what}: `implicit` must be 'zero' or 'missing', not {implicit!r}")
+
+
 @dataclass(repr=False)
 class Matrix:
     """A table of numbers over two axes.
@@ -86,6 +91,10 @@ class Matrix:
     symmetric:  store one triangle only.
     row_fields, col_fields: metadata that belongs to this matrix only: like
                 ``Axis.fields``, or None.
+    implicit:   what the cells are that ``values`` does not store when it is in
+                compressed rows: ``"zero"`` or ``"missing"``. For SciPy they
+                count as zero in either case. An array has every cell, and its
+                missing ones are masked.
     """
 
     values: Any
@@ -99,6 +108,7 @@ class Matrix:
     row_field_info: Dict[str, FieldInfo] = field(default_factory=dict)
     col_field_info: Dict[str, FieldInfo] = field(default_factory=dict)
     attributes: Dict[str, Any] = field(default_factory=dict)
+    implicit: str = "zero"
 
     @property
     def shape(self):
@@ -111,7 +121,7 @@ class Matrix:
 
         v = self.values
         if isinstance(v, CSR) or is_scipy(v):
-            v = v.toarray()
+            v = expand(v, self.implicit)
         if isinstance(v, np.ma.MaskedArray):
             v = v.astype(np.result_type(v.dtype, np.float32) if v.dtype.kind != "b" else object).filled(np.nan)
         return pd.DataFrame(v, index=self.row_ids, columns=self.col_ids)
@@ -119,6 +129,7 @@ class Matrix:
     def __repr__(self) -> str:
         n_rows, n_cols = self.shape
         kind = "" if isinstance(self.values, np.ndarray) else ", in compressed rows"
+        kind += ", implicit missing" if kind and self.implicit == "missing" else ""
         return (f"<Matrix {n_rows} x {n_cols} ({self.row_axis} x {self.col_axis}), "
                 f"{self.values.dtype}{', symmetric' if self.symmetric else ''}{kind}>")
 
@@ -326,7 +337,7 @@ class Dataset:
                    type: Optional[str] = None, symmetric: Optional[bool] = None,
                    attributes: Optional[Dict[str, Any]] = None, row_fields: Any = None, col_fields: Any = None,
                    row_field_info: Optional[Dict[str, FieldInfo]] = None,
-                   col_field_info: Optional[Dict[str, FieldInfo]] = None) -> Matrix:
+                   col_field_info: Optional[Dict[str, FieldInfo]] = None, implicit: str = "zero") -> Matrix:
         """Adds a matrix and returns it.
 
         values:     a 2-D array, a masked array, a DataFrame of numbers, a
@@ -344,6 +355,8 @@ class Dataset:
                     such as counts, and an error if a value is not whole.
                     ``"float32"`` rounds the values.
         symmetric:  store one triangle only. The default finds out.
+        implicit:   when ``values`` is a SciPy matrix or a ``CSR``: what the cells
+                    are that it does not store, ``"zero"`` or ``"missing"``.
         """
         self._new_name(name, self.matrices, "a matrix")
         what = f"matrix '{name}'"
@@ -352,7 +365,10 @@ class Dataset:
         row_axis = next(iter(self.axes)) if row_axis is None else self._axis(row_axis)
         if col_axis is None:
             col_axis = name
+        check_implicit(implicit, what)
         cells = to_cells(values, what)
+        if implicit == "missing" and not cells.is_sparse:
+            raise UsageError(f"{what}: `implicit` is about cells that are not stored, and an array has all; mask the missing ones")
         row_ids = frame_ids(values, 0) if row_ids is None else row_ids
         col_ids = frame_ids(values, 1) if col_ids is None else col_ids
         if col_axis not in self.axes and col_ids is None:
@@ -375,12 +391,12 @@ class Dataset:
         cols = self._side(col_ids, self.axes[col_axis] if new_axis is None else new_axis, cells.shape[1], f"{what}, columns")
 
         if symmetric is None or symmetric:
-            can = row_axis == col_axis and np.array_equal(rows, cols) and is_symmetric(cells)
+            can = row_axis == col_axis and np.array_equal(rows, cols) and is_symmetric(cells, implicit)
             if symmetric and not can:
                 raise UsageError(f"{what}: it is not symmetric")
             symmetric = can and cells.shape[0] > 0
         m = Matrix(values, row_axis, col_axis, rows, cols, bool(symmetric), row_fields, col_fields,
-                   row_field_info or {}, col_field_info or {}, dict(attributes or {}))
+                   row_field_info or {}, col_field_info or {}, dict(attributes or {}), implicit)
         for f, n, side in ((row_fields, len(rows), "rows"), (col_fields, len(cols), "columns")):
             if f is not None:
                 table_columns(f, n, f"{what}, {side}")

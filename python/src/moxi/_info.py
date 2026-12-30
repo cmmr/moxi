@@ -31,6 +31,7 @@ class MatrixInfo(NamedTuple):
     layout: Optional[str]     # "dense" or "sparse"
     symmetric: bool
     n_stored: Optional[int]   # number of stored cells
+    implicit: Optional[str] = None  # what the others are: "zero" or "missing"; None if dense
 
 
 class TreeInfo(NamedTuple):
@@ -93,7 +94,8 @@ class Info:
                 [f"{a.role:<7}  {some(a.length, 'entry', 'entries')}, {some(a.n_fields, 'field')}" for a in self.axes])
         section("matrices", [m.name for m in self.matrices], [
             f"{m.n_rows:,} x {m.n_cols:,}  ({m.row_axis} x {m.col_axis})"
-            + "".join(f", {v}" for v in (m.type, m.layout) if v) + (", symmetric" if m.symmetric else "")
+            + "".join(f", {v}" for v in (m.type, m.layout) if v) + (", implicit missing" if m.implicit == "missing" else "")
+            + (", symmetric" if m.symmetric else "")
             + (", default" if len(self.matrices) > 1 and m.name == self.default else "") for m in self.matrices])
         section("trees", [t.name for t in self.trees], [
             f"on {t.axis}, {some(t.n_internal, 'internal node')}{'' if t.rooted else ', unrooted'}" for t in self.trees])
