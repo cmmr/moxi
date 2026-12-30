@@ -5,7 +5,7 @@ dataset - matrices, sample and feature metadata, trees, taxonomies, attributes -
 in one compressed binary file. The package needs no other packages and no
 system libraries.
 
-> The file format is a draft (version 0.2). It may still change in ways that
+> The file format is a draft (version 0.3). It may still change in ways that
 > break files.
 
 ## Installation
@@ -25,8 +25,8 @@ library(moxi)
 file <- system.file("extdata", "hmp50.moxi", package = "moxi")
 
 moxi_info(file)
-#> <moxi> hmp50.moxi, 45,336 bytes, format version 0.2
-#> file_writer: moxiref build_fixtures 0.2
+#> <moxi> hmp50.moxi, 45,336 bytes, format version 0.3
+#> file_writer: moxiref build_fixtures 0.3
 #> file_written: 2023-09-22 00:39:26 UTC
 #> identifier: hmp50
 #> title: Human Microbiome Project - 50 Sample Demo
@@ -79,6 +79,27 @@ x$axes$sample$field_info$age$attributes$unit <- "years"
 
 moxi_write(x, "example.moxi")
 ```
+
+Subjects, and what happened to them, are tables of their own. The keys say which columns
+hold the subject and the time, and identifiers in them become references:
+
+```r
+x <- moxi_new(
+  samples  = data.frame(subject = c("anna", "ben"), date = as.Date("2026-01-05") + 0:1,
+                        row.names = c("s1", "s2")),
+  subjects = data.frame(sex = c("female", "male"), row.names = c("anna", "ben")),
+  keys     = c(subject = "subject", time = "date"))
+
+x <- moxi_add_axis(
+  x, "medication", role = "event", keys = c(time_end = "end"),
+  entries = data.frame(subject = "ben", drug = "metformin", date = as.Date("2025-06-01"), end = as.Date(NA)))
+
+moxi_fields(x, "medication")
+#>              subject      drug       date  end
+#> medication:1     ben metformin 2025-06-01 <NA>
+```
+
+`moxi_ref()` makes a column that refers to any other table.
 
 Integers stay integers and doubles stay doubles, also when all of them are whole
 numbers. Counts that are in a matrix of doubles, as in every sparse matrix of the

@@ -4,13 +4,17 @@
 \alias{moxi_fields}
 \title{Get the metadata of an axis}
 \usage{
-moxi_fields(x, axis = names(x$axes)[[1L]])
+moxi_fields(x, axis = names(x$axes)[[1L]], ids = TRUE)
 }
 \arguments{
 \item{x}{An object of class \code{"moxi"}.}
 
 \item{axis}{Name of an axis. The default is the first axis, which holds the
 samples.}
+
+\item{ids}{Show references to entries of another axis, such as the subject of a
+sample, as the identifiers of those entries? With \code{FALSE} they are as in
+the object: numbers with the attribute \code{moxi_ref}.}
 }
 \value{
 A data frame with one row per entry, in the order of the axis, and

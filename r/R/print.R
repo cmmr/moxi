@@ -113,7 +113,8 @@ format.moxi_info <- function (x, width = getOption("width"), ...) {
   a     <- x$attributes
   text  <- function (v) paste(gsub("[[:space:]]+", " ", as_text(v)), collapse = "; ")
   shown <- a[names(a) %in% c("title", "identifier", "description", "file_written", "file_writer")]
-  rest  <- length(a) - length(shown)
+  keys  <- unlist(lapply(structure(key_names, names = key_names), function (k) key_value(a, k)))
+  rest  <- length(a) - length(shown) - length(keys)
 
   head <- "<moxi>"
   if (!is.na(x$file)) head <- paste0(head, " ", basename(x$file), ", ", some(x$file_size, "byte"))
@@ -125,6 +126,7 @@ format.moxi_info <- function (x, width = getOption("width"), ...) {
   cut(c(
     paste0(head, ", format version ", x$version),
     if (length(shown) > 0L) paste0(names(shown), ": ", vapply(shown, text, "")),
+    if (length(keys) > 0L) paste0("keys: ", paste(names(keys), "=", keys, collapse = ", ")),
     if (rest > 0L) paste0("(", some(rest, "more attribute"), ")"),
     section("axes", paste0(pad(ax$name), "  ", pad(ax$role), "  ", each(ax, function (r) {
       paste0(some(r$length, "entry", "entries"), ", ", some(r$n_fields, "field"))

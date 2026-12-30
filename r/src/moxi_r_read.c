@@ -54,7 +54,7 @@
  *                     named (spec 15.1), or NA when the caller must name one
  *     axes            list, one element per axis:
  *       name          string
- *       role          "sample", "feature" or "other"
+ *       role          "sample", "feature", "subject", "event" or "other"
  *       length        count
  *       ids           character vector
  *     fields          list, one element per field, sorted by owner:
@@ -616,7 +616,7 @@ static SEXP mxr_axis_record(mxr_ctx *x, uint32_t i, int arrays)
     SEXP out = PROTECT(mxr_list(names));
     moxi_get_axis(x->file, i, &r);
     SET_VECTOR_ELT(out, 0, mxr_string(r.name));
-    SET_VECTOR_ELT(out, 1, Rf_mkString(r.role == MOXI_ROLE_SAMPLE ? "sample" : r.role == MOXI_ROLE_FEATURE ? "feature" : "other"));
+    SET_VECTOR_ELT(out, 1, Rf_mkString(moxi_role_name(r.role)));
     SET_VECTOR_ELT(out, 2, mxr_count(r.length));
     if (arrays >= 1) SET_VECTOR_ELT(out, 3, mxr_vector(x, r.ids_array));
     UNPROTECT(1);

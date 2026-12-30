@@ -75,6 +75,9 @@ pick_matrix <- function (names, name, default) {
 #' @param x      An object of class `"moxi"`.
 #' @param axis   Name of an axis. The default is the first axis, which holds the
 #'               samples.
+#' @param ids    Show references to entries of another axis, such as the subject of a
+#'               sample, as the identifiers of those entries? With `FALSE` they are as in
+#'               the object: numbers with the attribute `moxi_ref`.
 #'
 #' @return A data frame with one row per entry, in the order of the axis, and
 #'   the identifiers as row names.
@@ -84,9 +87,24 @@ pick_matrix <- function (names, name, default) {
 #' moxi_fields(x)[1:3, ]
 #' names(x$axes)
 #' names(moxi_fields(x, "16s"))
-moxi_fields <- function (x, axis = names(x$axes)[[1L]]) {
+moxi_fields <- function (x, axis = names(x$axes)[[1L]], ids = TRUE) {
   check_moxi(x)
-  x$axes[[check_axis(x, axis)]]$fields
+  check_flag(ids, "ids")
+  fields <- x$axes[[check_axis(x, axis)]]$fields
+  if (ids) for (i in seq_along(fields)) fields[[i]] <- show_ids(x, fields[[i]])
+  fields
+}
+
+# References as the identifiers that they stand for; anything else as it is.
+show_ids <- function (x, v) {
+  if (is.list(v) && !is.object(v)) {
+    if (any(vapply(v, is_ref, NA))) v[] <- lapply(v, function (e) show_ids(x, e))
+    return(v)
+  }
+  to <- attr(v, "moxi_ref", exact = TRUE)
+  if (is.null(to)) return(v)
+  if (is.character(v)) return(as.vector(v))
+  row.names(x$axes[[check_axis(x, to)]]$fields)[v]
 }
 
 check_moxi <- function (x) if (!inherits(x, "moxi")) fail("`x` must be an object of class \"moxi\"")

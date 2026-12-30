@@ -1,3 +1,19 @@
+# moxi 0.6.0
+
+- Reads and writes version 0.3 of the format. Files of version 0.2 cannot be read any
+  more; write them again from their sources.
+- Tables of subjects and of events: `moxi_add_axis()` takes the roles `"subject"` and
+  `"event"`, and `moxi_new()` a table of `subjects`. The rows of events are numbered when
+  they have no names.
+- `moxi_keys()`, and `keys` of `moxi_new()` and `moxi_add_axis()`, say which columns hold
+  the subject, the time, the end of an event and the sample. A column of plain identifiers
+  then becomes a reference to the subjects or the samples, and the axis of subjects is
+  made when there is none.
+- `moxi_ref()` makes a column that refers to the entries of any axis, and `moxi_fields()`
+  shows such columns as identifiers; `moxi_fields(ids = FALSE)` gives the numbers.
+- The preferred names `sample_role`, `subject` and `time_point` of the format are gone.
+  Controls are marked by `samp_category`, `neg_cont_type` and `pos_cont_type` of MIxS.
+
 # moxi 0.5.0
 
 - The format registers two more attributes, for results: `computed_from`, the names of

@@ -25,13 +25,23 @@ take one thing out of an object.
 \code{\link[=moxi_add_hierarchy]{moxi_add_hierarchy()}} add to one. \code{\link[=moxi_write]{moxi_write()}} writes it.
 }
 
+\section{Related tables}{
+
+What is known of a subject does not come one row for each sample: facts that do not
+change, readings at their own times, and events such as medications, of which a subject
+has many or none. Each kind of thing is an axis with its fields, whose \code{role} says
+what it holds (\code{\link[=moxi_add_axis]{moxi_add_axis()}}), and which need not be a side of a matrix. Columns
+that refer to the entries of another axis (\code{\link[=moxi_ref]{moxi_ref()}}) tie the tables together, and
+the keys of \code{\link[=moxi_keys]{moxi_keys()}} say which columns hold the subject, the sample and the time.
+}
+
 \section{The "moxi" object}{
 
 A list with class \code{"moxi"}. Its parts can be read and changed like those of
 any list; \code{\link[=moxi_write]{moxi_write()}} checks the result.
 
 \describe{
-\item{\code{version}}{Version of the file format, such as \code{"0.2"}.}
+\item{\code{version}}{Version of the file format, such as \code{"0.3"}.}
 \item{\code{sha256}}{Hash of the file the object was read from, as 64
 hexadecimal digits. \code{NULL} for an object that was not read from a file.
 Changing the object does not change it.}
@@ -39,7 +49,7 @@ Changing the object does not change it.}
 \emph{Attributes} below.}
 \item{\code{axes}}{A named list. Each axis is an ordered set of identifiers.
 The first one holds the samples. An axis is a list of
-\code{role} (\code{"sample"}, \code{"feature"} or \code{"other"}),
+\code{role} (\code{"sample"}, \code{"feature"}, \code{"subject"}, \code{"event"} or \code{"other"}),
 \code{fields} (a data frame with the metadata, one row per entry; \strong{the
 identifiers are its row names}),
 \code{field_info} (see \emph{Fields}) and \code{attributes}.}
@@ -109,7 +119,7 @@ string \tab character, marked as UTF-8 \cr
 enum \tab factor, or ordered factor; levels that are not used are kept \cr
 date \tab \code{Date} \cr
 datetime \tab \code{POSIXct} in UTC \cr
-ref (entry of an axis) \tab integer, counted from 1, with the name of the axis as the attribute \code{moxi_ref} \cr
+ref (entry of an axis) \tab integer, counted from 1, with the name of the axis as the attribute \code{moxi_ref}; \code{\link[=moxi_ref]{moxi_ref()}} makes one of identifiers, and \code{\link[=moxi_fields]{moxi_fields()}} shows them \cr
 list \tab list of vectors; \code{NULL} for a missing list. There are no lists of lists
 }
 

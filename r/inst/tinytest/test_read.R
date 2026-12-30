@@ -4,7 +4,7 @@ file <- system.file("extdata", "hmp50.moxi", package = "moxi")
 x <- moxi_read(file)
 
 expect_inherits(x, "moxi")
-expect_equal(x$version, "0.2")
+expect_equal(x$version, "0.3")
 expect_true(moxi_validate(file))
 expect_equal(names(x$axes), c("sample", "16s"))
 expect_equal(x$attributes$title, "Human Microbiome Project - 50 Sample Demo")

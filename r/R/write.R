@@ -37,6 +37,9 @@
 #'
 #' `x$version` and `x$sha256` are ignored.
 #'
+#' Columns that the structural keys name, and that hold plain identifiers of subjects or
+#' samples, are turned into references first, as [moxi_keys()] describes.
+#'
 #' Reading a file and writing it again keeps the logical content. These things
 #' can change:
 #' - the hash, the compression, and the layout (dense or sparse) and chunks of
@@ -118,6 +121,11 @@ write_content <- function (out, x) {
   if (!is.null(default) && !(is.character(default) && length(default) == 1L && default %in% names(x$matrices)))
     fail("the attribute 'default' must be the name of a matrix")
 
+  x <- link_keys(x)
+  check_axis_keys(x)
+  out$axes <- names(x$axes)
+  out$ids  <- lapply(x$axes, function (a) row.names(a$fields)) # for references by name
+
   # Axes first: everything else refers to them.
   ids <- vector("list", length(x$axes))
   names(ids) <- names(x$axes)
@@ -126,7 +134,7 @@ write_content <- function (out, x) {
     what <- paste0("axis '", names(ids)[[i]], "'")
     ids[[i]] <- axis_ids(a$fields, what)
     if (!(is.character(a$role) && length(a$role) == 1L && a$role %in% names(role_codes)))
-      fail(what, ": the role must be 'sample', 'feature' or 'other'")
+      fail(what, ": the role must be 'sample', 'feature', 'subject', 'event' or 'other'")
     if ((i == 1L) != (a$role == "sample")) fail("the first axis, and only the first, must have the role 'sample'")
     .Call(C_moxi_r_add_axis, out$ptr, names(ids)[[i]], role_codes[[a$role]], add_array(out, describe(ids[[i]], what)))
   }
@@ -135,7 +143,7 @@ write_content <- function (out, x) {
   for (i in seq_along(x$axes)) {
     a    <- x$axes[[i]]
     what <- paste0("axis '", names(ids)[[i]], "'")
-    numbers[[i]] <- write_table(out, "axis", i - 1L, a$fields, a$field_info, length(ids[[i]]), what)
+    numbers[[i]] <- write_table(out, "axis", i - 1L, pair_times(x, i), a$field_info, length(ids[[i]]), what)
     write_attributes(out, "axis", i - 1L, a$attributes, what)
   }
   names(numbers) <- names(ids)

@@ -182,12 +182,13 @@ static moxi_values mxw_values(SEXP x, SEXP store)
     return v;
 }
 
-/* Can every element be stored as this and stay the same number? */
-SEXP moxi_r_can_store(SEXP x, SEXP store)
+/* The code of the type that the library stores these as, or NA when it cannot keep every
+ * element as it is. */
+SEXP moxi_r_stored_type(SEXP x, SEXP store)
 {
     moxi_values v = mxw_values(x, store);
     uint8_t type;
-    return Rf_ScalarLogical(moxi_stored_type(&v, (uint64_t)XLENGTH(x), &type) == MOXI_OK);
+    return Rf_ScalarInteger(moxi_stored_type(&v, (uint64_t)XLENGTH(x), &type) == MOXI_OK ? type : NA_INTEGER);
 }
 
 /* The nearest float32 values, as doubles. */

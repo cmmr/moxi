@@ -8,9 +8,10 @@ moxi_add_axis(
   x,
   name,
   entries,
-  role = c("feature", "other", "sample"),
+  role = c("feature", "subject", "event", "other", "sample"),
   attributes = list(),
-  field_info = list()
+  field_info = list(),
+  keys = NULL
 )
 }
 \arguments{
@@ -19,17 +20,28 @@ moxi_add_axis(
 \item{name}{Name of the new axis.}
 
 \item{entries}{A data frame with the metadata and the identifiers as row
-names, or a character vector of identifiers.}
+names, or a character vector of identifiers. The rows of a
+table of events that has no row names are numbered, as in
+\code{medication:1}.}
 
-\item{role}{\code{"feature"} for things that were measured, \code{"other"} for
-anything else, such as ordination components. The first
-axis of an object, and only that one, has \code{"sample"}.}
+\item{role}{\code{"feature"} for things that were measured; \code{"subject"} for
+the individuals or sites that samples are taken from;
+\code{"event"} for what is recorded of a subject or a sample at a
+time or over a period, such as medications, symptoms or
+readings of weight; and \code{"other"} for anything else, such as
+ordination components, or drugs that other tables refer to.
+The first axis of an object, and only that one, has
+\code{"sample"}.}
 
 \item{attributes}{A named list of attributes of the axis, such as
 \code{list(feature_type = "asv")}.}
 
 \item{field_info}{A named list with attributes of the fields and reasons for
 missing values; see \emph{Fields} in \link{moxi-package}.}
+
+\item{keys}{The structural keys of this axis where they differ from those
+of the object, such as \code{c(time_end = "end")}; see
+\code{\link[=moxi_keys]{moxi_keys()}}.}
 }
 \value{
 \code{x} with the axis added.
@@ -46,4 +58,7 @@ x <- moxi_add_axis(
   attributes = list(feature_type = "metabolite"),
   field_info = list(mass = list(attributes = list(unit = "Da"))))
 moxi_fields(x, "metabolite")
+}
+\seealso{
+\code{\link[=moxi_ref]{moxi_ref()}} for columns that refer to entries of another axis.
 }
