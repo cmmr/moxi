@@ -2,8 +2,8 @@
 
 Reads and writes [moxi](https://github.com/cmmr/moxi) files: one multi-omics
 dataset - matrices, sample and feature metadata, trees, taxonomies, attributes -
-in one compressed binary file. The package needs no other packages and no
-system libraries.
+in one compressed binary file. The package needs R 4.0 or later, no other packages
+and no system libraries.
 
 > The file format is a draft (version 0.3). It may still change in ways that
 > break files.
@@ -99,7 +99,8 @@ moxi_fields(x, "medication")
 #> M1     ben metformin 2025-06-01
 ```
 
-`moxi_ref()` makes a column that refers to any other table.
+`moxi_ref()` makes a column that refers to any other table. A table whose column of that
+name is something else says so with `keys = c(subject = NA)`.
 
 With the name of a file in place of an object, `moxi_add_matrix()`, `moxi_add_axis()`,
 `moxi_add_tree()` and `moxi_add_hierarchy()` add to the file, without reading its matrices:

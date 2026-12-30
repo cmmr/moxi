@@ -26,7 +26,7 @@ License: MIT + file LICENSE
 Copyright: See file inst/COPYRIGHTS
 URL: https://github.com/cmmr/moxi
 BugReports: https://github.com/cmmr/moxi/issues
-Depends: R (>= 3.6.0)
+Depends: R (>= 4.0.0)
 Imports: methods, utils
 Suggests: Matrix, tinytest
 Encoding: UTF-8

@@ -52,15 +52,24 @@ jobs:
 
   # The oldest R the package supports, which setup-r no longer installs on
   # current runners.
-  r-3-6:
-    name: R 3.6.3 (container)
+  r-4-0:
+    name: R 4.0.5 (container)
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    container: rocker/r-ver:3.6.3
+    container: rocker/r-ver:4.0.5
     steps:
       - uses: actions/checkout@v4
+      # From CRAN as it was on a day in the time of this R, which does not change: the
+      # CRAN of today drops the files of older versions while its index still lists them,
+      # and its packages may need a later R. install.packages() only warns when it fails.
       - name: Install tinytest
-        run: Rscript -e 'install.packages("tinytest", repos = "https://cloud.r-project.org")'
+        run: |
+          for try in 1 2 3; do
+            Rscript -e 'install.packages("tinytest", repos = "https://packagemanager.posit.co/cran/2021-05-17")' \
+                    -e 'library(tinytest)' && exit 0
+            sleep 20
+          done
+          exit 1
       - name: Build and check
         run: |
           export MOXI_TESTDATA="$PWD/testdata"
