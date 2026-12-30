@@ -37,3 +37,15 @@ expect_equal(kind("numbers.moxi"), c(
   int8 = "integer", int16 = "integer", int32 = "integer in double", int64 = "integer in double", uint8 = "integer",
   uint16 = "integer", uint32 = "integer in double", uint64 = "integer in double", float32 = "double", float64 = "double",
   bool = "logical"))
+
+# one matrix stored as dense, without its zeros and without its missing cells
+file <- file.path(folder, "valid", "three_ways.moxi")
+info <- moxi_info(file)$matrices
+expect_equal(info$layout, rep(c("dense", "sparse", "sparse"), 2L))
+expect_equal(info$implicit, rep(c(NA, "zero", "missing"), 2L))
+m <- lapply(info$name, function (n) moxi_matrix(file, n))
+expect_true(anyNA(m[[1L]]) && anyNA(m[[4L]]))
+for (i in c(1L, 4L)) {
+  expect_identical(m[[i + 1L]], m[[i]])
+  expect_identical(m[[i + 2L]], m[[i]])
+}

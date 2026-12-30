@@ -379,10 +379,11 @@ SEXP moxi_r_add_hierarchy(SEXP ptr, SEXP name, SEXP axis, SEXP fields, SEXP conf
  *             array. A symmetric matrix has no column map, since the row map is
  *             for both sides
  *   dim       integer(2)
+ *   unlisted  TRUE: a cell that p and i do not list is missing, and not zero
  *   store     as for moxi_r_add_values
  *   x, p, i   p and i NULL: x holds the cells of an R matrix. Otherwise these are
  *             the slots of a "CsparseMatrix" */
-SEXP moxi_r_add_matrix(SEXP ptr, SEXP name, SEXP axes, SEXP dim, SEXP symmetric, SEXP store, SEXP x, SEXP p, SEXP i)
+SEXP moxi_r_add_matrix(SEXP ptr, SEXP name, SEXP axes, SEXP dim, SEXP symmetric, SEXP unlisted, SEXP store, SEXP x, SEXP p, SEXP i)
 {
     moxi_writer *w = mxw_get(ptr);
     moxi_matrix_spec ms;
@@ -413,6 +414,7 @@ SEXP moxi_r_add_matrix(SEXP ptr, SEXP name, SEXP axes, SEXP dim, SEXP symmetric,
         c.indices = INTEGER(i);
         c.offsets_type = c.indices_type = MOXI_INT32;
         c.n_entries = (uint64_t)XLENGTH(x);
+        c.unlisted_missing = Rf_asLogical(unlisted) == TRUE;
     } else if ((uint64_t)XLENGTH(x) != ms.n_rows * ms.n_cols) { /* both are below 2^31 */
         mxw_stop("invalid matrix");
     }

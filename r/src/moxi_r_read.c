@@ -81,6 +81,8 @@
  *       n_stored      count of stored entries
  *       type          string: physical type of the values
  *       layout        "dense" or "sparse"
+ *       implicit      "zero" or "missing": what the cells are that a sparse matrix does not
+ *                     store; NA for a dense one
  *       symmetric     logical
  *       n_chunks      count
  *     trees           list, one element per tree. Nodes 1 .. n are the
@@ -131,7 +133,9 @@
  *                      there are more than 2^31 - 1 entries)
  *                j     integer: column of each entry, FROM 0, increasing
  *                      within a row
- *                x     value of each entry, NA when missing; never zero
+ *                x     value of each entry, NA when missing; never zero, but for a negative one. When
+ *                      `implicit` is "missing", the cells without an entry are missing,
+ *                      zeros have one, and no entry is NA
  *              p, j and x are also the slots p, i and x of a "dgCMatrix" of
  *              n_cols by n_rows (with x made double).
  *   form = 3   the same with compressed columns: p has n_cols + 1 offsets, and j is
@@ -647,7 +651,7 @@ static SEXP mxr_field_record(mxr_ctx *x, uint32_t i, int arrays)
 static SEXP mxr_matrix_record(mxr_ctx *x, uint32_t i, int arrays)
 {
     static const char *const names[] = {"name", "row_axis", "col_axis", "row_map", "col_map", "has_row_map", "has_col_map",
-                                        "n_rows", "n_cols", "n_stored", "type", "layout", "symmetric", "n_chunks", NULL};
+                                        "n_rows", "n_cols", "n_stored", "type", "layout", "implicit", "symmetric", "n_chunks", NULL};
     moxi_matrix r;
     moxi_axis row, col;
     SEXP out = PROTECT(mxr_list(names));
@@ -667,9 +671,11 @@ static SEXP mxr_matrix_record(mxr_ctx *x, uint32_t i, int arrays)
     SET_VECTOR_ELT(out, 8, mxr_count(r.n_cols));
     SET_VECTOR_ELT(out, 9, mxr_count(r.n_stored));
     SET_VECTOR_ELT(out, 10, Rf_mkString(moxi_type_name(r.elem_type)));
-    SET_VECTOR_ELT(out, 11, Rf_mkString(r.layout == MOXI_LAYOUT_DENSE ? "dense" : "sparse"));
-    SET_VECTOR_ELT(out, 12, Rf_ScalarLogical((r.flags & MOXI_MATRIX_SYMMETRIC) != 0));
-    SET_VECTOR_ELT(out, 13, mxr_count(r.n_chunks));
+    SET_VECTOR_ELT(out, 11, Rf_mkString((r.flags & MOXI_MATRIX_SPARSE) != 0 ? "sparse" : "dense"));
+    SET_VECTOR_ELT(out, 12, (r.flags & MOXI_MATRIX_SPARSE) == 0 ? Rf_ScalarString(NA_STRING) :
+                   Rf_mkString((r.flags & MOXI_MATRIX_IMPLICIT_MISSING) != 0 ? "missing" : "zero"));
+    SET_VECTOR_ELT(out, 13, Rf_ScalarLogical((r.flags & MOXI_MATRIX_SYMMETRIC) != 0));
+    SET_VECTOR_ELT(out, 14, mxr_count(r.n_chunks));
     UNPROTECT(1);
     return out;
 }

@@ -58,7 +58,9 @@ identifiers are its row names}),
 \code{values} (a matrix; rows are entries of \code{row_axis}, so samples in the
 usual case; its dimnames say which entries it covers, in which order),
 \code{type} (\code{"integer"} for integers in a matrix of doubles, \code{"float32"}, or
-\code{NULL}; see \code{\link[=moxi_add_matrix]{moxi_add_matrix()}}), \code{symmetric},
+\code{NULL}; see \code{\link[=moxi_add_matrix]{moxi_add_matrix()}}), \code{symmetric}, \code{implicit} (what the cells
+without an entry are when \code{values} is a sparse matrix, \code{"zero"} or \code{"missing"};
+see \emph{Sparse matrices} in \code{\link[=moxi_add_matrix]{moxi_add_matrix()}}),
 \code{row_fields} and \code{col_fields} (data frames of metadata that belong to
 this matrix only, or \code{NULL}), \code{row_field_info}, \code{col_field_info} and
 \code{attributes}.}

@@ -20,7 +20,9 @@ An object of class \code{"moxi_info"}: a list of
 \item{\code{history}}{names of the columns of the history table}
 \item{\code{axes}}{data frame: \code{name}, \code{role}, \code{length}, \code{n_fields}}
 \item{\code{matrices}}{data frame: \code{name}, \code{row_axis}, \code{col_axis}, \code{n_rows},
-\code{n_cols}, \code{type}, \code{layout}, \code{symmetric}, \code{n_stored}}
+\code{n_cols}, \code{type}, \code{layout}, \code{implicit}, \code{symmetric}, \code{n_stored}. \code{implicit} is what
+the cells are that a sparse matrix does not store, \code{"zero"} or \code{"missing"}, and \code{NA} for a
+dense one}
 \item{\code{trees}}{data frame: \code{name}, \code{axis}, \code{rooted}, \code{n_internal}}
 \item{\code{hierarchies}}{data frame: \code{name}, \code{axis}, \code{levels}}
 }

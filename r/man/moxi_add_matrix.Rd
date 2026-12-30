@@ -16,7 +16,8 @@ moxi_add_matrix(
   row_fields = NULL,
   col_fields = NULL,
   row_field_info = list(),
-  col_field_info = list()
+  col_field_info = list(),
+  implicit = NULL
 )
 }
 \arguments{
@@ -57,6 +58,10 @@ columns that belong to this matrix only, such as the
 sequencing run. One row per row or column, in the same order.}
 
 \item{row_field_info, col_field_info}{See \emph{Fields} in \link{moxi-package}.}
+
+\item{implicit}{When \code{values} is a sparse matrix: what the cells are that have no
+entry, \code{"zero"} or \code{"missing"}; see \emph{Sparse matrices}. The default is
+what its attribute \code{moxi_implicit} says, or else \code{"zero"}.}
 }
 \value{
 \code{x} with the matrix added, or for a file its new hash, invisibly.
@@ -64,6 +69,26 @@ sequencing run. One row per row or column, in the same order.}
 \description{
 Add a matrix
 }
+\section{Sparse matrices}{
+
+\code{\link[=moxi_write]{moxi_write()}} stores a matrix in whichever way is the smallest: dense, sparse without its
+zeros, or sparse without its missing cells, when most of them are \code{NA}. That changes
+nothing about the matrix. Read as an ordinary one, it is the same in each case, with
+\code{NA} for every missing cell.
+
+Read with \code{sparse = TRUE}, a matrix has the entries of the file. \strong{What has no entry
+counts as zero for the Matrix package, also where it is missing.} When unknown is not
+zero to you, look at the member \code{implicit} of the matrix in the object, or at the attribute
+\code{moxi_implicit} of the sparse matrix: when it is \code{"missing"}, the known cells are those with
+an entry, \code{methods::as(values, "nMatrix")}, and no entry is \code{NA}. Otherwise, a missing cell
+is an entry that is \code{NA}. The attribute is there only when it is \code{"missing"}; operations on
+a sparse matrix may drop it, and entries that are zero.
+
+\code{implicit = "missing"} says the same of a sparse matrix of your own, that the cells
+without an entry are unknown. An entry that is zero is always a zero, and one that is \code{NA}
+a missing cell.
+}
+
 \section{Adding to a file}{
 
 With the name of a file in place of an object, the file gets the addition, and what it

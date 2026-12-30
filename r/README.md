@@ -113,6 +113,11 @@ numbers. Counts that are in a matrix of doubles, as in every sparse matrix of th
 Matrix package, are stored as integers with
 `moxi_add_matrix(x, "16s", counts, type = "integer")`.
 
+A matrix is stored dense, sparse without its zeros or sparse without its missing cells,
+whichever is the smallest, and reads the same. Only with `sparse = TRUE` you see which: the
+Matrix package counts every cell without an entry as zero, and the attribute
+`moxi_implicit = "missing"` says that they are unknown.
+
 Programs that write the same file take turns: `moxi_write()` waits until another one is
 done, or fails with `lock = "fail"`. Reading never waits.
 

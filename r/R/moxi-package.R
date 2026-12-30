@@ -45,7 +45,9 @@
 #'     `values` (a matrix; rows are entries of `row_axis`, so samples in the
 #'     usual case; its dimnames say which entries it covers, in which order),
 #'     `type` (`"integer"` for integers in a matrix of doubles, `"float32"`, or
-#'     `NULL`; see [moxi_add_matrix()]), `symmetric`,
+#'     `NULL`; see [moxi_add_matrix()]), `symmetric`, `implicit` (what the cells
+#'     without an entry are when `values` is a sparse matrix, `"zero"` or `"missing"`;
+#'     see *Sparse matrices* in [moxi_add_matrix()]),
 #'     `row_fields` and `col_fields` (data frames of metadata that belong to
 #'     this matrix only, or `NULL`), `row_field_info`, `col_field_info` and
 #'     `attributes`.}

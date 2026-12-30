@@ -196,6 +196,9 @@ check_new_name <- function (name, objects, what) {
 #'                   integers, one of doubles as float64, also when all are
 #'                   whole, and one of logicals as bool.
 #' @param symmetric  Store one triangle only? The default finds out.
+#' @param implicit   When `values` is a sparse matrix: what the cells are that have no
+#'                   entry, `"zero"` or `"missing"`; see *Sparse matrices*. The default is
+#'                   what its attribute `moxi_implicit` says, or else `"zero"`.
 #' @param attributes A named list of attributes, such as
 #'                   `list(value_type = "count")`.
 #' @param row_fields,col_fields Data frames of metadata about the rows and
@@ -204,6 +207,23 @@ check_new_name <- function (name, objects, what) {
 #' @param row_field_info,col_field_info See *Fields* in [moxi-package].
 #'
 #' @return `x` with the matrix added, or for a file its new hash, invisibly.
+#' @section Sparse matrices:
+#' [moxi_write()] stores a matrix in whichever way is the smallest: dense, sparse without its
+#' zeros, or sparse without its missing cells, when most of them are `NA`. That changes
+#' nothing about the matrix. Read as an ordinary one, it is the same in each case, with
+#' `NA` for every missing cell.
+#'
+#' Read with `sparse = TRUE`, a matrix has the entries of the file. **What has no entry
+#' counts as zero for the Matrix package, also where it is missing.** When unknown is not
+#' zero to you, look at the member `implicit` of the matrix in the object, or at the attribute
+#' `moxi_implicit` of the sparse matrix: when it is `"missing"`, the known cells are those with
+#' an entry, `methods::as(values, "nMatrix")`, and no entry is `NA`. Otherwise, a missing cell
+#' is an entry that is `NA`. The attribute is there only when it is `"missing"`; operations on
+#' a sparse matrix may drop it, and entries that are zero.
+#'
+#' `implicit = "missing"` says the same of a sparse matrix of your own, that the cells
+#' without an entry are unknown. An entry that is zero is always a zero, and one that is `NA`
+#' a missing cell.
 #' @section Adding to a file:
 #' With the name of a file in place of an object, the file gets the addition, and what it
 #' has already is carried over without being read into R. The older file is replaced when
@@ -230,13 +250,16 @@ check_new_name <- function (name, objects, what) {
 #' unlink(file)
 moxi_add_matrix <- function (x, name, values, col_axis = NULL, row_axis = names(x$axes)[[1L]], type = NULL,
                              symmetric = NULL, attributes = list(), row_fields = NULL, col_fields = NULL,
-                             row_field_info = list(), col_field_info = list()) {
+                             row_field_info = list(), col_field_info = list(), implicit = NULL) {
   if (is_path(x)) return(add_to_file(moxi_add_matrix, "moxi_add_matrix", match.call(), parent.frame()))
   check_moxi(x)
   what <- paste0("matrix '", name, "'")
   check_new_name(name, x$matrices, "a matrix")
   check_axis(x, row_axis)
   if (is.null(col_axis)) col_axis <- if (inherits(values, "dist")) row_axis else name
+  if (!is.null(implicit) && !is_sparse(values))
+    fail(what, ": `implicit` is about cells without an entry, which only a sparse matrix has; a missing cell of another one is NA")
+  implicit <- implicit_of(list(implicit = implicit, values = values), what)
   values <- plain_matrix(values, what)
   if (is_sparse(values)) {
     need_matrix()
@@ -263,6 +286,7 @@ moxi_add_matrix <- function (x, name, values, col_axis = NULL, row_axis = names(
     if (is.integer(cells)) type <- NULL
   }
 
+  values <- with_implicit(values, implicit)
   can <- row_axis == col_axis && identical(rows, cols) && is_symmetric(values)
   if (is.null(symmetric)) symmetric <- can && nrow(values) > 0L
   else if (isTRUE(symmetric) && !can) fail(what, ": it is not symmetric")
@@ -276,7 +300,7 @@ moxi_add_matrix <- function (x, name, values, col_axis = NULL, row_axis = names(
     df
   }
   x$matrices[[name]] <- list(
-    row_axis = row_axis, col_axis = col_axis, values = values, type = type, symmetric = isTRUE(symmetric),
+    row_axis = row_axis, col_axis = col_axis, values = values, type = type, symmetric = isTRUE(symmetric), implicit = if (is_sparse(values)) implicit,
     row_fields = side_table(row_fields, rownames(values)), row_field_info = row_field_info,
     col_fields = side_table(col_fields, colnames(values)), col_field_info = col_field_info,
     attributes = as.list(attributes))

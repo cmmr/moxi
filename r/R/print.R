@@ -15,7 +15,9 @@
 #'   \item{`history`}{names of the columns of the history table}
 #'   \item{`axes`}{data frame: `name`, `role`, `length`, `n_fields`}
 #'   \item{`matrices`}{data frame: `name`, `row_axis`, `col_axis`, `n_rows`,
-#'     `n_cols`, `type`, `layout`, `symmetric`, `n_stored`}
+#'     `n_cols`, `type`, `layout`, `implicit`, `symmetric`, `n_stored`. `implicit` is what
+#'     the cells are that a sparse matrix does not store, `"zero"` or `"missing"`, and `NA` for a
+#'     dense one}
 #'   \item{`trees`}{data frame: `name`, `axis`, `rooted`, `n_internal`}
 #'   \item{`hierarchies`}{data frame: `name`, `axis`, `levels`}
 #' }
@@ -44,7 +46,8 @@ moxi_info <- function (file) {
       name = names, row_axis = axis[member(d$matrices, "row_axis", 0L) + 1L],
       col_axis = axis[member(d$matrices, "col_axis", 0L) + 1L], n_rows = member(d$matrices, "n_rows", 0),
       n_cols = member(d$matrices, "n_cols", 0), type = member(d$matrices, "type", ""),
-      layout = member(d$matrices, "layout", ""), symmetric = member(d$matrices, "symmetric", NA),
+      layout = member(d$matrices, "layout", ""), implicit = member(d$matrices, "implicit", ""),
+      symmetric = member(d$matrices, "symmetric", NA),
       n_stored = member(d$matrices, "n_stored", 0)),
     trees = list(
       name = member(d$trees, "name", ""), axis = axis[tree_axis], rooted = member(d$trees, "rooted", NA),
@@ -92,7 +95,8 @@ summary.moxi <- function (object, ...) {
       col_axis = member(matrix, "col_axis", ""), n_rows = as.double(vapply(matrix, function (m) nrow(m$values), 0L)),
       n_cols = as.double(vapply(matrix, function (m) ncol(m$values), 0L)),
       type = vapply(matrix, cells_kind, ""),
-      layout = rep(NA_character_, length(matrix)), symmetric = vapply(matrix, function (m) isTRUE(m$symmetric), NA),
+      layout = rep(NA_character_, length(matrix)), implicit = rep(NA_character_, length(matrix)),
+      symmetric = vapply(matrix, function (m) isTRUE(m$symmetric), NA),
       n_stored = rep(NA_real_, length(matrix))),
     trees = list(
       name = if (length(x$trees) > 0L) names(x$trees) else character(), axis = member(x$trees, "axis", ""),
@@ -134,7 +138,7 @@ format.moxi_info <- function (x, width = getOption("width"), ...) {
     section("matrices", paste0(pad(mx$name), "  ", each(mx, function (r) {
       paste0(num(r$n_rows), " x ", num(r$n_cols), "  (", r$row_axis, " x ", r$col_axis, ")",
              if (!is.na(r$type)) paste0(", ", r$type), if (!is.na(r$layout)) paste0(", ", r$layout),
-             if (r$symmetric) ", symmetric", if (nrow(mx) > 1L && identical(r$name, x$default)) ", default")
+             if (identical(r$implicit, "missing")) ", implicit missing", if (r$symmetric) ", symmetric", if (nrow(mx) > 1L && identical(r$name, x$default)) ", default")
     }))[seq_len(nrow(mx))]),
     section("trees", paste0(pad(tr$name), "  ", each(tr, function (r) {
       paste0("on ", r$axis, ", ", some(r$n_internal, "internal node"), if (!r$rooted) ", unrooted")

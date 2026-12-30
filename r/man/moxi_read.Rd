@@ -17,7 +17,9 @@ is for files that were checked before.}
 \item{sparse}{\code{TRUE} returns the matrices that the file stores as sparse
 as sparse matrices of the Matrix package (\code{dgCMatrix}, or
 \code{lgCMatrix} for bool), which must be installed. \code{FALSE}
-returns every matrix as an ordinary one.}
+returns every matrix as an ordinary one, with \code{NA} for every
+missing cell. A cell without an entry in a sparse matrix can be
+missing, too: see \emph{Sparse matrices} in \code{\link[=moxi_add_matrix]{moxi_add_matrix()}}.}
 }
 \value{
 An object of class \code{"moxi"}, described in \link{moxi-package}.

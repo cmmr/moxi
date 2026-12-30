@@ -16,7 +16,9 @@
 #'               There is no such way to a few columns.
 #'
 #' @return A matrix with identifiers as dimnames. Rows are entries of the row
-#'   axis, which are the samples in the usual case.
+#'   axis, which are the samples in the usual case. A sparse one whose cells without
+#'   an entry are missing, and not zero, has the attribute `moxi_implicit`, which is
+#'   `"missing"`; see *Sparse matrices* in [moxi_add_matrix()].
 #' @export
 #' @examples
 #' file <- system.file("extdata", "hmp50.moxi", package = "moxi")
@@ -25,8 +27,10 @@
 moxi_matrix <- function (x, name = NULL, sparse = FALSE, rows = NULL) {
   check_name_arg(name)
   if (inherits(x, "moxi")) {
-    values <- x$matrices[[pick_matrix(names(x$matrices), name, x$attributes$default)]]$values
-    return(if (is.null(rows)) values else values[row_numbers(rows, rownames(values), nrow(values)), , drop = FALSE])
+    m      <- x$matrices[[pick_matrix(names(x$matrices), name, x$attributes$default)]]
+    values <- m$values
+    if (!is.null(rows)) values <- values[row_numbers(rows, rownames(values), nrow(values)), , drop = FALSE]
+    return(with_implicit(values, implicit_of(m, "the matrix")))
   }
   file <- check_file(x)
   check_flag(sparse, "sparse")
@@ -36,7 +40,7 @@ moxi_matrix <- function (x, name = NULL, sparse = FALSE, rows = NULL) {
   m     <- d$matrices[[no]]
   ids   <- matrix_ids(m, d$axes)
   if (!is.null(rows)) rows <- row_numbers(rows, ids$rows, m$n_rows)
-  read_cells(file, no - 1L, sparse && m$layout == "sparse", ids, rows)
+  read_cells(file, no - 1L, m, sparse, ids, rows)
 }
 
 # Rows given as numbers or names, as numbers.

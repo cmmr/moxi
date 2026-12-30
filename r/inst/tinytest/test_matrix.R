@@ -74,14 +74,15 @@ file <- temp_moxi()
 moxi_write(x, file)
 expect_equal(moxi_info(file)$matrices$type, "float64")
 
-# negative zero: kept in a dense matrix, a zero cell in a sparse one
+# a negative zero keeps its sign, in a dense matrix and in a sparse one
 v <- fill(c(-0.0, seq(0.5, 31, by = 0.5)))
 expect_equal(1 / trip(v)$values[[1L]], -Inf)
 v <- fill(0); v[1] <- -0.0; v[2] <- 0.5
 got <- trip(v)
 expect_equal(got$layout, "sparse")
-expect_equal(got$stored, 1)
-expect_equal(1 / got$values[[1L]], Inf)
+expect_equal(got$stored, 2)
+expect_equal(1 / got$values[[1L]], -Inf)
+expect_equal(1 / got$values[[3L]], Inf)
 
 # rows and columns that are not all entries, in another order
 part <- fill(1:63)[c(7, 2, 9), c(5, 1)]
@@ -237,6 +238,18 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
   # an explicit zero is not stored
   m@x[2] <- 0
   expect_equal(trip(m)$stored, 4)
+  # and does not become a missing cell, which the file marks by a stored zero
+  z <- Matrix::sparseMatrix(i = 1:4, p = c(0, 1, 2, 3, 4, 4, 4, 4), x = c(0, NA, 0, 2), dims = c(9, 7), dimnames = list(ids, fts))
+  expect_equal(length(z@x), 4L)
+  w <- fill(0)
+  w[2, 2] <- NA
+  w[4, 4] <- 2
+  got <- trip(z)
+  expect_identical(got$values, w)
+  expect_equal(got$stored, 2)
+  got <- moxi_matrix(got$file, sparse = TRUE)
+  expect_equal(got@x, c(NA, 2))
+  expect_equal(sum(is.na(trip(Matrix::sparseMatrix(i = 1:3, j = 1:3, x = rep(0, 3), dims = c(9, 7), dimnames = list(ids, fts)))$values)), 0)
   # some rows
   got <- trip(s, col_axis = "sample", type = "integer", chunk_entries = 3)
   part <- moxi_matrix(got$file, sparse = TRUE, rows = c(5, 9, 2))
@@ -246,4 +259,51 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
   # dense ones stay dense
   file <- trip(fill(1:63))$file
   expect_identical(moxi_matrix(file, sparse = TRUE), fill(1:63))
+}
+
+# a matrix that is mostly missing is stored without its missing cells, and with its zeros
+v    <- fill(NA_real_)
+v[c(1, 5, 20, 63)] <- c(0, 2.5, -1, 0)
+got  <- trip(v)
+expect_equal(got$layout, "sparse")
+expect_equal(moxi_info(got$file)$matrices$implicit, "missing")
+expect_equal(got$stored, 4)
+expect_identical(got$values, v)
+expect_true(any(grepl("float64, sparse, implicit missing", format(moxi_info(got$file)))))
+expect_identical(moxi_matrix(got$file, rows = c(5, 1)), v[c(5, 1), ])
+hash <- moxi_read(got$file)$sha256
+expect_equal(moxi_write(moxi_read(got$file), got$file, file_written = fixed_time), hash)
+expect_equal(moxi_info(trip(fill(1:63))$file)$matrices$implicit, NA_character_)
+b <- fill(NA)
+b[c(2, 7)] <- c(TRUE, FALSE)
+expect_identical(trip(b)$values, b)
+w <- fill(0) # mostly zero
+w[c(1, 5, 20)] <- c(NA, 2.5, NaN)
+z <- trip(w)
+expect_equal(moxi_info(z$file)$matrices$implicit, "zero")
+expect_identical(z$values, w)
+expect_error(trip(v, implicit = "missing"), "only a sparse matrix has")
+if (requireNamespace("Matrix", quietly = TRUE)) {
+  s <- moxi_matrix(got$file, sparse = TRUE)
+  expect_inherits(s, "dgCMatrix")
+  expect_equal(s@x, c(0, 2.5, -1, 0)) # the entries of the file; the others count as zero
+  expect_equal(attr(s, "moxi_implicit"), "missing")
+  expect_equal(as.vector(as.matrix(methods::as(s, "nMatrix"))), !is.na(as.vector(v)))
+  expect_null(attr(moxi_matrix(z$file, sparse = TRUE), "moxi_implicit"))
+  expect_equal(moxi_read(got$file, sparse = TRUE)$matrices$m$implicit, "missing")
+  expect_equal(moxi_read(z$file, sparse = TRUE)$matrices$m$implicit, "zero")
+  expect_null(moxi_read(got$file)$matrices$m$implicit)
+  expect_equal(attr(moxi_matrix(got$file, sparse = TRUE, rows = c(5, 1)), "moxi_implicit"), "missing")
+  expect_equal(attr(moxi_matrix(moxi_read(got$file, sparse = TRUE), rows = c(5, 1)), "moxi_implicit"), "missing")
+  # and back: by the member of an object, by the attribute of a matrix, and by the argument
+  file <- temp_moxi()
+  expect_equal(moxi_write(moxi_read(got$file, sparse = TRUE), file, file_written = fixed_time), hash)
+  expect_identical(trip(s)$values, v)
+  attr(s, "moxi_implicit") <- NULL
+  expect_identical(trip(s, implicit = "missing")$values, v)
+  expect_equal(sum(is.na(trip(s)$values)), 0)
+  expect_error(trip(s, implicit = "none"), "`implicit` must be")
+  x <- trip(s)$object
+  x$matrices$m$implicit <- NA
+  expect_error(moxi_write(x, temp_moxi()), "`implicit` must be")
 }

@@ -27,7 +27,9 @@ There is no such way to a few columns.}
 }
 \value{
 A matrix with identifiers as dimnames. Rows are entries of the row
-axis, which are the samples in the usual case.
+axis, which are the samples in the usual case. A sparse one whose cells without
+an entry are missing, and not zero, has the attribute \code{moxi_implicit}, which is
+\code{"missing"}; see \emph{Sparse matrices} in \code{\link[=moxi_add_matrix]{moxi_add_matrix()}}.
 }
 \description{
 Get one matrix

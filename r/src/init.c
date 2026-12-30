@@ -36,7 +36,7 @@ static const R_CallMethodDef call_methods[] = {
     ENTRY(moxi_r_add_attr, 6),
     ENTRY(moxi_r_add_tree, 6),
     ENTRY(moxi_r_add_hierarchy, 5),
-    ENTRY(moxi_r_add_matrix, 9),
+    ENTRY(moxi_r_add_matrix, 10),
     {NULL, NULL, 0}
 };
 

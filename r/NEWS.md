@@ -11,6 +11,12 @@
   shows such columns as identifiers; `moxi_fields(ids = FALSE)` gives the numbers.
 - `moxi_add_matrix()`, `moxi_add_axis()`, `moxi_add_tree()` and `moxi_add_hierarchy()` add
   to a file when their first argument is the name of one.
+- A matrix is stored without its missing cells, and with its zeros, when that is the
+  smallest, as for one that is mostly `NA`. An ordinary matrix reads as before. With
+  `sparse = TRUE`, the member `implicit` of the matrix and the attribute `moxi_implicit` of a
+  sparse one say that the cells without an entry are missing; so does the argument
+  `implicit` of `moxi_add_matrix()` for a sparse matrix of your own. `moxi_info()` has a column
+  `implicit`.
 - The preferred names `sample_role`, `subject` and `time_point` of the format are gone.
   Controls are marked by `samp_category`, `neg_cont_type` and `pos_cont_type` of MIxS.
 

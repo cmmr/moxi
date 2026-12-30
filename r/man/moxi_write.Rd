@@ -78,11 +78,10 @@ are turned into references first, as \code{\link[=moxi_keys]{moxi_keys()}} descr
 Reading a file and writing it again keeps the logical content. These things
 can change:
 \itemize{
-\item the hash, the compression, and the layout (dense or sparse) and chunks of
+\item the hash, the compression, and the layout (dense, or sparse of either kind) and chunks of
 the matrices, which the writer chooses;
 \item a row or column map that lists all entries of an axis in order is left
 out, since it says nothing;
-\item the sign of a negative zero is lost in a matrix that is stored as sparse;
 \item the true cells of a sparse bool matrix are no longer listed as values,
 unless some cell is missing;
 \item integers of 2^53 and more, and times before 1698 or after 2242, may have

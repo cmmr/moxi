@@ -42,11 +42,10 @@
 #'
 #' Reading a file and writing it again keeps the logical content. These things
 #' can change:
-#' - the hash, the compression, and the layout (dense or sparse) and chunks of
+#' - the hash, the compression, and the layout (dense, or sparse of either kind) and chunks of
 #'   the matrices, which the writer chooses;
 #' - a row or column map that lists all entries of an axis in order is left
 #'   out, since it says nothing;
-#' - the sign of a negative zero is lost in a matrix that is stored as sparse;
 #' - the true cells of a sparse bool matrix are no longer listed as values,
 #'   unless some cell is missing;
 #' - integers of 2^53 and more, and times before 1698 or after 2242, may have
@@ -301,11 +300,21 @@ write_matrix <- function (out, number, name, m, ids) {
   if (symmetric) maps[2L] <- list(NULL)
   maps  <- vapply(maps, function (map) if (is.null(map)) NA_integer_ else add_numbers(out, map - 1L), 0L)
   .Call(C_moxi_r_add_matrix, out$ptr, name, c(row_no, col_no, maps), dim(values), symmetric,
-        store_code(cells$x, m$type), cells$x, cells$p, cells$i)
+        implicit_of(m, what) == "missing", store_code(cells$x, m$type), cells$x, cells$p, cells$i)
 
   write_table(out, "matrix_rows", number, m$row_fields, m$row_field_info, nrow(values), paste0(what, ", rows"))
   write_table(out, "matrix_cols", number, m$col_fields, m$col_field_info, ncol(values), paste0(what, ", columns"))
   write_attributes(out, "matrix", number, m$attributes, what)
+}
+
+# What the cells without an entry are, "zero" or "missing". Of an ordinary matrix it says nothing.
+implicit_of <- function (m, what) {
+  if (!is_sparse(m$values)) return("zero")
+  implicit <- m$implicit
+  if (is.null(implicit)) implicit <- attr(m$values, "moxi_implicit", exact = TRUE)
+  if (is.null(implicit)) return("zero")
+  if (!(identical(implicit, "zero") || identical(implicit, "missing"))) fail(what, ": `implicit` must be \"zero\" or \"missing\"")
+  implicit
 }
 
 is_sparse <- function (x) isS4(x) && inherits(x, "sparseMatrix")
