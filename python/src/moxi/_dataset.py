@@ -216,8 +216,8 @@ class Dataset:
                   broadest first; or a dict of such lists.
     subjects:     what is known of the individuals or sites that the samples were
                   taken from, given like ``samples``: the axis ``"subject"``.
-    keys:         which columns hold the subject and the time, such as
-                  ``{"subject": "patient", "time": "date"}``; see set_keys(). A
+    keys:         which columns hold the subject, the time and the processing batch, such
+                  as ``{"subject": "patient", "time": "date", "batch": "run"}``; see set_keys(). A
                   column of identifiers then refers to the subjects.
     """
 
@@ -444,13 +444,14 @@ class Dataset:
         return h
 
     def set_keys(self, keys: Dict[str, Optional[str]], axis: Optional[str] = None) -> None:
-        """Says which columns hold subjects and times: the structural keys.
+        """Says which columns hold subjects, times and batches: the structural keys.
 
         ``keys`` is a dict from either of these to the name of a column. It replaces all
         keys there were.
 
         ``"subject"``   the individual or site that a row belongs to
         ``"time"``      when: of a sample, its collection
+        ``"batch"``     the processing batch: the sequencing run, the extraction plate
 
         They hold for every table that has a column of that name, so that a study says
         once that ``subject`` and ``date`` are such columns. With ``axis``, they are of
@@ -465,9 +466,11 @@ class Dataset:
         there.
 
         Times are dates, datetimes, numbers or an enum, whose levels should be ordered.
+        Batches are text or an enum, or refer to a table of them (ref()), an axis of role
+        ``"other"``. Whole numbers become text, since a batch is a name.
         ``write()`` checks all this.
 
-        The keys are the attributes ``subject_key`` and ``time_key``.
+        The keys are the attributes ``subject_key``, ``time_key`` and ``batch_key``.
         """
         check_keys(keys, axis is not None)
         owner = self if axis is None else self.axes[self._axis(axis)]

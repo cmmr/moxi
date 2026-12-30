@@ -1,4 +1,4 @@
-"""The structural keys: which columns hold subjects and times (spec 15.1).
+"""The structural keys: which columns hold subjects, times and batches (spec 15.1).
 
 A column of plain identifiers that a key names becomes a reference: its ``FieldInfo.ref``
 gets the name of the axis, and the column stays as it is. ``write()`` looks the identifiers
@@ -17,7 +17,7 @@ from ._columns import to_column, to_integers
 from ._core import UsageError
 from ._types import FLOAT_TYPES, INTEGER_TYPES, Ref, object_array, quoted
 
-KEYS = ("subject", "time")
+KEYS = ("subject", "time", "batch")
 
 
 def key_value(attributes: Any, key: str) -> Optional[str]:
@@ -73,7 +73,16 @@ def identifiers(values: Any, what: str) -> List[Optional[str]]:
 
 def link_keys(ds: Any) -> None:
     """Makes references of the plain identifiers in the columns that the keys name,
-    and an axis of the subjects if there is none."""
+    and an axis of the subjects if there is none; and text of the numbers of batches."""
+    for name, a in ds.axes.items():
+        column = axis_key(ds, name, "batch")
+        if column is None or column not in list(a.fields) or isinstance(a.fields[column], Ref) or getattr((a.field_info or {}).get(column), "ref", None) is not None:
+            continue
+        what = f"axis '{name}', field '{column}', the batch"
+        c = to_column(a.fields[column], what)
+        if c.logical == "none" and c.type in INTEGER_TYPES + FLOAT_TYPES:
+            a.fields = a.fields.copy() if isinstance(a.fields, dict) else a.fields.copy(deep=False)
+            a.fields[column] = object_array(identifiers(a.fields[column], what))
     for name in list(ds.axes):
         a = ds.axes[name]
         column = axis_key(ds, name, "subject")
@@ -193,3 +202,8 @@ def check_axes(ds: Any) -> None:
             if target(at["time"]) is not None or not (c.logical in ("date", "datetime", "enum") or (
                     c.logical == "none" and c.type in INTEGER_TYPES + FLOAT_TYPES)):
                 raise UsageError(f"{where}: times are dates, datetimes, numbers or an enum")
+        if at["batch"] is not None:
+            where, to = f"{what}, field '{at['batch']}'", target(at["batch"])
+            c = to_column(a.fields[at["batch"]], where, getattr((a.field_info or {}).get(at["batch"]), "type", None))
+            if getattr(ds.axes.get(to), "role", None) != "other" if to is not None else not (c.logical == "enum" or (c.logical == "none" and c.type == "string")):
+                raise UsageError(f"{where}: batches are text, an enum or references to an axis with the role 'other'")

@@ -128,6 +128,34 @@ def test_an_axis_without_the_keys(tmp_path):
     assert round_trip(ds, tmp_path).get_keys() == {"time": "date"}
 
 
+def test_batches(tmp_path):
+    def study(run, **more):
+        ds = moxi.Dataset(samples=["a", "b", "c"], subjects=["p", "q", "r"])
+        ds.samples.fields = {"run": run(ds) if callable(run) else run}
+        ds.set_keys({"batch": "run"})
+        return ds
+
+    out = round_trip(study(["r1", "r1", None]), tmp_path)
+    assert out.get_keys() == {"batch": "run"} and list(out.table()["run"])[:2] == ["r1", "r1"]
+    assert list(round_trip(study([1, 1, 100000]), tmp_path).samples.fields["run"]) == ["1", "1", "100000"]
+    assert list(round_trip(study(np.array([1.0, 1.0, 2.0])), tmp_path).samples.fields["run"]) == ["1", "1", "2"]
+
+    def table(ds):
+        ds.add_axis("run", ["r1", "r2"], role="other", fields={"machine": ["x", "y"]})
+        return ds.ref(["r2", None, "r1"], "run")
+
+    assert list(round_trip(study(table), tmp_path).table()["run"]) == ["r2", None, "r1"]
+    for bad in ([True, False, True], [DAY] * 3, lambda ds: ds.ref(["p", "q", "r"], "subject")):
+        with pytest.raises(moxi.UsageError, match="batches are text"):
+            moxi.write(study(bad), tmp_path / "x.moxi")
+    with pytest.raises(moxi.UsageError, match="whole numbers"):
+        study([0.5, 1.0, 2.0])
+    ds = study(["r1", "r1", "r2"])
+    ds.add_axis("test", ["t"], role="other", fields={"run": [0.5]}, keys={"batch": None})
+    out = round_trip(ds, tmp_path)
+    assert out.get_keys("test") == {} and list(out.axes["test"].fields["run"]) == [0.5]
+
+
 def test_other_references(tmp_path):
     ds = moxi.Dataset(samples=["a", "b"])
     ds.add_axis("tag", ["t1", "t2"], role="other")
