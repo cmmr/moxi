@@ -98,7 +98,7 @@ S_TABLE = struct.Struct("<HHIQQ")
 
 # Section 15. "string*" means "string, sequence".
 REQUIRED = ("file_written", "file_writer")
-STRUCTURAL = ("subject_key", "time_key")
+STRUCTURAL = ("subject_key", "time_key", "batch_key")
 REGISTERED = {
     "file": {
         "title": "string", "description": "string", "comment": "string",
@@ -1232,6 +1232,12 @@ class _Reader:
             _need(a is None or a["logical"] in ("date", "datetime", "enum") or
                   a["logical"] == "none" and a["type"] in _NUMERIC, "15.1",
                   "axis %d: the field of 'time_key' is no time", i)
+            a = at.get("batch_key")
+            _need(a is None or a["logical"] == "enum" or
+                  a["logical"] == "none" and a["type"] == "string" or
+                  a["logical"] == "ref" and
+                  axes[a["axis"]]["role"] == "other", "15.1",
+                  "axis %d: the field of 'batch_key' names no batch", i)
 
     def read_model(self):
         self.read_frame()

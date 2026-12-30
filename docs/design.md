@@ -842,7 +842,7 @@ misreads its `other` axes as subjects. **No reader looks at the version to
 decide how to read a role** (the owner): moxi is in development, and every
 example and test file is written again.
 
-**Structural keys.** `subject_key` and `time_key` each name a field. They are attributes of the file or of an axis; the axis's
+**Structural keys.** `subject_key`, `time_key` and `batch_key` each name a field. They are attributes of the file or of an axis; the axis's
 wins, and a file's key applies to every axis that has a field of that name.
 Users should set them on the file and reuse the same field names.
 
@@ -855,6 +855,15 @@ Users should set them on the file and reuse the same field names.
   attribute was needed, because a missing value had no meaning of its own: it was the
   same as leaving the key out. On the file it still is.
 - `time_key` was chosen over `longitudinal_key`.
+- **`batch_key`** (the owner, 2026-12-30) names the field of the processing batch: the sequencing
+  run, the extraction plate. Which one it is, is a fixed fact about how the study was done, with
+  one answer for a file, and several functions need it (batch correction, the search for
+  contaminants). That is the test for a key. What an analysis chooses gets none: the groups to
+  compare, the variable to split by, the strata to permute within differ from one question to
+  the next. The DNA concentration, the microbial load and the location get none either: few
+  functions read them, and their names are conventions already (MIxS). The field is a name: an enum, a string, or a ref to
+  a table of the batches, an axis of role other. A number is refused, as the run
+  number 3 is not three of anything, and a program that took it for a quantity would fit a slope.
 - The field that `subject_key` names is **always a ref** to an axis of role
   subject: to use the key, a file has a table of subjects, even a paired design
   with nothing known of them but their identifiers. One rule for readers, and
@@ -905,7 +914,7 @@ file may carry them as any other fields.
 
 **When.** Opening a file does not decode arrays, and the value of a key is in one. So
 the rules of the keys are checked when a key is asked for (`moxi_axis_key`), by
-`moxi_validate`, and by a writer that finishes. Asking for one key checks all four of the
+`moxi_validate`, and by a writer that finishes. Asking for one key checks all three of the
 axis and those of the file, so that nobody gets an answer from keys that contradict each
 other.
 

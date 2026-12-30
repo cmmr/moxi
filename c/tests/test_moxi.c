@@ -1414,7 +1414,7 @@ static void test_tables(void)
         for (i = 0; (k = moxi_key_at(owner, i)) != NULL; i++, n++)
             CHECK(moxi_key_info(owner, k->key, strlen(k->key)) == k && strstr("string strings number datetime time", k->type) != NULL);
     }
-    CHECK(n == 48);
+    CHECK(n == 50);
     for (owner = MOXI_OWNER_AXIS; owner <= MOXI_OWNER_TREE; owner++) {
         k = moxi_key_info(owner, "computed_from", 13);
         CHECK(owner == MOXI_OWNER_FIELD ? k == NULL : k != NULL && strcmp(k->type, "strings") == 0);
@@ -2360,10 +2360,11 @@ static void test_roles(void)
 enum {
     AS_IT_IS,
     /* these are right, too */
-    ON_THE_AXIS, NUMBER_TIME, FLOAT_TIME, DATETIME_TIME, ENUM_TIME, MISSING_KEY, NO_KEY_HERE, NO_KEY_OF_FILE, LAST_GOOD = NO_KEY_OF_FILE,
+    ON_THE_AXIS, NUMBER_TIME, FLOAT_TIME, DATETIME_TIME, ENUM_TIME, MISSING_KEY, NO_KEY_HERE, NO_KEY_OF_FILE, TEXT_BATCH, ENUM_BATCH, REF_BATCH, NO_BATCH_HERE, LAST_GOOD = NO_BATCH_HERE,
     /* and these are not */
     NO_SUCH_FIELD, NO_SUCH_FIELD_OF_AXIS, EMPTY_NAME, SUBJECT_IS_TEXT, SUBJECT_IS_NO_SUBJECT, TIME_IS_TEXT, TIME_IS_BOOL,
     TIME_IS_REF, KEY_IS_SEQUENCE, KEY_IS_NUMBER, NO_KEY_IS_NUMBER, NO_KEY_ELSEWHERE, NO_SUCH_DEFAULT, DEFAULT_IS_NUMBER,
+    NO_SUCH_BATCH, BATCH_IS_NUMBER, BATCH_IS_DATE, BATCH_IS_BOOL, BATCH_IS_SUBJECT,
     N_STUDIES
 };
 
@@ -2436,6 +2437,16 @@ static int study(moxi_writer *w, int k)
         else a = add_strs(w, k == MISSING_KEY ? absent : one, 1);
         CHECK_OK(moxi_add_attr(w, MOXI_OWNER_AXIS, 1, "time_key", 8, a, k != KEY_IS_SEQUENCE));
     }
+    if ((k >= TEXT_BATCH && k <= NO_BATCH_HERE) || k >= NO_SUCH_BATCH) {
+        const uint8_t type = k == TEXT_BATCH || k == NO_BATCH_HERE || k == NO_SUCH_BATCH ? MOXI_STRING : k == BATCH_IS_BOOL ? MOXI_BOOL : MOXI_INT32;
+        const uint8_t logical = k == ENUM_BATCH ? MOXI_L_ENUM : k == REF_BATCH || k == BATCH_IS_SUBJECT ? MOXI_L_REF : k == BATCH_IS_DATE ? MOXI_L_DATE : MOXI_L_NONE;
+        add_times(w, 0, "run", of, 3, type, logical, k == REF_BATCH ? 3 : 1);
+        add_str_attr(w, MOXI_OWNER_FILE, 0, "batch_key", k == NO_SUCH_BATCH ? "plate" : "run");
+        if (k == NO_BATCH_HERE) { /* where it is a number */
+            add_times(w, 4, "run", of, 2, MOXI_INT32, MOXI_L_NONE, 0);
+            CHECK_OK(moxi_add_attr(w, MOXI_OWNER_AXIS, 4, "batch_key", 9, add_strs(w, absent, 1), 1));
+        }
+    }
     if (k == NO_SUCH_DEFAULT) add_str_attr(w, MOXI_OWNER_FILE, 0, "default", "counts");
     if (k == DEFAULT_IS_NUMBER) {
         CHECK_OK(add_integers(w, (const int64_t[1]){1}, 1, NULL, &a, (uint8_t[1]){0}));
@@ -2463,7 +2474,9 @@ static void test_keys(void)
         "is not a date, a datetime, a number or an enum (15.1)", "is not a date, a datetime, a number or an enum (15.1)",
         "is not a date, a datetime, a number or an enum (15.1)",
         "must be one string (15.1)", "must be one string (15.1)", "axis 4: its `subject_key` must be one string (15.1)",
-        "the `subject_key` of axis 4, is not a ref to an axis of role subject (15.1)", "names a matrix that does not exist (15.1)", "`default` attribute must be one string (15.1)"};
+        "the `subject_key` of axis 4, is not a ref to an axis of role subject (15.1)", "names a matrix that does not exist (15.1)", "`default` attribute must be one string (15.1)",
+        "the `batch_key` of the file names a field that no axis has (15.1)", "the `batch_key` of axis 0, is not an enum, a string or a ref to an axis of role other (15.1)",
+        "the `batch_key` of axis 0", "the `batch_key` of axis 0", "the `batch_key` of axis 0"};
     membuf m;
     int k, codec;
     CHECK(MX_COUNT(why) == N_STUDIES - LAST_GOOD - 1);
@@ -2481,12 +2494,13 @@ static void test_keys(void)
                 CHECK_OK(moxi_open_memory(m.p, m.n, NULL, &f));
                 CHECK_OK(moxi_validate(f));
                 CHECK(key_is(f, 0, MOXI_KEY_SUBJECT, k == NO_KEY_OF_FILE ? "-" : "subject") && key_is(f, 0, MOXI_KEY_TIME, "date"));
+                CHECK(key_is(f, 0, MOXI_KEY_BATCH, k >= TEXT_BATCH ? "run" : "-") && key_is(f, 4, MOXI_KEY_BATCH, "-"));
                 CHECK(key_is(f, 1, MOXI_KEY_SUBJECT, "-") && key_is(f, 1, MOXI_KEY_TIME, "-"));
                 CHECK(key_is(f, 4, MOXI_KEY_SUBJECT, k == ON_THE_AXIS ? "host" : k == NO_KEY_HERE || k == NO_KEY_OF_FILE ? "-" : "subject") && key_is(f, 4, MOXI_KEY_TIME, "date")); /* whatever the role */
                 {
                     uint32_t no = 1;
                     CHECK(moxi_axis_key(f, 9, MOXI_KEY_TIME, &no) == MOXI_E_ARG && no == MOXI_NONE);
-                    CHECK(moxi_axis_key(f, 0, 0, &no) == MOXI_E_ARG && moxi_axis_key(f, 0, 3, &no) == MOXI_E_ARG);
+                    CHECK(moxi_axis_key(f, 0, 0, &no) == MOXI_E_ARG && moxi_axis_key(f, 0, 4, &no) == MOXI_E_ARG);
                     CHECK(moxi_axis_key(f, 0, MOXI_KEY_TIME, NULL) == MOXI_E_ARG && moxi_axis_key(NULL, 0, MOXI_KEY_TIME, &no) == MOXI_E_ARG);
                 }
                 moxi_close(f);

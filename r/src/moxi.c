@@ -730,7 +730,8 @@ static int mx_key_syntax_ok(const char *p, uint32_t len)
 /* The same keys on the file and on an axis (15.1). */
 #define MX_STRUCTURAL_KEYS                                                                 \
     {"subject_key", "string", "name of the field that says whom or what a row is of"},     \
-    {"time_key", "string", "name of the field that says when"}
+    {"time_key", "string", "name of the field that says when"},                            \
+    {"batch_key", "string", "name of the field that says which processing batch"}
 
 static const moxi_key MX_FILE_KEYS[] = {
     {"title", "string", "short name of the dataset"},
@@ -1469,10 +1470,18 @@ static int mx_named_matrix(const mx_model *m, const mx_texts *t, uint32_t *matri
     return MOXI_OK;
 }
 
-/* The structural keys, in the order of MOXI_KEY_SUBJECT and MOXI_KEY_TIME. */
-#define MX_N_KEYS 2
-static const char *const MX_KEYS[MX_N_KEYS] = {"subject_key", "time_key"};
-enum { MX_TIME = MOXI_KEY_TIME - 1 };
+/* The structural keys, in the order of MOXI_KEY_SUBJECT and the others. */
+#define MX_N_KEYS 3
+static const char *const MX_KEYS[MX_N_KEYS] = {"subject_key", "time_key", "batch_key"};
+enum { MX_SUBJECT = MOXI_KEY_SUBJECT - 1, MX_TIME = MOXI_KEY_TIME - 1 };
+
+/* The number of a structural key by its name, or MX_N_KEYS. */
+static int mx_key_number(moxi_str key)
+{
+    int k;
+    for (k = 0; k < MX_N_KEYS && !mx_str_eq(key, MX_KEYS[k], strlen(MX_KEYS[k])); k++) {}
+    return k;
+}
 
 static void mx_free_names(const moxi_allocator *al, moxi_str *names, uint64_t n)
 {
@@ -1511,11 +1520,14 @@ static int mx_is_time(const moxi_array_info *a)
     return a->logical == MOXI_L_DATE || a->logical == MOXI_L_DATETIME || a->logical == MOXI_L_ENUM || (a->logical == MOXI_L_NONE && mx_is_numeric(a->type));
 }
 
-/* Can a field be the subject, or the time (k), of the entries of its axis? */
+/* Can a field be the subject, the time or the batch (k) of the entries of its axis? */
 static int mx_key_fits(const mx_model *m, uint32_t field, int k)
 {
     const moxi_array_info *a = &m->arrays[m->fields[field].array];
-    return k == MX_TIME ? mx_is_time(a) : a->logical == MOXI_L_REF && m->axes[a->logical_param].role == MOXI_ROLE_SUBJECT;
+    if (k == MX_TIME) return mx_is_time(a);
+    if (k == MX_SUBJECT) return a->logical == MOXI_L_REF && m->axes[a->logical_param].role == MOXI_ROLE_SUBJECT;
+    return a->logical == MOXI_L_ENUM || (a->logical == MOXI_L_NONE && a->type == MOXI_STRING) ||
+           (a->logical == MOXI_L_REF && m->axes[a->logical_param].role == MOXI_ROLE_OTHER);
 }
 
 /* Which fields the keys name for one axis: its own names go before those of the file, which
@@ -1523,6 +1535,10 @@ static int mx_key_fits(const mx_model *m, uint32_t field, int k)
  * Checks all rules that there are for them. */
 static int mx_resolve_keys(const mx_model *m, uint32_t axis, const moxi_str *file, const moxi_str *own, uint32_t *field, mx_err *e)
 {
+    static const char *const what[MX_N_KEYS] = {
+        "field %u, the `subject_key` of axis %u, is not a ref to an axis of role subject (15.1)",
+        "field %u, the `time_key` of axis %u, is not a date, a datetime, a number or an enum (15.1)",
+        "field %u, the `batch_key` of axis %u, is not an enum, a string or a ref to an axis of role other (15.1)"};
     int k;
     for (k = 0; k < MX_N_KEYS; k++) {
         const moxi_str *s = own[k].ptr != NULL || own[k].len != 0 ? &own[k] : &file[k];
@@ -1530,8 +1546,7 @@ static int mx_resolve_keys(const mx_model *m, uint32_t axis, const moxi_str *fil
         if (own[k].ptr != NULL && field[k] == MOXI_NONE)
             return mx_fail(e, MOXI_E_FORMAT, "axis %u: its `%s` names a field that it does not have (15.1)", axis, MX_KEYS[k]);
         if (field[k] != MOXI_NONE && !mx_key_fits(m, field[k], k))
-            return mx_fail(e, MOXI_E_FORMAT, k == MX_TIME ? "field %u, the `time_key` of axis %u, is not a date, a datetime, a number or an enum (15.1)"
-                                                          : "field %u, the `subject_key` of axis %u, is not a ref to an axis of role subject (15.1)", field[k], axis);
+            return mx_fail(e, MOXI_E_FORMAT, what[k], field[k], axis);
     }
     return MOXI_OK;
 }
@@ -3763,7 +3778,7 @@ static int mx_axis_key(const moxi_file *f, mx_call *call, uint32_t axis, int key
     int rc;
     *field_no = MOXI_NONE;
     if (axis >= f->m.n_axes) return mx_fail(&call->err, MOXI_E_ARG, "axis %u does not exist", axis);
-    if (key < MOXI_KEY_SUBJECT || key > MOXI_KEY_TIME) return mx_fail(&call->err, MOXI_E_ARG, "%d is not a structural key", key);
+    if (key < MOXI_KEY_SUBJECT || key > MX_N_KEYS) return mx_fail(&call->err, MOXI_E_ARG, "%d is not a structural key", key);
     rc = mx_check_keys(&f->m, &t, axis, field, &call->err);
     if (rc == MOXI_OK) *field_no = field[key - 1];
     return rc;
@@ -6495,8 +6510,7 @@ static uint32_t mx_c_key(const mx_carry *c, uint32_t no)
     uint32_t i, f;
     int k;
     if (a->owner_type != MOXI_OWNER_FILE && a->owner_type != MOXI_OWNER_AXIS) return c->attr[no];
-    for (k = 0; k < MX_N_KEYS && !mx_str_eq(a->key, MX_KEYS[k], strlen(MX_KEYS[k])); k++) {}
-    if (k == MX_N_KEYS) return c->attr[no];
+    if ((k = mx_key_number(a->key)) == MX_N_KEYS) return c->attr[no];
     file = &c->keys[k];
     if (a->owner_type == MOXI_OWNER_FILE) {
         if (file->ptr == NULL) return c->attr[no];
@@ -7213,7 +7227,7 @@ static int mx_c_objects(mx_carry *c)
         if (c->attr[i] == MX_C_MISSING) { /* the writer adds it when it finishes */
             if (mx_reserve(&w->al, &w->no_keys, &w->c_no_keys, w->n_no_keys, w->n_no_keys + 1, sizeof *w->no_keys) != MOXI_OK) return mx_c_nomem(c);
             w->no_keys[w->n_no_keys].axis = c->axis[t->owner];
-            w->no_keys[w->n_no_keys++].key = mx_str_eq(t->key, MX_KEYS[MX_TIME], strlen(MX_KEYS[MX_TIME])) ? MX_TIME : 0;
+            w->no_keys[w->n_no_keys++].key = mx_key_number(t->key);
             continue;
         }
         rc = mx_c_values(c, t->array, 0, NULL, 0, &a);

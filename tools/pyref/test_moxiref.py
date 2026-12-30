@@ -1267,7 +1267,7 @@ class TestInvalidModels(Base):
         subject = key("subject", "s")
         m = self.rt(model(subject, key("time", "t"), s=who, t=day))
         self.assertEqual([mx.axis_key(m, 2, k) for k in mx.STRUCTURAL],
-                         [0, 1])
+                         [0, 1, None])
         self.assertIsNone(mx.axis_key(m, 1, "subject_key"))
         m = self.rt(model(key("subject", "s", *a), key("subject", "o"),
                           s=who, o=who))
@@ -1283,6 +1283,13 @@ class TestInvalidModels(Base):
         self.rt(model(key("time", "t"), t=array(
             "uint8", [0, 1], "enum", levels=["a", "b"], ordered=True)))
 
+        run = key("batch", "r")
+        for r in (array("string", ["1", None]), array(
+                "uint8", [0, 1], "enum", levels=["a", "b"], ordered=False),
+                array("uint32", [1, 0], "ref", axis=2)):
+            m = self.rt(model(run, r=r))
+            self.assertEqual(mx.axis_key(m, 2, "batch_key"), 0)
+
         def bad(text, *attributes, role="subject", **values):
             self.refuse(model(*attributes, role=role, **values), "15.1", text)
         bad("no axis has", key("subject", "x"), s=who)
@@ -1293,6 +1300,11 @@ class TestInvalidModels(Base):
         for t in (array("string", ["a", "b"]), array("bool", [True, None]),
                   who, array("list", [1, 1], child=day)):
             bad("no time", key("time", "t"), t=t)
+        for r in (array("int8", [1, 2]), array("bool", [True, None]), day,
+                  who, of, array("list", [1, 1], child=day)):
+            bad("names no batch", run, r=r)
+        bad("no axis has", run, s=who)
+        bad("does not have", key("batch", "x", *a), s=who)
         bad("no axis has", subject, key("subject", None, *a), x=who)
         bad("not a ref to subj", subject, key("subject", None, "axis", 1),
             s=of)

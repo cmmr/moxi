@@ -424,8 +424,8 @@ uint32_t moxi_find_attr(const moxi_file *file, uint8_t owner_type, uint32_t owne
  * matrix when there is exactly one. Otherwise MOXI_E_ARG. */
 int moxi_default_matrix(moxi_file *file, uint32_t *matrix_no);
 /* The structural keys (spec 15.1): attributes of the file or of an axis that say which field
- * of a table holds the subject and which the time. */
-enum { MOXI_KEY_SUBJECT = 1, MOXI_KEY_TIME = 2 };
+ * of a table holds the subject, which the time and which the processing batch. */
+enum { MOXI_KEY_SUBJECT = 1, MOXI_KEY_TIME = 2, MOXI_KEY_BATCH = 3 };
 /* The field that a key names for an axis: the one that the axis's own attribute names;
  * without that, the one that the file's names, when the axis has a field of that name.
  * Otherwise, and when the axis's own attribute has a missing value, by which an axis says

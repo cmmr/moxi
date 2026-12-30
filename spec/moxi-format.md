@@ -935,7 +935,7 @@ writes a registered key MUST give it the type listed. A reader that finds
 another type, or a sequence where the tables below say scalar or the reverse,
 treats the attribute as one it does not know. The exceptions are
 `file_written`, `file_writer`, `default`, `run_date` and the structural keys
-(`subject_key`, `time_key`), whose rules are below.
+(`subject_key`, `time_key`, `batch_key`), whose rules are below.
 
 ### 15.1 File attributes
 
@@ -1012,15 +1012,17 @@ for example "the counts of this file". A reader answers them as follows.
 `default` MUST be a scalar string that is the name of a matrix in the file. A
 file in which it is anything else is invalid.
 
-**Structural keys.** Two attributes say which field of a table plays a
-part that programs need to find: whom a row belongs to, and when. Each is a
-scalar string, the **name of a field**. This document names no such fields
-itself: a key says which field plays the part, whatever it is called.
+**Structural keys.** Three attributes say which field of a table plays a
+part that programs need to find: whom a row belongs to, when, and in which
+batch it was processed. Each is a scalar string, the **name of a field**. This
+document names no such fields itself: a key says which field plays the part,
+whatever it is called.
 
 | Key | Names the field that holds | That field MUST be |
 |---|---|---|
 | `subject_key` | the individual or site that a row belongs to | a ref (section 7.4) to an axis of role subject |
 | `time_key` | when: of a sample, its collection | a date, a datetime, an integer, a float or an enum |
+| `batch_key` | which processing batch: the sequencing run, the extraction plate | an enum, a string, or a ref to an axis of role other |
 
 - A key is an attribute of the file or of an axis. For an axis, the key is
   **the axis's own when it has one; otherwise the file's, when the axis has
@@ -1044,6 +1046,10 @@ itself: a key says which field plays the part, whatever it is called.
 - A time that is a number (a day of the study, an age, the position in a
   series) SHOULD have the field attribute `unit` (section 15.3) when it has
   one. An enum that serves as a time SHOULD have ordered levels.
+- A batch is a name, not a quantity: a field of batches that are numbered holds
+  these numbers as text or as an enum. A file that knows more of its batches,
+  such as their dates, MAY have a table of them, an axis of role other that the
+  field refers to.
 - The first level of an enum is its reference level. There is no key for
   it.
 
@@ -1060,7 +1066,7 @@ itself: a key says which field plays the part, whatever it is called.
 | `lib_layout` | string | `single` or `paired` (MIxS) |
 | `method` | string | for an axis of results: the method that made its entries, such as `pcoa` or `wilcoxon` |
 | `computed_from` | string, sequence | names of the matrices that the axis and its fields were computed from (section 15.6) |
-| `subject_key`, `time_key` | string | the structural keys of this axis, where they differ from the file's; a missing value says that it has none (section 15.1) |
+| `subject_key`, `time_key`, `batch_key` | string | the structural keys of this axis, where they differ from the file's; a missing value says that it has none (section 15.1) |
 
 ### 15.3 Field attributes
 

@@ -328,7 +328,7 @@ static int use_all(moxi_file *f, size_t size)
     }
     moxi_default_matrix(f, &i);
     for (i = 0; i < n.n_axes; i++)
-        for (key = MOXI_KEY_SUBJECT; key <= MOXI_KEY_TIME; key++) {
+        for (key = MOXI_KEY_SUBJECT; key <= MOXI_KEY_BATCH; key++) {
             uint32_t no = 0;
             moxi_field fd;
             const int got = moxi_axis_key(f, i, key, &no);

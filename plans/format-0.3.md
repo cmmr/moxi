@@ -22,7 +22,7 @@ existing file, which was a plan of its own (`docs/design.md`, sections 25 and
 4. The field that `subject_key` resolves to is a ref to an axis of role
    subject.
 5. The field of `time_key` is a date, a datetime, an integer, a float or an
-   enum.
+   enum. That of `batch_key` is an enum, a string or a ref to an axis of role other.
 6. A structural key is a scalar string. Unlike other registered keys, another
    type is invalid, not "a key the reader does not know".
 
@@ -37,6 +37,9 @@ existing file, which was a plan of its own (`docs/design.md`, sections 25 and
 
 - **An axis can opt out of a key of the file**: its own key has a missing value (rule 3;
   point 6 of [tools/pyref/SPEC-ISSUES.md](../tools/pyref/SPEC-ISSUES.md)). Done.
+- **A third structural key, `batch_key`**: the processing batch (`docs/design.md`, section 24).
+  `groups`, `split` and `strata` are choices of an analysis and get no key; nor do the DNA
+  concentration, the load and the location. Done.
 - **An unknown role code stays "unsupported"**, code 4 included, as section 17 of the
   specification has it for every unknown code.
 - **The R and the Python package get no argument that forces a way to store a matrix.** The

@@ -1106,6 +1106,40 @@ static void test_no_key(void)
             CHECK(says_no_key(g, MOXI_OWNER_AXIS, 3) == !fits);
             moxi_close(g);
         }
+        /* the batch in the same way */
+        {
+            static const char *const key[2] = {"part", "run"};
+            static const char *const runs[3] = {"r1", "r1", "r2"};
+            moxi_writer *w = dataset_writer();
+            moxi_file *b;
+            moxi_info n;
+            CHECK_OK(moxi_add_dataset(w, f, NULL));
+            CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 0, "part", 4, strings(w, runs, 3), MOXI_NONE, NULL));
+            CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 2, "part", 4, strings(w, runs, 3), MOXI_NONE, NULL));
+            CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 2, "run", 3, strings(w, runs, 3), MOXI_NONE, NULL));
+            CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "batch_key", 9, strings(w, key, 1), 1));
+            CHECK_OK(moxi_add_attr(w, MOXI_OWNER_AXIS, 2, "batch_key", 9, strings(w, key + 1, 1), 1));
+            CHECK_OK(moxi_writer_finish_dataset(w, &b));
+            CHECK_OK(moxi_writer_close(w));
+            o[0].kind = MOXI_OWNER_FIELD;
+            o[0].number = moxi_find_field(b, MOXI_OWNER_AXIS, 2, "run", 3);
+            ch.n_drop = 1;
+            g = derive(b, &ch);
+            CHECK(moxi_axis_key(g, 2, MOXI_KEY_BATCH, &no) == MOXI_OK && no == MOXI_NONE && moxi_find_attr(g, MOXI_OWNER_AXIS, 2, "batch_key", 9) != MOXI_NONE);
+            CHECK(moxi_axis_key(g, 0, MOXI_KEY_BATCH, &no) == MOXI_OK && no == moxi_find_field(g, MOXI_OWNER_AXIS, 0, "part", 4) && no != MOXI_NONE);
+            moxi_close(g);
+            o[0].number = moxi_find_field(b, MOXI_OWNER_AXIS, 0, "part", 4);
+            o[1].kind = MOXI_OWNER_FIELD;
+            o[1].number = moxi_find_field(b, MOXI_OWNER_AXIS, 2, "part", 4);
+            ch.n_drop = 2;
+            g = derive(b, &ch);
+            CHECK(moxi_find_attr(g, MOXI_OWNER_FILE, 0, "batch_key", 9) == MOXI_NONE && moxi_axis_key(g, 2, MOXI_KEY_BATCH, &no) == MOXI_OK && no != MOXI_NONE);
+            moxi_get_info(g, &n);
+            CHECK(n.n_axes == 4);
+            moxi_close(g);
+            moxi_close(b);
+            o[0].kind = o[1].kind = MOXI_ATTRIBUTE;
+        }
         /* and that of the file */
         o[0].number = moxi_find_attr(f, MOXI_OWNER_FILE, 0, "subject_key", 11);
         ch.n_drop = 1;

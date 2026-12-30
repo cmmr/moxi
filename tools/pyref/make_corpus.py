@@ -851,6 +851,21 @@ def make_related():
           "none of the keys of the file, although it has fields of these "
           "names, which are text", m)
 
+    m = base(3)
+    m["axes"] += [axis("run", 2, "other", "R"), axis("blank", 2, "other", "B"),
+                  axis("plate", 2, "other", "P")]
+    m["fields"] = [
+        field("batch", ref([0, 0, 1], 1)),
+        field("machine", text("NextSeq", None), owner=1),
+        field("batch", text("1", "2"), owner=2),
+        field("batch", ints(1, 2), owner=3),
+        field("kit", enum([1, 0], ["a", "b"]), owner=3)]
+    m["attributes"] = [attr("batch_key", text("batch")), *m["attributes"],
+                        attr("batch_key", text("kit"), "axis", 3)]
+    valid("batches", "15.1", "`batch_key` names a ref to a table of the "
+          "batches, a string whose values look like numbers, and on another "
+          "axis an enum", m)
+
 
 # ---------------------------------------------------------------------------
 # Files that a reader must refuse
@@ -1567,6 +1582,20 @@ def make_key_errors():
 
     go("time_is_text", "the field of `time_key` is a string",
        holds(2, "date", text(*"abc")))
+
+    def batch(values, name="run"):
+        def change(m, attributes, fields):
+            m["fields"].insert(0, field("run", values))
+            attributes.insert(0, attr("batch_key", text(name)))
+        return change
+    go("batch_of_no_field", "`batch_key` of the file names a field that no "
+       "axis has", batch(text(*"aabb"), "plate"))
+    go("batch_is_a_number", "the field of `batch_key` is an integer",
+       batch(ints(1, 1, 2, 2)))
+    go("batch_is_a_date", "the field of `batch_key` is a date",
+       batch(array("int32", [1, 1, 2, 2], "date")))
+    go("batch_is_a_subject", "the field of `batch_key` is a ref to an axis of "
+       "role subject", batch(ref([0, 0, 1, 1], 1)))
 
     def change_key(**parts):
         def change(m, attributes, fields):
