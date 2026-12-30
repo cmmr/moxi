@@ -13,6 +13,15 @@ Writing
     ``Dataset()`` puts matrices and metadata together; its ``add_`` methods add
     axes, matrices, trees and hierarchies. ``write()`` writes it.
 
+Related tables
+    What is known of a subject does not come one row for each sample: facts that do
+    not change, readings at their own times, and events such as medications, of which a
+    subject has many or none. Each kind of thing is an axis with its fields, whose
+    ``role`` says what it holds, and which need not be a side of a matrix. Columns that
+    refer to the entries of another axis (``Dataset.ref()``) tie the tables together, and
+    keys (``Dataset.set_keys()``) say which columns hold the subject, the sample and the
+    time. ``Dataset.table()`` shows a table with identifiers in place of references.
+
 Threads and programs
     All functions can be called from several threads at the same time, and run in
     parallel while they decode. A ``Dataset`` is an ordinary object, which one
@@ -33,7 +42,8 @@ Types
     date                ``datetime64[D]``, ``NaT`` for a missing one
     datetime            ``datetime64[us]`` in UTC, ``NaT`` for a missing one
     enum                ``Enum``
-    ref                 ``Ref``: entries of an axis, counted from 0
+    ref                 ``Ref``: entries of an axis, counted from 0. In a DataFrame,
+                        integers, with the axis in ``FieldInfo.ref``
     list                object array of arrays, ``None`` for a missing one
     ==================  =====================================================
 

@@ -132,7 +132,7 @@ def test_info(tmp_path):
     path = tmp_path / "x.moxi"
     sha256 = moxi.write(full_dataset(), path, file_written=FIXED, file_writer="tests 1.0")
     info = moxi.info(path)
-    assert info.sha256 == sha256 and info.version == "0.2" and info.file_size == path.stat().st_size
+    assert info.sha256 == sha256 and info.version == "0.3" and info.file_size == path.stat().st_size
     assert info.axes[1] == ("asv", "feature", 5, 4)
     m = {m.name: m for m in info.matrices}
     assert m["counts"][1:7] == ("sample", "asv", 4, 5, "uint32", "sparse")
@@ -141,7 +141,7 @@ def test_info(tmp_path):
     assert info.hierarchies[0].levels == ["Kingdom", "Phylum"]
     assert info.history == ["time", "tool", "version", "action", "parameters"]
     text = repr(info)
-    for part in ("<moxi> x.moxi, ", "format version 0.2", "title: Everything", "file_written: 2026-01-02 03:04:05 UTC",
+    for part in ("<moxi> x.moxi, ", "format version 0.3", "title: Everything", "file_written: 2026-01-02 03:04:05 UTC",
                  "asv        feature  5 entries, 4 fields", "counts          4 x 5  (sample x asv), uint32, sparse, default",
                  "clusters   on sample, 2 internal nodes, unrooted", "taxonomy  on asv: Kingdom > Phylum",
                  "history: time, tool, version, action, parameters"):

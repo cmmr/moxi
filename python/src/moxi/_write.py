@@ -15,6 +15,7 @@ from ._attributes import attribute_column
 from ._cells import is_symmetric, to_cells, write_cells
 from ._columns import add_column, add_numbers, add_strings, pandas_or_none, table_columns, to_column, to_datetime64
 from ._core import MoxiError, UsageError
+from ._keys import check_axes, linked, make_ref, time_columns
 from ._dataset import Axis, Dataset, FieldInfo, Matrix, entry_map, to_ids
 from ._tree import file_parents, parent_array
 from ._types import INTEGER_TYPES, NONE, OWNER_CODES, ROLE_CODES, Ref, quoted, with_mask
@@ -103,7 +104,10 @@ def write(dataset: Dataset, path: Any, *, level: Optional[int] = 9, file_written
 class _Writing:
     def __init__(self, writer, ds: Dataset):
         self.w = writer
-        self.ds = ds
+        for name, a in ds.axes.items():
+            if not isinstance(a, Axis):
+                raise UsageError(f"axis '{name}': it must be an Axis")
+        self.ds = ds = linked(ds)
         self.axes: List[str] = list(ds.axes)
 
     def run(self) -> None:
@@ -117,15 +121,15 @@ class _Writing:
         if "default" in ds.attributes and not (isinstance(default, str) and default in ds.matrices):
             raise UsageError("the attribute 'default' must be the name of a matrix")
 
+        check_axes(ds)
+
         # Axes first: everything else refers to them.
         self.ids = {}
         for i, (name, a) in enumerate(ds.axes.items()):
             what = f"axis '{name}'"
-            if not isinstance(a, Axis):
-                raise UsageError(f"{what}: it must be an Axis")
             self.ids[name] = to_ids(a.ids, what)
             if a.role not in ROLE_CODES:
-                raise UsageError(f"{what}: the role must be 'sample', 'feature' or 'other'")
+                raise UsageError(f"{what}: the role must be 'sample', 'feature', 'subject', 'event' or 'other'")
             if (i == 0) != (a.role == "sample"):
                 raise UsageError("the first axis, and only the first, must have the role 'sample'")
             self.w.add_axis(name, ROLE_CODES[a.role], add_strings(self.w, list(self.ids[name]), what))
@@ -133,7 +137,7 @@ class _Writing:
         for i, (name, a) in enumerate(ds.axes.items()):
             what = f"axis '{name}'"
             self.check_index(a.fields, self.ids[name], what, False)
-            numbers[name] = self.table("axis", i, a.fields, a.field_info, len(self.ids[name]), what)
+            numbers[name] = self.table("axis", i, a.fields, a.field_info, len(self.ids[name]), what, time_columns(ds, name))
             self.attributes("axis", i, a.attributes, what)
 
         for i, (name, m) in enumerate(ds.matrices.items()):
@@ -162,17 +166,22 @@ class _Writing:
         if list(fields.index) != list(ids):
             raise UsageError(f"{what}: the index of the DataFrame must be the identifiers, in the same order")
 
-    def table(self, owner_type: str, owner: int, fields: Any, infos: Dict[str, FieldInfo], n: int, what: str) -> Dict[str, int]:
-        """Writes fields and returns their numbers by name."""
+    def table(self, owner_type: str, owner: int, fields: Any, infos: Dict[str, FieldInfo], n: int, what: str,
+              known: Optional[Dict[str, Any]] = None) -> Dict[str, int]:
+        """Writes fields and returns their numbers by name. ``known`` are some of
+        them as columns."""
         numbers = {}
         for name, v in table_columns(fields, n, what):
             where = f"{what}, field '{name}'"
             info = (infos or {}).get(name) or FieldInfo()
             if not isinstance(info, FieldInfo):
                 raise UsageError(f"{where}: its entry in the field info must be a FieldInfo")
-            c = to_column(v, where, info.type)
+            c = known[name] if known and name in known else to_column(v, where, info.type)
             if info.ref is not None and c.logical == "none" and c.type in INTEGER_TYPES:
                 c = to_column(Ref(with_mask(c.data, c.missing), info.ref), where, info.type)
+            elif info.ref is not None and c.type == "string":
+                self.axis(info.ref, where)
+                c = to_column(make_ref(c.data, self.ids[info.ref], info.ref, where), where)
             array = add_column(self.w, c, self.axes, where)
             reason = NONE
             if info.reason is not None:

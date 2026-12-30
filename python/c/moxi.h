@@ -1,7 +1,7 @@
 /*
  * moxi.h - reference reader and writer for the moxi file format.
  *
- * Format version 0.2 (draft). See spec/moxi-format.md.
+ * Format version 0.3 (draft). See spec/moxi-format.md.
  *
  * Plain C99. No global state. Every function returns a status code and never
  * aborts. Text is UTF-8 and is passed as pointer plus length; it is never
@@ -50,8 +50,8 @@ extern "C" {
 #endif
 
 #define MOXI_FORMAT_MAJOR 0
-#define MOXI_FORMAT_MINOR 2
-#define MOXI_LIBRARY_VERSION "0.5.0"
+#define MOXI_FORMAT_MINOR 3
+#define MOXI_LIBRARY_VERSION "0.6.0"
 
 /* "None" wherever a record refers to another, or a node to its parent, by
  * number. */
@@ -124,7 +124,18 @@ enum { /* logical types, spec 7.4 */
 
 #define MOXI_ARRAY_ORDERED 0x0001u /* ARRAY flags bit 0: ordered enum */
 
-enum { MOXI_ROLE_SAMPLE = 1, MOXI_ROLE_FEATURE = 2, MOXI_ROLE_OTHER = 3 };
+enum { /* roles of an axis, spec 8.1 */
+    MOXI_ROLE_SAMPLE = 1,
+    MOXI_ROLE_FEATURE = 2,
+    MOXI_ROLE_SUBJECT = 3, /* whom or what samples are taken from             */
+    MOXI_ROLE_EVENT = 4,   /* what happened to a subject or a sample, and when */
+    MOXI_ROLE_OTHER = 255
+};
+
+/* The name of a role as the specification has it, such as "subject"; "unknown" for any
+ * other code. And the code of a name, 0 when it is no role. */
+const char *moxi_role_name(uint8_t role);
+uint8_t moxi_role_code(const char *name, size_t name_len);
 
 enum { /* owner codes, spec 9.2 */
     MOXI_OWNER_FILE = 0,
@@ -408,6 +419,14 @@ uint32_t moxi_find_attr(const moxi_file *file, uint8_t owner_type, uint32_t owne
  * one the file attribute `default` names; without that attribute, the only
  * matrix when there is exactly one. Otherwise MOXI_E_ARG. */
 int moxi_default_matrix(moxi_file *file, uint32_t *matrix_no);
+/* The structural keys (spec 15.1): attributes of the file or of an axis that say which field
+ * of a table holds the subject, the time, the end and the sample. */
+enum { MOXI_KEY_SUBJECT = 1, MOXI_KEY_TIME = 2, MOXI_KEY_TIME_END = 3, MOXI_KEY_SAMPLE = 4 };
+/* The field that a key names for an axis: the one that the axis's own attribute names;
+ * without that, the one that the file's names, when the axis has a field of that name.
+ * Otherwise MOXI_OK with *field_no MOXI_NONE. MOXI_E_FORMAT when the keys of the file or of
+ * this axis, any of the four, break a rule: opening a file does not check them. */
+int moxi_axis_key(moxi_file *file, uint32_t axis, int key, uint32_t *field_no);
 /* The run of FIELD records that belong to one owner: first number and count. */
 void moxi_fields_of(const moxi_file *file, uint8_t owner_type, uint32_t owner,
                     uint32_t *first, uint32_t *count);
@@ -575,7 +594,8 @@ typedef struct moxi_writer_options {
     /* For moxi_writer_open_path: non-zero makes moxi_writer_finish read the
      * new file back and run moxi_validate on it before it gets its name. The
      * writer itself does not check rules that need decoded arrays, such as
-     * unique identifiers or the shape of a tree. */
+     * unique identifiers or the shape of a tree. (It does check that `default`
+     * and the structural keys name what they must.) */
     int validate;
     /* Optional buffer that receives a message when opening fails. */
     char *errbuf;
@@ -718,7 +738,7 @@ int moxi_add_attr(moxi_writer *writer, uint8_t owner_type, uint32_t owner,
  *
  *   file_written  microseconds since 1970-01-01T00:00:00Z
  *   file_writer   the program writing the file, with its version, for
- *                 example "mieco 1.2.0 (moxi-c 0.5.0)" */
+ *                 example "mieco 1.2.0 (moxi-c 0.6.0)" */
 int moxi_set_file_written(moxi_writer *writer, int64_t microseconds);
 int moxi_set_file_writer(moxi_writer *writer, const char *program);
 
@@ -851,7 +871,10 @@ typedef struct moxi_change {
      * and attributes that refer to its entries; with a field, the level of a hierarchy
      * that it is, and with its last level the hierarchy; with a matrix, the fields of its
      * rows and columns and the attribute `default` that names it; and with any object its
-     * attributes. */
+     * attributes. With an axis of subjects go the axes of events that were theirs, and a
+     * structural key goes when no field that it names is left. (Nothing else goes with a
+     * field that a key names: a table of events without its subjects, or an end without its
+     * time, is refused, unless another field takes the place.) */
     const moxi_object *drop;
     uint32_t n_drop;
 

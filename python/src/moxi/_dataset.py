@@ -11,8 +11,9 @@ from ._attributes import is_hash
 from ._cells import is_scipy, is_symmetric, to_cells, to_float32, to_values, with_type
 from ._columns import Type, fits, pandas_or_none, table_columns
 from ._core import UsageError
+from ._keys import KEYS, axis_key, check_keys, key_value, link_keys, make_ref, set_keys, show_ids
 from ._tree import check_parents, parent_array, to_newick
-from ._types import CSR, object_array, quoted
+from ._types import CSR, ROLE_CODES, Ref, object_array, quoted
 
 
 @dataclass
@@ -24,8 +25,10 @@ class FieldInfo:
                 such as ``("list", "integer")``, where the column does not show
                 it. The writer uses it if it can hold the values, and otherwise
                 ignores it.
-    ref:        name of the axis whose entries the column holds, for a column
-                of a DataFrame. (Outside of pandas such a column is a ``Ref``.)
+    ref:        name of the axis whose entries the column holds: integers are
+                their positions, which is what ``read()`` gives in a DataFrame,
+                and text is their identifiers. (Outside of pandas such a column
+                is a ``Ref``.)
     reason:     an ``Enum`` with one element per row that says why a value is
                 missing, itself missing where the value is present.
     attributes: a dict, for example ``{"unit": "years"}``.
@@ -44,7 +47,9 @@ class Axis:
     ids:        the identifiers, an object array of str.
     fields:     the metadata: a DataFrame with the identifiers as its index,
                 or a dict of vectors.
-    role:       ``"sample"`` for the first axis, else ``"feature"`` or ``"other"``.
+    role:       ``"sample"`` for the first axis, else ``"feature"``,
+                ``"subject"``, ``"event"`` or ``"other"``; see
+                ``Dataset.add_axis()``.
     field_info: a dict of FieldInfo by the name of the field. Entries for
                 fields that do not exist are ignored.
     attributes: a dict.
@@ -171,7 +176,7 @@ class Dataset:
     Its parts can be read and changed directly; ``moxi.write()`` checks the
     result.
 
-    version:      version of the file format, such as ``"0.2"``.
+    version:      version of the file format, such as ``"0.3"``.
     sha256:       hash of the file it was read from, or None. Changing the
                   dataset does not change it.
     attributes:   a dict with the attributes of the file.
@@ -197,13 +202,19 @@ class Dataset:
                   the name of the matrix.
     taxonomy:     names of the fields of ``features`` that hold the ranks,
                   broadest first; or a dict of such lists.
+    subjects:     what is known of the individuals or sites that the samples were
+                  taken from, given like ``samples``: the axis ``"subject"``.
+    keys:         which columns hold the subject and the time, such as
+                  ``{"subject": "patient", "time": "date"}``; see set_keys(). A
+                  column of identifiers then refers to the subjects.
     """
 
     def __init__(self, matrices: Any = None, *, samples: Any = None, features: Any = None, taxonomy: Any = None,
-                 attributes: Optional[Dict[str, Any]] = None, history: Any = None):
-        self.version = "0.2"
+                 attributes: Optional[Dict[str, Any]] = None, history: Any = None, subjects: Any = None,
+                 keys: Optional[Dict[str, str]] = None):
+        self.version = "0.3"
         self.sha256: Optional[str] = None
-        self.attributes: Dict[str, Any] = dict(attributes or {})
+        self.attributes: Dict[str, Any] = {}
         self.axes: Dict[str, Axis] = {}
         self.matrices: Dict[str, Matrix] = {}
         self.trees: List[Tree] = []
@@ -251,22 +262,49 @@ class Dataset:
             self.add_matrix(name, values, axis)
         for name, levels in taxonomy.items():
             self.add_hierarchy(levels, axis=axis_of[name])
+        if subjects is not None:
+            self.add_axis("subject", subjects, role="subject")
+        self.attributes = dict(attributes or {})
+        if keys is not None:
+            self.set_keys(keys)
+        else:
+            link_keys(self)
 
     # ---- building ----
 
     def add_axis(self, name: str, entries: Any, *, fields: Any = None, role: str = "feature",
                  attributes: Optional[Dict[str, Any]] = None,
-                 field_info: Optional[Dict[str, FieldInfo]] = None) -> Axis:
+                 field_info: Optional[Dict[str, FieldInfo]] = None,
+                 keys: Optional[Dict[str, str]] = None) -> Axis:
         """Adds an axis and returns it.
 
         ``entries`` is a sequence of identifiers, a DataFrame with metadata and
         the identifiers as index, or an Axis. ``fields`` is a dict of vectors
-        with metadata, for use with a sequence. The first axis, and only that
-        one, has the role ``"sample"``.
+        with metadata, for use with a sequence. ``keys`` are the structural keys of
+        this axis, where they differ from those of the dataset; see set_keys().
+
+        The role says what the axis holds. The first axis, and only that one, has
+        ``"sample"``.
+
+        ``"feature"``  things that were measured
+        ``"subject"``  the individuals or sites that samples are taken from
+        ``"event"``    what is recorded of a subject or a sample at a time or over a
+                       period: medications, symptoms, readings of weight
+        ``"other"``    anything else: ordination components, or drugs that other
+                       tables refer to
+
+        Events need no identifiers: with ``entries`` None, or a DataFrame without an
+        index of its own, they are numbered, as in ``medication:1``.
         """
         self._new_name(name, self.axes, "an axis")
         what = f"axis '{name}'"
         pd = pandas_or_none()
+        if role == "event":
+            is_frame = pd is not None and isinstance(entries, pd.DataFrame)
+            if entries is None and fields:
+                entries = [f"{name}:{i + 1}" for i in range(len(next(iter(fields.values()))))]
+            elif is_frame and isinstance(entries.index, pd.RangeIndex):
+                entries = entries.set_axis([f"{name}:{i + 1}" for i in range(len(entries))], axis=0)
         if isinstance(entries, Axis):
             if fields is not None:
                 raise UsageError(f"{what}: an Axis has its own fields")
@@ -277,12 +315,20 @@ class Dataset:
             axis = Axis(to_ids(entries.index, what), entries, role, field_info or {}, attributes or {})
         else:
             axis = Axis(to_ids(entries, what), {} if fields is None else fields, role, field_info or {}, attributes or {})
-        if role not in ("sample", "feature", "other"):
-            raise UsageError(f"{what}: the role must be 'sample', 'feature' or 'other'")
+        if role not in ROLE_CODES:
+            raise UsageError(f"{what}: the role must be 'sample', 'feature', 'subject', 'event' or 'other'")
         if (not self.axes) != (role == "sample"):
             raise UsageError(f"{what}: the first axis, and only the first, has the role 'sample'")
         table_columns(axis.fields, len(axis), what)
         self.axes[name] = axis
+        try:
+            if keys is not None:
+                self.set_keys(keys, name)
+            else:
+                link_keys(self)
+        except UsageError:
+            del self.axes[name]
+            raise
         return axis
 
     def add_matrix(self, name: str, values: Any, col_axis: Optional[str] = None, *, row_axis: Optional[str] = None,
@@ -390,6 +436,62 @@ class Dataset:
         self.hierarchies.append(h)
         return h
 
+    def set_keys(self, keys: Dict[str, str], axis: Optional[str] = None) -> None:
+        """Says which columns hold subjects, samples and times: the structural keys.
+
+        ``keys`` is a dict from any of these to the name of a column. It replaces all
+        keys there were.
+
+        ``"subject"``   the individual or site that a row belongs to
+        ``"time"``      when: of a sample, its collection; of an event, its start
+        ``"time_end"``  when an event ended
+        ``"sample"``    the sample that a row of another table belongs to
+
+        They hold for every table that has a column of that name, so that a study says
+        once that ``subject`` and ``date`` are such columns. With ``axis``, they are of
+        that table only, which goes first.
+
+        A column of plain identifiers, text or whole numbers, becomes a reference to the
+        subjects or the samples. If there is no axis of role ``"subject"``, one with the
+        name ``"subject"`` is made of the identifiers in the column. As long as it has
+        nothing but identifiers, new ones are added to it; otherwise it is an error if one is
+        not there.
+
+        Times are dates, datetimes, numbers or an enum, whose levels should be ordered.
+        The two columns of a start and an end must have the same type. A table of events
+        must have a subject or a sample. ``write()`` checks all this.
+
+        The keys are the attributes ``subject_key``, ``time_key``, ``time_end_key`` and
+        ``sample_key``.
+        """
+        check_keys(keys)
+        owner = self if axis is None else self.axes[self._axis(axis)]
+        absent = [] if axis is None else [v for v in keys.values() if v not in list(owner.fields)]
+        if absent:
+            raise UsageError(f"axis '{axis}' has no field {quoted(absent)}")
+        before = owner.attributes
+        owner.attributes = dict(before or {})
+        set_keys(owner.attributes, keys)
+        try:
+            link_keys(self)
+        except UsageError:
+            owner.attributes = before
+            raise
+
+    def get_keys(self, axis: Optional[str] = None) -> Dict[str, str]:
+        """The structural keys of the dataset; or those that hold for an axis, its own
+        or those of the dataset. See set_keys()."""
+        if axis is None:
+            found = {k: key_value(self.attributes, k) for k in KEYS}
+        else:
+            found = {k: axis_key(self, self._axis(axis), k) for k in KEYS}
+        return {k: v for k, v in found.items() if v is not None}
+
+    def ref(self, ids: Any, axis: str) -> Ref:
+        """A column that refers to entries of an axis, from their identifiers, with None
+        for a missing one: the drug of a medication, or the feature that a test is about."""
+        return make_ref(ids, self.axes[self._axis(axis)].ids, axis, "a reference")
+
     def derive(self, parents: Any = None) -> None:
         """Records that the content was changed after it was read.
 
@@ -424,6 +526,14 @@ class Dataset:
             raise UsageError("there are no axes")
         return next(iter(self.axes.values()))
 
+    def table(self, axis: Optional[str] = None) -> Any:
+        """The fields of an axis, by default of the samples, with the identifiers of
+        entries where they refer to another axis: a DataFrame or a dict, as they are."""
+        a = self.samples if axis is None else self.axes[self._axis(axis)]
+        shown = {n: show_ids(self, v, getattr((a.field_info or {}).get(n), "ref", None))
+                 for n, v in table_columns(a.fields, len(a), "the axis")}
+        return shown if isinstance(a.fields, dict) else a.fields.assign(**shown)
+
     def matrix(self, name: Optional[str] = None) -> Matrix:
         """One matrix. Without a name, it is the one that the attribute
         ``default`` names, or else the only one there is."""
@@ -457,6 +567,10 @@ class Dataset:
         return str(summary(self))
 
     # ---- helpers ----
+
+    @staticmethod
+    def _field_info(ref: str) -> FieldInfo:
+        return FieldInfo(ref=ref)
 
     @staticmethod
     def _new_name(name: str, taken: Any, what: str) -> None:

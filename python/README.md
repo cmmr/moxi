@@ -5,7 +5,7 @@ dataset - matrices, sample and feature metadata, trees, taxonomies, attributes -
 in one compressed binary file. NumPy is the only package it needs. With pandas,
 metadata comes as DataFrames; with SciPy, sparse matrices as `csr_array`.
 
-> The file format is a draft (version 0.2). It may still change in ways that
+> The file format is a draft (version 0.3). It may still change in ways that
 > break files.
 
 ## Installation
@@ -27,11 +27,11 @@ library.
 import moxi
 
 moxi.info("hmp50.moxi")
-# <moxi> hmp50.moxi, 45,336 bytes, format version 0.2
+# <moxi> hmp50.moxi, 45,336 bytes, format version 0.3
 # title: Human Microbiome Project - 50 Sample Demo
 # identifier: hmp50
 # file_written: 2023-09-22 00:39:26 UTC
-# file_writer: moxiref build_fixtures 0.2
+# file_writer: moxiref build_fixtures 0.3
 # (8 more attributes)
 # axes:
 #   sample  sample   50 entries, 4 fields
@@ -114,6 +114,25 @@ ds.add_hierarchy(["Genus"])
 ds.add_tree([3, 3, 4, 4, 5], length=[0.1, 0.2, 0.5, 0.3, 0])   # see help(moxi.Tree)
 ```
 
+Subjects, and what happened to them, are tables of their own. The keys say which columns
+hold the subject and the time, and identifiers in them become references:
+
+```python
+ds = moxi.Dataset(
+    samples=pd.DataFrame({"subject": ["anna", "ben"], "date": pd.to_datetime(["2026-01-05", "2026-01-06"])}, index=["s1", "s2"]),
+    subjects=pd.DataFrame({"sex": ["female", "male"]}, index=["anna", "ben"]),
+    keys={"subject": "subject", "time": "date"})
+
+ds.add_axis("medication", role="event", keys={"time_end": "end"}, entries=pd.DataFrame({
+    "subject": ["ben"], "drug": ["metformin"], "date": pd.to_datetime(["2025-06-01"]), "end": pd.to_datetime([None])}))
+
+ds.table("medication")        # also after reading, where fields have positions of subjects
+ds.get_keys("medication")     # {'subject': 'subject', 'time': 'date', 'time_end': 'end'}
+```
+
+Without `subjects`, that axis is made of the identifiers in the column. `ds.ref(ids, axis)`
+makes a column that refers to any other table. See `help(moxi.Dataset.set_keys)`.
+
 Programs and threads that write the same file take turns: `write()` waits until another
 one is done, or raises `BlockingIOError` with `lock="fail"`. Reading never waits, and
 several threads can read at the same time.
@@ -140,6 +159,8 @@ what its rows and columns are.
 `field_info` holds what a column cannot say itself, as a `FieldInfo` by the name
 of the field: its `attributes`, the `reason` why values are missing, and, where
 the column does not show it, the `type` or the axis of a `ref`.
+
+The `role` of an axis is `"sample"`, `"feature"`, `"subject"`, `"event"` or `"other"`.
 
 In a tree, `parent` is -1 for the root and for entries that are not in the tree.
 

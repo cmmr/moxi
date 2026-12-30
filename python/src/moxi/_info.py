@@ -10,6 +10,7 @@ from typing import Any, Dict, List, NamedTuple, Optional
 
 import numpy as np
 
+from ._keys import KEYS, key_value
 from ._types import Enum, Ref
 
 
@@ -81,7 +82,11 @@ class Info:
         lines = [f"{head}, format version {self.version}"]
         shown = [k for k in ("title", "identifier", "description", "file_written", "file_writer") if k in self.attributes]
         lines += [f"{k}: {_text(self.attributes[k])}" for k in shown]
-        rest = len(self.attributes) - len(shown)
+        keys = {k: key_value(self.attributes, k) for k in KEYS}
+        keys = [f"{k} = {v}" for k, v in keys.items() if v is not None]
+        if keys:
+            lines.append(f"keys: {', '.join(keys)}")
+        rest = len(self.attributes) - len(shown) - len(keys)
         if rest:
             lines.append(f"({some(rest, 'more attribute')})")
         section("axes", [a.name for a in self.axes],
