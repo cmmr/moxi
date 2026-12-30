@@ -903,8 +903,7 @@ static void old_key(builder *b, moxi_file *f, const moxi_attr *t)
     for (k = 0; k < 2 && (t->key.len != strlen(keys[k]) || memcmp(t->key.ptr, keys[k], t->key.len) != 0); k++) {}
     if (k == 2 || (t->owner_type != MOXI_OWNER_FILE && t->owner_type != MOXI_OWNER_AXIS)) return;
     values_open(f, t->array, &v);
-    if (v.a.type == MOXI_STRING && v.a.length == 1 && MOXI_IS_VALID(&v.a, 0)) {
-        const moxi_str s = values_str(&v, 0);
+    if (v.a.type == MOXI_STRING && v.a.length == 1 && (MOXI_IS_VALID(&v.a, 0) || t->owner_type == MOXI_OWNER_AXIS)) {
         GROW(b->attrs, b->cap_attrs, b->n_attrs + 1);
         a = &b->attrs[b->n_attrs++];
         memset(a, 0, sizeof *a);
@@ -913,7 +912,11 @@ static void old_key(builder *b, moxi_file *f, const moxi_attr *t)
         a->key = keys[k];
         a->scalar = a->is_old = 1;
         GROW(a->value, a->cap, 1);
-        a->value[0].text = keep(b, s.ptr, s.len);
+        a->value[0].text = NULL; /* missing: the axis has no such key */
+        if (MOXI_IS_VALID(&v.a, 0)) {
+            const moxi_str s = values_str(&v, 0);
+            a->value[0].text = keep(b, s.ptr, s.len);
+        }
         a->n = 1;
         a->line = IN_ARGS;
     }

@@ -122,7 +122,7 @@ static size_t subjects_axis(builder *b)
     return add_axis(b, "subject", MOXI_ROLE_SUBJECT);
 }
 
-/* --subject-key [AXIS=]COLUMN and the like. */
+/* --subject-key [AXIS=]COLUMN and the like. AXIS= alone: that axis has no such key. */
 static void key_option(builder *b, const char *option, const char *text)
 {
     const char *eq = strchr(text, '=');
@@ -133,7 +133,10 @@ static void key_option(builder *b, const char *option, const char *text)
     for (i = 0; key[i] != '\0'; i++)
         if (key[i] == '-') key[i] = '_';
     if (no < b->n_axes) text = eq + 1;
-    if (*text == '\0') die_usage("create", "%s needs the name of a column", option);
+    if (*text == '\0') {
+        if (no == b->n_axes) die_usage("create", "%s needs the name of a column", option);
+        text = NULL;
+    }
     attr_axis_text(b, option, no < b->n_axes ? b->axes[no].name : NULL, key, text);
 }
 

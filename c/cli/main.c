@@ -100,7 +100,10 @@ static const char HELP_CREATE_TABLES[] =
     "                                 refers to the subjects; without a table of\n"
     "                                 them, their identifiers are taken from it\n"
     "      --time-key [AXIS=]COLUMN   the column that says when: a date, a datetime, a\n"
-    "                                 number or an enum\n";
+    "                                 number or an enum\n"
+    "      --subject-key AXIS=, --time-key AXIS=\n"
+    "                                 the axis has no such key, although it has a column\n"
+    "                                 of that name\n";
 
 static const char HELP_CREATE_2[] =
     "Trees\n"

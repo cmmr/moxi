@@ -7,6 +7,8 @@
  *   - Without an axis of subjects one is made, of the identifiers alone, in
  *     order of first appearance: the samples come first, then the other tables.
  *   - The column of the time must hold what can be one.
+ *   - A key of an axis with a missing value (--subject-key AXIS=) leaves the columns
+ *     of that axis as they are.
  * A folder that `moxi export --all` wrote has all of this in its types.
  *
  * SPDX-License-Identifier: MIT
@@ -16,21 +18,21 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The value of a key, or NULL: of the file, or for an axis. With `only_new`, not when the
- * file that is added to has it. */
-static const char *find_key(const builder *b, const char *axis_name, const char *key, int only_new)
+/* A key of the file, or of an axis, or NULL. With `only_new`, not when the file that is added to
+ * has it. The text of its value is NULL when the axis has no such key, not even the file's. */
+static const cell *find_key(const builder *b, const char *axis_name, const char *key, int only_new)
 {
+    static const cell none = {NULL, 0, 0};
     size_t i;
     for (i = 0; i < b->n_attrs; i++) {
         const attribute *a = &b->attrs[i];
         if (strcmp(a->key, key) != 0 || !a->scalar || a->n != 1) continue;
         if (axis_name == NULL ? a->own.kind != OWN_FILE : a->own.kind != OWN_AXIS || strcmp(a->own.name[0], axis_name) != 0) continue;
-        return only_new && a->is_old ? NULL : a->value[0].text;
+        if (only_new && a->is_old) return NULL;
+        return a->value[0].text != NULL && is_na(a->value[0].text) && !a->value[0].quoted ? &none : &a->value[0];
     }
     return NULL;
 }
-
-static const char *key_of(const builder *b, const char *axis_name, const char *key) { return find_key(b, axis_name, key, 0); }
 
 static column *find_column(fieldset *f, const char *name)
 {
@@ -44,10 +46,10 @@ static column *find_column(fieldset *f, const char *name)
 static column *key_column(builder *b, size_t axis_no, const char *key)
 {
     axis *x = &b->axes[axis_no];
-    const char *own = key_of(b, x->name, key), *name = own != NULL ? own : key_of(b, NULL, key);
-    column *c = name != NULL ? find_column(&x->fields, name) : NULL;
-    if (find_key(b, x->name, key, 1) != NULL && c == NULL && ids_find(&x->fields.names, own) == CLI_NONE)
-        die("the `%s` of the axis '%s' is '%s', and no table of that axis has such a column", key, show(x->name), show(own));
+    const cell *own = find_key(b, x->name, key, 0), *of = own != NULL ? own : find_key(b, NULL, key, 0);
+    column *c = of != NULL && of->text != NULL ? find_column(&x->fields, of->text) : NULL;
+    if (find_key(b, x->name, key, 1) != NULL && own->text != NULL && c == NULL && ids_find(&x->fields.names, own->text) == CLI_NONE)
+        die("the `%s` of the axis '%s' is '%s', and no table of that axis has such a column", key, show(x->name), show(own->text));
     return c;
 }
 
@@ -117,7 +119,8 @@ void apply_keys(builder *b)
     size_t i;
     int k, made = 0;
     for (k = 0; k < 2; k++) {
-        const char *name = find_key(b, NULL, keys[k], 1);
+        const cell *of = find_key(b, NULL, keys[k], 1);
+        const char *name = of != NULL ? of->text : NULL;
         for (i = 0; name != NULL && i < b->n_axes && find_column(&b->axes[i].fields, name) == NULL && ids_find(&b->axes[i].fields.names, name) == CLI_NONE; i++) {}
         if (name != NULL && i == b->n_axes) die("the `%s` is '%s', and no table has such a column", keys[k], show(name));
     }

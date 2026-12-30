@@ -432,7 +432,25 @@ create sites --samples rel_samples.tsv --axis site:subject=rel_drug.tsv --axis p
 has "sites: the type says which subjects" "entries of axis 'person', 1 missing, the \`subject_key\`" "$T/sites.info"
 create stage --samples rel_samples.tsv --time-key subject --type 'subject=ordered(ben;anna)'
 has "stage: a time that is an enum" "ordered enum of 2 levels, 1 missing, the \`time_key\`" "$T/stage.info"
+# a table whose column of that name is something else
+printf 'id,subject,date\nR1,knee,1928\nR2,,x\n' > tmp_in9.txt
+create parts --samples rel_samples.tsv --subjects rel_subjects.tsv --table result=tmp_in9.txt \
+    --subject-key subject --time-key date --subject-key result= --time-key result=
+has "parts: no key" "    subject_key          NA" "$T/parts.info"
+has "parts: a column of text" "subject                string, 1 missing" "$T/parts.info"
+has "parts: and one that could not be a time" "date                   string" "$T/parts.info"
+has "parts: the samples have both" "missing, the \`time_key\`" "$T/parts.info"
+printf 'owner,key,value\n,subject_key,subject\naxis/result,subject_key,NA\n' > "$T/parts.csv"
+create parts3 --samples rel_samples.tsv --subjects rel_subjects.tsv --table result=tmp_in9.txt --attributes "$T/parts.csv"
+has "parts: NA in a table of attributes" "    subject_key          NA" "$T/parts3.info"
+has "parts: and what it does" "subject                string, 1 missing" "$T/parts3.info"
+"$MOXI" export "$T/parts.moxi" --all "$T/parts"
+create parts2 --from "$T/parts" --reencode
+if [ "$("$MOXI" dump "$T/parts.moxi" | grep -v sha256)" = "$("$MOXI" dump "$T/parts2.moxi" | grep -v sha256)" ]; then good; else bad "parts: the folder changed the file"; fi
 R="--samples rel_samples.tsv"
+refuses 2 "needs the name of a column" create $N $R --subject-key ''
+refuses 1 "not on the axis 'subject'" create $N $R --subjects rel_subjects.tsv --table result=tmp_in9.txt --subject-key subject
+refuses 1 "holds times" create $N $R --table result=tmp_in9.txt --time-key date
 refuses 1 "no table has such a column" create $N $R --subject-key who
 refuses 1 "no table of that axis has such a column" create $N $R --subject-key sample=who
 refuses 1 "holds times" create $N $R --time-key subject
@@ -492,6 +510,14 @@ printf 'id,subject\ne1,dora\n' > tmp_in7.txt
 refuses 1 "'dora' is not on the axis 'subject'" add "$O" --table e=tmp_in7.txt
 printf 'id,x\ns1,1\n' > tmp_in8.txt
 refuses 2 "has the attribute 'time_key' already" add "$O" --samples tmp_in8.txt --time-key x
+# a new table that says so, and that the file goes on saying it
+cp "$T/one.moxi" "$T/three.moxi"
+"$MOXI" add "$T/three.moxi" --table result=tmp_in9.txt --subject-key result= --time-key result= 2> "$T/err" || bad "add: no key: $(cat "$T/err")"
+printf 'id,p\nR1,0.5\nR2,1\n' > tmp_in10.txt
+"$MOXI" add "$T/three.moxi" --features result=tmp_in10.txt 2> "$T/err" || bad "add: to a table without the keys: $(cat "$T/err")"
+"$MOXI" validate "$T/three.moxi" > /dev/null && "$MOXI" info "$T/three.moxi" > "$T/three.info"
+has "add: no key" "    subject_key          NA" "$T/three.info"
+has "add: more columns for it" "p                      float64" "$T/three.info"
 refuses 2 "there is no new matrix 'matrix'" add "$O" --table t=rel_drug.tsv --attr matrix/matrix/unit=x
 refuses 2 "keeps its name" add "$O" --axis x:sample
 if "$MOXI" info "$O" | grep -q "$hash"; then good; else bad "add: a failure changed the file"; fi
