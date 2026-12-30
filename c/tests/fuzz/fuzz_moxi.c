@@ -191,9 +191,14 @@ static void compare_rows(moxi_file *f, uint32_t no, uint64_t first, uint64_t n, 
                 v.data = all->data;
                 v.type = all->type;
                 mx_load(&v, mx_from(i, 1), 1, &run);
-                there += !MOXI_BIT(all->validity, i) || !mx_zero(&run, 0);
+                there += s.implicit_missing ? MOXI_BIT(all->validity, i) : !MOXI_BIT(all->validity, i) || !mx_plain_zero(&run, 0);
             }
             if (listed != s.n_entries || there != listed) DIE("a sparse matrix lacks a cell");
+            if (by_column == 0) {
+                uint64_t missing = 0;
+                for (i = first * n_cols; i < (first + n) * n_cols; i++) missing += !MOXI_BIT(all->validity, i);
+                if (s.n_missing != missing || (s.validity == NULL) != (missing == 0)) DIE("the missing cells of a sparse matrix");
+            }
             moxi_free_sparse(f, &s);
         } else if (rc != MOXI_E_NOMEM && rc != MOXI_E_LIMIT) {
             DIE("some rows cannot be read as sparse, but all can");

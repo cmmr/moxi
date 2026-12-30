@@ -1708,6 +1708,9 @@ static int bm_next_cell(const bm_view *v, uint64_t r, uint64_t c, uint64_t *at, 
     return 1;
 }
 
+/* The text of a cell that is not among them. */
+static const char *bm_unlisted(const bm_view *v, const char *missing) { return v->cells.implicit_missing ? missing : "0"; }
+
 static void bm_write_table(bm_view *v, bm_out *o)
 {
     const bm_part *f = &v->part[0], *s = &v->part[1];
@@ -1737,7 +1740,7 @@ static void bm_write_table(bm_view *v, bm_out *o)
         bm_put(o, id.ptr, id.len);
         for (c = 0, at = v->cells.offsets[r]; c < s->n; c++) {
             bm_puts(o, "\t");
-            if (!bm_next_cell(v, r, c, &at, "NA", text)) bm_puts(o, "0");
+            if (!bm_next_cell(v, r, c, &at, "NA", text)) bm_puts(o, bm_unlisted(v, "NA"));
             else bm_puts(o, strcmp(text, "1e999") == 0 ? "Inf" : strcmp(text, "-1e999") == 0 ? "-Inf" : text);
         }
         n = v->n_levels > 0 ? bm_depth(v, entry) : 0;
@@ -1828,7 +1831,7 @@ static void bm_write_json(bm_view *v, bm_out *o, const moxi_biom_options *opt, i
             bm_puts(o, r > 0 ? ",\n[" : "\n[");
             for (c = 0; c < s->n; c++) {
                 if (c > 0) bm_puts(o, ",");
-                if (!bm_next_cell(v, r, c, &at, "null", text)) strcpy(text, "0");
+                if (!bm_next_cell(v, r, c, &at, "null", text)) strcpy(text, bm_unlisted(v, "null"));
                 bm_puts(o, strcmp(text, "NaN") == 0 ? "null" : text);
             }
             bm_puts(o, "]");
@@ -1872,7 +1875,8 @@ int moxi_write_biom(moxi_file *f, uint32_t matrix, const moxi_biom_options *opti
         out.buf = (char *)bm_new(&b, BM_OUT, 1);
         moxi_get_matrix(f, matrix, &m);
         if (out.buf != NULL) {
-            if (json) bm_write_json(&v, &out, o, m.layout == MOXI_LAYOUT_DENSE);
+            /* what a sparse BIOM table leaves out is always zero */
+            if (json) bm_write_json(&v, &out, o, (m.flags & MOXI_MATRIX_SPARSE) == 0 || v.cells.implicit_missing);
             else bm_write_table(&v, &out);
             bm_flush(&out);
         }

@@ -341,6 +341,36 @@ static void test_other_types(void)
     text t = {NULL, 0, 0};
     moxi_sink sink;
     int transposed;
+    { /* a sparse BIOM table leaves out only zeros, so this one is dense */
+        static const double x[4] = {0, 7, 2, 0};
+        const uint8_t there[1] = {0x07};
+        CHECK(moxi_writer_open_dataset(NULL, &w) == MOXI_OK);
+        moxi_add_strings(w, samples, NULL, 2, &a);
+        moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, a, NULL);
+        moxi_add_strings(w, features, NULL, 2, &a);
+        moxi_add_axis(w, "asv", 3, MOXI_ROLE_FEATURE, a, NULL);
+        memset(&ms, 0, sizeof ms);
+        ms.name = "m", ms.name_len = 1;
+        ms.col_axis = 1;
+        ms.row_map = ms.col_map = MOXI_NONE;
+        ms.n_rows = ms.n_cols = 2;
+        memset(&c, 0, sizeof c);
+        c.layout = MOXI_LAYOUT_SPARSE, c.implicit = MOXI_IMPLICIT_MISSING;
+        c.values.data = x, c.values.type = MOXI_FLOAT64, c.values.validity = there;
+        CHECK(moxi_write_matrix(w, &ms, &c, NULL) == MOXI_OK);
+        CHECK(moxi_writer_finish_dataset(w, &f) == MOXI_OK);
+        moxi_writer_close(w);
+        sink.write = put_text;
+        sink.ctx = &t;
+        CHECK(moxi_write_biom(f, 0, &o, &sink) == MOXI_OK);
+        CHECK(strstr(t.p, "\"dense\"") != NULL && strstr(t.p, "[0,2],\n[7,null]]") != NULL);
+        o.form = MOXI_BIOM_TABLE;
+        t.n = 0;
+        CHECK(moxi_write_biom(f, 0, &o, &sink) == MOXI_OK);
+        CHECK(strstr(t.p, "\t0\t2\n") != NULL && strstr(t.p, "\t7\tNA\n") != NULL);
+        o = defaults();
+        moxi_close(f);
+    }
     for (transposed = 0; transposed < 2; transposed++) {
         CHECK(moxi_writer_open_dataset(NULL, &w) == MOXI_OK);
         moxi_add_strings(w, samples, NULL, 3, &a);

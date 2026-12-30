@@ -416,7 +416,7 @@ static void verify(const membuf *m)
     CHECK(no == 0);
     CHECK_OK(moxi_get_matrix(f, 0, &mx));
     /* 20 cells of 4 bytes are smaller dense than 6 entries stored sparse */
-    CHECK(str_is(mx.name, "counts") && mx.layout == MOXI_LAYOUT_DENSE && mx.elem_type == MOXI_UINT32);
+    CHECK(str_is(mx.name, "counts") && (mx.flags & MOXI_MATRIX_SPARSE) == 0 && mx.elem_type == MOXI_UINT32);
     CHECK(mx.n_stored == NS * NF);
     CHECK_OK(read_dense_i32(f, 0, counts));
     for (i = 0; i < NS * NF; i++) CHECK((double)counts[i] == COUNTS[i]);
@@ -427,7 +427,7 @@ static void verify(const membuf *m)
 
     CHECK_OK(moxi_get_matrix(f, 1, &mx));
     CHECK(str_is(mx.name, "bray") && (mx.flags & MOXI_MATRIX_SYMMETRIC) != 0 && mx.elem_type == MOXI_FLOAT64);
-    CHECK(mx.layout == MOXI_LAYOUT_DENSE && mx.n_stored == NS * (NS + 1) / 2);
+    CHECK((mx.flags & MOXI_MATRIX_SPARSE) == 0 && mx.n_stored == NS * (NS + 1) / 2);
     CHECK_OK(read_dense(f, 1, dense, -1.0));
     for (i = 0; i < NS * NS; i++) CHECK(dense[i] == DIST[i]);
     CHECK_OK(read_csr(f, 1, &csr, 0.0));
@@ -672,20 +672,20 @@ static void test_matrices(void)
         CHECK_OK(moxi_validate(f));
         if (moxi_errmsg(f)[0] != '\0') printf("validate: %s\n", moxi_errmsg(f));
         CHECK_OK(moxi_get_matrix(f, 0, &mx));
-        CHECK(mx.layout == MOXI_LAYOUT_DENSE && mx.elem_type == MOXI_FLOAT64 && mx.n_chunks == R);
+        CHECK((mx.flags & MOXI_MATRIX_SPARSE) == 0 && mx.elem_type == MOXI_FLOAT64 && mx.n_chunks == R);
         CHECK_OK(read_dense(f, 0, back, -99.0));
         for (i = 0; i < R * C; i++) CHECK(i == 10 ? back[i] == -99.0 : back[i] == x[i]);
         CHECK(signbit(back[3]));
 
         CHECK_OK(moxi_get_matrix(f, 1, &mx));
-        CHECK(mx.layout == MOXI_LAYOUT_SPARSE && mx.elem_type == MOXI_UINT16 && mx.n_stored == 2);
+        CHECK((mx.flags & MOXI_MATRIX_SPARSE) != 0 && mx.elem_type == MOXI_UINT16 && mx.n_stored == 2);
         CHECK_OK(read_csr(f, 1, &csr, -1.0));
         CHECK(csr.s.n_entries == 2 && csr.s.validity != NULL && csr.values[0] == -1.0 && csr.values[1] == 5000.0);
         CHECK(csr.indices[0] == 0 && csr.indices[1] == 4 && !MOXI_BIT(csr.s.validity, 0) && MOXI_BIT(csr.s.validity, 1));
         moxi_free_sparse(f, &csr.s);
 
         CHECK_OK(moxi_get_matrix(f, 2, &mx));
-        CHECK(mx.layout == MOXI_LAYOUT_DENSE && (mx.flags & MOXI_MATRIX_SYMMETRIC) != 0 && mx.n_stored == 21);
+        CHECK((mx.flags & MOXI_MATRIX_SPARSE) == 0 && (mx.flags & MOXI_MATRIX_SYMMETRIC) != 0 && mx.n_stored == 21);
         CHECK(mx.elem_type == MOXI_UINT8);
         CHECK_OK(read_dense(f, 2, fback, 0.0));
         for (i = 0; i < R * R; i++) CHECK(fback[i] == full[i]);
@@ -744,7 +744,7 @@ static void test_symmetric_sparse(void)
     if (f != NULL) {
         CHECK_OK(moxi_validate(f));
         CHECK_OK(moxi_get_matrix(f, 0, &mx));
-        CHECK(mx.layout == MOXI_LAYOUT_SPARSE && (mx.flags & MOXI_MATRIX_SYMMETRIC) != 0 && mx.n_stored == 3);
+        CHECK((mx.flags & MOXI_MATRIX_SPARSE) != 0 && (mx.flags & MOXI_MATRIX_SYMMETRIC) != 0 && mx.n_stored == 3);
         CHECK(mx.elem_type == MOXI_FLOAT64);
         CHECK_OK(read_dense(f, 0, back, 0.0));
         for (i = 0; i < N * N; i++) CHECK(back[i] == full[i]);
@@ -757,6 +757,245 @@ static void test_symmetric_sparse(void)
         moxi_close(f);
     }
     free(m.p);
+}
+
+/* A sparse matrix that leaves out what is missing, and not its zeros (10.2). */
+static void test_implicit_missing(void)
+{
+    static const char *const names[3] = {"a", "b", "c"};
+    /* 0 is missing in ok: rows a: 0, 5, NA; b: NA, NA, NA; c: 2, NA, 0 */
+    static const double x[9] = {0, 5, 0, 0, 0, 0, 2, 0, 0};
+    static const uint8_t yes[9] = {1, 1, 0, 1, 1, 1, 1, 0, 1};
+    const uint8_t valid[2] = {0x43, 0x01}, some[1] = {0x02}, all[1] = {0x03};
+    const uint64_t off[3] = {0, 1, 2};
+    const uint32_t idx[2] = {0, 1};
+    membuf m;
+    moxi_writer *w = open_writer(&m, MOXI_CODEC_NONE, 0);
+    moxi_file *f = NULL;
+    moxi_matrix_spec ms;
+    moxi_cells c;
+    moxi_matrix mx;
+    moxi_chunk ch;
+    moxi_array_info a;
+    moxi_dense d;
+    moxi_sparse s;
+    double back[9];
+    uint8_t bits[2], sevens[3] = {7, 7, 7};
+    uint32_t ids, no, v, ix, of;
+    int i;
+    CHECK_OK(moxi_add_strings(w, names, NULL, 3, &ids));
+    CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
+    memset(&ms, 0, sizeof ms);
+    ms.name = "m";
+    ms.name_len = 1;
+    ms.row_map = ms.col_map = MOXI_NONE;
+    ms.n_rows = ms.n_cols = 3;
+    memset(&c, 0, sizeof c);
+    c.values = numbers(x, MOXI_FLOAT64, valid);
+    c.layout = MOXI_LAYOUT_DENSE;
+    c.implicit = MOXI_IMPLICIT_MISSING;
+    CHECK(moxi_write_matrix(w, &ms, &c, NULL) == MOXI_E_ARG);
+    CHECK(moxi_begin_matrix(w, &ms, MOXI_FLOAT64, MOXI_LAYOUT_DENSE, MOXI_IMPLICIT_MISSING, &no) == MOXI_E_ARG);
+    CHECK(moxi_begin_matrix(w, &ms, MOXI_FLOAT64, 0, 0, &no) == MOXI_E_ARG);
+    CHECK(moxi_begin_matrix(w, &ms, MOXI_FLOAT64, MOXI_LAYOUT_SPARSE, 3, &no) == MOXI_E_ARG);
+    c.layout = MOXI_LAYOUT_SPARSE;
+    CHECK_OK(moxi_write_matrix(w, &ms, &c, &no));
+    /* true and false: the values are needed as soon as one is false */
+    ms.name = "b";
+    c.values.store = MOXI_BOOL;
+    c.values.data = yes;
+    c.values.type = MOXI_UINT8;
+    CHECK_OK(moxi_write_matrix(w, &ms, &c, &no));
+    c.values.data = sevens; /* and nothing is known of any cell */
+    c.values.validity = NULL;
+    c.values.store = 0;
+    c.n_entries = 0;
+    c.offsets = calloc(4, 8);
+    c.offsets_type = MOXI_UINT64;
+    c.unlisted_missing = 1;
+    ms.name = "e";
+    CHECK_OK(moxi_write_matrix(w, &ms, &c, &no));
+    free((void *)c.offsets);
+    CHECK_OK(moxi_writer_finish(w));
+    moxi_writer_close(w);
+    CHECK_OK(moxi_open_memory(m.p, m.n, NULL, &f));
+    if (f == NULL) return;
+    CHECK_OK(moxi_validate(f));
+    CHECK_OK(moxi_get_matrix(f, 0, &mx));
+    CHECK(mx.flags == (MOXI_MATRIX_SPARSE | MOXI_MATRIX_IMPLICIT_MISSING) && mx.n_stored == 4);
+    CHECK_OK(moxi_get_chunk(f, mx.first_chunk, &ch));
+    CHECK_OK(moxi_get_array(f, ch.values_array, &a));
+    CHECK(a.validity_block == MOXI_NONE && a.null_count == 0);
+    memset(&d, 0, sizeof d);
+    d.type = MOXI_FLOAT64;
+    d.data = back;
+    CHECK_OK(moxi_read_matrix_dense(f, 0, 0, MOXI_ALL, &d)); /* the values alone are zeros */
+    CHECK(d.n_missing == 5 && memcmp(back, x, sizeof x) == 0);
+    memset(back, 1, sizeof back);
+    d.validity = bits;
+    CHECK_OK(moxi_read_matrix_dense(f, 0, 0, MOXI_ALL, &d));
+    CHECK(d.n_missing == 5 && bits[0] == valid[0] && bits[1] == valid[1] && memcmp(back, x, sizeof x) == 0);
+    d.validity = NULL;
+    CHECK_OK(read_dense(f, 0, back, -9.0));
+    for (i = 0; i < 9; i++) CHECK(back[i] == (MOXI_BIT(valid, i) ? x[i] : -9.0));
+    CHECK_OK(read_dense(f, 2, back, -9.0));
+    for (i = 0; i < 9; i++) CHECK(back[i] == -9.0);
+    memset(&s, 0, sizeof s);
+    CHECK_OK(moxi_read_matrix_sparse(f, 0, 0, MOXI_ALL, &s));
+    CHECK(s.implicit_missing == 1 && s.n_entries == 4 && s.n_missing == 5 && s.validity != NULL && (s.validity[0] & 0x0F) == 0x0F && s.indices[0] == 0 && s.indices[1] == 1 && ((double *)s.values)[0] == 0);
+    moxi_free_sparse(f, &s);
+    CHECK_OK(moxi_get_matrix(f, 1, &mx));
+    CHECK_OK(moxi_get_chunk(f, mx.first_chunk, &ch));
+    CHECK(mx.elem_type == MOXI_BOOL && mx.n_stored == 4 && ch.values_array == MOXI_NONE);
+    moxi_close(f);
+    free(m.p);
+
+    /* by hand: a missing entry is refused; a bitmap without any is not written, as always */
+    for (i = 0; i < 2; i++) {
+        moxi_array_spec as;
+        const double two[2] = {i == 0 ? 0 : 1, 0};
+        w = open_writer(&m, MOXI_CODEC_NONE, 0);
+        CHECK_OK(moxi_add_strings(w, names, NULL, 2, &ids));
+        CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
+        memset(&as, 0, sizeof as);
+        as.child_array = MOXI_NONE;
+        as.type = MOXI_FLOAT64;
+        as.length = 2;
+        as.data = two;
+        as.validity = i == 0 ? some : all;
+        CHECK_OK(moxi_add_array(w, &as, &v));
+        as.validity = NULL;
+        as.type = MOXI_UINT32;
+        as.data = idx;
+        CHECK_OK(moxi_add_array(w, &as, &ix));
+        as.type = MOXI_UINT64;
+        as.length = 3;
+        as.data = off;
+        CHECK_OK(moxi_add_array(w, &as, &of));
+        ms.name = "m";
+        ms.n_rows = ms.n_cols = 2;
+        CHECK_OK(moxi_begin_matrix(w, &ms, MOXI_FLOAT64, MOXI_LAYOUT_SPARSE, MOXI_IMPLICIT_MISSING, &no));
+        CHECK_OK(moxi_add_chunk(w, no, 2, v, ix, of));
+        CHECK(moxi_writer_finish(w) == (i == 0 ? MOXI_E_ARG : MOXI_OK) && (i == 1 || strstr(moxi_writer_errmsg(w), "(10.2)") != NULL));
+        moxi_writer_close(w);
+        free(m.p);
+    }
+}
+
+/* How a matrix is stored is a matter of size, and changes nothing about its cells: one
+ * matrix written in the three ways, from an array and from compressed rows of either kind,
+ * and in the way that the library chooses. */
+static void test_three_ways(void)
+{
+    enum { N = 30 };
+    static const struct { uint8_t layout, implicit; } way[4] = {
+        {MOXI_LAYOUT_DENSE, 0}, {MOXI_LAYOUT_SPARSE, MOXI_IMPLICIT_ZERO}, {MOXI_LAYOUT_SPARSE, MOXI_IMPLICIT_MISSING}, {0, 0}};
+    static const uint8_t flags[3] = {0, MOXI_MATRIX_SPARSE, MOXI_MATRIX_SPARSE | MOXI_MATRIX_IMPLICIT_MISSING};
+    static double x[N * N], back[N * N];
+    static uint32_t idx[N * N];
+    static double val[N * N];
+    char names[N][8];
+    const char *ptrs[N];
+    uint64_t off[N + 1];
+    uint8_t valid[(N * N + 7) / 8], got[(N * N + 7) / 8];
+    int i, j, k, mostly, input, sym;
+    for (i = 0; i < N; i++) sprintf(names[i], "n%d", i), ptrs[i] = names[i];
+    for (mostly = 0; mostly < 3; mostly++) /* what most cells are: some number, zero, missing */
+        for (sym = 0; sym < 2; sym++)
+            for (input = 0; input < 3; input++) {
+                membuf m;
+                moxi_writer *w = open_writer(&m, MOXI_CODEC_NONE, 100);
+                moxi_file *f = NULL;
+                moxi_matrix_spec ms;
+                moxi_cells c;
+                moxi_dense d;
+                moxi_matrix mx;
+                uint32_t ids;
+                uint64_t n = 0, missing = 0;
+                memset(valid, 0, sizeof valid);
+                for (i = 0; i < N * N; i++) {
+                    const int a = i / N, b = i % N, at = sym && a > b ? b * N + a : i;
+                    const int kind = at % 13 == 0 ? 0 : at % 17 == 0 ? 1 : at % 19 == 0 ? 2 : mostly;
+                    x[i] = kind == 0 ? at + 0.5 : kind == 1 && at % 23 == 0 ? -0.0 : 0;
+                    if (kind != 2) valid[i >> 3] |= (uint8_t)(1u << (i & 7));
+                    missing += kind == 2;
+                }
+                CHECK_OK(moxi_add_strings(w, ptrs, NULL, N, &ids));
+                CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
+                memset(&ms, 0, sizeof ms);
+                ms.name_len = 1;
+                ms.row_map = ms.col_map = MOXI_NONE;
+                ms.n_rows = ms.n_cols = N;
+                ms.symmetric = sym;
+                memset(&c, 0, sizeof c);
+                if (input == 0) {
+                    c.values = numbers(x, MOXI_FLOAT64, valid);
+                } else { /* without the zeros, or without the missing cells */
+                    static uint8_t listed[(N * N + 7) / 8];
+                    memset(listed, 0, sizeof listed);
+                    for (i = 0; i < N; i++) {
+                        off[i] = n;
+                        for (j = 0; j < N; j++) {
+                            const int present = (int)MOXI_BIT(valid, i * N + j);
+                            if (input == 1 ? present && x[i * N + j] == 0 && !signbit(x[i * N + j]) && (i + j) % 5 != 0 : !present) continue; /* some zeros are listed */
+                            idx[n] = (uint32_t)j;
+                            val[n] = x[i * N + j];
+                            if (present) listed[n >> 3] |= (uint8_t)(1u << (n & 7));
+                            n++;
+                        }
+                    }
+                    off[N] = n;
+                    c.values = numbers(val, MOXI_FLOAT64, listed);
+                    c.offsets = off;
+                    c.indices = idx;
+                    c.offsets_type = MOXI_UINT64;
+                    c.indices_type = MOXI_UINT32;
+                    c.n_entries = n;
+                    c.unlisted_missing = input == 2;
+                }
+                for (k = 0; k < 4; k++) {
+                    ms.name = ptrs[k] + 1;
+                    c.layout = way[k].layout;
+                    c.implicit = way[k].implicit;
+                    CHECK_OK(moxi_write_matrix(w, &ms, &c, NULL));
+                }
+                CHECK_OK(moxi_writer_finish(w));
+                moxi_writer_close(w);
+                CHECK_OK(moxi_open_memory(m.p, m.n, NULL, &f));
+                if (f == NULL) continue;
+                CHECK_OK(moxi_validate(f));
+                for (k = 0; k < 4; k++) {
+                    moxi_sparse s;
+                    memset(&d, 0, sizeof d);
+                    d.type = MOXI_FLOAT64;
+                    d.data = back;
+                    d.validity = got;
+                    CHECK_OK(moxi_get_matrix(f, (uint32_t)k, &mx));
+                    CHECK((mx.flags & ~MOXI_MATRIX_SYMMETRIC) == flags[k < 3 ? k : mostly]);
+                    if ((mx.flags & MOXI_MATRIX_SPARSE) != 0) { /* no bitmap: a stored zero is what is missing */
+                        moxi_chunk ch;
+                        moxi_array a;
+                        uint64_t zeros = 0, want = 0, e;
+                        CHECK_OK(moxi_get_chunk(f, mx.first_chunk, &ch));
+                        CHECK_OK(moxi_read_array(f, ch.values_array, &a));
+                        for (e = 0; e < a.length; e++) zeros += ((const double *)a.data)[e] == 0 && !signbit(((const double *)a.data)[e]);
+                        for (i = 0; i < (int)ch.row_count; i++)
+                            for (j = 0; j < (sym ? i + 1 : N); j++)
+                                want += (mx.flags & MOXI_MATRIX_IMPLICIT_MISSING) == 0 ? !MOXI_BIT(valid, i * N + j)
+                                                                                      : MOXI_BIT(valid, i * N + j) && x[i * N + j] == 0 && !signbit(x[i * N + j]);
+                        CHECK(a.validity == NULL && a.null_count == 0 && zeros == want);
+                        moxi_free_array(f, &a);
+                    }
+                    CHECK_OK(moxi_read_matrix_dense(f, (uint32_t)k, 0, MOXI_ALL, &d));
+                    CHECK(memcmp(back, x, sizeof x) == 0 && memcmp(got, valid, sizeof valid) == 0 && d.n_missing == missing);
+                    memset(&s, 0, sizeof s);
+                    CHECK_OK(moxi_read_matrix_sparse(f, (uint32_t)k, 0, MOXI_ALL, &s));
+                    CHECK(s.n_missing == missing && s.implicit_missing == ((mx.flags & MOXI_MATRIX_IMPLICIT_MISSING) != 0));
+                    moxi_free_sparse(f, &s);
+                }
+                moxi_close(f);
+                free(m.p);
+            }
 }
 
 /* ---- numbers of any type -------------------------------------------------- */
@@ -803,20 +1042,20 @@ static void any_number(void *p, uint8_t type)
     memcpy(p, bytes, width_of(type));
 }
 
-/* Are two elements of one type the same number? Zeros are, whatever their sign. */
+/* Are two elements of one type the same number? A negative zero is another one than zero. */
 static int same_number(uint8_t type, const void *a, const void *b)
 {
     if (type == MOXI_FLOAT64) {
         double x, y;
         memcpy(&x, a, 8);
         memcpy(&y, b, 8);
-        return x == y || (x != x && y != y);
+        return (x == y && !signbit(x) == !signbit(y)) || (x != x && y != y);
     }
     if (type == MOXI_FLOAT32) {
         float x, y;
         memcpy(&x, a, 4);
         memcpy(&y, b, 4);
-        return x == y || (x != x && y != y);
+        return (x == y && !signbit(x) == !signbit(y)) || (x != x && y != y);
     }
     return memcmp(a, b, width_of(type)) == 0;
 }
@@ -828,7 +1067,7 @@ static int is_zero_number(uint8_t type, const void *a)
 }
 
 /* The rows of a matrix from `first` on, read in every way, are those of cell[]. */
-static int rows_are(moxi_file *f, uint8_t type, uint64_t first, uint64_t n, uint64_t nc, const uint8_t *cell, const uint8_t *ok)
+static int rows_are(moxi_file *f, uint8_t type, uint64_t first, uint64_t n, uint64_t nc, const uint8_t *cell, const uint8_t *ok, int implicit)
 {
     const size_t es = width_of(type);
     int by_column, good = 1;
@@ -849,7 +1088,7 @@ static int rows_are(moxi_file *f, uint8_t type, uint64_t first, uint64_t n, uint
             for (c = 0; c < nc; c++) {
                 uint64_t at = by_column ? c * n + r : r * nc + c, from = (first + r) * nc + c;
                 missing += !ok[from];
-                there += !ok[from] || !is_zero_number(type, cell + from * es);
+                there += implicit ? ok[from] : !ok[from] || !is_zero_number(type, cell + from * es);
                 good = good && MOXI_BIT(valid, at) == ok[from] && same_number(type, (uint8_t *)data + at * es, cell + from * es);
             }
         good = good && d.n_missing == missing;
@@ -857,7 +1096,7 @@ static int rows_are(moxi_file *f, uint8_t type, uint64_t first, uint64_t n, uint
         s.type = type;
         s.by_column = by_column;
         if (moxi_read_matrix_sparse(f, 0, first, n, &s) != MOXI_OK) return 0;
-        good = good && s.n_rows == n && s.n_cols == nc && s.n_entries == there && s.n_missing == missing && s.offsets[0] == 0 &&
+        good = good && s.implicit_missing == implicit && s.n_rows == n && s.n_cols == nc && s.n_entries == there && s.n_missing == missing && s.offsets[0] == 0 &&
                s.offsets[major] == there && (s.validity == NULL) == (missing == 0);
         for (r = 0; r < major && good; r++)
             for (i = s.offsets[r]; i < s.offsets[r + 1]; i++) {
@@ -877,12 +1116,12 @@ static int rows_are(moxi_file *f, uint8_t type, uint64_t first, uint64_t n, uint
 static void test_any_matrix(void)
 {
     static const char *const names[10] = {"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"};
-    int trial, written = 0, refused = 0, bad = 0, layouts[3] = {0, 0, 0};
+    int trial, written = 0, refused = 0, bad = 0, n_implicit = 0, layouts[3] = {0, 0, 0};
     for (trial = 0; trial < 6000; trial++) {
         const uint8_t type = (uint8_t)(MOXI_INT8 + any(10));
         const size_t es = width_of(type);
         const uint64_t nr = any(10), nc = any(4) == 0 ? nr : any(10);
-        const int sym = nr == nc && any(2), by_column = (int)any(2), compressed = (int)any(2), marks = (int)any(3), all = any(4) == 0;
+        const int sym = nr == nc && any(2), by_column = (int)any(2), compressed = (int)any(2), marks = (int)any(3), all = any(4) == 0, unlisted_missing = any(3) == 0;
         uint64_t cell8[100], data8[100], chunk_rows[10], r, c, k = 0;
         uint8_t *cell = (uint8_t *)cell8, *data = (uint8_t *)data8, ok[100], valid[16], mark[8], best;
         int32_t off[11], idx[100];
@@ -893,7 +1132,7 @@ static void test_any_matrix(void)
         membuf m;
         moxi_writer *w = open_writer(&m, MOXI_CODEC_NONE, 1 + any(30));
         uint32_t ids;
-        int rc, i;
+        int rc, i, implicit;
 
         CHECK_OK(moxi_add_strings(w, names, NULL, nr, &ids));
         CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, ids, NULL));
@@ -936,7 +1175,7 @@ static void test_any_matrix(void)
             off[r] = (int32_t)k;
             for (c = 0; c < (by_column ? nr : nc); c++) {
                 const uint64_t from = by_column ? c * nc + r : r * nc + c;
-                if (compressed && ok[from] && is_zero_number(type, cell + from * es) && any(10)) continue; /* some zeros are listed */
+                if (compressed && (unlisted_missing ? !ok[from] : ok[from] && is_zero_number(type, cell + from * es)) && any(10)) continue; /* some are listed */
                 idx[k] = (int32_t)c;
                 memcpy(data + k * es, ok[from] || marks == 1 ? cell + from * es : mark, es);
                 if (ok[from] || marks == 2) valid[k >> 3] |= (uint8_t)(1u << (k & 7));
@@ -959,6 +1198,8 @@ static void test_any_matrix(void)
             in.n_entries = k;
         }
         in.layout = (uint8_t)(any(2) ? 0 : 1 + any(2));
+        in.implicit = (uint8_t)(any(2) ? 0 : 1 + any(in.layout == MOXI_LAYOUT_DENSE ? 1 : 2));
+        in.unlisted_missing = unlisted_missing;
         in.keep_true = (int)any(2);
         if (any(5) == 0) { /* rows of the chunks, given */
             uint64_t left = nr;
@@ -988,8 +1229,26 @@ static void test_any_matrix(void)
         CHECK_OK(moxi_validate(f));
         CHECK_OK(moxi_get_matrix(f, 0, &mx));
         written++;
-        layouts[mx.layout]++;
-        CHECK(in.layout == 0 || mx.layout == in.layout);
+        best = (mx.flags & MOXI_MATRIX_SPARSE) != 0 ? MOXI_LAYOUT_SPARSE : MOXI_LAYOUT_DENSE;
+        layouts[best]++;
+        CHECK(in.layout == 0 || best == in.layout);
+        implicit = (mx.flags & MOXI_MATRIX_IMPLICIT_MISSING) != 0;
+        CHECK(in.implicit == 0 || best == MOXI_LAYOUT_DENSE || implicit == (in.implicit == MOXI_IMPLICIT_MISSING));
+        n_implicit += implicit;
+        if (in.implicit == 0) { /* the smallest encoding, by the rule of spec 10.2 */
+            const uint64_t width = mx.elem_type == MOXI_BOOL ? 1 : width_of(mx.elem_type), more = 8 * (nr + 1);
+            uint64_t n_dense = 0, n_zero = 0, n_known = 0, sparse;
+            for (r = 0; r < nr; r++)
+                for (c = 0; c < (sym ? r + 1 : nc); c++) {
+                    const uint8_t there = ok[r * nc + c];
+                    n_dense++;
+                    n_known += there;
+                    n_zero += !there || !is_zero_number(type, cell + (r * nc + c) * es);
+                }
+            sparse = (n_known < n_zero ? n_known : n_zero) * (width + 4) + more;
+            CHECK(best == MOXI_LAYOUT_DENSE || implicit == (n_known < n_zero));
+            if (in.layout == 0) CHECK((best == MOXI_LAYOUT_SPARSE) == (sparse < n_dense * width));
+        }
         CHECK(in.chunk_rows == NULL || mx.n_chunks == in.n_chunks);
         CHECK(in.values.store == 0 || in.values.store == MOXI_INTEGER ? 1 : mx.elem_type == in.values.store);
         if (in.values.store == 0 && type >= MOXI_FLOAT32) CHECK(mx.elem_type == type);
@@ -1005,7 +1264,7 @@ static void test_any_matrix(void)
         }
         for (i = 0; i < 3; i++) {
             const uint64_t first = i == 0 ? 0 : any((uint32_t)nr + 1), n = i == 0 ? nr : any((uint32_t)(nr - first) + 1);
-            if (!rows_are(f, type, first, n, nc, cell, ok)) {
+            if (!rows_are(f, type, first, n, nc, cell, ok, implicit)) {
                 if (bad++ == 0) printf("  trial %d: type %u as %u, %u x %u, rows %u + %u\n", trial, type, mx.elem_type, (unsigned)nr, (unsigned)nc,
                                        (unsigned)first, (unsigned)n);
             }
@@ -1013,8 +1272,8 @@ static void test_any_matrix(void)
         moxi_close(f);
         free(m.p);
     }
-    printf("  %d matrices, %d dense, %d sparse; %d refused at first\n", written, layouts[1], layouts[2], refused);
-    CHECK(bad == 0 && written == 6000 && refused > 500 && layouts[1] > 1000 && layouts[2] > 1000);
+    printf("  %d matrices, %d dense, %d sparse, %d of them without the missing cells; %d refused at first\n", written, layouts[1], layouts[2], n_implicit, refused);
+    CHECK(bad == 0 && written == 6000 && refused > 500 && layouts[1] > 1000 && layouts[2] > 1000 && n_implicit > 300);
 }
 
 /* Numbers that a double cannot hold, and those that a type has no room for. */
@@ -1588,7 +1847,7 @@ static void test_byte_order(void)
 static void test_same_bytes(void)
 {
     enum { R = 150, C = 400 };
-    static const char *const want[2] = {"d2abc2870ccdb3645d619cbdb99b90af9af69c9d5d5f476a8066b91f0c8a6437", "cb8280890778d75a72fc192b74155655e6c73e7c04b34bd5efb1b72dad6dbcc5"};
+    static const char *const want[2] = {"30c14489d1dace5073908ca3b0112e9add32fbb6a9bdb48221085b0bf87b2d73", "c4db8e1db2eec9376028b516e58902891e29c1f7d723a3a35593bba424b211f7"};
     static double counts[R * C], abund[R * C], back[R * C];
     static char names[C][8];
     const char *ptrs[C];
@@ -1669,12 +1928,12 @@ static void test_same_bytes(void)
         if (f != NULL) {
             CHECK_OK(moxi_validate(f));
             CHECK_OK(moxi_get_matrix(f, 0, &mx));
-            CHECK(mx.layout == MOXI_LAYOUT_SPARSE && mx.elem_type == MOXI_UINT16 && mx.n_chunks > 1);
+            CHECK((mx.flags & MOXI_MATRIX_SPARSE) != 0 && mx.elem_type == MOXI_UINT16 && mx.n_chunks > 1);
             CHECK_OK(read_dense(f, 0, back, -1.0));
             for (same = 1, i = 0; i < R * C; i++) same = same && back[i] == counts[i];
             CHECK(same);
             CHECK_OK(moxi_get_matrix(f, 1, &mx));
-            CHECK(mx.layout == MOXI_LAYOUT_DENSE && mx.elem_type == MOXI_FLOAT64);
+            CHECK((mx.flags & MOXI_MATRIX_SPARSE) == 0 && mx.elem_type == MOXI_FLOAT64);
             CHECK_OK(read_dense(f, 1, back, -1.0));
             for (same = 1, i = 0; i < R * C; i++) same = same && back[i] == abund[i];
             CHECK(same);
@@ -1921,7 +2180,7 @@ static void test_many_rows(void)
     CHECK_OK(write_dense(w, &ms, NULL, NULL, 0, NULL));
     CHECK_OK(moxi_writer_finish(w));
     moxi_writer_close(w);
-    CHECK(record(&m, 6, 0)[49] == MOXI_LAYOUT_DENSE);
+    CHECK(record(&m, 6, 0)[49] == 0); /* dense */
     ids_block = record(&m, 3, ids)[8];
     record(&m, 2, ids_block)[28] = MOXI_CODEC_ZSTD; /* so that the two sizes may differ */
     memset(&oo, 0, sizeof oo);
@@ -2042,10 +2301,13 @@ static void test_unsupported(void)
         {6, 0, 48, 14, MOXI_E_UNSUPPORTED},   /* elem_type */
         {6, 0, 48, 12, MOXI_E_FORMAT},
         {6, 0, 48, 0, MOXI_E_FORMAT},
-        {6, 0, 49, 3, MOXI_E_UNSUPPORTED},    /* layout */
-        {6, 0, 49, 0, MOXI_E_FORMAT},
-        {6, 0, 51, 1, MOXI_E_UNSUPPORTED},    /* flags of a matrix, a tree, an attribute */
-        {8, 0, 7, 0x80, MOXI_E_UNSUPPORTED},
+        {6, 0, 49, 2, MOXI_E_FORMAT},         /* flags of a matrix: implicit missing, but dense */
+        {6, 0, 49, 1, MOXI_E_FORMAT},         /* sparse, with the chunks of a dense one */
+        {6, 0, 49, 8, MOXI_E_FORMAT},         /* no bit but the three is allowed (10.1) */
+        {6, 0, 49, 0x80, MOXI_E_FORMAT},
+        {6, 0, 50, 1, MOXI_OK},               /* reserved */
+        {6, 0, 55, 1, MOXI_OK},
+        {8, 0, 7, 0x80, MOXI_E_UNSUPPORTED},  /* flags of a tree, an attribute */
         {11, 0, 1, 3, MOXI_E_UNSUPPORTED},
         {11, 7, 0, 9, MOXI_E_UNSUPPORTED},    /* owner of an attribute */
         {11, 7, 0, 6, MOXI_E_FORMAT},
@@ -2574,6 +2836,8 @@ int main(void)
     printf("matrices\n");
     test_matrices();
     test_symmetric_sparse();
+    test_implicit_missing();
+    test_three_ways();
     test_any_matrix();
     test_exact();
     test_tables();

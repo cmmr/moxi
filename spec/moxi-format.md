@@ -4,8 +4,11 @@ Version 0.3 (draft). Files written to a 0.x version are experimental and carry
 no compatibility promise.
 
 Version 0.3 differs from 0.2 in the codes of an axis's role (section 8.1),
-in the structural keys and related tables (sections 15.1, 15.2 and 15.7)
-and in the preferred names of sample fields (section 15.3). The reference
+in the structural keys and related tables (sections 15.1, 15.2 and 15.7),
+in the preferred names of sample fields (section 15.3), and in how matrices are
+stored: their flags say whether one is sparse and what the cells are that it does
+not store, and a sparse matrix has no validity bitmap (sections 10.1 and 10.2). The
+reference
 implementation, the packages and the test files of the repository of this
 document are of version 0.3.
 
@@ -389,6 +392,9 @@ zero, a bool bit is clear, a string or list is empty.
 
 A writer SHOULD leave `validity_block` as `NONE` when nothing is missing.
 
+The values of a sparse matrix never have a bitmap. Section 10.2 says how its missing
+cells are told.
+
 A floating-point NaN is a value, not a missing element. Its sign and payload
 carry no meaning. Writers that convert
 from a system with a missing-value NaN (R's `NA_real_`) MUST record it in the
@@ -564,9 +570,8 @@ Preferred levels are listed in section 15.5.
 | 40 | 4 | first_chunk | CHUNK number of the first chunk |
 | 44 | 4 | n_chunks | number of chunks, `u32` |
 | 48 | 1 | elem_type | physical type of the values, codes 1 to 11 |
-| 49 | 1 | layout | 1 = dense, 2 = sparse |
-| 50 | 2 | flags | bit 0: symmetric |
-| 52 | 4 | reserved | zero |
+| 49 | 1 | flags | bit 0: sparse; bit 1: implicit missing; bit 2: symmetric |
+| 50 | 6 | reserved | zero |
 
 - Matrix names MUST be non-empty and unique within the file.
 - Rows are the major dimension: data is stored row by row. For a matrix of
@@ -588,6 +593,12 @@ Preferred levels are listed in section 15.5.
 - `n_stored` is the number of stored entries. For dense it is
   `n_rows * n_cols`, or `n_rows * (n_rows + 1) / 2` with the symmetric flag.
   For sparse it is the number of explicit entries.
+- The sparse flag gives the layout (section 10.2): the matrix is sparse when it
+  is set and dense when it is clear.
+- The implicit-missing flag says what a cell is that a sparse matrix does not
+  store: missing when it is set, zero when it is clear (section 10.2). It MUST be
+  clear when the sparse flag is clear, since a dense matrix stores every cell.
+- Bits 3 to 7 of `flags` MUST be zero. A file in which one is set is invalid.
 - The symmetric flag means that only the lower triangle is stored
   (section 10.2). It requires `row_axis` = `col_axis`, `row_map` = `col_map`
   (the same ARRAY number, or both `NONE`) and `n_rows` = `n_cols`.
@@ -614,47 +625,87 @@ means of the replicates.
 
 ### 10.2 Layouts
 
-**Dense (1).** Every cell is stored. Cell (`r`, `c`) is element
-`r * n_cols + c` of the matrix.
+A matrix is stored in one of three ways: dense, sparse without its zeros, or sparse
+without its missing cells. The choice is the writer's, and it says nothing about the
+data. A matrix is its values and which of its cells are missing, and both read the
+same whichever way it is stored.
 
-**Sparse (2).** Only some cells are stored, row by row, as column numbers and
-values. A cell that is not stored is zero, except for the mirrored cells of a
-symmetric matrix (below). Every stored entry MUST be either a non-zero value
-or a missing value; a zero cell is never stored.
+**Dense** (sparse flag clear). Every cell is stored. Cell (`r`, `c`) is element
+`r * n_cols + c` of the matrix. Missing cells are marked in the validity bitmap of
+`values_array` (section 7.3).
 
-Zero is tested by numeric comparison, so a negative zero is a zero cell and a
-sparse matrix cannot keep its sign. A NaN is a non-zero value.
+**Sparse** (sparse flag set). Only some cells are stored, row by row, as column
+numbers and values. A cell that is not stored has the **implicit value** of the
+matrix, except for the mirrored cells of a symmetric matrix (below). The implicit
+value is zero or missing, as the implicit-missing flag says, and nothing else. A cell
+that has the implicit value is never stored, so the same cells with the same implicit
+value always make the same entries.
 
-A missing cell is a stored entry whose bit in the validity bitmap of
-`values_array` is clear (section 7.3). It has a column number and a slot in
-`values_array` like any other entry, and the bytes in that slot are zero, as
-section 7.3 requires. A row holding `0, 5, missing, 0, 2` is stored as
-column numbers `1, 2, 4`, values `5, 0, 2` and validity bits `1, 0, 1`.
+A sparse matrix has no validity bitmap: the `validity_block` of every `values_array`
+MUST be `NONE`. Which cells are missing follows from what is stored:
+
+| | Implicit zero (flag clear) | Implicit missing (flag set) |
+|---|---|---|
+| a cell that is not stored | is zero | is **missing** |
+| a cell that is stored as zero | is **missing** | is zero |
+| a cell that is stored as anything else | has that value | has that value |
+
+A row holding `0, 5, missing, 0, 2` is stored with implicit zero as column numbers
+`1, 2, 4` and values `5, 0, 2`, and with implicit missing as column numbers
+`0, 1, 3, 4` and values `0, 5, 0, 2`.
+
+*Zero* means here that all bytes of the element are zero, or for bool that its bit is
+clear. For a floating-point type that is `+0.0` only. A negative zero is a value like
+any other: it is stored, it is present, and it keeps its sign. So is a NaN.
+
+With implicit zero, a zero that is stored by mistake is a missing cell, and no reader
+can tell. A writer MUST therefore leave out the zeros of what it is handed, also those
+that a sparse matrix in memory lists as entries, as those of SciPy and of R's Matrix
+package often do.
+
+*Reading.* Values read as zero, and validity says which cells are unknown. The value of
+a missing cell is zero, as the data under every missing element is (section 7.3), whether
+the cell is stored or not. A reader that gives the validity of the cells of a sparse
+matrix MUST make it by the table above. One that gives the entries of the file MUST
+let its caller know of the missing cells, by such a validity or by giving the implicit
+value and this rule. A program to which an unknown cell is something else than a zero
+has to ask for it.
 
 **Symmetric flag.** With either layout, the flag restricts storage to the
 cells whose column number is at most their row number: the lower triangle
 with the diagonal. Cell (`r`, `c`) with `c` > `r` is not stored anywhere and
-has the value of cell (`c`, `r`), including when that value is missing.
+has the value of cell (`c`, `r`), including when that one is missing.
 
 - Dense and symmetric: row `r` stores cells (`r`, 0) through (`r`, `r`), so
   it has `r + 1` values.
 - Sparse and symmetric: a stored entry MUST have a column number that is at
   most its row number. An entry below the diagonal stands for both itself and
-  its mirror.
+  its mirror. A cell of the lower triangle that is not stored has the implicit
+  value, and so has its mirror. The diagonal is no exception: a cell (`r`, `r`)
+  that is not stored is zero or missing like any other. A distance matrix with
+  implicit missing therefore stores the zeros of its diagonal.
 
 A symmetric matrix is therefore symmetric by construction, and a writer that
 knows a matrix is symmetric SHOULD set the flag.
 
-Writers choose the layout. A writer SHOULD use sparse when
+A writer SHOULD store a matrix in the way that has the smallest of these sizes, and
+prefer the earlier one when two are equal:
 
-```
-n_sparse * (elem_size + 4) + 8 * (n_rows + 1)  <  n_dense * elem_size
-```
+| Stored as | Size |
+|---|---|
+| dense | `n_cells * elem_size` |
+| sparse, implicit zero | `n_not_zero * (elem_size + 4) + 8 * (n_rows + 1)` |
+| sparse, implicit missing | `n_present * (elem_size + 4) + 8 * (n_rows + 1)` |
 
-where `n_sparse` and `n_dense` are what `n_stored` would be under each
-layout, and `elem_size` is the width of `elem_type` in bytes (1 for bool).
+Here `n_cells` is the number of cells, `n_not_zero` that of the cells that are missing
+or not zero, and `n_present` that of the cells that are not missing, in each case only
+those of the lower triangle with the symmetric flag. `elem_size` is the width of
+`elem_type` in bytes (1 for bool). Implicit missing is thus for a matrix most of whose
+cells are unknown, such as the intensities of a mass-spectrometry experiment or the
+results of only some pairwise tests.
 The rule is deliberately rough; it does not count bitmaps.
-Readers MUST support both layouts, with and without the symmetric flag.
+Readers MUST support both layouts, with and without the symmetric flag, and both
+implicit values.
 
 All chunks of a matrix have one `elem_type`, which follows section 7.5.
 
@@ -677,8 +728,8 @@ CHUNK record, 32 bytes:
 - The first chunk has `row_start` 0. Each later chunk starts where the one
   before it ended. Together the chunks cover rows 0 to `n_rows - 1` exactly
   once. `row_count` MUST be at least 1. A matrix with no rows has no chunks.
-- `values_array` has physical type `elem_type` and logical type none. Missing
-  cells are marked in its validity bitmap.
+- `values_array` has physical type `elem_type` and logical type none. Only that of
+  a dense matrix can have a validity bitmap (section 10.2).
 
 | Layout | values_array | indices_array | offsets_array |
 |---|---|---|---|
@@ -1064,6 +1115,11 @@ Preferred field names on axes of role other that hold results (section 15.6):
 By convention a companion matrix has the same axes, maps and shape as the
 matrix it describes. Readers do not check this.
 
+The companions `detected`, `below_detection` and `imputed` say *why* a cell is
+missing, or how it came by its value. The implicit value of a sparse matrix
+(section 10.2) says nothing of the kind: it is a way to store zeros and missing cells,
+which are the same cells with or without it.
+
 When the samples of one matrix were run on different days, `run_date` is
 left off the matrix and given as a field of the same name on the side of the
 matrix that holds the samples (owner code 6 for rows, 7 for columns), next to
@@ -1172,8 +1228,8 @@ has the same bytes whatever the version of zstd. To that end:
 
 Two different implementations need not produce the same file for the same
 data. The numbering of ARRAY and BLOCK records is the writer's choice, and so
-are the choices this document leaves open, such as the layout of a matrix, its
-chunking, and the codec and filter of each block.
+are the choices this document leaves open, such as the layout and the implicit value
+of a matrix, its chunking, and the codec and filter of each block.
 
 This section binds writers. A reader MUST NOT reject a file because it does
 not follow it.
@@ -1190,14 +1246,15 @@ A file is unsupported when it has any of these:
   any 0.x version may break any other, so a reader knows only the 0.x versions
   it was written for. From version 1.0 on, a reader that knows a major version
   knows all its minor versions;
-- a code in `type`, `logical`, `elem_type`, `codec`, `filter`, `layout`, `role`
-  or `owner_type` that this document does not define;
+- a code in `type`, `logical`, `elem_type`, `codec`, `filter`, `role` or
+  `owner_type` that this document does not define;
 - a set bit in any `flags` field, those of the table entries included, that
-  this document does not define;
+  this document does not define, except in the `flags` of a matrix, where it
+  makes the file invalid (section 10.1);
 - a table that the reader does not know and that has the critical bit set.
 
 The whole file is unsupported, also when only one object has the unknown code
-or bit. Code 0 is never valid for `type`, `elem_type`, `role` or `layout`, and
+or bit. Code 0 is never valid for `type`, `elem_type` or `role`, and
 a known code in a place where it is not allowed, such as an `elem_type` of
 string, makes a file invalid. When a file is both invalid and unsupported, a
 reader reports whichever it finds first.
@@ -1217,7 +1274,8 @@ and does not need to know the new keys. Section 15.6 and the names in it were
 added to version 0.2 in this way.
 
 Version 0.3 gave `role` the codes 3 (subject) and 255 (other);
-in 0.2, code 3 was other. A reader of 0.3 therefore does not read a file of
+in 0.2, code 3 was other. It also gave the end of the MATRIX record another form
+(section 10.1). A reader of 0.3 therefore does not read a file of
 0.2, nor the reverse: files of 0.2 are written again.
 
 ## 18. Validation
@@ -1246,7 +1304,9 @@ offset, length or record number, that:
 9. the CRC-32 of every block it decodes matches, and the decoded sizes are
    within the caller's limits;
 10. no block and no array is used twice, the child of a list is not a list,
-    and `null_count` agrees with the validity bitmap.
+    and `null_count` agrees with the validity bitmap;
+11. the implicit-missing flag is set only together with the sparse flag, and no
+    `values_array` of a sparse matrix has a validity bitmap (section 10.2).
 
 The rules of the structural keys (section 15.1) are among the MUSTs that
 make a file valid, but no offset, length or record

@@ -85,17 +85,36 @@ static int read_cells(moxi_file *f, uint32_t no, moxi_sparse *s)
     return moxi_read_matrix_sparse(f, no, 0, MOXI_ALL, s);
 }
 
+/* Cell c of a row whose next entry is *at: 0 is missing, 1 present; its bytes go to *v. */
+static int next_cell(const moxi_sparse *s, uint64_t row, uint32_t c, uint64_t *at, uint64_t *v)
+{
+    int ok = !s->implicit_missing;
+    *v = 0;
+    if (*at < s->offsets[row + 1] && s->indices[*at] == c) {
+        ok = s->validity == NULL || MOXI_BIT(s->validity, *at);
+        *v = ((const uint64_t *)s->values)[*at];
+        ++*at;
+    }
+    return ok;
+}
+
+/* The same values, and the same cells missing? What is stored may differ. */
 static int same_cells(const moxi_sparse *a, const moxi_sparse *b)
 {
-    uint64_t i;
-    if (a->n_rows != b->n_rows || a->n_cols != b->n_cols || a->n_entries != b->n_entries || a->n_missing != b->n_missing || a->type != b->type) return 0;
-    if (memcmp(a->offsets, b->offsets, (size_t)(a->n_rows + 1) * sizeof *a->offsets) != 0) return 0;
-    for (i = 0; i < a->n_entries; i++) {
-        const uint64_t *x = (const uint64_t *)a->values + i, *y = (const uint64_t *)b->values + i;
-        if (a->indices[i] != b->indices[i] || (a->validity != NULL && MOXI_BIT(a->validity, i) != MOXI_BIT(b->validity, i))) return 0;
-        if (memcmp(x, y, sizeof *x) != 0) { /* there are many NaNs */
-            const double *u = (const double *)a->values + i, *v = (const double *)b->values + i;
-            if (a->type != MOXI_FLOAT64 || (*u != *v && !(*u != *u && *v != *v))) return 0;
+    uint64_t r, i, j, x, y;
+    uint32_t c;
+    if (a->n_rows != b->n_rows || a->n_cols != b->n_cols || a->n_missing != b->n_missing || a->type != b->type) return 0;
+    for (r = 0; r < a->n_rows; r++) {
+        i = a->offsets[r];
+        j = b->offsets[r];
+        for (c = 0; c < a->n_cols; c++) {
+            const int ok = next_cell(a, r, c, &i, &x);
+            double u, v;
+            if (ok != next_cell(b, r, c, &j, &y)) return 0;
+            if (!ok || x == y) continue;
+            memcpy(&u, &x, sizeof u);
+            memcpy(&v, &y, sizeof v);
+            if (a->type != MOXI_FLOAT64 || (u != v && !(u != u && v != v))) return 0; /* there are many NaNs */
         }
     }
     return 1;
@@ -171,7 +190,8 @@ int main(int argc, char **argv)
         ms.symmetric = (m.flags & MOXI_MATRIX_SYMMETRIC) != 0;
         if (copy_array(m.row_map, &ms.row_map) != MOXI_OK || copy_array(m.col_map, &ms.col_map) != MOXI_OK) return 1;
         if (raw || m.elem_type == MOXI_BOOL) {
-            if ((rc = moxi_begin_matrix(out, &ms, m.elem_type, m.layout, &mno)) != MOXI_OK) return fail_out("matrix", rc);
+            if ((rc = moxi_begin_matrix(out, &ms, m.elem_type, (m.flags & MOXI_MATRIX_SPARSE) != 0 ? MOXI_LAYOUT_SPARSE : MOXI_LAYOUT_DENSE,
+                                        (m.flags & MOXI_MATRIX_IMPLICIT_MISSING) != 0 ? MOXI_IMPLICIT_MISSING : 0, &mno)) != MOXI_OK) return fail_out("matrix", rc);
             for (k = 0; k < m.n_chunks; k++) {
                 moxi_chunk c;
                 uint32_t v, ix, of;
@@ -194,6 +214,7 @@ int main(int argc, char **argv)
             c.indices = s.indices;
             c.indices_type = MOXI_UINT32;
             c.n_entries = s.n_entries;
+            c.unlisted_missing = s.implicit_missing;
             rc = moxi_write_matrix(out, &ms, &c, &mno);
             moxi_free_sparse(in, &s);
             if (rc != MOXI_OK) return fail_out("write matrix", rc);
@@ -273,9 +294,9 @@ int main(int argc, char **argv)
                 fprintf(stderr, "moxi_recode: matrix %u differs after the round trip\n", i);
                 return 1;
             }
-            printf("matrix %u: %llu x %llu, %llu entries; in: type %u layout %u chunks %u; out: type %u layout %u chunks %u\n", i,
+            printf("matrix %u: %llu x %llu, %llu entries; in: type %u flags %u chunks %u; out: type %u flags %u chunks %u\n", i,
                    (unsigned long long)a.n_rows, (unsigned long long)a.n_cols, (unsigned long long)a.n_entries, ma.elem_type,
-                   ma.layout, ma.n_chunks, mb.elem_type, mb.layout, mb.n_chunks);
+                   ma.flags, ma.n_chunks, mb.elem_type, mb.flags, mb.n_chunks);
             moxi_free_sparse(in, &a);
             moxi_free_sparse(back, &b);
         }

@@ -217,7 +217,7 @@ static int same_dataset(moxi_file *f, moxi_file *g, int exactly)
         moxi_matrix a, b;
         moxi_get_matrix(f, i, &a), moxi_get_matrix(g, i, &b);
         NEED(same_str(a.name, b.name) && a.row_axis == b.row_axis && a.col_axis == b.col_axis && a.n_rows == b.n_rows && a.n_cols == b.n_cols &&
-             a.n_stored == b.n_stored && a.first_chunk == b.first_chunk && a.n_chunks == b.n_chunks && a.elem_type == b.elem_type && a.layout == b.layout &&
+             a.n_stored == b.n_stored && a.first_chunk == b.first_chunk && a.n_chunks == b.n_chunks && a.elem_type == b.elem_type && a.flags == b.flags &&
              a.flags == b.flags && same_array(f, a.row_map, g, b.row_map) && same_array(f, a.col_map, g, b.col_map));
     }
     for (i = 0; i < m.n_chunks; i++) {
@@ -522,7 +522,7 @@ static void check_choice(moxi_file *f, moxi_file *g, uint32_t axis, const uint32
         double *x, *y;
         int same = 1;
         moxi_get_matrix(f, i, &a), moxi_get_matrix(g, i, &b);
-        CHECK(same_str(a.name, b.name) && a.row_axis == b.row_axis && a.col_axis == b.col_axis && a.elem_type == b.elem_type && a.layout == b.layout &&
+        CHECK(same_str(a.name, b.name) && a.row_axis == b.row_axis && a.col_axis == b.col_axis && a.elem_type == b.elem_type && a.flags == b.flags &&
               a.flags == b.flags && (a.row_map == MOXI_NONE) == (b.row_map == MOXI_NONE) && (a.col_map == MOXI_NONE) == (b.col_map == MOXI_NONE));
         if (a.n_rows * a.n_cols > 3000000) continue;
         x = spread(f, i, &nr, &nc);
