@@ -1,7 +1,13 @@
 # The moxi file format
 
-Version 0.2 (draft). Files written to a 0.x version are experimental and carry
+Version 0.3 (draft). Files written to a 0.x version are experimental and carry
 no compatibility promise.
+
+Version 0.3 differs from 0.2 in the codes of an axis's role (section 8.1),
+in the structural keys and related tables (sections 15.1, 15.2 and 15.7)
+and in the preferred names of sample fields (section 15.3). The reference
+implementation and the test files are still of version 0.2 until the work
+listed in [plans/format-0.3.md](../plans/format-0.3.md) is done.
 
 The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are used as in
 RFC 2119.
@@ -458,7 +464,7 @@ Values of type bool are neither, and stay bool.
 
 | Offset | Size | Field | Meaning |
 |---|---|---|---|
-| 0 | 1 | role | 1 = sample, 2 = feature, 3 = other |
+| 0 | 1 | role | 1 = sample, 2 = feature, 3 = subject, 4 = event, 255 = other |
 | 1 | 3 | reserved | zero |
 | 4 | 4 | ids_array | ARRAY number |
 | 8 | 8 | length | number of entries, `u64` |
@@ -470,8 +476,22 @@ Values of type bool are neither, and stay bool.
 - `ids_array` is a string array of `length` elements with logical type none.
   It MUST have no missing elements, no empty strings and no repeated values.
   Identifiers are compared byte for byte.
-- An axis of role 3 indexes a matrix dimension that is neither samples nor
-  measured features, for example ordination components or ontology terms.
+- The roles are:
+
+  | Code | Role | The axis holds |
+  |---|---|---|
+  | 1 | sample | the samples |
+  | 2 | feature | measured features |
+  | 3 | subject | the individuals or sites that samples are taken from |
+  | 4 | event | what is recorded of a subject or a sample at a time or over a period: medications, treatments, symptoms, readings such as weight |
+  | 255 | other | anything else: ordination components, tests, ontology terms, and the things that other tables name, such as drugs or diagnoses |
+
+- A file MAY have any number of axes of each role but sample. Codes 5 to
+  254 are not defined (section 17).
+- An axis need not index a matrix: an axis of role subject, event or other
+  MAY be a table by itself, of its identifiers and fields (section 15.7).
+- An axis of role event MUST have a field that `subject_key` or
+  `sample_key` names for it (section 15.1).
 
 The order of entries is significant and is preserved.
 
@@ -866,7 +886,9 @@ optional in a file, except `file_written` and `file_writer`. A writer that
 writes a registered key MUST give it the type listed. A reader that finds
 another type, or a sequence where the tables below say scalar or the reverse,
 treats the attribute as one it does not know. The exceptions are
-`file_written`, `file_writer`, `default` and `run_date`, whose rules are below.
+`file_written`, `file_writer`, `default`, `run_date` and the structural keys
+(`subject_key`, `time_key`, `time_end_key`, `sample_key`), whose rules are
+below.
 
 ### 15.1 File attributes
 
@@ -943,6 +965,38 @@ for example "the counts of this file". A reader answers them as follows.
 `default` MUST be a scalar string that is the name of a matrix in the file. A
 file in which it is anything else is invalid.
 
+**Structural keys.** Four attributes say which field of a table plays a
+part that programs need to find: whom a row belongs to, and when. Each is a
+scalar string, the **name of a field**. This document names no such fields
+itself: a key says which field plays the part, whatever it is called.
+
+| Key | Names the field that holds | That field MUST be |
+|---|---|---|
+| `subject_key` | the individual or site that a row belongs to | a ref (section 7.4) to an axis of role subject |
+| `time_key` | when: of a sample, its collection; of an event, its start | a date, a datetime, an integer, a float or an enum |
+| `time_end_key` | of an event: when it ended | of the same physical and logical type as the field that `time_key` names for the axis |
+| `sample_key` | on an axis other than the sample axis: the sample that a row belongs to | a ref to the sample axis |
+
+- A key is an attribute of the file or of an axis. For an axis, the key is
+  **the axis's own when it has one; otherwise the file's, when the axis has
+  a field of that name; otherwise the axis has none.**
+- Writers SHOULD set the keys on the file and give a field the same name on
+  every axis where it holds the same property, so that a study says
+  `subject_key = "subject"` and `time_key = "date"` once. A key on an axis is
+  for the table that must differ.
+- A key on an axis MUST name a field of that axis. A key on the file MUST
+  name a field of at least one axis. Every field that a key names for an
+  axis MUST have the type that the table gives. `time_end_key` MUST NOT name
+  a field for an axis for which `time_key` names none. A file that breaks
+  one of these rules is invalid.
+- A file with several axes of role subject says which one a table means by
+  the axis that its `subject_key` field points into.
+- A time that is a number (a day of the study, an age, the position in a
+  series) SHOULD have the field attribute `unit` (section 15.3) when it has
+  one. An enum that serves as a time SHOULD have ordered levels.
+- The first level of an enum is its reference level. There is no key for
+  it.
+
 ### 15.2 Axis attributes
 
 | Key | Type | Meaning |
@@ -956,6 +1010,7 @@ file in which it is anything else is invalid.
 | `lib_layout` | string | `single` or `paired` (MIxS) |
 | `method` | string | for an axis of results: the method that made its entries, such as `pcoa` or `wilcoxon` |
 | `computed_from` | string, sequence | names of the matrices that the axis and its fields were computed from (section 15.6) |
+| `subject_key`, `time_key`, `time_end_key`, `sample_key` | string | the structural keys of this axis, where they differ from the file's (section 15.1) |
 
 ### 15.3 Field attributes
 
@@ -968,18 +1023,26 @@ file in which it is anything else is invalid.
 
 Preferred field names on the sample axis follow MIxS where a term exists
 (`collection_date`, `env_broad_scale`, `env_medium`, `geo_loc_name`,
-`host_subject_id`). Three more are preferred here:
+`host_subject_id`). Which field holds the subject of a sample and which its
+time is said by the structural keys (section 15.1), not by a name.
+
+Control samples are marked as MIxS marks them:
 
 | Field name | Values |
 |---|---|
-| `sample_role` | `sample`, `negative_control`, `positive_control`, `blank`, `mock_community`, `pooled_qc` |
-| `subject` | identifier of the individual or site sampled |
-| `time_point` | position of the sample in a time series |
+| `samp_category` | MIxS's sample category (MIXS:0001383): `sample`, `negative control`, `positive control`, `PCR standard`, `Other` |
+| `neg_cont_type` | of a negative control, what it is (MIXS:0001321): `DNA-free PCR mix`, `distilled water`, `empty collection device`, `empty collection tube`, `phosphate buffer`, `sterile swab`, `sterile syringe` |
+| `pos_cont_type` | of a positive control, what it is (MIXS:0001322), as text: a mock community, a single strain |
+
+A sample is a negative control when its `samp_category` is
+`negative control`. A blank is a negative control with a `neg_cont_type`,
+and a mock community a positive control with a `pos_cont_type`. A pooled
+quality-control sample, for which MIxS has no value, is `Other`.
 
 Preferred field names on feature axes: `sequence`, `ncbi_taxid`, `length`,
 `formula`, `mass_to_charge`, `retention_time`, `inchikey`.
 
-Preferred field names on axes of role 3 that hold results (section 15.6):
+Preferred field names on axes of role other that hold results (section 15.6):
 
 | Field name | Values |
 |---|---|
@@ -1053,8 +1116,8 @@ the data:
 | Result | Objects |
 |---|---|
 | distances | a symmetric matrix over one axis, with the `value_type` `distance` and the metric as `method` |
-| an ordination | an axis of role 3 with the `feature_type` `component`, whose entries are the components, and a matrix of samples by components with the `value_type` `coordinate` |
-| a table of tests | an axis of role 3 with an entry for each row. The columns are its fields; one of type ref (section 7.4) says which feature or sample each row is about |
+| an ordination | an axis of role other with the `feature_type` `component`, whose entries are the components, and a matrix of samples by components with the `value_type` `coordinate` |
+| a table of tests | an axis of role other with an entry for each row. The columns are its fields; one of type ref (section 7.4) says which feature or sample each row is about |
 | a dendrogram | a tree |
 
 `computed_from` lists the names of the matrices that were the direct input, in any
@@ -1062,6 +1125,36 @@ order and none of them missing. Each is meant as the name of a matrix of the sam
 A name that no matrix of the file has stands for one that was left out. Readers do not
 check this. For files, the attribute `derived_from` (section 15.1) serves the same
 purpose.
+
+### 15.7 Related tables
+
+What is known of a subject does not come one row for each sample: facts
+that do not change, lists, readings at their own times, and events such as
+medications, of which a subject has many or none. Each kind of thing is an
+axis with its fields, one entry for each thing, and the tables are tied
+together by fields of type ref (section 7.4):
+
+| Axis | Role | One entry for each | Fields, for example |
+|---|---|---|---|
+| `sample` | sample | sample | `subject` (ref to `subject`), `date` |
+| `subject` | subject | individual or site | `country_of_birth`, `countries_visited` (a list), `sex` |
+| `medication` | event | administration | `subject` (ref), `drug` (ref to `drug`), `date`, `end`, `dose` |
+| `reading` | event | reading | `subject` (ref), `date`, `variable` (enum), `value` |
+| `drug` | other | substance | `name`, `class` |
+
+with the file attributes `subject_key = "subject"` and `time_key = "date"`,
+and `time_end_key = "end"` on the axis `medication`.
+
+- The events of a sample are a join by subject and time, made by the
+  program that asks. Nothing of samples by events is stored.
+- An event that belongs to one sample, such as the pathology of a biopsy,
+  has a field that is a ref to the sample axis, named by `sample_key`.
+- The entries of every axis need identifiers (section 8.1). A writer MAY
+  number those of an event axis, as `medication:1`, `medication:2`.
+- A list in a cell is a list array (section 7.2). A missing list is not an
+  empty one (section 7.3).
+- No entries in an event axis for a subject does not by itself say whether
+  there were none or whether nothing is known (section 20).
 
 ## 16. Determinism
 
@@ -1130,6 +1223,10 @@ without a new version number, since a reader of 0.x would refuse the new number
 and does not need to know the new keys. Section 15.6 and the names in it were
 added to version 0.2 in this way.
 
+Version 0.3 gave `role` the codes 3 (subject), 4 (event) and 255 (other);
+in 0.2, code 3 was other. A reader of 0.3 therefore does not read a file of
+0.2, nor the reverse: files of 0.2 are written again.
+
 ## 18. Validation
 
 A file is valid when every MUST in this document holds. A reader that is
@@ -1158,6 +1255,11 @@ offset, length or record number, that:
 10. no block and no array is used twice, the child of a list is not a list,
     and `null_count` agrees with the validity bitmap.
 
+The rules of the structural keys and of event axes (sections 8.1 and 15.1)
+are among the MUSTs that make a file valid, but no offset, length or record
+number depends on them: a reader MAY check them only when it validates a
+file or when a key is asked for.
+
 ## 19. Test files
 
 The folder [testdata](../testdata) of the repository of this document holds
@@ -1179,4 +1281,9 @@ machine.
 
 ## 20. Not yet specified
 
+- How a table of events says what it covers, so that no entries for a
+  subject can mean "none" and not "not known": drafted as field attributes
+  on the subject axis (a window from and until), and left out of 0.3.
+- Tags for the part a field plays in an analysis (study factor, outcome,
+  covariate, batch).
 - A media type and a `file(1)` magic entry.

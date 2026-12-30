@@ -4,7 +4,9 @@ Status: **draft**. Items marked *Requirement* come from the project owner.
 Items marked *Accepted* were proposed and then accepted by the owner on
 2026-12-22. Section 12 holds a second round of accepted additions, and section
 16 the simplifications of version 0.2; where two sections differ, the later one
-wins. Section 13 lists what is still undecided.
+wins. Section 13 lists what is still undecided. Section 24 is version 0.3 of the
+format: related tables, more roles for an axis, and the structural keys. It is
+specified and not yet implemented ([plans/format-0.3.md](../plans/format-0.3.md)).
 
 ## 1. Goals
 
@@ -41,6 +43,10 @@ has:
 matrices. Several matrices can then share one feature axis, as
 TreeSummarizedExperiment does for counts, relative abundance and transformed
 values.
+
+*Accepted, 2026-12-27 (section 24).* An axis has a role: sample, feature,
+subject, event or other. Subjects and events are tables of their own, tied to
+the samples by fields of type ref, and need not index any matrix.
 
 ### 2.2 Matrices
 
@@ -207,7 +213,7 @@ case.
 | Scope | Source | Examples |
 |---|---|---|
 | File | DataCite, Dublin Core, SPDX | `title`, `identifier`, `comment`, `data_owner`, `data_license`, `data_citation`, `file_written`, `file_writer`, `file_author` |
-| Sample fields | MIxS | `collection_date`, `lat_lon`, `env_broad_scale` |
+| Sample fields | MIxS | `collection_date`, `lat_lon`, `env_broad_scale`, `samp_category` |
 | Sequencing | MIxS | `target_gene`, `pcr_primers`, `seq_meth` |
 | Anything else | Namespace prefix | `mieco:rarefied_depth` |
 
@@ -784,3 +790,99 @@ writes both forms through it. What it does not share is the reader of classic ta
 form is one of many kinds of delimited text for the program, which also takes commas, quotes,
 samples in rows and a hint at the line of a mistake; the library reads the one form that BIOM
 has. The tests compare the two.
+
+## 24. Related tables, roles and keys (version 0.3)
+
+*Accepted by the owner, 2026-12-27 to 2026-12-30.* Specification: sections 8.1,
+15.1 to 15.3, 15.7 and 17. Not yet in the library, the packages or the test
+files: [plans/format-0.3.md](../plans/format-0.3.md).
+
+**The need.** Samples are taken from subjects at times, and what is known of a
+subject does not come one row for each sample: facts that do not change (country
+of birth), lists (countries visited), readings at their own times (weight), and
+events (medications, treatments, symptoms), of which a subject has many or none.
+
+**Tables with refs, not nested types.** Each kind of thing is an axis with its
+fields, and a field of type ref ties one table to another. The format had all of
+this already: axes that index no matrix, refs that readers check, lists in a
+cell, a missing list that is not an empty one. A list of records in a subject's
+cell (Arrow's struct, map and union) would hold the same facts, but every reader
+would have to decode nested types, the result would not be a data frame in R or
+pandas, and an event that belongs to a subject *and* to a sample would have no
+one parent. So nothing of Arrow's nested types was taken.
+
+**Roles of an axis.**
+
+| Code | Role |
+|---|---|
+| 1 | sample |
+| 2 | feature |
+| 3 | subject |
+| 4 | event |
+| 255 | other |
+
+- A writer sets the role when a table is added, as for samples and features. A
+  user fills in nothing more.
+- Readings such as weight are events. A table that others point to (drugs,
+  diagnoses) is `other`. Roles `measurement` and `vocabulary` were drafted and
+  dropped.
+- The codes are contiguous and `other` is last, at the largest value of the
+  byte, so that roles can be added before it.
+- Any number of axes may have the role subject (people and sites in one file).
+  The ref of a table's subject field says which is meant.
+- An attribute `entity`, to say what the entries of an axis are, was considered
+  and dropped: the role says it.
+
+**The version is 0.3.** Code 3 was `other` and is `subject`. The specification
+asks for a new version for new codes, and a reader of 0.x reads only the
+versions it was written for, so a reader of 0.3 refuses a file of 0.2 and never
+misreads its `other` axes as subjects. **No reader looks at the version to
+decide how to read a role** (the owner): moxi is in development, and every
+example and test file is written again.
+
+**Structural keys.** `subject_key`, `time_key`, `time_end_key` and `sample_key`
+each name a field. They are attributes of the file or of an axis; the axis's
+wins, and a file's key applies to every axis that has a field of that name.
+Users should set them on the file and reuse the same field names.
+
+- `time_key` was chosen over `longitudinal_key`.
+- The field that `subject_key` names is **always a ref** to an axis of role
+  subject: to use the key, a file has a table of subjects, even a paired design
+  with nothing known of them but their identifiers. One rule for readers, and
+  the ref says which subject axis is meant.
+- An event axis **must** have a subject or a sample field named by a key, so
+  that every table of events can be joined.
+- **The specification names no fields for the subject or the time.** The
+  preferred names `subject` and `time_point` of 0.2 are gone. What MIxS calls
+  such fields is for the documentation. MIxS's `collection_date` and
+  `host_subject_id` stay in the list of MIxS names that sample fields follow.
+- No `control_key`: controls are found by a field's name and values, below.
+- No key or attribute for the reference level of a factor: it is the first
+  level of the enum, always.
+
+**Controls.** The preferred field `sample_role` of 0.2 is replaced by MIxS's
+`samp_category` (MIXS:0001383), with MIxS's values, and by `neg_cont_type` and
+`pos_cont_type` for what a control is made of. An established term was preferred
+to one of moxi's own. `blank` becomes a negative control with a type,
+`mock_community` a positive control with a type, and `pooled_qc`, which MIxS
+does not have, `Other`. EMPO's `empo_1` to `empo_3` class controls too, and a
+file may carry them as any other fields.
+
+**Not accepted, or left for later.**
+
+- *Tags for the part a field plays in an analysis* (study factor, outcome,
+  covariate, block, batch, and others): dropped. The keys are already much to
+  ask of most users, and nothing would read the tags. Unregistered attributes
+  are allowed, so a tool may carry its own; a list is registered when something
+  uses it. Vocabulary to draw on then: "study factor" (ISA-Tab, the Experimental
+  Factor Ontology), a blocking variable (STATO), exposure, outcome and
+  confounder (epidemiology).
+- *Coverage*, by which no events for a subject means "none" within a window and
+  "not known" outside it: drafted as field attributes `covers` and `bound` on
+  the subject axis and an axis attribute `complete`, and left out of 0.3
+  (specification, section 20).
+- *Appending to a file in place*: a file is written once. Adding a matrix or a
+  table is read, add, write, which replaces the file only when it has been
+  written whole; the packages get one call for it
+  ([plans/add-to-file.md](../plans/add-to-file.md)).
+

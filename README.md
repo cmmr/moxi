@@ -35,7 +35,8 @@ leave something out, and the binary ones need HDF5 to read. moxi aims for:
 
 | Path | Contents |
 |---|---|
-| `spec/moxi-format.md` | Specification of the file format, version 0.2 (draft) |
+| `spec/moxi-format.md` | Specification of the file format, version 0.3 (draft). The library and the test files are of version 0.2 until `plans/format-0.3.md` is carried out |
+| `plans/` | Work that is decided and not yet done |
 | `docs/design.md` | Design decisions, their reasons, and open questions |
 | `c/moxi.h`, `c/moxi.c` | The reference reader and writer, plain C99 |
 | `c/moxi_biom.h`, `c/moxi_biom.c` | An optional addition to the library: BIOM tables, as JSON (BIOM 1.0) and as classic text, to and from moxi. HDF5 (BIOM 2.x) is not read; `biom convert --to-json` converts it |
