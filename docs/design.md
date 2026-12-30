@@ -899,6 +899,15 @@ file may carry them as any other fields.
   `lab:rarefied = true`, already serves; nothing would read tags; and each addition to the
   format costs four implementations: the C library with its program, the reference
   tools, and the R and the Python package.
+- *Dual indexing of a matrix* (the owner, 2026-12-30), by rows and by columns, as the HDF5
+  form of BIOM 2.x stores each table, with an argument `indices` to choose either or both:
+  considered and left out. Turning stored rows into columns in memory is one pass over
+  the stored entries. Reading by feature from disk pays only when a table does not fit in
+  memory, and a single file is not the tool for that. Two copies can disagree, and would
+  need a rule and a check. No named tool would read the second one. What serves instead: each
+  matrix names its own row and column axis, so a feature-by-sample matrix can be stored
+  as a matrix of its own, alone or beside the sample-by-feature one. An index of
+  the columns could be added later as an optional section, without breaking files.
 - *An axis of events* (the owner, 2026-12-30), for things that happen to a subject
   or a sample over an interval, such as a course of antibiotics. A role `event`,
   with the keys `time_end_key` and `sample_key`, was specified and implemented, and
