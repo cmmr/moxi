@@ -1,6 +1,6 @@
 {
   "version": [0,3],
-  "sha256": "cd99df0811ff4d6ea54c9601002ac1c66c7290019550932e290bfd91c3e52d15",
+  "sha256": "20c62db6858676fa5280fa1fad2354ed57903a045ec4a5a1725df052e2e9a525",
   "axes": [
     {
       "name": "sample",
@@ -25,6 +25,7 @@
       "n_cols": 4,
       "elem_type": "uint8",
       "layout": "dense",
+      "implicit_missing": false,
       "symmetric": false,
       "chunks": [
         {
@@ -57,6 +58,7 @@
       "n_cols": 4,
       "elem_type": "uint8",
       "layout": "dense",
+      "implicit_missing": false,
       "symmetric": false,
       "chunks": [
         {
@@ -83,6 +85,7 @@
       "n_cols": 4,
       "elem_type": "uint8",
       "layout": "sparse",
+      "implicit_missing": false,
       "symmetric": false,
       "chunks": [
         {
@@ -115,6 +118,7 @@
       "n_cols": 4,
       "elem_type": "uint8",
       "layout": "sparse",
+      "implicit_missing": false,
       "symmetric": false,
       "chunks": [
         {

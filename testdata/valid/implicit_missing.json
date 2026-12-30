@@ -1,0 +1,397 @@
+{
+  "version": [0,3],
+  "sha256": "adeb807212a4cec4ba1eda51952ac5173f2b90fe6ab11b4609c60e8f3ce821da",
+  "axes": [
+    {
+      "name": "sample",
+      "role": "sample",
+      "ids": ["S1","S2","S3","S4"]
+    },
+    {
+      "name": "protein",
+      "role": "feature",
+      "ids": ["F1","F2","F3","F4"]
+    }
+  ],
+  "fields": [],
+  "matrices": [
+    {
+      "name": "int8",
+      "row_axis": 0,
+      "col_axis": 1,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 4,
+      "n_cols": 4,
+      "elem_type": "int8",
+      "layout": "sparse",
+      "implicit_missing": true,
+      "symmetric": false,
+      "chunks": [
+        {
+          "row_count": 4,
+          "offsets": [0,3,3,6,10],
+          "indices": [0,1,3,0,1,2,0,1,2,3],
+          "values": [1,0,3,2,1,0,0,0,0,0]
+        }
+      ]
+    },
+    {
+      "name": "int16",
+      "row_axis": 0,
+      "col_axis": 1,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 4,
+      "n_cols": 4,
+      "elem_type": "int16",
+      "layout": "sparse",
+      "implicit_missing": true,
+      "symmetric": false,
+      "chunks": [
+        {
+          "row_count": 4,
+          "offsets": [0,3,3,6,10],
+          "indices": [0,1,3,0,1,2,0,1,2,3],
+          "values": [1,0,3,2,1,0,0,0,0,0]
+        }
+      ]
+    },
+    {
+      "name": "int32",
+      "row_axis": 0,
+      "col_axis": 1,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 4,
+      "n_cols": 4,
+      "elem_type": "int32",
+      "layout": "sparse",
+      "implicit_missing": true,
+      "symmetric": false,
+      "chunks": [
+        {
+          "row_count": 4,
+          "offsets": [0,3,3,6,10],
+          "indices": [0,1,3,0,1,2,0,1,2,3],
+          "values": [1,0,3,2,1,0,0,0,0,0]
+        }
+      ]
+    },
+    {
+      "name": "int64",
+      "row_axis": 0,
+      "col_axis": 1,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 4,
+      "n_cols": 4,
+      "elem_type": "int64",
+      "layout": "sparse",
+      "implicit_missing": true,
+      "symmetric": false,
+      "chunks": [
+        {
+          "row_count": 4,
+          "offsets": [0,3,3,6,10],
+          "indices": [0,1,3,0,1,2,0,1,2,3],
+          "values": [1,0,3,2,1,0,0,0,0,0]
+        }
+      ]
+    },
+    {
+      "name": "uint8",
+      "row_axis": 0,
+      "col_axis": 1,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 4,
+      "n_cols": 4,
+      "elem_type": "uint8",
+      "layout": "sparse",
+      "implicit_missing": true,
+      "symmetric": false,
+      "chunks": [
+        {
+          "row_count": 4,
+          "offsets": [0,3,3,6,10],
+          "indices": [0,1,3,0,1,2,0,1,2,3],
+          "values": [1,0,3,2,1,0,0,0,0,0]
+        }
+      ]
+    },
+    {
+      "name": "uint16",
+      "row_axis": 0,
+      "col_axis": 1,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 4,
+      "n_cols": 4,
+      "elem_type": "uint16",
+      "layout": "sparse",
+      "implicit_missing": true,
+      "symmetric": false,
+      "chunks": [
+        {
+          "row_count": 4,
+          "offsets": [0,3,3,6,10],
+          "indices": [0,1,3,0,1,2,0,1,2,3],
+          "values": [1,0,3,2,1,0,0,0,0,0]
+        }
+      ]
+    },
+    {
+      "name": "uint32",
+      "row_axis": 0,
+      "col_axis": 1,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 4,
+      "n_cols": 4,
+      "elem_type": "uint32",
+      "layout": "sparse",
+      "implicit_missing": true,
+      "symmetric": false,
+      "chunks": [
+        {
+          "row_count": 4,
+          "offsets": [0,3,3,6,10],
+          "indices": [0,1,3,0,1,2,0,1,2,3],
+          "values": [1,0,3,2,1,0,0,0,0,0]
+        }
+      ]
+    },
+    {
+      "name": "uint64",
+      "row_axis": 0,
+      "col_axis": 1,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 4,
+      "n_cols": 4,
+      "elem_type": "uint64",
+      "layout": "sparse",
+      "implicit_missing": true,
+      "symmetric": false,
+      "chunks": [
+        {
+          "row_count": 4,
+          "offsets": [0,3,3,6,10],
+          "indices": [0,1,3,0,1,2,0,1,2,3],
+          "values": [1,0,3,2,1,0,0,0,0,0]
+        }
+      ]
+    },
+    {
+      "name": "float32",
+      "row_axis": 0,
+      "col_axis": 1,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 4,
+      "n_cols": 4,
+      "elem_type": "float32",
+      "layout": "sparse",
+      "implicit_missing": true,
+      "symmetric": false,
+      "chunks": [
+        {
+          "row_count": 4,
+          "offsets": [0,3,4,7,11],
+          "indices": [0,1,3,0,0,1,2,0,1,2,3],
+          "values": [0.5,0,1.5,"NaN",1,0.5,0,0,0,0,-0]
+        }
+      ]
+    },
+    {
+      "name": "float64",
+      "row_axis": 0,
+      "col_axis": 1,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 4,
+      "n_cols": 4,
+      "elem_type": "float64",
+      "layout": "sparse",
+      "implicit_missing": true,
+      "symmetric": false,
+      "chunks": [
+        {
+          "row_count": 4,
+          "offsets": [0,3,4,7,11],
+          "indices": [0,1,3,0,0,1,2,0,1,2,3],
+          "values": [0.5,0,1.5,"NaN",1,0.5,0,0,0,0,-0]
+        }
+      ]
+    },
+    {
+      "name": "bool",
+      "row_axis": 0,
+      "col_axis": 1,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 4,
+      "n_cols": 4,
+      "elem_type": "bool",
+      "layout": "sparse",
+      "implicit_missing": true,
+      "symmetric": false,
+      "chunks": [
+        {
+          "row_count": 4,
+          "offsets": [0,3,3,6,10],
+          "indices": [0,1,3,0,1,2,0,1,2,3],
+          "values": [true,false,true,true,true,false,false,false,false,false]
+        }
+      ]
+    },
+    {
+      "name": "bool, values left out",
+      "row_axis": 0,
+      "col_axis": 1,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 4,
+      "n_cols": 4,
+      "elem_type": "bool",
+      "layout": "sparse",
+      "implicit_missing": true,
+      "symmetric": false,
+      "chunks": [
+        {
+          "row_count": 4,
+          "offsets": [0,2,4,6,8],
+          "indices": [0,3,0,3,0,3,0,3],
+          "values": null
+        }
+      ]
+    },
+    {
+      "name": "symmetric",
+      "row_axis": 0,
+      "col_axis": 0,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 4,
+      "n_cols": 4,
+      "elem_type": "float64",
+      "layout": "sparse",
+      "implicit_missing": true,
+      "symmetric": true,
+      "chunks": [
+        {
+          "row_count": 3,
+          "offsets": [0,1,2,3],
+          "indices": [0,0,2],
+          "values": [0,1.5,0]
+        },
+        {
+          "row_count": 1,
+          "offsets": [0,3],
+          "indices": [0,1,3],
+          "values": [0,0,2]
+        }
+      ]
+    },
+    {
+      "name": "some rows",
+      "row_axis": 0,
+      "col_axis": 1,
+      "row_map": {
+        "type": "uint32",
+        "logical": "none",
+        "data": [3,1]
+      },
+      "col_map": null,
+      "n_rows": 2,
+      "n_cols": 4,
+      "elem_type": "uint8",
+      "layout": "sparse",
+      "implicit_missing": true,
+      "symmetric": false,
+      "chunks": [
+        {
+          "row_count": 1,
+          "offsets": [0,3],
+          "indices": [0,1,3],
+          "values": [1,0,3]
+        },
+        {
+          "row_count": 1,
+          "offsets": [0,0],
+          "indices": [],
+          "values": []
+        }
+      ]
+    },
+    {
+      "name": "nothing",
+      "row_axis": 0,
+      "col_axis": 1,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 4,
+      "n_cols": 4,
+      "elem_type": "float64",
+      "layout": "sparse",
+      "implicit_missing": true,
+      "symmetric": false,
+      "chunks": [
+        {
+          "row_count": 4,
+          "offsets": [0,0,0,0,0],
+          "indices": [],
+          "values": []
+        }
+      ]
+    },
+    {
+      "name": "implicit zero",
+      "row_axis": 0,
+      "col_axis": 1,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 4,
+      "n_cols": 4,
+      "elem_type": "uint8",
+      "layout": "sparse",
+      "implicit_missing": false,
+      "symmetric": false,
+      "chunks": [
+        {
+          "row_count": 4,
+          "offsets": [0,3,7,10,10],
+          "indices": [0,2,3,0,1,2,3,0,1,3],
+          "values": [1,null,3,null,null,null,null,2,1,null]
+        }
+      ]
+    }
+  ],
+  "trees": [],
+  "hierarchies": [],
+  "attributes": [
+    {
+      "key": "file_writer",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["make_corpus 1"]
+      }
+    },
+    {
+      "key": "file_written",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int64",
+        "logical": "datetime",
+        "data": [1766448000000000]
+      }
+    }
+  ]
+}

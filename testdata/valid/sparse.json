@@ -1,6 +1,6 @@
 {
   "version": [0,3],
-  "sha256": "87048cda8bf3665cf33e2d1effa92c8b3ed994616008305f674508a757abb913",
+  "sha256": "40775fa56c7c2d92063cb118bc9bd22019f25c046eac86b53aaced73394a831d",
   "axes": [
     {
       "name": "sample",
@@ -25,6 +25,7 @@
       "n_cols": 4,
       "elem_type": "int8",
       "layout": "sparse",
+      "implicit_missing": false,
       "symmetric": false,
       "chunks": [
         {
@@ -45,6 +46,7 @@
       "n_cols": 4,
       "elem_type": "int16",
       "layout": "sparse",
+      "implicit_missing": false,
       "symmetric": false,
       "chunks": [
         {
@@ -65,6 +67,7 @@
       "n_cols": 4,
       "elem_type": "int32",
       "layout": "sparse",
+      "implicit_missing": false,
       "symmetric": false,
       "chunks": [
         {
@@ -85,6 +88,7 @@
       "n_cols": 4,
       "elem_type": "int64",
       "layout": "sparse",
+      "implicit_missing": false,
       "symmetric": false,
       "chunks": [
         {
@@ -105,6 +109,7 @@
       "n_cols": 4,
       "elem_type": "uint8",
       "layout": "sparse",
+      "implicit_missing": false,
       "symmetric": false,
       "chunks": [
         {
@@ -125,6 +130,7 @@
       "n_cols": 4,
       "elem_type": "uint16",
       "layout": "sparse",
+      "implicit_missing": false,
       "symmetric": false,
       "chunks": [
         {
@@ -145,6 +151,7 @@
       "n_cols": 4,
       "elem_type": "uint32",
       "layout": "sparse",
+      "implicit_missing": false,
       "symmetric": false,
       "chunks": [
         {
@@ -165,6 +172,7 @@
       "n_cols": 4,
       "elem_type": "uint64",
       "layout": "sparse",
+      "implicit_missing": false,
       "symmetric": false,
       "chunks": [
         {
@@ -185,6 +193,7 @@
       "n_cols": 4,
       "elem_type": "float32",
       "layout": "sparse",
+      "implicit_missing": false,
       "symmetric": false,
       "chunks": [
         {
@@ -205,6 +214,7 @@
       "n_cols": 4,
       "elem_type": "float64",
       "layout": "sparse",
+      "implicit_missing": false,
       "symmetric": false,
       "chunks": [
         {
@@ -225,6 +235,7 @@
       "n_cols": 4,
       "elem_type": "bool",
       "layout": "sparse",
+      "implicit_missing": false,
       "symmetric": false,
       "chunks": [
         {
@@ -245,6 +256,7 @@
       "n_cols": 4,
       "elem_type": "bool",
       "layout": "sparse",
+      "implicit_missing": false,
       "symmetric": false,
       "chunks": [
         {
@@ -265,6 +277,7 @@
       "n_cols": 4,
       "elem_type": "bool",
       "layout": "sparse",
+      "implicit_missing": false,
       "symmetric": false,
       "chunks": [
         {

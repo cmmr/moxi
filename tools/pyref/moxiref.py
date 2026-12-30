@@ -63,8 +63,8 @@ LOGICAL_PHYSICAL = {
 
 ROLE_CODES = {"sample": 1, "feature": 2, "subject": 3, "other": 255}
 ROLE_NAMES = {v: k for k, v in ROLE_CODES.items()}
-LAYOUT_CODES = {"dense": 1, "sparse": 2}
-LAYOUT_NAMES = {v: k for k, v in LAYOUT_CODES.items()}
+LAYOUTS = ("dense", "sparse")       # by bit 0 of the flags of a matrix
+SPARSE, IMPLICIT_MISSING, SYMMETRIC = 1, 2, 4
 OWNER_CODES = {"file": 0, "axis": 1, "field": 2, "matrix": 3, "tree": 4,
                "hierarchy": 5, "matrix_rows": 6, "matrix_cols": 7,
                "history": 8}
@@ -87,7 +87,7 @@ S_RECORD = {
     T_ARRAY: struct.Struct("<BBHIIIIIQQ"),
     T_AXIS: struct.Struct("<B3sIQ"),
     T_FIELD: struct.Struct("<B3sIII"),
-    T_MATRIX: struct.Struct("<IIIIQQQIIBBHI"),
+    T_MATRIX: struct.Struct("<IIIIQQQIIBB6s"),
     T_CHUNK: struct.Struct("<QQIIII"),
     T_TREE: struct.Struct("<IIQIIII"),
     T_HIERARCHY: struct.Struct("<IIII"),
@@ -178,6 +178,11 @@ def _known(code, table, what, zero_ok=False):
     if code not in table:
         raise MoxiUnsupported("%s: unknown code %d" % (what, code))
     return table[code]
+
+
+def is_zero(v):
+    """Section 10.2: are all bytes of a number zero? Not those of -0.0."""
+    return v == 0 and not (type(v) is float and math.copysign(1, v) < 0)
 
 
 def _wrong_type(want, a, scalar):
@@ -644,7 +649,7 @@ class _Reader:
                              (T_ATTR, (4,))):
             arrays += [r[c] for r in self.tables[tid] for c in columns]
         for r in self.tables[T_MATRIX]:
-            shared = r[11] & 1 and r[2] == r[3]
+            shared = r[10] & SYMMETRIC and r[2] == r[3]
             arrays += r[2:3] if shared else r[2:4]
         for name, used in (("block", blocks), ("array", arrays)):
             seen = set()
@@ -909,7 +914,7 @@ class _Reader:
         out, names, next_chunk = [], set(), 0
         for i, r in enumerate(self.tables[T_MATRIX]):
             row_axis, col_axis, row_map, col_map, n_rows, n_cols, \
-                n_stored, first, n_chunks, elem, layout, flags, reserved = r
+                n_stored, first, n_chunks, elem, flags, reserved = r
             what = "matrix %d" % i
             name = self.name(T_MATRIX, i, what + ": name")
             _need(name, "10.1", "%s: the name is empty", what)
@@ -918,10 +923,13 @@ class _Reader:
             self.record(T_AXIS, col_axis, "10.1", what + ": col_axis")
             _known(elem, TYPE_NAMES, what + ": elem_type")
             _need(elem <= 11, "10.1", "%s: elem_type %d", what, elem)
-            _known(layout, LAYOUT_NAMES, what + ": layout")
-            _flags(flags, 1, what)
+            _need(not flags & ~(SPARSE | IMPLICIT_MISSING | SYMMETRIC), "10.1",
+                  "%s: a flag bit is set that must be zero", what)
             self.reserved("10.1", what, reserved)
-            sym = bool(flags & 1)
+            sym, layout = bool(flags & SYMMETRIC), LAYOUTS[flags & SPARSE]
+            implicit = bool(flags & IMPLICIT_MISSING)
+            _need(layout == "sparse" or not implicit, "10.1", "%s: dense, but "
+                  "with implicit missing", what)
             rm = self.read_map(row_map, row_axis, n_rows, what + ": row_map")
             cm = self.read_map(col_map, col_axis, n_cols, what + ": col_map")
             if sym:
@@ -935,8 +943,8 @@ class _Reader:
                  "row_map": self.model_array(rm),
                  "col_map": self.model_array(cm),
                  "n_rows": n_rows, "n_cols": n_cols,
-                 "elem_type": TYPE_NAMES[elem], "layout": LAYOUT_NAMES[layout],
-                 "symmetric": sym, "chunks": []}
+                 "elem_type": TYPE_NAMES[elem], "layout": layout,
+                 "implicit_missing": implicit, "symmetric": sym, "chunks": []}
             _need(first == next_chunk, "10.1", "%s: first_chunk is %d, not %d",
                   what, first, next_chunk)
             next_chunk += n_chunks
@@ -950,7 +958,7 @@ class _Reader:
                 total += stored
             _need(row == n_rows, "10.3", "%s: the chunks cover %d of %d rows",
                   what, row, n_rows)
-            if layout == 1:
+            if layout == "dense":
                 want = n_rows * (n_rows + 1) // 2 if sym else n_rows * n_cols
                 _need(n_stored == want, "10.1", "%s: n_stored is %d, not %d",
                       what, n_stored, want)
@@ -1008,12 +1016,15 @@ class _Reader:
             _need(not sym or cols[-1] <= start + k, "10.2", "%s: row %d stores "
                   "a cell above the diagonal of a symmetric matrix", what,
                   start + k)
-        # Negative zero counts as zero (section 10.2).
-        _need(v is None or all(z is None or z != 0 for z in v.data), "10.2",
-              "%s stores a zero cell", what)
+        _need(v is None or self.tables[T_ARRAY][values][3] == NONE, "10.2",
+              "%s: the values_array of a sparse matrix has a validity bitmap",
+              what)
+        cells = None if v is None else list(v.data)
+        if cells is not None and not m["implicit_missing"]:
+            cells = [None if is_zero(z) else z for z in cells]
         return {"row_count": count, "offsets": list(off),
                 "indices": list(x.data),
-                "values": None if v is None else list(v.data)}, stored
+                "values": cells}, stored
 
     def read_trees(self):
         out, names = [], set()
@@ -1591,8 +1602,8 @@ class _Writer:
 
     def add_matrix(self, m, what):
         _shape(m, ("name", "row_axis", "col_axis", "row_map", "col_map",
-                   "n_rows", "n_cols", "elem_type", "layout", "symmetric",
-                   "chunks"), what)
+                   "n_rows", "n_cols", "elem_type", "layout",
+                   "implicit_missing", "symmetric", "chunks"), what)
         elem = _code(TYPE_CODES, m["elem_type"], what)
         if elem > 11:
             raise MoxiError("10.1", "%s: elem_type %s" % (what,
@@ -1603,6 +1614,11 @@ class _Writer:
             col_map = row_map       # section 10.1: one array serves both sides
         else:
             col_map = self.model_array(m["col_map"], what + ": col_map", True)
+        if m["layout"] not in LAYOUTS:
+            raise MoxiError("model", "%s: layout %r" % (what, m["layout"]))
+        flags = (LAYOUTS.index(m["layout"]) * SPARSE
+                 | _flag(m["implicit_missing"], what) * IMPLICIT_MISSING
+                 | _flag(m["symmetric"], what) * SYMMETRIC)
         n_cols = _int(m["n_cols"], what)
         chunks = _list(m["chunks"], what + ": chunks")
         first = len(self.records[T_CHUNK])
@@ -1612,8 +1628,18 @@ class _Writer:
             _shape(c, ("row_count", "offsets", "indices", "values"), w)
             values = indices = offsets = NONE
             if c["values"] is not None:
-                values = self.add_array(m["elem_type"], c["values"],
-                                        w + ": values")
+                cells = _list(c["values"], w)
+                if m["layout"] == "sparse":
+                    if m["implicit_missing"]:
+                        if None in cells:
+                            raise MoxiError("10.2", "%s: a missing cell cannot "
+                                            "be stored" % w)
+                    elif any(v is not None and is_zero(v) for v in cells):
+                        raise MoxiError("10.2", "%s: a zero cell cannot be "
+                                        "stored: it would be missing" % w)
+                    none = False if m["elem_type"] == "bool" else 0
+                    cells = [none if v is None else v for v in cells]
+                values = self.add_array(m["elem_type"], cells, w + ": values")
                 total += len(c["values"])
             elif c["indices"] is not None:
                 total += len(_list(c["indices"], w))
@@ -1631,8 +1657,7 @@ class _Writer:
             T_MATRIX, m["name"], what, _int(m["row_axis"], what),
             _int(m["col_axis"], what), row_map, col_map,
             _int(m["n_rows"], what), n_cols, total, first, len(chunks), elem,
-            _code(LAYOUT_CODES, m["layout"], what),
-            _flag(m["symmetric"], what), 0)
+            flags, bytes(6))
 
     def finish(self):
         names = b"".join(s + b"\0" for t in NAMED for s in self.names[t])
@@ -1851,21 +1876,34 @@ def array(type, data, logical="none", *, levels=None, ordered=False,
 
 def make_matrix(name, row_axis, col_axis, cells, elem_type, *, n_cols=None,
                 layout=None, symmetric=False, row_map=None, col_map=None,
-                omit_values=False, max_entries=CHUNK_ENTRIES):
+                omit_values=False, max_entries=CHUNK_ENTRIES,
+                implicit_missing=None):
     """Build the model of a matrix from `cells`, a list of rows of values in
-    which None is missing. layout None applies the rule of section 10.2.
+    which None is missing. layout None applies the rule of section 10.2, which
+    also chooses what a sparse matrix leaves out: its missing cells with
+    implicit_missing, and otherwise its zeros. Either can be given; a layout
+    without it, or with None, leaves out the zeros.
     Chunks close as section 10.3 recommends, at max_entries. omit_values
-    leaves out the values of sparse bool chunks that have nothing missing."""
+    leaves out the values of sparse bool chunks in which all are true."""
     if n_cols is None:
         n_cols = len(cells[0]) if cells else 0
     rows = [r[:i + 1] if symmetric else r for i, r in enumerate(cells)]
-    entries = [[(c, v) for c, v in enumerate(r) if v is None or v != 0]
-               for r in rows]
+    stored = {}             # by implicit value, the cells that are stored
+    for missing in (False, True):
+        stored[missing] = [
+            [(c, v) for c, v in enumerate(r)
+             if (v is not None if missing else v is None or not is_zero(v))]
+            for r in rows]
+    n = {k: sum(map(len, v)) for k, v in stored.items()}
+    if implicit_missing is None:
+        implicit_missing = layout is None and n[True] < n[False]
     if layout is None:
         size = 1 if elem_type == "bool" else _NUMERIC[elem_type][2]
         layout = "sparse" if (
-            sum(map(len, entries)) * (size + 4) + 8 * (len(rows) + 1)
+            n[implicit_missing] * (size + 4) + 8 * (len(rows) + 1)
             < sum(map(len, rows)) * size) else "dense"
+        implicit_missing = implicit_missing and layout == "sparse"
+    entries = stored[implicit_missing]
     counts = [len(r) for r in (entries if layout == "sparse" else rows)]
     chunks, i = [], 0
     while i < len(rows):
@@ -1879,7 +1917,7 @@ def make_matrix(name, row_axis, col_axis, cells, elem_type, *, n_cols=None,
             c["indices"] = [x for r in entries[i:j] for x, _ in r]
             c["values"] = [v for r in entries[i:j] for _, v in r]
             if omit_values and elem_type == "bool" and \
-                    None not in c["values"]:
+                    all(c["values"]):
                 c["values"] = None
         else:
             c["values"] = [v for r in rows[i:j] for v in r]
@@ -1888,7 +1926,7 @@ def make_matrix(name, row_axis, col_axis, cells, elem_type, *, n_cols=None,
     return {"name": name, "row_axis": row_axis, "col_axis": col_axis,
             "row_map": row_map, "col_map": col_map, "n_rows": len(rows),
             "n_cols": n_cols, "elem_type": elem_type, "layout": layout,
-            "symmetric": symmetric, "chunks": chunks}
+            "implicit_missing": implicit_missing, "symmetric": symmetric, "chunks": chunks}
 
 
 def default_matrix(model):
@@ -1911,7 +1949,7 @@ def matrix_cells(m):
     for c in m["chunks"]:
         pos = 0
         for k in range(c["row_count"]):
-            row = [zero] * m["n_cols"]
+            row = [None if m["implicit_missing"] else zero] * m["n_cols"]
             if m["layout"] == "sparse":
                 for e in range(c["offsets"][k], c["offsets"][k + 1]):
                     row[c["indices"][e]] = \
@@ -1943,8 +1981,8 @@ _ORDER = {
     "axes": ("name", "role", "ids"),
     "fields": ("name", "owner_type", "owner", "values", "reason"),
     "matrices": ("name", "row_axis", "col_axis", "row_map", "col_map",
-                 "n_rows", "n_cols", "elem_type", "layout", "symmetric",
-                 "chunks"),
+                 "n_rows", "n_cols", "elem_type", "layout",
+                 "implicit_missing", "symmetric", "chunks"),
     "chunks": ("row_count", "offsets", "indices", "values"),
     "trees": ("name", "axis", "rooted", "parent", "length", "label",
               "support"),

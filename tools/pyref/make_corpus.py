@@ -464,6 +464,59 @@ def make_valid():
           "same axis twice", m)
 
     m = base(4)
+    m["axes"].append(axis("protein", 4))
+    some = [[1, 0, None, 3], [None] * 4, [2, 1, 0, None], [0, 0, 0, 0]]
+    for t in [t for t, _, _ in top] + ["float32", "float64", "bool"]:
+        c = [[v if v is None else v > 0 if t == "bool" else v
+              for v in r] for r in some]
+        if t.startswith("float"):
+            c = [[v if v is None else v / 2 for v in r] for r in c]
+            c[1][0], c[3][3] = math.nan, -0.0
+        m["matrices"].append(mx.make_matrix(t, 0, 1, c, t,
+                                            layout="sparse",
+                                            implicit_missing=True))
+    known = [[0, 1.5, None, 0], [1.5, None, None, 0], [None, None, 0, None],
+             [0, 0, None, 2]]
+    m["matrices"] += [
+        mx.make_matrix("bool, values left out", 0, 1,
+                       [[True, None, None, True]] * 4, "bool",
+                       omit_values=True, layout="sparse",
+                       implicit_missing=True),
+        mx.make_matrix("symmetric", 0, 0, known, "float64", symmetric=True,
+                       max_entries=3, layout="sparse",
+                       implicit_missing=True),
+        mx.make_matrix("some rows", 0, 1, some[:2], "uint8", max_entries=1,
+                       row_map=array("uint32", [3, 1]),
+                       layout="sparse",
+                       implicit_missing=True),
+        mx.make_matrix("nothing", 0, 1, [[None] * 4] * 4, "float64",
+                       layout="sparse",
+                       implicit_missing=True),
+        mx.make_matrix("implicit zero", 0, 1, some, "uint8",
+                       layout="sparse")]
+    valid("implicit_missing", "10.2", "sparse matrices that leave out what is "
+          "missing and store their zeros: of every element type, symmetric "
+          "with a diagonal that is missing in part, in chunks, over some "
+          "samples, and with nothing in it", m)
+
+    m = base(4)
+    m["axes"].append(axis("protein", 5))
+    some = [[1, 0, None, 3, 0], [None] * 5, [0] * 5, [2, 0.5, -0.0, None, 7]]
+    known[3][3] = -0.0
+    ways = (("dense", False), ("sparse", False), ("sparse", True))
+    for name, ax, cells, t in (("x", 1, some, "float64"),
+                               ("symmetric", 0, known, "float32")):
+        for layout, missing in ways:
+            m["matrices"].append(mx.make_matrix(
+                "%s, %s%s" % (name, layout, ", implicit missing" * missing), 0,
+                ax, cells, t, layout=layout, implicit_missing=missing,
+                symmetric=name == "symmetric"))
+    valid("three_ways", "10.2", "two matrices, one of them symmetric, each "
+          "stored in three ways: dense, sparse without its zeros, and sparse "
+          "without its missing cells; all three have the same cells, zeros, "
+          "missing ones and a negative zero among them", m)
+
+    m = base(4)
     m["axes"].append(axis("asv", 3))
     m["matrices"] = [
         mx.make_matrix("both", 0, 1, [[1, 2], [3, 4], [5, 6]], "uint8",
@@ -961,9 +1014,6 @@ def make_unsupported():
             "B", 9)
     patched("elem_type", "a matrix with element type 14", MATRIX, 0, 48, "B",
             14)
-    patched("layout", "a matrix with layout 3", MATRIX, 0, 49, "B", 3)
-    patched("matrix_flag", "bit 1 of the flags of a matrix", MATRIX, 0, 50,
-            "H", 2)
     patched("tree_flag", "bit 31 of the flags of a tree", TREE, 0, 4, "I",
             1 << 31)
     patched("attribute_flag", "bit 1 of the flags of an attribute", ATTR, 0, 1,
@@ -984,8 +1034,7 @@ def make_unsupported():
                 stamped(out))
     for name, table, i, at in (("array_type_0", ARRAY, 2, 0),
                                ("role_0", AXIS, 1, 0),
-                               ("elem_type_0", MATRIX, 0, 48),
-                               ("layout_0", MATRIX, 0, 49)):
+                               ("elem_type_0", MATRIX, 0, 48)):
         invalid(name, "17", "code 0, which is never valid here",
                 Patch(small()).set(table, i, at, "B", 0))
 
@@ -1232,6 +1281,12 @@ def make_object_errors():
            {"row_map": array("uint64", [0, 1, 2])})
     rec("elem_type_string", "10.1", "the element type of a matrix is string",
         (MATRIX, 0, 48, "B", 12))
+    rec("matrix_flag", "10.1", "bit 3 of the flags of a matrix",
+        (MATRIX, 0, 49, "B", 1 | 8))
+    rec("matrix_flag_7", "10.1", "bit 7 of the flags of a matrix",
+        (MATRIX, 0, 49, "B", 1 | 1 << 7))
+    matrix("dense_implicit_missing", "10.1", "a dense matrix with the flag for "
+           "implicit missing", {"implicit_missing": True}, layout="dense")
     rec("n_stored", "10.1", "n_stored is not the number of stored entries",
         (MATRIX, 0, 32, "Q", 5))
     rec("first_chunk", "10.1", "first_chunk does not follow the chunks of the "
@@ -1248,23 +1303,37 @@ def make_object_errors():
         row_map=u32(0, 1), col_map=u32(0, 1))]
     invalid("symmetric_maps", "10.1", "the two maps of a symmetric matrix are "
             "not the same array, though they are equal",
-            Patch(m).set(MATRIX, 0, 50, "H", 1))
+            Patch(m).set(MATRIX, 0, 49, "B", 1 | 4))
     m = base()
     x = mx.make_matrix("m", 0, 0, [[1] * 3] * 3, "int8")
     m["matrices"] = [x, {**x, "name": "n"}]
     invalid("chunk_without_matrix", "10.1", "the last CHUNK record belongs to "
             "no matrix", Patch(m).fewer(MATRIX, 1))
 
-    matrix("stored_zero", "10.2", "a sparse matrix stores a zero",
-           chunk={"values": [1, 0, 3, 4]})
-    m = base()
-    m["axes"].append(axis("asv", 2))
-    x = mx.make_matrix("m", 0, 1, [[1.0, 0], [2.0, 0], [0, 3.0]], "float64",
-                       layout="sparse")
-    x["chunks"][0]["values"][1] = -0.0
-    m["matrices"] = [x]
-    invalid("stored_negative_zero", "10.2", "a sparse matrix stores a "
-            "negative zero", m)
+    # Neither this writer nor any model has a sparse matrix with a bitmap. It
+    # changes places with the array of a field, which has one.
+    def bitmap(name, what, implicit_missing, nothing_missing=False):
+        m = base(4, fields=[field("a", ints(1, None, 3, 4))])
+        m["matrices"] = [mx.make_matrix(
+            "m", 0, 0, [[1, 2, None, None], [3, 4, None, None], [None] * 4,
+                        [None] * 4], "int8", layout="sparse",
+            implicit_missing=implicit_missing)]
+        if not implicit_missing:
+            m["matrices"] = [mx.make_matrix(
+                "m", 0, 0, [[1, 2, 0, 0], [3, 4, 0, 0], [0] * 4, [0] * 4],
+                "int8", layout="sparse")]
+        p = Patch(m)
+        v, a = p.get(CHUNK, 0, 16), p.get(FIELD, 0, 8)
+        p.set(CHUNK, 0, 16, "I", a).set(FIELD, 0, 8, "I", v)
+        if nothing_missing:
+            p.data(a, 0, b"\x0f", which=4).set(ARRAY, a, 32, "Q", 0)
+        invalid(name, "10.2", what, p)
+    bitmap("sparse_bitmap", "the values of a sparse matrix have a validity "
+           "bitmap", False)
+    bitmap("sparse_bitmap_full", "the values of a sparse matrix have a "
+           "validity bitmap, in which nothing is missing", False, True)
+    bitmap("implicit_missing_bitmap", "the values of a sparse matrix of "
+           "implicit missing have a validity bitmap", True)
     m = base()
     x = mx.make_matrix("m", 0, 0, [[1, 0, 0], [0, 1, 0], [0, 0, 1]], "int8",
                        layout="sparse", symmetric=True)

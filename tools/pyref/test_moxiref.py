@@ -456,11 +456,32 @@ class TestRoundTrip(Base):
                 m["matrices"] = [x]
                 back = self.rt(m)
                 self.assertEqual(mx.matrix_cells(back["matrices"][0]), cells)
-        # The worked example of section 10.2
+        # The worked examples of section 10.2
         c = mx.make_matrix("m", 0, 1, cells[:1], "int8",
                            layout="sparse")["chunks"][0]
         self.assertEqual(c, {"row_count": 1, "offsets": [0, 3],
                              "indices": [1, 2, 4], "values": [5, None, 2]})
+        c = mx.make_matrix("m", 0, 1, cells[:1], "int8", layout="sparse",
+                           implicit_missing=True)["chunks"][0]
+        self.assertEqual(c, {"row_count": 1, "offsets": [0, 4],
+                             "indices": [0, 1, 3, 4], "values": [0, 5, 0, 2]})
+
+    def test_implicit_missing(self):
+        m = base(3)
+        cells = [[0, 5, None], [5, None, None], [None, None, 0]]
+        for sym in (False, True):
+            for t in list(INT_RANGE) + ["float32", "float64", "bool"]:
+                c = [[v if v is None or t != "bool" else v > 0 for v in r]
+                     for r in cells]
+                for size in (1, 3, 100):
+                    x = mx.make_matrix("m", 0, 0, c, t, symmetric=sym,
+                                       layout="sparse", max_entries=size,
+                                       implicit_missing=True)
+                    m["matrices"] = [x]
+                    back = self.rt(m)["matrices"][0]
+                    self.assertEqual(mx.matrix_cells(back), c)
+                    self.assertEqual(sum(len(k["indices"]) for k in
+                                         back["chunks"]), 3 if sym else 4)
 
     def test_sparse_special_floats(self):
         m = base(1)
@@ -506,7 +527,7 @@ class TestRoundTrip(Base):
         p = Patch(m)        # one array serves both sides
         self.assertEqual(p.get(MATRIX, 0, 8, "I"), p.get(MATRIX, 0, 12, "I"))
         # and it is the only one that may have two places
-        p.set(MATRIX, 0, 50, "H", 0)
+        p.set(MATRIX, 0, 49, "B", 0)
         self.bad(p.done(), "7.1", "used twice")
 
     def test_maps(self):
@@ -713,6 +734,22 @@ class TestRoundTrip(Base):
         row[36] = 1
         self.assertEqual(mx.make_matrix("m", 0, 1, [row], "int8")["layout"],
                          "dense")
+        # and without its missing cells, when there are more of them than zeros
+        for zeros, missing, want in ((90, 80, ("sparse", False)),
+                                     (90, 90, ("dense", False)),
+                                     (30, 164, ("sparse", True)),
+                                     (30, 163, ("dense", False)),
+                                     (164, 30, ("sparse", False)),
+                                     (100, 100, ("dense", False))):
+            row = [None] * missing + [0] * zeros + [1] * 200
+            row = row[:200] if zeros + missing <= 200 else row
+            x = mx.make_matrix("m", 0, 1, [row], "int8")
+            n = len(row)
+            size = {("dense", False): n,
+                    ("sparse", False): 16 + 5 * sum(v != 0 for v in row),
+                    ("sparse", True): 16 + 5 * (n - row.count(None))}
+            self.assertEqual((x["layout"], x["implicit_missing"]),
+                             min(size, key=size.get), size)
 
 
 class TestCorruptFrame(Base):
@@ -1315,7 +1352,7 @@ class TestInvalidModels(Base):
     def test_matrices(self):
         # indices 0 3 | | 1 3, offsets 0 2 2 4, values 1 2 3 4
         go = self.matrix
-        go("10.2", "zero cell", chunk={"values": [1, 0, 3, 4]})
+        go("10.1", "dense, but", kw={"layout": "dense"}, implicit_missing=True)
         go("10.3", "do not increase", chunk={"indices": [3, 0, 1, 3]})
         go("10.3", "do not increase", chunk={"indices": [0, 0, 1, 3]})
         go("10.3", "out of range", chunk={"indices": [0, 4, 1, 3]})
@@ -1351,15 +1388,34 @@ class TestInvalidModels(Base):
         self.refuse(m, "10.1", "repeated")
 
     def test_sparse_zero_kinds(self):
-        for t, v in (("float64", 0.0), ("float64", -0.0), ("bool", False)):
+        """A stored zero is a missing cell; so a writer does not store any."""
+        for t, one, zero in (("float64", 1.0, 0.0), ("float32", 1.0, 0.0),
+                             ("bool", True, False), ("uint16", 1, 0)):
             m = self.with_axis()
-            x = mx.make_matrix("m", 0, 1, [[1] * 4] * 3, "int8",
-                               layout="sparse")
-            x["elem_type"] = t
-            x["chunks"][0]["values"] = [True if t == "bool" else 1.0] * 11 \
-                + [v]
+            x = mx.make_matrix("m", 0, 1, [[one] * 4] * 3, t, layout="sparse")
             m["matrices"] = [x]
-            self.refuse(m, "10.2", "zero cell")
+            x["chunks"][0]["values"][11] = zero
+            with self.assertRaisesRegex(mx.MoxiError, "would be missing"):
+                mx.dumps(m)
+            x["chunks"][0]["values"][11] = None
+            data = mx.dumps(m)
+            back = mx.loads(data)["matrices"][0]
+            self.assertEqual(mx.matrix_cells(back)[2], [one] * 3 + [None])
+            r = mx._Reader(data, 1 << 24, None, None)
+            r.read_model()
+            a = r.arrays[r.tables[CHUNK][0][2]]
+            self.assertEqual((a.data[11], a.null_count), (zero, 0))
+            if t.startswith("float"):       # but this one is a value
+                x["chunks"][0]["values"][11] = -0.0
+                back = mx.loads(mx.dumps(m))["matrices"][0]
+                v = mx.matrix_cells(back)[2][3]
+                self.assertEqual((v, math.copysign(1, v)), (0, -1))
+        x = mx.make_matrix("m", 0, 1, [[0] * 4] * 3, "int8", layout="sparse",
+                           implicit_missing=True)
+        x["chunks"][0]["values"][1] = None
+        m["matrices"] = [x]
+        with self.assertRaisesRegex(mx.MoxiError, "a missing cell cannot"):
+            mx.dumps(m)
 
     def test_symmetric(self):
         m = base(3)
@@ -1392,9 +1448,10 @@ class TestInvalidModels(Base):
             (MATRIX, 0, 48, "B", 12, "10.1", "elem_type"),
             (MATRIX, 0, 48, "B", 20, "17", "elem_type: unknown code"),
             (MATRIX, 0, 48, "B", 0, "17", "never valid"),
-            (MATRIX, 0, 49, "B", 0, "17", "never valid"),
-            (MATRIX, 0, 50, "H", 2, "17", "unknown flag bits"),
-            (MATRIX, 0, 49, "B", 3, "17", "layout: unknown code"),
+            (MATRIX, 0, 49, "B", 0, "10.3", "a dense chunk has"),
+            (MATRIX, 0, 49, "B", 2, "10.1", "dense, but"),
+            (MATRIX, 0, 49, "B", 1 | 8, "10.1", "must be zero"),
+            (MATRIX, 0, 49, "B", 1 | 128, "10.1", "must be zero"),
             (CHUNK, 0, 0, "Q", 1, "10.3", "row_start"),
             (CHUNK, 1, 0, "Q", 1, "10.3", "row_start"),
             (CHUNK, 0, 16, "I", 99, "10.3", "no ARRAY"),
@@ -1761,8 +1818,8 @@ class TestInvalidModels(Base):
         go("file_written", array("string", ["2026-12-23T00:00:00Z"]))
 
     def test_unknown_flags(self):
-        for table, at, fmt in ((MATRIX, 50, "H"), (TREE, 4, "I"),
-                               (ATTR, 1, "B")):
+        # those of a matrix are in test_matrix_records: another bit is invalid
+        for table, at, fmt in ((TREE, 4, "I"), (ATTR, 1, "B")):
             for bit in (1, 8 * struct.calcsize(fmt) - 1):
                 p = Patch(full_model())
                 p.set(table, 0, at, fmt, p.get(table, 0, at, fmt) | 1 << bit)
@@ -1891,12 +1948,15 @@ class TestCorpus(Base):
             for x in m["matrices"]:
                 used.add((x["elem_type"], x["layout"]))
                 used.add((x["symmetric"], x["layout"]))
+                used.add((x["elem_type"], x["implicit_missing"]))
+                used.add(("implicit", x["symmetric"], x["implicit_missing"]))
             for x in m["trees"]:
                 used.add(("rooted", x["rooted"]))
         elem = [t for t in mx.TYPE_CODES if mx.TYPE_CODES[t] <= 11]
         want = {*mx.TYPE_CODES, *mx.LOGICAL_CODES, "ordered", *mx.ROLE_CODES,
-                *((t, y) for t in elem for y in mx.LAYOUT_CODES),
-                *((s, y) for s in (True, False) for y in mx.LAYOUT_CODES),
+                *((t, y) for t in elem for y in mx.LAYOUTS),
+                *((s, y) for s in (True, False) for y in mx.LAYOUTS),
+                *((t, True) for t in elem), ("implicit", True, True),
                 *((o, False, None) for o in mx.FIELD_OWNERS),
                 *((o, True, True) for o in mx.ATTR_OWNERS),
                 ("file", True, False), ("rooted", True), ("rooted", False)}

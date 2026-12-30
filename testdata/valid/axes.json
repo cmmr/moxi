@@ -1,6 +1,6 @@
 {
   "version": [0,3],
-  "sha256": "fa55a7fabb9030d9c5f9f103fe9176249f7619dfd1d2380ba23558ab3bce2d76",
+  "sha256": "2ff4d8472e32e942d271471ee9f5c13f56e672ef78bb866efdf087f08ca81783",
   "axes": [
     {
       "name": "sample",
@@ -68,6 +68,7 @@
       "n_cols": 2,
       "elem_type": "uint8",
       "layout": "dense",
+      "implicit_missing": false,
       "symmetric": false,
       "chunks": [
         {

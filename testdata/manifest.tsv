@@ -12,6 +12,8 @@ valid/dense.moxi	valid	10.2	dense matrices of every element type, with missing c
 valid/sparse.moxi	valid	10.2	sparse matrices of every element type, with missing cells, a NaN and a row of zeros
 valid/chunks.moxi	valid	10.3	matrices in one chunk per row and in chunks of different length
 valid/symmetric.moxi	valid	10.2	symmetric matrices, dense and sparse, with a missing cell and in chunks; one over some of the samples, whose two maps are one array; and a matrix that is not symmetric over the same axis twice
+valid/implicit_missing.moxi	valid	10.2	sparse matrices that leave out what is missing and store their zeros: of every element type, symmetric with a diagonal that is missing in part, in chunks, over some samples, and with nothing in it
+valid/three_ways.moxi	valid	10.2	two matrices, one of them symmetric, each stored in three ways: dense, sparse without its zeros, and sparse without its missing cells; all three have the same cells, zeros, missing ones and a negative zero among them
 valid/maps.moxi	valid	10.1	matrices over some entries of their axes, in another order; a map that says nothing and an empty one; fields of the rows and columns of a matrix
 valid/empty_matrices.moxi	valid	10.3	matrices without rows, which have no chunks, without columns, which have some, and without both
 valid/trees.moxi	valid	11.2	trees with several children, with one child, unrooted, without internal nodes, and with tips left out; lengths, labels and support values, also missing; one name on two axes
@@ -83,8 +85,6 @@ invalid/role.moxi	unsupported	17	role 4, which is not assigned
 invalid/field_owner.moxi	unsupported	17	a field with owner code 9
 invalid/attribute_owner.moxi	unsupported	17	an attribute with owner code 9
 invalid/elem_type.moxi	unsupported	17	a matrix with element type 14
-invalid/layout.moxi	unsupported	17	a matrix with layout 3
-invalid/matrix_flag.moxi	unsupported	17	bit 1 of the flags of a matrix
 invalid/tree_flag.moxi	unsupported	17	bit 31 of the flags of a tree
 invalid/attribute_flag.moxi	unsupported	17	bit 1 of the flags of an attribute
 invalid/table_flag.moxi	unsupported	17	bit 1 of the flags of a table entry
@@ -92,7 +92,6 @@ invalid/critical_table.moxi	unsupported	17	an unknown table with the critical bi
 invalid/array_type_0.moxi	invalid	17	code 0, which is never valid here
 invalid/role_0.moxi	invalid	17	code 0, which is never valid here
 invalid/elem_type_0.moxi	invalid	17	code 0, which is never valid here
-invalid/layout_0.moxi	invalid	17	code 0, which is never valid here
 invalid/name_not_utf8.moxi	invalid	2	a name is not valid UTF-8
 invalid/string_not_utf8.moxi	invalid	2	an element of a string array is not valid UTF-8
 invalid/string_with_zero_byte.moxi	invalid	2	an element of a string array has a zero byte
@@ -166,13 +165,17 @@ invalid/map_range.moxi	invalid	10.1	a map names an entry that the axis does not 
 invalid/map_missing.moxi	invalid	10.1	a value of a map is missing
 invalid/map_on_uint64.moxi	invalid	10.1	a map of type uint64
 invalid/elem_type_string.moxi	invalid	10.1	the element type of a matrix is string
+invalid/matrix_flag.moxi	invalid	10.1	bit 3 of the flags of a matrix
+invalid/matrix_flag_7.moxi	invalid	10.1	bit 7 of the flags of a matrix
+invalid/dense_implicit_missing.moxi	invalid	10.1	a dense matrix with the flag for implicit missing
 invalid/n_stored.moxi	invalid	10.1	n_stored is not the number of stored entries
 invalid/first_chunk.moxi	invalid	10.1	first_chunk does not follow the chunks of the matrix before
 invalid/symmetric_over_two_axes.moxi	invalid	10.1	a symmetric matrix over two axes
 invalid/symmetric_maps.moxi	invalid	10.1	the two maps of a symmetric matrix are not the same array, though they are equal
 invalid/chunk_without_matrix.moxi	invalid	10.1	the last CHUNK record belongs to no matrix
-invalid/stored_zero.moxi	invalid	10.2	a sparse matrix stores a zero
-invalid/stored_negative_zero.moxi	invalid	10.2	a sparse matrix stores a negative zero
+invalid/sparse_bitmap.moxi	invalid	10.2	the values of a sparse matrix have a validity bitmap
+invalid/sparse_bitmap_full.moxi	invalid	10.2	the values of a sparse matrix have a validity bitmap, in which nothing is missing
+invalid/implicit_missing_bitmap.moxi	invalid	10.2	the values of a sparse matrix of implicit missing have a validity bitmap
 invalid/above_the_diagonal.moxi	invalid	10.2	a symmetric matrix stores a cell above the diagonal
 invalid/chunk_row_start.moxi	invalid	10.3	the first chunk does not begin at row 0
 invalid/chunks_do_not_cover.moxi	invalid	10.3	a matrix with rows has no chunks

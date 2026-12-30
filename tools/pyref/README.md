@@ -173,6 +173,7 @@ take `None` when the file has `NONE`.
 | `n_rows`, `n_cols` | integers |
 | `elem_type` | name of a physical type, `"bool"` to `"float64"` |
 | `layout` | `"dense"` or `"sparse"` |
+| `implicit_missing` | bool: a cell that a sparse matrix does not store is missing, and not zero |
 | `symmetric` | bool |
 | `chunks` | list of chunks |
 
@@ -183,7 +184,7 @@ take `None` when the file has `NONE`.
 | `row_count` | integer |
 | `offsets` | list of integers, or None for dense |
 | `indices` | list of integers, or None for dense |
-| `values` | list of values of type `elem_type`, with None for missing; or None when a sparse bool chunk omits its values |
+| `values` | list of values of type `elem_type`, with None for missing, also where the file says so by a stored zero, and which does not occur with `implicit_missing`; or None when a sparse bool chunk omits its values |
 
 `row_start` and `n_stored` follow from the rest and are left out. The reader has
 checked them.
