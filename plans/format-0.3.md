@@ -6,17 +6,29 @@ describe 0.3.
 
 **Done** (2026-12-30), all of this repository: the C library 0.6.0, the
 reference tools, every test and example file, the command-line program, the R
-and the Python package; and one call that adds to an existing file, which was a
-plan of its own (`docs/design.md`, sections 25 and 26).
+and the Python package, by the rules below; and one call that adds to an
+existing file, which was a plan of its own (`docs/design.md`, sections 25 and
+26).
+
+## The rules, all implemented (each makes a file invalid when broken)
+
+1. `role` is 1 sample, 2 feature, 3 subject or 255 other. Any other code, 4
+   included, is unsupported (section 17 of the specification).
+2. A key on an axis names a field of that axis. A key on the file names a
+   field of at least one axis.
+3. For an axis, a key resolves to: the axis's own attribute; else the file's,
+   when the axis has a field of that name; else none.
+4. The field that `subject_key` resolves to is a ref to an axis of role
+   subject.
+5. The field of `time_key` is a date, a datetime, an integer, a float or an
+   enum.
+6. A structural key is a scalar string. Unlike other registered keys, another
+   type is invalid, not "a key the reader does not know".
 
 ## To be decided by the owner
 
-Points 6 to 8 of [tools/pyref/SPEC-ISSUES.md](../tools/pyref/SPEC-ISSUES.md):
-
-- whether a start and an end must have the same physical type, or the same
-  kind;
-- whether `sample_key` of the file applies to the sample axis itself;
-- whether a structural key may have a missing value.
+Point 6 of [tools/pyref/SPEC-ISSUES.md](../tools/pyref/SPEC-ISSUES.md): whether a
+structural key may have a missing value, which now means the same as no key.
 
 ## Every other moxi file that can be found
 
@@ -31,10 +43,37 @@ Points 6 to 8 of [tools/pyref/SPEC-ISSUES.md](../tools/pyref/SPEC-ISSUES.md):
   `samp_category` when the user gives none (a given argument always wins;
   the record of the call names the field used).
 
-## Later, not part of 0.3
+## Deferred: an axis of events
 
-- One function in the packages that joins events to samples by subject and a
-  window of time.
+Decided by the owner, 2026-12-30: not in 0.3, until a tool reads one. The
+reasons are in `docs/design.md`, section 24. An event is something that happens to a
+subject or a sample at a time or over an interval: a course of antibiotics, a symptom, a
+reading of weight. Until then such a table is an axis of role other with refs.
+
+What was drafted, so that it is not lost:
+
+- Role 4, event. An axis of this role has a field that `subject_key` or
+  `sample_key` resolves to, so that every table of events can be joined.
+- `time_key` names the start of an event. `time_end_key` names its end: a field of
+  the same type as that of `time_key`, and there is none where `time_key` resolves to
+  none.
+- `sample_key` names, on an axis other than the sample axis, the sample that a row belongs
+  to: a ref to axis 0.
+- Both keys are resolved like the others, by the axis and then by the file.
+
+What the implementation showed, for whoever takes it up (it was complete in commits
+`6467d80` to `3489302` of this repository):
+
+- "The same physical type" for a start and an end makes files of integers invalid by
+  accident, since each column is stored in the narrowest type that holds it (section 7.5).
+  Ask for the same *kind*.
+- Say whether `sample_key` of the file applies to the sample axis itself, when it has a
+  field of that name.
+- Leaving the subjects out of a dataset leaves events that belong to nobody; they had to
+  go with them.
+- Programs have events without identifiers, and numbered them, as in `medication:1`.
+- What would make it worth having: one function in the packages that joins events to samples
+  by subject and a window of time.
 
 ## Left out of 0.3 (do not implement)
 

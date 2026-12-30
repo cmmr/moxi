@@ -464,7 +464,7 @@ Values of type bool are neither, and stay bool.
 
 | Offset | Size | Field | Meaning |
 |---|---|---|---|
-| 0 | 1 | role | 1 = sample, 2 = feature, 3 = subject, 4 = event, 255 = other |
+| 0 | 1 | role | 1 = sample, 2 = feature, 3 = subject, 255 = other |
 | 1 | 3 | reserved | zero |
 | 4 | 4 | ids_array | ARRAY number |
 | 8 | 8 | length | number of entries, `u64` |
@@ -483,15 +483,12 @@ Values of type bool are neither, and stay bool.
   | 1 | sample | the samples |
   | 2 | feature | measured features |
   | 3 | subject | the individuals or sites that samples are taken from |
-  | 4 | event | what is recorded of a subject or a sample at a time or over a period: medications, treatments, symptoms, readings such as weight |
-  | 255 | other | anything else: ordination components, tests, ontology terms, and the things that other tables name, such as drugs or diagnoses |
+  | 255 | other | anything else: ordination components, tests, ontology terms, what is recorded of subjects, such as medications, and the things that other tables name, such as drugs or diagnoses |
 
-- A file MAY have any number of axes of each role but sample. Codes 5 to
+- A file MAY have any number of axes of each role but sample. Codes 4 to
   254 are not defined (section 17).
-- An axis need not index a matrix: an axis of role subject, event or other
-  MAY be a table by itself, of its identifiers and fields (section 15.7).
-- An axis of role event MUST have a field that `subject_key` or
-  `sample_key` names for it (section 15.1).
+- An axis need not index a matrix: an axis of role subject or other MAY be a
+  table by itself, of its identifiers and fields (section 15.7).
 
 The order of entries is significant and is preserved.
 
@@ -887,8 +884,7 @@ writes a registered key MUST give it the type listed. A reader that finds
 another type, or a sequence where the tables below say scalar or the reverse,
 treats the attribute as one it does not know. The exceptions are
 `file_written`, `file_writer`, `default`, `run_date` and the structural keys
-(`subject_key`, `time_key`, `time_end_key`, `sample_key`), whose rules are
-below.
+(`subject_key`, `time_key`), whose rules are below.
 
 ### 15.1 File attributes
 
@@ -965,7 +961,7 @@ for example "the counts of this file". A reader answers them as follows.
 `default` MUST be a scalar string that is the name of a matrix in the file. A
 file in which it is anything else is invalid.
 
-**Structural keys.** Four attributes say which field of a table plays a
+**Structural keys.** Two attributes say which field of a table plays a
 part that programs need to find: whom a row belongs to, and when. Each is a
 scalar string, the **name of a field**. This document names no such fields
 itself: a key says which field plays the part, whatever it is called.
@@ -973,9 +969,7 @@ itself: a key says which field plays the part, whatever it is called.
 | Key | Names the field that holds | That field MUST be |
 |---|---|---|
 | `subject_key` | the individual or site that a row belongs to | a ref (section 7.4) to an axis of role subject |
-| `time_key` | when: of a sample, its collection; of an event, its start | a date, a datetime, an integer, a float or an enum |
-| `time_end_key` | of an event: when it ended | of the same physical and logical type as the field that `time_key` names for the axis |
-| `sample_key` | on an axis other than the sample axis: the sample that a row belongs to | a ref to the sample axis |
+| `time_key` | when: of a sample, its collection | a date, a datetime, an integer, a float or an enum |
 
 - A key is an attribute of the file or of an axis. For an axis, the key is
   **the axis's own when it has one; otherwise the file's, when the axis has
@@ -986,9 +980,8 @@ itself: a key says which field plays the part, whatever it is called.
   for the table that must differ.
 - A key on an axis MUST name a field of that axis. A key on the file MUST
   name a field of at least one axis. Every field that a key names for an
-  axis MUST have the type that the table gives. `time_end_key` MUST NOT name
-  a field for an axis for which `time_key` names none. A file that breaks
-  one of these rules is invalid.
+  axis MUST have the type that the table gives. A file that breaks one of
+  these rules is invalid.
 - A file with several axes of role subject says which one a table means by
   the axis that its `subject_key` field points into.
 - A time that is a number (a day of the study, an age, the position in a
@@ -1010,7 +1003,7 @@ itself: a key says which field plays the part, whatever it is called.
 | `lib_layout` | string | `single` or `paired` (MIxS) |
 | `method` | string | for an axis of results: the method that made its entries, such as `pcoa` or `wilcoxon` |
 | `computed_from` | string, sequence | names of the matrices that the axis and its fields were computed from (section 15.6) |
-| `subject_key`, `time_key`, `time_end_key`, `sample_key` | string | the structural keys of this axis, where they differ from the file's (section 15.1) |
+| `subject_key`, `time_key` | string | the structural keys of this axis, where they differ from the file's (section 15.1) |
 
 ### 15.3 Field attributes
 
@@ -1129,31 +1122,31 @@ purpose.
 ### 15.7 Related tables
 
 What is known of a subject does not come one row for each sample: facts
-that do not change, lists, readings at their own times, and events such as
-medications, of which a subject has many or none. Each kind of thing is an
-axis with its fields, one entry for each thing, and the tables are tied
-together by fields of type ref (section 7.4):
+that do not change, lists, readings at their own times, and medications, of
+which a subject has many or none. Each kind of thing is an axis with its
+fields, one entry for each thing, and the tables are tied together by fields
+of type ref (section 7.4):
 
 | Axis | Role | One entry for each | Fields, for example |
 |---|---|---|---|
 | `sample` | sample | sample | `subject` (ref to `subject`), `date` |
 | `subject` | subject | individual or site | `country_of_birth`, `countries_visited` (a list), `sex` |
-| `medication` | event | administration | `subject` (ref), `drug` (ref to `drug`), `date`, `end`, `dose` |
-| `reading` | event | reading | `subject` (ref), `date`, `variable` (enum), `value` |
+| `medication` | other | administration | `subject` (ref), `drug` (ref to `drug`), `date`, `dose` |
 | `drug` | other | substance | `name`, `class` |
 
 with the file attributes `subject_key = "subject"` and `time_key = "date"`,
-and `time_end_key = "end"` on the axis `medication`.
+which hold for `medication` as they do for `sample`: the keys do not depend on
+the role of an axis.
 
-- The events of a sample are a join by subject and time, made by the
-  program that asks. Nothing of samples by events is stored.
-- An event that belongs to one sample, such as the pathology of a biopsy,
-  has a field that is a ref to the sample axis, named by `sample_key`.
+- Which medications go with which sample is a join by subject and time, made
+  by the program that asks. Nothing of samples by medications is stored.
+- What belongs to one sample, such as the pathology of a biopsy, has a field
+  that is a ref to the sample axis.
 - The entries of every axis need identifiers (section 8.1). A writer MAY
-  number those of an event axis, as `medication:1`, `medication:2`.
+  number those that have none, as `medication:1`, `medication:2`.
 - A list in a cell is a list array (section 7.2). A missing list is not an
   empty one (section 7.3).
-- No entries in an event axis for a subject does not by itself say whether
+- No entries for a subject in such a table does not by itself say whether
   there were none or whether nothing is known (section 20).
 
 ## 16. Determinism
@@ -1223,7 +1216,7 @@ without a new version number, since a reader of 0.x would refuse the new number
 and does not need to know the new keys. Section 15.6 and the names in it were
 added to version 0.2 in this way.
 
-Version 0.3 gave `role` the codes 3 (subject), 4 (event) and 255 (other);
+Version 0.3 gave `role` the codes 3 (subject) and 255 (other);
 in 0.2, code 3 was other. A reader of 0.3 therefore does not read a file of
 0.2, nor the reverse: files of 0.2 are written again.
 
@@ -1255,8 +1248,8 @@ offset, length or record number, that:
 10. no block and no array is used twice, the child of a list is not a list,
     and `null_count` agrees with the validity bitmap.
 
-The rules of the structural keys and of event axes (sections 8.1 and 15.1)
-are among the MUSTs that make a file valid, but no offset, length or record
+The rules of the structural keys (section 15.1) are among the MUSTs that
+make a file valid, but no offset, length or record
 number depends on them: a reader MAY check them only when it validates a
 file or when a key is asked for.
 
@@ -1281,9 +1274,15 @@ machine.
 
 ## 20. Not yet specified
 
-- How a table of events says what it covers, so that no entries for a
-  subject can mean "none" and not "not known": drafted as field attributes
-  on the subject axis (a window from and until), and left out of 0.3.
+- An axis of events: things that happen to a subject or a sample over an
+  interval, such as a course of antibiotics. A role for it, with the keys
+  `time_end_key` (when an event ended) and `sample_key` (the sample that a row
+  belongs to), was drafted and is deferred until a tool reads one. Until then
+  such a table is an axis of role other with fields that are refs (section
+  15.7).
+- How a table says what it covers, so that no entries for a subject can mean
+  "none" and not "not known": drafted as field attributes on the subject axis
+  (a window from and until), and left out of 0.3.
 - Tags for the part a field plays in an analysis (study factor, outcome,
   covariate, batch).
 - A media type and a `file(1)` magic entry.

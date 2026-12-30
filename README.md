@@ -23,10 +23,9 @@ leave something out, and the binary ones need HDF5 to read. moxi aims for:
 - **Everything that belongs with the data.** Sample and feature metadata,
   trees, taxonomic and other hierarchies, missing values, and key-value
   annotations on the file, the axes, the fields and the matrices.
-- **Subjects and events.** Whom the samples were taken from and what happened to
-  them - medications, symptoms, readings at their own times - are tables of their
-  own, tied together by references. Keys say which columns hold the subject and
-  the time.
+- **Subjects and related tables.** Whom the samples were taken from, and what is known
+  of them - medications, readings at their own times - are tables of their own, tied
+  together by references. Keys say which columns hold the subject and the time.
 - **Typed, compact storage.** Integers stay integers, in the narrowest type
   that fits, and floating-point numbers stay floating point; sparse or dense
   chosen by the writer, strings, enums, and built-in compression.
@@ -71,8 +70,8 @@ packages are thin:
 - `moxi_read_matrix_dense()` and `moxi_read_matrix_sparse()` give a matrix, or some
   of its rows, in the type and the order that is asked for. 64-bit integers stay
   exact.
-- `moxi_axis_key()` says which field holds the subject, the time, the end or the
-  sample of a table.
+- `moxi_axis_key()` says which field holds the subject, and which the time, of
+  a table.
 - `moxi_key_info()` says what the format wants an attribute to be, and
   `moxi_check_tree()` whether parent pointers make a tree.
 - `moxi_biom.c`, a file of its own, turns BIOM tables into datasets and back.

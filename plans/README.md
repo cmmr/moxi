@@ -5,4 +5,4 @@ or moved into `docs/design.md`, when its work is finished.
 
 | File | What |
 |---|---|
-| [format-0.3.md](format-0.3.md) | Version 0.3 of the format: done in this repository. What remains is in mieco, and three questions about the specification |
+| [format-0.3.md](format-0.3.md) | Version 0.3 of the format: done in this repository. What remains is in mieco, and one question about the specification. Also the drafted rules of an axis of events, which is deferred |

@@ -44,8 +44,8 @@ TreeSummarizedExperiment does for counts, relative abundance and transformed
 values.
 
 *Accepted, 2026-12-27 (section 24).* An axis has a role: sample, feature,
-subject, event or other. Subjects and events are tables of their own, tied to
-the samples by fields of type ref, and need not index any matrix.
+subject or other. Subjects are a table of their own, tied to the samples by a
+field of type ref, and need not index any matrix.
 
 ### 2.2 Matrices
 
@@ -798,7 +798,7 @@ has. The tests compare the two.
 **The need.** Samples are taken from subjects at times, and what is known of a
 subject does not come one row for each sample: facts that do not change (country
 of birth), lists (countries visited), readings at their own times (weight), and
-events (medications, treatments, symptoms), of which a subject has many or none.
+medications, treatments and symptoms, of which a subject has many or none.
 
 **Tables with refs, not nested types.** Each kind of thing is an axis with its
 fields, and a field of type ref ties one table to another. The format had all of
@@ -806,7 +806,7 @@ this already: axes that index no matrix, refs that readers check, lists in a
 cell, a missing list that is not an empty one. A list of records in a subject's
 cell (Arrow's struct, map and union) would hold the same facts, but every reader
 would have to decode nested types, the result would not be a data frame in R or
-pandas, and an event that belongs to a subject *and* to a sample would have no
+pandas, and a biopsy that belongs to a subject *and* to a sample would have no
 one parent. So nothing of Arrow's nested types was taken.
 
 **Roles of an axis.**
@@ -816,16 +816,16 @@ one parent. So nothing of Arrow's nested types was taken.
 | 1 | sample |
 | 2 | feature |
 | 3 | subject |
-| 4 | event |
 | 255 | other |
 
 - A writer sets the role when a table is added, as for samples and features. A
   user fills in nothing more.
-- Readings such as weight are events. A table that others point to (drugs,
-  diagnoses) is `other`. Roles `measurement` and `vocabulary` were drafted and
-  dropped.
-- The codes are contiguous and `other` is last, at the largest value of the
-  byte, so that roles can be added before it.
+- Everything else is `other`: medications, readings, and tables that others point
+  to (drugs, diagnoses). Roles `measurement` and `vocabulary` were drafted and
+  dropped, and `event` was deferred (below).
+- `other` is at the largest value of the byte, so that roles can be added before
+  it. Code 4 is not assigned: a file with it is unsupported, like any code that a
+  reader does not know.
 - Any number of axes may have the role subject (people and sites in one file).
   The ref of a table's subject field says which is meant.
 - An attribute `entity`, to say what the entries of an axis are, was considered
@@ -838,8 +838,7 @@ misreads its `other` axes as subjects. **No reader looks at the version to
 decide how to read a role** (the owner): moxi is in development, and every
 example and test file is written again.
 
-**Structural keys.** `subject_key`, `time_key`, `time_end_key` and `sample_key`
-each name a field. They are attributes of the file or of an axis; the axis's
+**Structural keys.** `subject_key` and `time_key` each name a field. They are attributes of the file or of an axis; the axis's
 wins, and a file's key applies to every axis that has a field of that name.
 Users should set them on the file and reuse the same field names.
 
@@ -848,8 +847,6 @@ Users should set them on the file and reuse the same field names.
   subject: to use the key, a file has a table of subjects, even a paired design
   with nothing known of them but their identifiers. One rule for readers, and
   the ref says which subject axis is meant.
-- An event axis **must** have a subject or a sample field named by a key, so
-  that every table of events can be joined.
 - **The specification names no fields for the subject or the time.** The
   preferred names `subject` and `time_point` of 0.2 are gone. What MIxS calls
   such fields is for the documentation. MIxS's `collection_date` and
@@ -875,7 +872,16 @@ file may carry them as any other fields.
   uses it. Vocabulary to draw on then: "study factor" (ISA-Tab, the Experimental
   Factor Ontology), a blocking variable (STATO), exposure, outcome and
   confounder (epidemiology).
-- *Coverage*, by which no events for a subject means "none" within a window and
+- *An axis of events* (the owner, 2026-12-30), for things that happen to a subject
+  or a sample over an interval, such as a course of antibiotics. A role `event`,
+  with the keys `time_end_key` and `sample_key`, was specified and implemented, and
+  taken out again before any release. A format should standardize only what a tool can
+  act on without asking. Every tool that compares samples needs to know the subject and the
+  time; nothing yet joins samples to intervals. Adding a role later is cheap, since old
+  files have none of it, and removing one is not. Until a tool reads one, such a table
+  is an axis of role other with refs, and loses nothing by it. The drafted rules are in
+  [plans/format-0.3.md](../plans/format-0.3.md).
+- *Coverage*, by which no entries for a subject means "none" within a window and
   "not known" outside it: drafted as field attributes `covers` and `bound` on
   the subject axis and an axis attribute `complete`, and left out of 0.3
   (specification, section 20).
@@ -897,16 +903,16 @@ which are the only ones that can name something. With the same means it now also
 `default` that names no matrix; before, only the validation of the finished file did, when
 it was asked for.
 
-**Leaving out subjects.** When `moxi_add_dataset` leaves out an axis of subjects, their
-events cannot stay, since a table of events must have a subject or a sample; so they go,
-unless they have a sample. A key goes when no field that it names is left. A *field* that a
-key names takes nothing else along: to replace a field, it is left out and added again, and
-its table should survive that. Without a replacement, finishing is refused.
+**Leaving something out.** When `moxi_add_dataset` leaves out a field that a key names, or
+an axis of subjects and with it the refs to them, the key goes if no field that it names is
+left. An axis that has lost its own key would fall back to that of the file, which can name
+a field there that is something else, as "subject" can be a part of the body; then that key
+goes, too. So leaving something out of a valid dataset always gives a valid one.
 
 **Plain identifiers become references** in the command-line program and in the packages,
 and not in the library, which knows no table of a user. All three follow the same rules:
 
-- A column that `subject_key` or `sample_key` names is turned into a ref. Without an axis of
+- A column that `subject_key` names is turned into a ref. Without an axis of
   subjects, one named `subject` is made of the identifiers in the column, the samples
   first.
 - A table of subjects that somebody has given is complete: an identifier that is not in it
@@ -914,11 +920,6 @@ and not in the library, which knows no table of a user. All three follow the sam
   one after the other, an axis that has nothing but identifiers still grows.)
 - In R and Python, whole numbers are identifiers, too, unless the column says that it is a
   reference.
-
-**One type for a start and an end.** The specification asks for the same physical type,
-while integers are stored in the narrowest one that holds them. The program and the packages
-look at both columns and store them in the wider type. (Point 6 of
-`tools/pyref/SPEC-ISSUES.md`.)
 
 ## 26. One call that adds to an existing file (library 0.6.0)
 
@@ -940,7 +941,7 @@ look at both columns and store them in the wider type. (Point 6 of
   file before, and the history says what was added.
 - What the file has stays as it is: its axes get no new entries, since its matrices, trees
   and refs would have to follow. New columns for the samples can be added from the command
-  line. An addition that would change an axis, such as events of a subject whom the file does
-  not have, is refused.
+  line. An addition that would change an axis, such as a medication of a subject whom the file
+  does not have, is refused.
 - *Not: appending in place.* It would complicate one writer with many readers, and a
   half-finished append could damage a file that the present design cannot damage.
