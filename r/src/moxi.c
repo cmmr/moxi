@@ -1868,9 +1868,6 @@ static void mx_load(const moxi_values *x, mx_place p, uint64_t n, mx_run *r)
 /* Is element i of a run zero? For those that are not missing. */
 static int mx_zero(const mx_run *r, uint64_t i) { return r->kind == MX_REAL ? r->v.d[i] == 0.0 : r->v.u[i] == 0; }
 
-/* The same, but a negative zero is not: are all its bytes zero (10.2)? */
-static int mx_plain_zero(const mx_run *r, uint64_t i) { return mx_zero(r, i) && !(r->kind == MX_REAL && mx_negative_zero(r->v.d[i])); }
-
 /* Writes a run as elements of `type`; into a bitmap, for MOXI_BOOL, that is all
  * zero. A missing element becomes *missing, or zero. Returns the number of the
  * first element that does not fit or that looks like a missing one, or n. With
@@ -5399,6 +5396,9 @@ static void mx_each_cell(const mx_source *s, uint64_t r0, uint64_t r1, mx_cells 
         }
     }
 }
+
+/* Is element i of a run a zero with all bytes zero (10.2)? A negative zero is not. */
+static int mx_plain_zero(const mx_run *r, uint64_t i) { return mx_zero(r, i) && !(r->kind == MX_REAL && mx_negative_zero(r->v.d[i])); }
 
 /* Is cell i the implicit value of the matrix, so that a sparse one leaves it out (10.2)? */
 static int mx_is_implicit(const mx_run *r, uint64_t i, int implicit_missing) { return implicit_missing ? !r->ok[i] : r->ok[i] && mx_plain_zero(r, i); }
