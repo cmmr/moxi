@@ -824,8 +824,9 @@ typedef struct moxi_cells {
      * than there are rows (columns), and indices, the numbers of the columns
      * (rows), increase within each of them. What is not listed is zero, or with
      * unlisted_missing it is missing. Zeros and missing cells may be listed in either
-     * case: a listed zero is a zero, and never becomes a missing cell. What moxi_read_matrix_sparse gave is handed over with
-     * unlisted_missing = its implicit_missing. */
+     * case: a listed zero is a zero, and never becomes a missing cell. What
+     * moxi_read_matrix_sparse gave is handed over with unlisted_missing = its
+     * implicit_missing. */
     const void *offsets, *indices;
     uint8_t offsets_type, indices_type; /* any integer type, such as MOXI_INT32 */
     uint64_t n_entries;
