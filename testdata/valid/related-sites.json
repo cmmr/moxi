@@ -1,6 +1,6 @@
 {
   "version": [0,3],
-  "sha256": "b7a6823fa53900f8aedb98d1170a6a14929973fcf447c804507690d982915868",
+  "sha256": "fbd838568f77f794eac768574e9e878001c3f01619da022664387c7f90c4d084",
   "axes": [
     {
       "name": "sample",
@@ -19,12 +19,12 @@
     },
     {
       "name": "symptom",
-      "role": "event",
+      "role": "other",
       "ids": ["E1","E2"]
     },
     {
       "name": "rain",
-      "role": "event",
+      "role": "other",
       "ids": ["R1","R2","R3"]
     }
   ],

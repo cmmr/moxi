@@ -80,7 +80,7 @@ x$axes$sample$field_info$age$attributes$unit <- "years"
 moxi_write(x, "example.moxi")
 ```
 
-Subjects, and what happened to them, are tables of their own. The keys say which columns
+Subjects, and what is known of them, are tables of their own. The keys say which columns
 hold the subject and the time, and identifiers in them become references:
 
 ```r
@@ -91,12 +91,12 @@ x <- moxi_new(
   keys     = c(subject = "subject", time = "date"))
 
 x <- moxi_add_axis(
-  x, "medication", role = "event", keys = c(time_end = "end"),
-  entries = data.frame(subject = "ben", drug = "metformin", date = as.Date("2025-06-01"), end = as.Date(NA)))
+  x, "medication", role = "other",
+  entries = data.frame(subject = "ben", drug = "metformin", date = as.Date("2025-06-01"), row.names = "M1"))
 
 moxi_fields(x, "medication")
-#>              subject      drug       date  end
-#> medication:1     ben metformin 2025-06-01 <NA>
+#>    subject      drug       date
+#> M1     ben metformin 2025-06-01
 ```
 
 `moxi_ref()` makes a column that refers to any other table.

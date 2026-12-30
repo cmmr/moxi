@@ -2,13 +2,11 @@
 
 - Reads and writes version 0.3 of the format. Files of version 0.2 cannot be read any
   more; write them again from their sources.
-- Tables of subjects and of events: `moxi_add_axis()` takes the roles `"subject"` and
-  `"event"`, and `moxi_new()` a table of `subjects`. The rows of events are numbered when
-  they have no names.
+- Tables of subjects: `moxi_add_axis()` takes the role `"subject"`, and `moxi_new()` a
+  table of `subjects`.
 - `moxi_keys()`, and `keys` of `moxi_new()` and `moxi_add_axis()`, say which columns hold
-  the subject, the time, the end of an event and the sample. A column of plain identifiers
-  then becomes a reference to the subjects or the samples, and the axis of subjects is
-  made when there is none.
+  the subject and the time. A column of plain identifiers of subjects then becomes a
+  reference, and the axis of subjects is made when there is none.
 - `moxi_ref()` makes a column that refers to the entries of any axis, and `moxi_fields()`
   shows such columns as identifiers; `moxi_fields(ids = FALSE)` gives the numbers.
 - `moxi_add_matrix()`, `moxi_add_axis()`, `moxi_add_tree()` and `moxi_add_hierarchy()` add

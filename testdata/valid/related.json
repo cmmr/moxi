@@ -1,6 +1,6 @@
 {
   "version": [0,3],
-  "sha256": "147d62ed97fc3e6f36ae97c8ebefbd31bc707ce07a2df965dbae6d504c6b2851",
+  "sha256": "a135aec98771d8ac8e003bd462c6f7b42e01afa696fce82e2d7ce6f03472da68",
   "axes": [
     {
       "name": "sample",
@@ -14,13 +14,8 @@
     },
     {
       "name": "medication",
-      "role": "event",
+      "role": "other",
       "ids": ["medication:1","medication:2","medication:3"]
-    },
-    {
-      "name": "reading",
-      "role": "event",
-      "ids": ["reading:1","reading:2","reading:3","reading:4"]
     },
     {
       "name": "drug",
@@ -135,7 +130,7 @@
       "values": {
         "type": "uint32",
         "logical": "ref",
-        "axis": 4,
+        "axis": 3,
         "data": [0,1,0]
       },
       "reason": null
@@ -152,17 +147,6 @@
       "reason": null
     },
     {
-      "name": "end",
-      "owner_type": "axis",
-      "owner": 2,
-      "values": {
-        "type": "int32",
-        "logical": "date",
-        "data": [20005,20010,null]
-      },
-      "reason": null
-    },
-    {
       "name": "dose",
       "owner_type": "axis",
       "owner": 2,
@@ -174,56 +158,9 @@
       "reason": null
     },
     {
-      "name": "subject",
-      "owner_type": "axis",
-      "owner": 3,
-      "values": {
-        "type": "uint32",
-        "logical": "ref",
-        "axis": 1,
-        "data": [0,0,1,1]
-      },
-      "reason": null
-    },
-    {
-      "name": "date",
-      "owner_type": "axis",
-      "owner": 3,
-      "values": {
-        "type": "int32",
-        "logical": "date",
-        "data": [20000,20030,20001,20001]
-      },
-      "reason": null
-    },
-    {
-      "name": "variable",
-      "owner_type": "axis",
-      "owner": 3,
-      "values": {
-        "type": "uint8",
-        "logical": "enum",
-        "ordered": false,
-        "levels": ["weight","height"],
-        "data": [0,0,0,1]
-      },
-      "reason": null
-    },
-    {
-      "name": "value",
-      "owner_type": "axis",
-      "owner": 3,
-      "values": {
-        "type": "float64",
-        "logical": "none",
-        "data": [61.5,62.25,80,1.75]
-      },
-      "reason": null
-    },
-    {
       "name": "name",
       "owner_type": "axis",
-      "owner": 4,
+      "owner": 3,
       "values": {
         "type": "string",
         "logical": "none",
@@ -234,7 +171,7 @@
     {
       "name": "class",
       "owner_type": "axis",
-      "owner": 4,
+      "owner": 3,
       "values": {
         "type": "string",
         "logical": "none",
@@ -289,17 +226,6 @@
         "type": "string",
         "logical": "none",
         "data": ["date"]
-      }
-    },
-    {
-      "key": "time_end_key",
-      "owner_type": "axis",
-      "owner": 2,
-      "scalar": true,
-      "value": {
-        "type": "string",
-        "logical": "none",
-        "data": ["end"]
       }
     }
   ]

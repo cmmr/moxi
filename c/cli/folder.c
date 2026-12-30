@@ -11,7 +11,7 @@
  *
  *   moxi-text   version=1
  *   original    sha256=HASH file=FILE
- *   axis        name= role=sample|feature|subject|event|other file=FILE
+ *   axis        name= role=sample|feature|subject|other file=FILE
  *   matrix      name= rows=AXIS cols=AXIS file=FILE, and optionally
  *               type=TYPE layout=dense|sparse symmetric=yes|no
  *               row_map=yes col_map=yes chunk_rows=N;N;...
@@ -338,7 +338,7 @@ static void from_axis(builder *b, const char *path, const char *dir, entry *e)
 {
     const char *name = need(path, e, "name"), *role = need(path, e, "role"), *file = file_in(b, path, e, dir, need(path, e, "file"));
     const uint8_t code = moxi_role_code(role, strlen(role));
-    if (code == 0) die_at(path, e->line, "role= must be sample, feature, subject, event or other, not '%s'", show(role));
+    if (code == 0) die_at(path, e->line, "role= must be sample, feature, subject or other, not '%s'", show(role));
     if ((b->n_axes == 0) != (code == MOXI_ROLE_SAMPLE))
         die_at(path, e->line, "the first axis, and no other, must have role=sample");
     if (find_axis(b, name, strlen(name)) < b->n_axes) die_at(path, e->line, "two axes are called '%s'", show(name));

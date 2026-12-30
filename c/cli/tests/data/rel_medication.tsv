@@ -1,4 +1,4 @@
-subject	drug	date	end	dose
-anna	D1	2024-01-01	2024-01-10	0.5
-anna	D2	2024-01-20		250
-ben	D1	2020-01-01	2021-01-01	1
+id	subject	drug	date	dose
+M1	anna	D1	2024-01-01	0.5
+M2	anna	D2	2024-01-20	250
+M3	ben	D1	2020-01-01	1

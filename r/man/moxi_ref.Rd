@@ -32,5 +32,5 @@ x$axes$sample$fields$given <- moxi_ref("D2", "drug")
 moxi_fields(x)
 }
 \seealso{
-\code{\link[=moxi_keys]{moxi_keys()}}, which makes the references to subjects and samples.
+\code{\link[=moxi_keys]{moxi_keys()}}, which makes the references to subjects.
 }

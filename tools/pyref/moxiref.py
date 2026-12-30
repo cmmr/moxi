@@ -61,8 +61,7 @@ LOGICAL_PHYSICAL = {
     "ref": ("uint32",),
 }
 
-ROLE_CODES = {"sample": 1, "feature": 2, "subject": 3, "event": 4,
-              "other": 255}
+ROLE_CODES = {"sample": 1, "feature": 2, "subject": 3, "other": 255}
 ROLE_NAMES = {v: k for k, v in ROLE_CODES.items()}
 LAYOUT_CODES = {"dense": 1, "sparse": 2}
 LAYOUT_NAMES = {v: k for k, v in LAYOUT_CODES.items()}
@@ -99,7 +98,7 @@ S_TABLE = struct.Struct("<HHIQQ")
 
 # Section 15. "string*" means "string, sequence".
 REQUIRED = ("file_written", "file_writer")
-STRUCTURAL = ("subject_key", "time_key", "time_end_key", "sample_key")
+STRUCTURAL = ("subject_key", "time_key")
 REGISTERED = {
     "file": {
         "title": "string", "description": "string", "comment": "string",
@@ -1199,7 +1198,7 @@ class _Reader:
                       t["owner"])
 
     def check_keys(self, axes, fields, attributes):
-        """Sections 8.1 and 15.1: what the structural keys name."""
+        """Section 15.1: what the structural keys name."""
         columns = [{} for _ in axes]        # of each axis, by name
         for f in fields:
             if f["owner_type"] == "axis":
@@ -1208,7 +1207,7 @@ class _Reader:
         for key, name in of_file.items():
             _need(any(name in c for c in columns), "15.1", "%r of the file "
                   "names the field %r, which no axis has", key, name)
-        for i, (x, own, has) in enumerate(zip(axes, of_axis, columns)):
+        for i, (own, has) in enumerate(zip(of_axis, columns)):
             for key, name in own.items():
                 _need(name in has, "15.1", "axis %d: %r names the field %r, "
                       "which the axis does not have", i, key, name)
@@ -1218,22 +1217,10 @@ class _Reader:
             _need(a is None or a["logical"] == "ref" and
                   axes[a["axis"]]["role"] == "subject", "15.1", "axis %d: the "
                   "field of 'subject_key' is not a ref to subjects", i)
-            a = at.get("sample_key")
-            _need(a is None or a["logical"] == "ref" and a["axis"] == 0,
-                  "15.1", "axis %d: the field of 'sample_key' is not a ref to "
-                  "the sample axis", i)
-            a, b = at.get("time_key"), at.get("time_end_key")
+            a = at.get("time_key")
             _need(a is None or a["logical"] in ("date", "datetime", "enum") or
                   a["logical"] == "none" and a["type"] in _NUMERIC, "15.1",
                   "axis %d: the field of 'time_key' is no time", i)
-            _need(b is None or a is not None, "15.1", "axis %d has a "
-                  "'time_end_key' and no 'time_key'", i)
-            _need(b is None or (a["type"], a["logical"]) ==
-                  (b["type"], b["logical"]), "15.1", "axis %d: the fields of "
-                  "'time_key' and 'time_end_key' differ in type", i)
-            _need(x["role"] != "event" or "subject_key" in at or
-                  "sample_key" in at, "8.1", "axis %d holds events and has "
-                  "neither a subject nor a sample", i)
 
     def read_model(self):
         self.read_frame()

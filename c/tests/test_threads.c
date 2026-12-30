@@ -107,7 +107,7 @@ static int run_job(moxi_file *f, const job *j, uint64_t *h)
     case READ_NOTHING: return moxi_read_array(f, 1000000u + j->no, &a);           /* fails for all */
     case VALIDATE: return moxi_validate(f);
     case AXIS_KEYS:
-        for (k = MOXI_KEY_SUBJECT, rc = MOXI_OK; k <= MOXI_KEY_SAMPLE && rc == MOXI_OK; k++) {
+        for (k = MOXI_KEY_SUBJECT, rc = MOXI_OK; k <= MOXI_KEY_TIME && rc == MOXI_OK; k++) {
             rc = moxi_axis_key(f, j->no, k, &no);
             *h = mix(*h, &no, sizeof no);
         }

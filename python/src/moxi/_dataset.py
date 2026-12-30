@@ -48,7 +48,7 @@ class Axis:
     fields:     the metadata: a DataFrame with the identifiers as its index,
                 or a dict of vectors.
     role:       ``"sample"`` for the first axis, else ``"feature"``,
-                ``"subject"``, ``"event"`` or ``"other"``; see
+                ``"subject"`` or ``"other"``; see
                 ``Dataset.add_axis()``.
     field_info: a dict of FieldInfo by the name of the field. Entries for
                 fields that do not exist are ignored.
@@ -288,23 +288,12 @@ class Dataset:
 
         ``"feature"``  things that were measured
         ``"subject"``  the individuals or sites that samples are taken from
-        ``"event"``    what is recorded of a subject or a sample at a time or over a
-                       period: medications, symptoms, readings of weight
-        ``"other"``    anything else: ordination components, or drugs that other
-                       tables refer to
-
-        Events need no identifiers: with ``entries`` None, or a DataFrame without an
-        index of its own, they are numbered, as in ``medication:1``.
+        ``"other"``    anything else: ordination components, the medications of
+                       subjects, or drugs that other tables refer to
         """
         self._new_name(name, self.axes, "an axis")
         what = f"axis '{name}'"
         pd = pandas_or_none()
-        if role == "event":
-            is_frame = pd is not None and isinstance(entries, pd.DataFrame)
-            if entries is None and fields:
-                entries = [f"{name}:{i + 1}" for i in range(len(next(iter(fields.values()))))]
-            elif is_frame and isinstance(entries.index, pd.RangeIndex):
-                entries = entries.set_axis([f"{name}:{i + 1}" for i in range(len(entries))], axis=0)
         if isinstance(entries, Axis):
             if fields is not None:
                 raise UsageError(f"{what}: an Axis has its own fields")
@@ -316,7 +305,7 @@ class Dataset:
         else:
             axis = Axis(to_ids(entries, what), {} if fields is None else fields, role, field_info or {}, attributes or {})
         if role not in ROLE_CODES:
-            raise UsageError(f"{what}: the role must be 'sample', 'feature', 'subject', 'event' or 'other'")
+            raise UsageError(f"{what}: the role must be 'sample', 'feature', 'subject' or 'other'")
         if (not self.axes) != (role == "sample"):
             raise UsageError(f"{what}: the first axis, and only the first, has the role 'sample'")
         table_columns(axis.fields, len(axis), what)
@@ -437,32 +426,28 @@ class Dataset:
         return h
 
     def set_keys(self, keys: Dict[str, str], axis: Optional[str] = None) -> None:
-        """Says which columns hold subjects, samples and times: the structural keys.
+        """Says which columns hold subjects and times: the structural keys.
 
-        ``keys`` is a dict from any of these to the name of a column. It replaces all
+        ``keys`` is a dict from either of these to the name of a column. It replaces all
         keys there were.
 
         ``"subject"``   the individual or site that a row belongs to
-        ``"time"``      when: of a sample, its collection; of an event, its start
-        ``"time_end"``  when an event ended
-        ``"sample"``    the sample that a row of another table belongs to
+        ``"time"``      when: of a sample, its collection
 
         They hold for every table that has a column of that name, so that a study says
         once that ``subject`` and ``date`` are such columns. With ``axis``, they are of
         that table only, which goes first.
 
         A column of plain identifiers, text or whole numbers, becomes a reference to the
-        subjects or the samples. If there is no axis of role ``"subject"``, one with the
-        name ``"subject"`` is made of the identifiers in the column. As long as it has
-        nothing but identifiers, new ones are added to it; otherwise it is an error if one is
-        not there.
+        subjects. If there is no axis of role ``"subject"``, one with the name
+        ``"subject"`` is made of the identifiers in the column. As long as it has nothing
+        but identifiers, new ones are added to it; otherwise it is an error if one is not
+        there.
 
         Times are dates, datetimes, numbers or an enum, whose levels should be ordered.
-        The two columns of a start and an end must have the same type. A table of events
-        must have a subject or a sample. ``write()`` checks all this.
+        ``write()`` checks all this.
 
-        The keys are the attributes ``subject_key``, ``time_key``, ``time_end_key`` and
-        ``sample_key``.
+        The keys are the attributes ``subject_key`` and ``time_key``.
         """
         check_keys(keys)
         owner = self if axis is None else self.axes[self._axis(axis)]

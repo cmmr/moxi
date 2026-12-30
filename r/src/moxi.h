@@ -127,8 +127,7 @@ enum { /* logical types, spec 7.4 */
 enum { /* roles of an axis, spec 8.1 */
     MOXI_ROLE_SAMPLE = 1,
     MOXI_ROLE_FEATURE = 2,
-    MOXI_ROLE_SUBJECT = 3, /* whom or what samples are taken from             */
-    MOXI_ROLE_EVENT = 4,   /* what happened to a subject or a sample, and when */
+    MOXI_ROLE_SUBJECT = 3, /* whom or what samples are taken from */
     MOXI_ROLE_OTHER = 255
 };
 
@@ -420,12 +419,12 @@ uint32_t moxi_find_attr(const moxi_file *file, uint8_t owner_type, uint32_t owne
  * matrix when there is exactly one. Otherwise MOXI_E_ARG. */
 int moxi_default_matrix(moxi_file *file, uint32_t *matrix_no);
 /* The structural keys (spec 15.1): attributes of the file or of an axis that say which field
- * of a table holds the subject, the time, the end and the sample. */
-enum { MOXI_KEY_SUBJECT = 1, MOXI_KEY_TIME = 2, MOXI_KEY_TIME_END = 3, MOXI_KEY_SAMPLE = 4 };
+ * of a table holds the subject and which the time. */
+enum { MOXI_KEY_SUBJECT = 1, MOXI_KEY_TIME = 2 };
 /* The field that a key names for an axis: the one that the axis's own attribute names;
  * without that, the one that the file's names, when the axis has a field of that name.
  * Otherwise MOXI_OK with *field_no MOXI_NONE. MOXI_E_FORMAT when the keys of the file or of
- * this axis, any of the four, break a rule: opening a file does not check them. */
+ * this axis, either of the two, break a rule: opening a file does not check them. */
 int moxi_axis_key(moxi_file *file, uint32_t axis, int key, uint32_t *field_no);
 /* The run of FIELD records that belong to one owner: first number and count. */
 void moxi_fields_of(const moxi_file *file, uint8_t owner_type, uint32_t owner,
@@ -871,10 +870,8 @@ typedef struct moxi_change {
      * and attributes that refer to its entries; with a field, the level of a hierarchy
      * that it is, and with its last level the hierarchy; with a matrix, the fields of its
      * rows and columns and the attribute `default` that names it; and with any object its
-     * attributes. With an axis of subjects go the axes of events that were theirs, and a
-     * structural key goes when no field that it names is left. (Nothing else goes with a
-     * field that a key names: a table of events without its subjects, or an end without its
-     * time, is refused, unless another field takes the place.) */
+     * attributes. A structural key goes when no field that it names is left, and that of
+     * the file also when an axis without its own would have a field by it that cannot be one. */
     const moxi_object *drop;
     uint32_t n_drop;
 

@@ -20,19 +20,12 @@ Adding to a file
 
 Related tables
     What is known of a subject does not come one row for each sample: facts that do
-    not change, readings at their own times, and events such as medications, of which a
-    subject has many or none. Each kind of thing is an axis with its fields, whose
-    ``role`` says what it holds, and which need not be a side of a matrix. Columns that
-    refer to the entries of another axis (``Dataset.ref()``) tie the tables together, and
-    keys (``Dataset.set_keys()``) say which columns hold the subject, the sample and the
-    time. ``Dataset.table()`` shows a table with identifiers in place of references.
-
-Threads and programs
-    All functions can be called from several threads at the same time, and run in
-    parallel while they decode. A ``Dataset`` is an ordinary object, which one
-    thread at a time should change. A file can be read while another program
-    replaces it: ``read()`` gets the older one or the new one, and never a part.
-    Programs that write the same file take turns; see ``write(..., lock=)``.
+    not change, readings at their own times, and medications, of which a subject has
+    many or none. Each kind of thing is an axis with its fields, which need not be a
+    side of a matrix. Columns that refer to the entries of another axis
+    (``Dataset.ref()``) tie the tables together, and keys (``Dataset.set_keys()``) say
+    which columns hold the subject and the time. ``Dataset.table()`` shows a table with
+    identifiers in place of references.
 
 Types
     ==================  =====================================================

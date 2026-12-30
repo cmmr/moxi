@@ -406,7 +406,7 @@ def make_valid():
     m["axes"] += [axis("gene", 2), axis("component", 1, "other", "PC"),
                   axis("empty", 0, "other"), axis("Gene", 2),
                   axis("person", 2, "subject", "P"),
-                  axis("nobody", 0, "subject"), axis("visit", 3, "event", "V")]
+                  axis("nobody", 0, "subject"), axis("visit", 3, "other", "V")]
     m["fields"] = [field("of", ref([1, None, 0], 5), owner=7)]
     m["attributes"].append(attr("subject_key", text("of"), "axis", 7))
     m["matrices"] = [mx.make_matrix("gene", 0, 1, [[1, 2], [3, 4]], "uint8")]
@@ -717,8 +717,7 @@ def related():
     m = base(4)
     m["axes"] += [
         {"name": "subject", "role": "subject", "ids": ["anna", "ben"]},
-        {"name": "medication", "role": "event", "ids": ids("medication", 3)},
-        {"name": "reading", "role": "event", "ids": ids("reading", 4)},
+        {"name": "medication", "role": "other", "ids": ids("medication", 3)},
         {"name": "drug", "role": "other", "ids": ["D1", "D2"]}]
     m["fields"] = [
         field("subject", ref([0, 0, 1, 1], 1)),
@@ -731,32 +730,26 @@ def related():
             "list", [2, None], child=text("Ghana", "Peru")), owner=1),
         field("sex", enum([0, 1], ["female", "male"]), owner=1),
         field("subject", ref([0, 0, 1], 1), owner=2),
-        field("drug", ref([0, 1, 0], 4), owner=2),
+        field("drug", ref([0, 1, 0], 3), owner=2),
         field("date", days(19990, 20010, 19000), owner=2),
-        field("end", days(20005, 20010, None), owner=2),
         field("dose", array("float64", [0.5, 250, 0.5]), owner=2),
-        field("subject", ref([0, 0, 1, 1], 1), owner=3),
-        field("date", days(20000, 20030, 20001, 20001), owner=3),
-        field("variable", enum([0, 0, 0, 1], ["weight", "height"]), owner=3),
-        field("value", array("float64", [61.5, 62.25, 80, 1.75]), owner=3),
-        field("name", text("amoxicillin", "metformin"), owner=4),
-        field("class", text("antibiotic", None), owner=4)]
+        field("name", text("amoxicillin", "metformin"), owner=3),
+        field("class", text("antibiotic", None), owner=3)]
     m["attributes"] += [
-        attr("subject_key", text("subject")), attr("time_key", text("date")),
-        attr("time_end_key", text("end"), "axis", 2)]
+        attr("subject_key", text("subject")), attr("time_key", text("date"))]
     return m
 
 
 def make_related():
     valid("related", "15.7", "the example of the specification: subjects, "
-          "their medications and readings, and the drugs, tied together by "
-          "refs and by keys; no matrix", related())
+          "their medications and the drugs, tied together by refs and by "
+          "keys; no matrix", related())
 
     m = base(3)
     m["axes"] += [
         {"name": "person", "role": "subject", "ids": ["anna", "ben"]},
         {"name": "site", "role": "subject", "ids": ["pond", "well"]},
-        axis("symptom", 2, "event", "E"), axis("rain", 3, "event", "R")]
+        axis("symptom", 2, "other", "E"), axis("rain", 3, "other", "R")]
     m["fields"] = [
         field("subject", ref([0, 1, 1], 1)),
         field("site", ref([0, 0, 1], 2)),
@@ -775,7 +768,7 @@ def make_related():
     m = base(3)
     m["axes"] += [
         {"name": "subject", "role": "subject", "ids": ["anna", "ben"]},
-        axis("biopsy", 2, "event", "B"), axis("stay", 2, "event", "H")]
+        axis("biopsy", 2, "other", "B"), axis("stay", 2, "other", "H")]
     m["fields"] = [
         field("subject", ref([0, 1, None], 1)),
         field("visit", enum([1, 0, 1], ["before", "after"], ordered=True)),
@@ -785,17 +778,15 @@ def make_related():
         field("subject", text("knee", "hip"), owner=3),
         field("patient", ref([1, 1], 1), owner=3),
         field("from", array("int64", [0, 1766448000000000], "datetime"),
-              owner=3),
-        field("to", array("int64", [10**12, None], "datetime"), owner=3)]
+              owner=3)]
     m["attributes"] += [
-        attr("sample_key", text("of")), attr("subject_key", text("subject")),
-        attr("time_end_key", text(None)), attr("time_key", text("visit")),
+        attr("subject_key", text("subject")), attr("time_key", text("visit")),
+        attr("time_key", text(None), "axis", 2),
         attr("subject_key", text("patient"), "axis", 3),
-        attr("time_end_key", text("to"), "axis", 3),
         attr("time_key", text("from"), "axis", 3)]
     valid("keys", "15.1", "keys on the file, and on an axis that differs from "
-          "it; an event that belongs to a sample and to no subject; a time "
-          "that is an enum; a key whose value is missing", m)
+          "it; a table that belongs to samples, by a ref; a time that is an "
+          "enum; a key whose value is missing", m)
 
 
 # ---------------------------------------------------------------------------
@@ -964,7 +955,7 @@ def make_unsupported():
     patched("logical_type", "logical type 5", ARRAY, 2, 1, "B", 5)
     patched("array_flag", "bit 1 of the flags of an array", ARRAY, 2, 2, "H",
             2)
-    patched("role", "role 5", AXIS, 1, 0, "B", 5)
+    patched("role", "role 4, which is not assigned", AXIS, 1, 0, "B", 4)
     patched("field_owner", "a field with owner code 9", FIELD, -1, 0, "B", 9)
     patched("attribute_owner", "an attribute with owner code 9", ATTR, -1, 0,
             "B", 9)
@@ -1472,49 +1463,31 @@ def make_object_errors():
 # ---------------------------------------------------------------------------
 
 def make_key_errors():
-    """The rules of sections 8.1 and 15.1 for events and structural keys."""
-    def go(name, what, change, section="15.1"):
-        """The attributes are after those that every file has: subject_key,
-        time_key, and time_end_key of the axis 2."""
+    """The rules of section 15.1 for structural keys."""
+    def go(name, what, change):
+        """subject_key and time_key come after the two attributes that every
+        file has."""
         m = related()
         change(m, m["attributes"], {(f["owner"], f["name"]): f
                                     for f in m["fields"]})
-        invalid(name, section, what, m)
-
-    def named(i, name):
-        def change(m, attributes, fields):
-            attributes[i] = {**attributes[i], "value": text(name)}
-        return change
+        invalid(name, "15.1", what, m)
 
     def holds(owner, name, values):
         def change(m, attributes, fields):
             fields[owner, name]["values"] = values
         return change
     go("key_of_no_field", "`time_key` of the file names a field that no axis "
-       "has", named(3, "day"))
-    go("key_of_a_field_elsewhere", "`time_end_key` of an axis names a field "
-       "that only another axis has", named(4, "value"))
+       "has", lambda m, a, f: a.__setitem__(3, attr("time_key", text("day"))))
+    go("key_of_a_field_elsewhere", "`time_key` of an axis names a field that "
+       "only another axis has", lambda m, a, f: a.append(
+           attr("time_key", text("date"), "axis", 1)))
     go("subject_is_text", "the field of `subject_key` is not a ref",
        holds(0, "subject", text(*"abcd")))
     go("subject_is_no_subject", "the field of `subject_key` is a ref to an "
-       "axis of role other", holds(0, "subject", ref([0, 0, 1, 1], 4)))
+       "axis of role other", holds(0, "subject", ref([0, 0, 1, 1], 3)))
 
-    def by_sample(m, attributes, fields):
-        attributes.insert(2, attr("sample_key", text("subject")))
-        del attributes[3]
-    go("sample_is_no_sample", "the field of `sample_key` is a ref to the "
-       "subjects", by_sample)
-    go("event_of_nobody", "an axis of events has neither a subject nor a "
-       "sample", lambda m, a, f: f[3, "subject"].update(name="patient"), "8.1")
-
-    def no_time(m, attributes, fields):
-        fields[2, "date"]["name"] = "start"
-    go("end_without_time", "an axis has a `time_end_key` and no `time_key`",
-       no_time)
     go("time_is_text", "the field of `time_key` is a string",
-       holds(3, "date", text(*"abcd")))
-    go("end_of_another_type", "the end of an event is a datetime, and its "
-       "start a date", holds(2, "end", array("int64", [1, 2, 3], "datetime")))
+       holds(2, "date", text(*"abc")))
 
     def change_key(**parts):
         def change(m, attributes, fields):

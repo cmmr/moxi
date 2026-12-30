@@ -54,7 +54,7 @@
  *                     named (spec 15.1), or NA when the caller must name one
  *     axes            list, one element per axis:
  *       name          string
- *       role          "sample", "feature", "subject", "event" or "other"
+ *       role          "sample", "feature", "subject" or "other"
  *       length        count
  *       ids           character vector
  *     fields          list, one element per field, sorted by owner:

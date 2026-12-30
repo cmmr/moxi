@@ -589,48 +589,6 @@ static void test_choices(moxi_file *f)
 
 /* ---- leaving out ------------------------------------------------------------- */
 
-/* The number of axes of events whose subjects are the entries of an axis. */
-static uint32_t events_of(moxi_file *f, uint32_t axis)
-{
-    moxi_info n;
-    uint32_t i, count = 0;
-    moxi_get_info(f, &n);
-    for (i = 0; i < n.n_axes; i++) {
-        moxi_axis x;
-        moxi_field s;
-        moxi_array_info a;
-        uint32_t subject, sample;
-        moxi_get_axis(f, i, &x);
-        CHECK_OK(moxi_axis_key(f, i, MOXI_KEY_SUBJECT, &subject));
-        CHECK_OK(moxi_axis_key(f, i, MOXI_KEY_SAMPLE, &sample));
-        if (x.role != MOXI_ROLE_EVENT || subject == MOXI_NONE || sample != MOXI_NONE) continue;
-        moxi_get_field(f, subject, &s);
-        moxi_get_array(f, s.array, &a);
-        count += a.logical_param == axis;
-    }
-    return count;
-}
-
-/* Is it a field that a structural key names, or such a key? What needs it may be left. */
-static int is_named(moxi_file *f, const moxi_object *o)
-{
-    moxi_info n;
-    moxi_attr a;
-    uint32_t i, no;
-    int k;
-    moxi_get_info(f, &n);
-    if (o->kind == MOXI_ATTRIBUTE) {
-        CHECK_OK(moxi_get_attr(f, o->number, &a));
-        return str_is(a.key, "subject_key") || str_is(a.key, "time_key") || str_is(a.key, "sample_key");
-    }
-    for (i = 0; i < n.n_axes && o->kind == MOXI_OWNER_FIELD; i++)
-        for (k = MOXI_KEY_SUBJECT; k <= MOXI_KEY_SAMPLE; k++) {
-            CHECK_OK(moxi_axis_key(f, i, k, &no));
-            if (no == o->number) return 1;
-        }
-    return 0;
-}
-
 static void test_drops(moxi_file *f)
 {
     moxi_info n, m;
@@ -649,20 +607,10 @@ static void test_drops(moxi_file *f)
             o.number = i;
             ch.drop = &o;
             ch.n_drop = 1;
-            if (is_named(f, &o)) {
-                moxi_writer *w = dataset_writer();
-                int rc;
-                CHECK_OK(moxi_add_dataset(w, f, &ch));
-                rc = moxi_writer_finish_dataset(w, &g);
-                CHECK(rc == MOXI_OK || (rc == MOXI_E_ARG && (strstr(moxi_writer_errmsg(w), "(15.1)") != NULL || strstr(moxi_writer_errmsg(w), "(8.1)") != NULL)));
-                moxi_writer_close(w);
-                moxi_close(g);
-                if (rc != MOXI_OK) continue;
-            }
             g = derive(f, &ch);
             if (g == NULL) continue;
             moxi_get_info(g, &m);
-            CHECK((k != 0 || m.n_axes == n.n_axes - 1 - events_of(f, i)) && (k != 1 || m.n_fields == n.n_fields - 1) && (k != 2 || m.n_matrices == n.n_matrices - 1) &&
+            CHECK((k != 0 || m.n_axes == n.n_axes - 1) && (k != 1 || m.n_fields == n.n_fields - 1) && (k != 2 || m.n_matrices == n.n_matrices - 1) &&
                   (k != 3 || m.n_trees == n.n_trees - 1) && (k != 4 || m.n_hierarchies == n.n_hierarchies - 1));
             CHECK((k == 0 || m.n_axes == n.n_axes) && (k <= 1 || k == 2 || m.n_fields == n.n_fields) && (k == 0 || k == 2 || m.n_matrices == n.n_matrices) &&
                   (k == 0 || k == 3 || m.n_trees == n.n_trees));
@@ -1006,7 +954,7 @@ static uint32_t refs(moxi_writer *w, const uint32_t *x, uint64_t n, uint32_t axi
 }
 
 /* Subjects, their pains, and what was given for each pain. */
-static moxi_file *with_events(void)
+static moxi_file *with_subjects(void)
 {
     static const char *const ids[3] = {"a", "b", "c"}, *const keys[2] = {"subject", "whose"};
     static const uint32_t of[3] = {1, 0, 1};
@@ -1014,37 +962,28 @@ static moxi_file *with_events(void)
     moxi_file *f = NULL;
     CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, strings(w, ids, 3), NULL));
     CHECK_OK(moxi_add_axis(w, "subject", 7, MOXI_ROLE_SUBJECT, strings(w, ids, 2), NULL));
-    CHECK_OK(moxi_add_axis(w, "pain", 4, MOXI_ROLE_EVENT, strings(w, ids, 3), NULL));
-    CHECK_OK(moxi_add_axis(w, "remedy", 6, MOXI_ROLE_EVENT, strings(w, ids, 3), NULL));
-    CHECK_OK(moxi_add_axis(w, "biopsy", 6, MOXI_ROLE_EVENT, strings(w, ids, 3), NULL));
+    CHECK_OK(moxi_add_axis(w, "pain", 4, MOXI_ROLE_OTHER, strings(w, ids, 3), NULL));
+    CHECK_OK(moxi_add_axis(w, "remedy", 6, MOXI_ROLE_OTHER, strings(w, ids, 3), NULL));
     CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 0, "subject", 7, refs(w, of, 3, 1), MOXI_NONE, NULL));
     CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 2, "whose", 5, refs(w, of, 3, 1), MOXI_NONE, NULL));
     CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 3, "subject", 7, refs(w, of, 3, 1), MOXI_NONE, NULL));
     CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 3, "for", 3, refs(w, of, 3, 2), MOXI_NONE, NULL));
-    CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 4, "subject", 7, refs(w, of, 3, 1), MOXI_NONE, NULL));
-    CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 4, "from", 4, refs(w, of, 3, 0), MOXI_NONE, NULL));
     CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "subject_key", 11, strings(w, keys, 1), 1));
     CHECK_OK(moxi_add_attr(w, MOXI_OWNER_AXIS, 2, "subject_key", 11, strings(w, keys + 1, 1), 1));
-    {
-        static const char *const from[1] = {"from"};
-        CHECK_OK(moxi_add_attr(w, MOXI_OWNER_AXIS, 4, "sample_key", 10, strings(w, from, 1), 1));
-    }
     CHECK_OK(moxi_writer_finish_dataset(w, &f));
     CHECK_OK(moxi_writer_close(w));
     return f;
 }
 
-/* What goes with the subjects, and what stays; the same from memory and from a file. */
+/* A key goes when no field that it names is left; the same from memory and from a file. */
 static void test_keys(void)
 {
     int from_file;
     for (from_file = 0; from_file < 2; from_file++) {
-        moxi_file *f = with_events(), *g, *h;
+        moxi_file *f = with_subjects(), *g;
         moxi_change ch;
         moxi_object o[2];
         moxi_info n;
-        moxi_field x;
-        moxi_writer *w;
         membuf m;
         uint32_t no;
         memset(&m, 0, sizeof m);
@@ -1054,43 +993,30 @@ static void test_keys(void)
             f = open_bytes(m.p, m.n);
             CHECK_OK(moxi_validate(f));
         }
-        CHECK(events_of(f, 1) == 2);
         memset(&ch, 0, sizeof ch);
         ch.drop = o;
         ch.n_drop = 1;
         o[0].kind = MOXI_OWNER_AXIS;
-        o[0].number = 1;
-        g = derive(f, &ch); /* the samples, and the biopsies, which are of them, too */
-        moxi_get_info(g, &n);
-        CHECK(n.n_axes == 2 && n.n_fields == 1 && moxi_find_axis(g, "biopsy", 6) == 1);
-        CHECK(moxi_find_attr(g, MOXI_OWNER_FILE, 0, "subject_key", 11) == MOXI_NONE);
-        CHECK(moxi_axis_key(g, 1, MOXI_KEY_SAMPLE, &no) == MOXI_OK && no == 0);
-        moxi_close(g);
-
-        /* without the pains, the remedies stay; and without one key, the other */
-        o[0].number = 2;
+        o[0].number = 1; /* the subjects: every table stays, without the refs to them */
         g = derive(f, &ch);
         moxi_get_info(g, &n);
-        CHECK(n.n_axes == 4 && moxi_find_field(g, MOXI_OWNER_AXIS, 2, "for", 3) == MOXI_NONE && moxi_find_field(g, MOXI_OWNER_AXIS, 2, "subject", 7) != MOXI_NONE);
+        CHECK(n.n_axes == 3 && n.n_fields == 1 && moxi_find_field(g, MOXI_OWNER_AXIS, 2, "for", 3) == 0);
+        CHECK(moxi_find_attr(g, MOXI_OWNER_FILE, 0, "subject_key", 11) == MOXI_NONE && moxi_find_attr(g, MOXI_OWNER_AXIS, 1, "subject_key", 11) == MOXI_NONE);
         moxi_close(g);
 
-        /* a field that is needed can be replaced, but not left out */
-        o[0].kind = MOXI_OWNER_FIELD;
-        o[0].number = moxi_find_field(f, MOXI_OWNER_AXIS, 3, "subject", 7);
-        w = dataset_writer();
-        CHECK_OK(moxi_add_dataset(w, f, &ch));
-        CHECK(moxi_writer_finish_dataset(w, &g) == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), "(8.1)") != NULL);
-        moxi_writer_close(w);
-        w = dataset_writer();
-        CHECK_OK(moxi_add_dataset(w, f, &ch));
-        {
-            static const uint32_t of[3] = {0, 0, 0};
-            CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 3, "subject", 7, refs(w, of, 3, 1), MOXI_NONE, NULL));
-        }
-        CHECK_OK(moxi_writer_finish_dataset(w, &h));
-        moxi_writer_close(w);
-        CHECK(moxi_axis_key(h, 3, MOXI_KEY_SUBJECT, &no) == MOXI_OK && moxi_get_field(h, no, &x) == MOXI_OK && str_is(x.name, "subject"));
-        moxi_close(h);
+        /* the key of the file stays as long as one table has the field */
+        o[0].kind = o[1].kind = MOXI_OWNER_FIELD;
+        o[0].number = moxi_find_field(f, MOXI_OWNER_AXIS, 0, "subject", 7);
+        o[1].number = moxi_find_field(f, MOXI_OWNER_AXIS, 3, "subject", 7);
+        g = derive(f, &ch);
+        CHECK(moxi_axis_key(g, 0, MOXI_KEY_SUBJECT, &no) == MOXI_OK && no == MOXI_NONE);
+        CHECK(moxi_axis_key(g, 3, MOXI_KEY_SUBJECT, &no) == MOXI_OK && no == moxi_find_field(g, MOXI_OWNER_AXIS, 3, "subject", 7) && no != MOXI_NONE);
+        moxi_close(g);
+        ch.n_drop = 2;
+        g = derive(f, &ch);
+        CHECK(moxi_find_attr(g, MOXI_OWNER_FILE, 0, "subject_key", 11) == MOXI_NONE);
+        CHECK(moxi_axis_key(g, 2, MOXI_KEY_SUBJECT, &no) == MOXI_OK && no == moxi_find_field(g, MOXI_OWNER_AXIS, 2, "whose", 5) && no != MOXI_NONE);
+        moxi_close(g);
         moxi_close(f);
         free(m.p);
     }
@@ -1105,7 +1031,7 @@ static void test_add_file(void)
     static const char path[] = "test_datasets-tmp.moxi";
     static const char *const ids[2] = {"m1", "m2"};
     static const double cells[6] = {1, 2, 3, 4, 5, 6};
-    moxi_file *f = with_events(), *g = NULL;
+    moxi_file *f = with_subjects(), *g = NULL;
     moxi_writer_options o = options();
     moxi_writer *w = NULL;
     moxi_step step;

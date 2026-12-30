@@ -3,7 +3,7 @@
 \name{moxi_keys}
 \alias{moxi_keys}
 \alias{moxi_keys<-}
-\title{Say which columns hold subjects, samples and times}
+\title{Say which columns hold subjects and times}
 \usage{
 moxi_keys(x, axis = NULL)
 
@@ -32,23 +32,19 @@ differs has keys of its own.
 \details{
 \tabular{ll}{
 \code{subject} \tab the individual or site that a row belongs to \cr
-\code{time} \tab when: of a sample, its collection; of an event, its start \cr
-\code{time_end} \tab when an event ended \cr
-\code{sample} \tab the sample that a row of another table belongs to
+\code{time} \tab when: of a sample, its collection
 }
 
-A subject or a sample is a reference to an entry of another axis (see
-\code{\link[=moxi_ref]{moxi_ref()}}). A column of plain identifiers, text or whole numbers, becomes one when
-the key is given, here or in \code{\link[=moxi_new]{moxi_new()}} or \code{\link[=moxi_add_axis]{moxi_add_axis()}}. When the
-object has no axis of role \code{"subject"}, one with the name \code{"subject"} is made of the
-identifiers in the column. As long as that axis has nothing but identifiers, new ones are
-added to it. Otherwise it is an error when an identifier is not there.
+A subject is a reference to an entry of another axis (see \code{\link[=moxi_ref]{moxi_ref()}}). A column of plain
+identifiers, text or whole numbers, becomes one when the key is given, here or in
+\code{\link[=moxi_new]{moxi_new()}} or \code{\link[=moxi_add_axis]{moxi_add_axis()}}. When the object has no axis of role \code{"subject"}, one
+with the name \code{"subject"} is made of the identifiers in the column. As long as that axis
+has nothing but identifiers, new ones are added to it. Otherwise it is an error when an
+identifier is not there.
 
-Times are \code{Date}, \code{POSIXct}, numbers, or a factor, whose levels should be ordered. The two
-columns of a start and an end must have the same type.
+Times are \code{Date}, \code{POSIXct}, numbers, or a factor, whose levels should be ordered.
 
-The keys are the attributes \code{subject_key}, \code{time_key}, \code{time_end_key} and \code{sample_key}.
-\code{\link[=moxi_write]{moxi_write()}} checks them. A table of events must have a subject or a sample.
+The keys are the attributes \code{subject_key} and \code{time_key}. \code{\link[=moxi_write]{moxi_write()}} checks them.
 }
 \examples{
 x <- moxi_new(
@@ -58,13 +54,12 @@ x <- moxi_new(
     row.names = c("s1", "s2", "s3")),
   keys = c(subject = "subject", time = "date"))
 x <- moxi_add_axis(
-  x, "medication", role = "event",
+  x, "medication", role = "other",
   entries = data.frame(
-    subject = c("anna", "ben"),
-    drug    = c("amoxicillin", "metformin"),
-    date    = as.Date(c("2026-01-01", "2025-06-01")),
-    end     = as.Date(c("2026-01-10", NA))),
-  keys = c(time_end = "end"))
+    subject   = c("anna", "ben"),
+    drug      = c("amoxicillin", "metformin"),
+    date      = as.Date(c("2026-01-01", "2025-06-01")),
+    row.names = c("M1", "M2")))
 moxi_keys(x)
 moxi_keys(x, "medication")
 moxi_fields(x, "medication")

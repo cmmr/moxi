@@ -20,8 +20,8 @@ def test_same_as_a_dataset(tmp_path):
     steps = [
         ("matrix", ["metabolites", more], dict(row_ids=[SAMPLES[2], SAMPLES[0]], col_ids=["m1", "m2"], attributes={"value_type": "intensity"})),
         ("axis", ["site", ["p", "q"]], dict(fields={"depth": [1, 2]}, role="subject")),
-        ("axis", ["rain", None], dict(fields={"at": moxi.Ref([1, 1], "site"), "day": np.array(["2026-01-01", "2026-01-02"], "M8[D]")},
-                                      role="event", keys={"subject": "at", "time": "day"})),
+        ("axis", ["rain", ["r1", "r2"]], dict(fields={"at": moxi.Ref([1, 1], "site"), "day": np.array(["2026-01-01", "2026-01-02"], "M8[D]")},
+                                      role="other", keys={"subject": "at", "time": "day"})),
         ("tree", [[5] * 5 + [6]], dict(name="star", axis="asv")),
         ("hierarchy", [["Phylum"]], dict(name="short", axis="asv"))]
     for kind, args, options in steps:
@@ -48,13 +48,13 @@ def test_failures_change_nothing(tmp_path):
     for match, call in {
             "already": lambda: moxi.add_axis(path, "sample", ["x"]),
             "not on the axis": lambda: moxi.add_matrix(path, "m", np.ones((1, 1)), row_ids=["nobody"], col_ids=["f"]),
-            "changes the axis 'subject'": lambda: moxi.add_axis(path, "e", None, role="event", fields={"who": ["b"]})}.items():
+            "changes the axis 'subject'": lambda: moxi.add_axis(path, "e", ["1"], role="other", fields={"who": ["b"]})}.items():
         with pytest.raises(moxi.UsageError, match=match):
             call()
     with pytest.raises(FileNotFoundError):
         moxi.add_axis(tmp_path / "y.moxi", "a", ["b"])
     assert moxi.info(path).sha256 == sha256 and [f for f in os.listdir(tmp_path) if not f.endswith(".lock")] == ["x.moxi"]
-    moxi.add_axis(path, "e", None, role="event", fields={"who": ["a"]})
+    moxi.add_axis(path, "e", ["1"], role="other", fields={"who": ["a"]})
     out = moxi.read(path)
     assert list(out.table("e")["who"]) == ["a"] and out.history is not None
     assert "carried over" in inspect.getdoc(moxi.add_axis) and moxi.add_axis.__name__ == "add_axis"

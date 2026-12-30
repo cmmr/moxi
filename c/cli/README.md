@@ -50,12 +50,10 @@ moxi create -o derived.moxi --axis component:other \
     --matrix bray:sample,sample=bray.tsv --matrix pcoa:sample,component=pcoa.tsv \
     --derived-from study.moxi
 
-# subjects, and what happened to them: the column `subject` of every table refers to the
-# subjects, and the events of a table that begins with it are numbered
+# subjects, and what is known of them: the column `subject` of every table refers to them
 moxi create -o study.moxi table.tsv --samples metadata.tsv --subjects patients.tsv \
-    --events medication=medication.tsv --table drug=drugs.tsv \
-    --type 'field/medication/drug=ref(drug)' \
-    --subject-key subject --time-key date --time-end-key medication=end
+    --table medication=medication.tsv --table drug=drugs.tsv \
+    --type 'field/medication/drug=ref(drug)' --subject-key subject --time-key date
 
 # more of the same study, later: another assay, and more columns for the samples
 moxi add study.moxi --matrix metabolites=metabolites.tsv --samples more.tsv
@@ -110,12 +108,11 @@ In short:
 - An axis holds every identifier that any table or metadata file names, in
   order of first appearance. A matrix that lacks some of them says so with a
   map; missing samples are not zeros. `--strict` refuses files that differ.
-- `--subject-key`, `--sample-key`, `--time-key` and `--time-end-key` set the
-  structural keys of the format (specification, section 15.1), for every table with a
-  column of that name, or with `AXIS=` for one. The column of the subject becomes a
-  reference to the axis of the subjects, and must name entries of it. Without a table of
-  subjects (`--subjects`), that axis is made of the identifiers in the column. The columns of
-  a start and an end get one type that fits both. Dates are `YYYY-MM-DD`.
+- `--subject-key` and `--time-key` set the structural keys of the format
+  (specification, section 15.1), for every table with a column of that name, or with
+  `AXIS=` for one. The column of the subject becomes a reference to the axis of the
+  subjects, and must name entries of it. Without a table of subjects (`--subjects`), that
+  axis is made of the identifiers in the column. Dates are `YYYY-MM-DD`.
 - In a matrix, an empty cell, `NA` and `NaN` are missing (`--keep-nan` keeps
   `NaN` as a value). In metadata, an empty cell and `NA` are missing, and a
   quoted `""` or `"NA"` in a column of text is an ordinary value.

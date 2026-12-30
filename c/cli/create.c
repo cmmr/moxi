@@ -30,7 +30,6 @@ enum {
     R_ROOTED = 'o',
     R_UNROOTED = 'u',
     R_SUBJECTS = 'j',
-    R_EVENTS = 'e',
     R_TABLE = 'b',
     R_KEY = 'k'
 };
@@ -51,7 +50,7 @@ static void axis_option(builder *b, const char *text, const char **path)
     if (colon != NULL) {
         word = keep(b, colon + 1, (size_t)(text + len - colon - 1));
         role = moxi_role_code(word, strlen(word));
-        if (role == 0) die_usage("create", "'%s' is not a role of an axis; use sample, feature, subject, event or other", show(word));
+        if (role == 0) die_usage("create", "'%s' is not a role of an axis; use sample, feature, subject or other", show(word));
     }
     no = find_axis(b, name, strlen(name));
     if (role == MOXI_ROLE_SAMPLE) {
@@ -92,21 +91,21 @@ static void matrix_option(builder *b, const char *text)
     m->flip = comma == NULL;
 }
 
-/* --events NAME=FILE and --table NAME=FILE: the name; *path is the file. */
-static char *table_name(builder *b, const char *option, const char *text, const char **path)
+/* --table NAME=FILE: the name; *path is the file. */
+static char *table_name(builder *b, const char *text, const char **path)
 {
     const char *eq = strchr(text, '=');
-    if (eq == NULL || eq == text || eq[1] == '\0') die_usage("create", "%s needs NAME=FILE, not '%s'", option, show(text));
+    if (eq == NULL || eq == text || eq[1] == '\0') die_usage("create", "--table needs NAME=FILE, not '%s'", show(text));
     *path = eq + 1;
     return keep(b, text, (size_t)(eq - text));
 }
 
-static void table_option(builder *b, const char *option, const char *text, uint8_t role)
+static void table_option(builder *b, const char *text)
 {
     const char *path;
-    char *name = table_name(b, option, text, &path);
+    char *name = table_name(b, text, &path);
     if (find_axis(b, name, strlen(name)) < b->n_axes) die_usage("create", "two axes are called '%s'", show(name));
-    add_axis(b, name, role);
+    add_axis(b, name, MOXI_ROLE_OTHER);
 }
 
 /* The axis for --subjects: the only one of that role, or a new one. */
@@ -340,15 +339,13 @@ static void make_objects(builder *b, const request *reqs, size_t n, const char *
     for (at = 0; (q = next_request(reqs, n, &at, R_MATRIX)) != NULL;) matrix_option(b, q->text);
 }
 
-/* The axes of related tables, and the keys, which say what the first column of a table of
- * events is. */
+/* The axes of related tables. */
 static void make_tables(builder *b, const request *reqs, size_t n)
 {
     const request *q;
     size_t at = 0;
     if (next_request(reqs, n, &at, R_SUBJECTS) != NULL) subjects_axis(b);
-    for (at = 0; (q = next_request(reqs, n, &at, R_EVENTS)) != NULL;) table_option(b, q->option, q->text, MOXI_ROLE_EVENT);
-    for (at = 0; (q = next_request(reqs, n, &at, R_TABLE)) != NULL;) table_option(b, q->option, q->text, MOXI_ROLE_OTHER);
+    for (at = 0; (q = next_request(reqs, n, &at, R_TABLE)) != NULL;) table_option(b, q->text);
 }
 
 static void set_keys(builder *b, const request *reqs, size_t n)
@@ -373,11 +370,10 @@ static void read_files(builder *b, const request *reqs, size_t n, const char **a
     for (k = 0; k < b->n_mats; k++) read_matrix(b, &b->mats[k]);
     for (at = 0; (q = next_request(reqs, n, &at, R_SAMPLES)) != NULL;) read_axis_fields(b, q->text, 0);
     for (at = 0; (q = next_request(reqs, n, &at, R_SUBJECTS)) != NULL;) read_axis_fields(b, q->text, subjects_axis(b));
-    for (pass = 0; pass < 2; pass++)
-        for (at = 0; (q = next_request(reqs, n, &at, pass == 0 ? R_EVENTS : R_TABLE)) != NULL;) {
-            const char *name = table_name(b, q->option, q->text, &rest);
-            read_axis_fields(b, rest, find_axis(b, name, strlen(name)));
-        }
+    for (at = 0; (q = next_request(reqs, n, &at, R_TABLE)) != NULL;) {
+        const char *name = table_name(b, q->text, &rest);
+        read_axis_fields(b, rest, find_axis(b, name, strlen(name)));
+    }
     for (pass = 0; pass < 2; pass++) {
         char kind = pass == 0 ? R_LEVELS : R_RANKS;
         for (at = 0; (q = next_request(reqs, n, &at, kind)) != NULL;) {
@@ -417,8 +413,7 @@ static int run_create(int argc, char **argv, int adding)
                     {"-t", "--tree", R_TREE}, {"", "--axis", R_AXIS}, {"", "--store", R_STORE},
                     {"", "--taxonomy", R_LEVELS}, {"", "--ranks", R_RANKS}, {"", "--matrix-rows", R_ROWS},
                     {"", "--matrix-cols", R_COLS}, {"", "--hierarchy", R_HIERARCHY}, {"", "--subjects", R_SUBJECTS},
-                    {"", "--events", R_EVENTS}, {"", "--table", R_TABLE}, {"", "--subject-key", R_KEY},
-                    {"", "--time-key", R_KEY}, {"", "--time-end-key", R_KEY}, {"", "--sample-key", R_KEY}};
+                    {"", "--table", R_TABLE}, {"", "--subject-key", R_KEY}, {"", "--time-key", R_KEY}};
     static const char *const NOT_TO_ADD[] = {"-o", "--output", "--from", "--reencode", "--default", "--history", "--derived-from"};
     enum { N_TEXT = sizeof TEXT_OPTIONS / sizeof TEXT_OPTIONS[0], N_REQ = sizeof REQUESTS / sizeof REQUESTS[0] };
     args a = {adding ? "add" : "create", 0, 0, NULL, 0, NULL, {NULL, 0, 0}};

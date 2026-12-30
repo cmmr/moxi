@@ -1,4 +1,4 @@
-#' Say which columns hold subjects, samples and times
+#' Say which columns hold subjects and times
 #'
 #' The *structural keys* of a file name the columns that programs need to find: whom or
 #' what a row is of, and when. They hold for every table that has a column of that name,
@@ -7,9 +7,7 @@
 #'
 #' \tabular{ll}{
 #'   `subject` \tab the individual or site that a row belongs to \cr
-#'   `time` \tab when: of a sample, its collection; of an event, its start \cr
-#'   `time_end` \tab when an event ended \cr
-#'   `sample` \tab the sample that a row of another table belongs to
+#'   `time` \tab when: of a sample, its collection
 #' }
 #'
 #' @param x      An object of class `"moxi"`.
@@ -19,18 +17,16 @@
 #'               keys are replaced; `NULL` removes them.
 #'
 #' @details
-#' A subject or a sample is a reference to an entry of another axis (see
-#' [moxi_ref()]). A column of plain identifiers, text or whole numbers, becomes one when
-#' the key is given, here or in [moxi_new()] or [moxi_add_axis()]. When the
-#' object has no axis of role `"subject"`, one with the name `"subject"` is made of the
-#' identifiers in the column. As long as that axis has nothing but identifiers, new ones are
-#' added to it. Otherwise it is an error when an identifier is not there.
+#' A subject is a reference to an entry of another axis (see [moxi_ref()]). A column of plain
+#' identifiers, text or whole numbers, becomes one when the key is given, here or in
+#' [moxi_new()] or [moxi_add_axis()]. When the object has no axis of role `"subject"`, one
+#' with the name `"subject"` is made of the identifiers in the column. As long as that axis
+#' has nothing but identifiers, new ones are added to it. Otherwise it is an error when an
+#' identifier is not there.
 #'
-#' Times are `Date`, `POSIXct`, numbers, or a factor, whose levels should be ordered. The two
-#' columns of a start and an end must have the same type.
+#' Times are `Date`, `POSIXct`, numbers, or a factor, whose levels should be ordered.
 #'
-#' The keys are the attributes `subject_key`, `time_key`, `time_end_key` and `sample_key`.
-#' [moxi_write()] checks them. A table of events must have a subject or a sample.
+#' The keys are the attributes `subject_key` and `time_key`. [moxi_write()] checks them.
 #'
 #' @return `moxi_keys(x)` returns the keys of the file, and `moxi_keys(x, axis)` those that
 #'   hold for the axis, its own or those of the file: a named character vector of names of
@@ -44,13 +40,12 @@
 #'     row.names = c("s1", "s2", "s3")),
 #'   keys = c(subject = "subject", time = "date"))
 #' x <- moxi_add_axis(
-#'   x, "medication", role = "event",
+#'   x, "medication", role = "other",
 #'   entries = data.frame(
-#'     subject = c("anna", "ben"),
-#'     drug    = c("amoxicillin", "metformin"),
-#'     date    = as.Date(c("2026-01-01", "2025-06-01")),
-#'     end     = as.Date(c("2026-01-10", NA))),
-#'   keys = c(time_end = "end"))
+#'     subject   = c("anna", "ben"),
+#'     drug      = c("amoxicillin", "metformin"),
+#'     date      = as.Date(c("2026-01-01", "2025-06-01")),
+#'     row.names = c("M1", "M2")))
 #' moxi_keys(x)
 #' moxi_keys(x, "medication")
 #' moxi_fields(x, "medication")
@@ -93,7 +88,7 @@ moxi_keys <- function (x, axis = NULL) {
 #'   their numbers instead, which mean the same; [moxi_fields()] shows identifiers.
 #'
 #' R drops the attribute when a vector is subset.
-#' @seealso [moxi_keys()], which makes the references to subjects and samples.
+#' @seealso [moxi_keys()], which makes the references to subjects.
 #' @export
 #' @examples
 #' x <- moxi_new(samples = "s1")
@@ -112,7 +107,7 @@ moxi_ref <- function (x, axis) {
 }
 
 
-key_names <- c("subject", "time", "time_end", "sample")
+key_names <- c("subject", "time")
 
 # The name of a column that a list of attributes has for a key, or NULL.
 key_value <- function (attributes, key) {
@@ -164,29 +159,23 @@ is_ref <- function (x) !is.null(attr(x, "moxi_ref", exact = TRUE))
 # Turns the plain identifiers in the columns that the keys name into references.
 link_keys <- function (x) {
   for (axis in names(x$axes)) {
-    for (key in c("subject", "sample")) {
-      name <- axis_key(x, axis, key)
-      v    <- if (!is.null(name)) x$axes[[axis]]$fields[[name, exact = TRUE]]
-      if (is.null(v) || is_ref(v) || is.list(v)) next
-      what <- paste0("axis '", axis, "', field '", name, "', the ", key)
-      ids  <- as_ids(v, what)
-      if (key == "sample") {
-        to <- names(x$axes)[[1L]]
-      } else {
-        role <- vapply(x$axes, `[[`, "", "role")
-        to   <- names(x$axes)[role == "subject"]
-        if (length(to) > 1L) fail(what, ": there are several axes of subjects; say which with moxi_ref()")
-        if (length(to) == 0L) {
-          to <- "subject"
-          if (to %in% names(x$axes)) fail(what, ": add an axis with the role 'subject' first; the name 'subject' is taken by another one")
-          x <- moxi_add_axis(x, to, unique(ids[!is.na(ids)]), role = "subject")
-        }
-        x <- more_entries(x, to, ids)
-      }
-      at <- match(ids, row.names(x$axes[[to]]$fields))
-      if (any(is.na(at) & !is.na(ids))) fail(what, ": '", ids[is.na(at) & !is.na(ids)][[1L]], "' is not on the axis '", to, "'")
-      x$axes[[axis]]$fields[[name]] <- structure(at, moxi_ref = to)
+    name <- axis_key(x, axis, "subject")
+    v    <- if (!is.null(name)) x$axes[[axis]]$fields[[name, exact = TRUE]]
+    if (is.null(v) || is_ref(v) || is.list(v)) next
+    what <- paste0("axis '", axis, "', field '", name, "', the subject")
+    ids  <- as_ids(v, what)
+    role <- vapply(x$axes, `[[`, "", "role")
+    to   <- names(x$axes)[role == "subject"]
+    if (length(to) > 1L) fail(what, ": there are several axes of subjects; say which with moxi_ref()")
+    if (length(to) == 0L) {
+      to <- "subject"
+      if (to %in% names(x$axes)) fail(what, ": add an axis with the role 'subject' first; the name 'subject' is taken by another one")
+      x <- moxi_add_axis(x, to, unique(ids[!is.na(ids)]), role = "subject")
     }
+    x  <- more_entries(x, to, ids)
+    at <- match(ids, row.names(x$axes[[to]]$fields))
+    if (any(is.na(at) & !is.na(ids))) fail(what, ": '", ids[is.na(at) & !is.na(ids)][[1L]], "' is not on the axis '", to, "'")
+    x$axes[[axis]]$fields[[name]] <- structure(at, moxi_ref = to)
   }
   x
 }
@@ -224,45 +213,12 @@ check_axis_keys <- function (x) {
       if (is.null(to) || !identical(x$axes[[to]]$role, "subject"))
         fail(what, ", field '", at$subject, "': the subject must be a reference to an axis with the role 'subject'")
     }
-    if (!is.null(v$sample) && !identical(attr(v$sample, "moxi_ref", exact = TRUE), names(x$axes)[[1L]]))
-      fail(what, ", field '", at$sample, "': the sample must be a reference to the samples")
-    if (!is.null(v$time_end) && is.null(v$time)) fail(what, ": it has the key 'time_end' and no field for 'time'")
-    for (key in c("time", "time_end")) {
-      if (is.null(v[[key]]) || is_time(v[[key]]) || (key == "time_end" && all(is.na(v[[key]])))) next
-      fail(what, ", field '", at[[key]], "': times are Date, POSIXct, numbers or a factor, and this is ",
-           if (is_ref(v[[key]])) "a reference" else class(v[[key]])[[1L]])
-    }
-    if (identical(a$role, "event") && is.null(v$subject) && is.null(v$sample))
-      fail(what, ": events must belong to a subject or a sample; name the field with moxi_keys()")
+    if (!is.null(v$time) && !is_time(v$time))
+      fail(what, ", field '", at$time, "': times are Date, POSIXct, numbers or a factor, and this is ",
+           if (is_ref(v$time)) "a reference" else class(v$time)[[1L]])
   }
 }
 
 is_time <- function (v) {
   if (is_ref(v)) FALSE else inherits(v, c("Date", "POSIXct", "POSIXlt", "factor")) || (is.numeric(v) && !is.object(v))
-}
-
-# A start and an end have one type in the file (spec 15.1), also where one alone would be
-# stored in fewer bytes. Returns the fields, with the type to store as the attribute
-# `moxi_store`.
-pair_times <- function (x, axis) {
-  fields <- x$axes[[axis]]$fields
-  from   <- axis_key(x, axis, "time")
-  to     <- axis_key(x, axis, "time_end")
-  if (is.null(from) || is.null(to) || from == to) return(fields)
-  a <- fields[[from]]
-  b <- fields[[to]]
-  if (is.logical(b) && all(is.na(b))) b <- a[rep(NA_integer_, length(b))]
-  if (is.numeric(a) && is.numeric(b) && !is.object(a) && !is.object(b)) {
-    kind <- function (v) if (is.integer(v)) "integer" else if (is.null(attr(v, "moxi_type"))) "float64" else attr(v, "moxi_type")
-    if (kind(a) == "integer" && kind(b) == "integer") {
-      code <- .Call(C_moxi_r_stored_type, c(as.double(a), as.double(b)), store_codes[["integer"]])
-      if (!is.na(code)) attr(a, "moxi_store") <- attr(b, "moxi_store") <- code
-    } else if (kind(a) != kind(b)) {
-      a <- as.double(a)
-      b <- as.double(b)
-    }
-  }
-  fields[[from]] <- a
-  fields[[to]]   <- b
-  fields
 }

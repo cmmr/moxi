@@ -1204,21 +1204,22 @@ class TestInvalidModels(Base):
         p.set(AXIS, 0, 8, "Q", 3)
         self.bad(p.done(), "8.1", "2 elements, not 3")
         p = Patch(base(2))
-        p.set(AXIS, 0, 0, "B", 5)
+        p.set(AXIS, 0, 0, "B", 4)
         self.bad(p.done(), "17", "role: unknown code", MoxiUnsupported)
         p.set(AXIS, 0, 0, "B", 0)
         self.bad(p.done(), "17", "never valid")
 
     def test_structural_keys(self):
         def model(*attributes, role="subject", **values):
-            """An event axis with these fields, and subjects."""
+            """A table with these fields, and subjects."""
             m = base(3)
-            m["axes"] += [axis("who", 2, role), axis("event", 2, "event")]
+            m["axes"] += [axis("who", 2, role), axis("dose", 2, "other")]
             m["fields"] = [field(k, v, owner=2) for k, v in values.items()]
             m["attributes"] += attributes
             m["attributes"].sort(key=lambda a: (
                 a["owner_type"] != "file", a["owner"], a["key"]))
             return m
+
         def key(k, name, *owner, scalar=True):
             return attr(k + "_key", array("string", [name]), *owner,
                         scalar=scalar)
@@ -1227,39 +1228,30 @@ class TestInvalidModels(Base):
         day = array("int32", [1, 2], "date")
         a = ("axis", 2)
         subject = key("subject", "s")
-        m = self.rt(model(subject, key("time", "t"), key("time_end", "e", *a),
-                          s=who, t=day, e=day))
+        m = self.rt(model(subject, key("time", "t"), s=who, t=day))
         self.assertEqual([mx.axis_key(m, 2, k) for k in mx.STRUCTURAL],
-                         [0, 1, 2, None])
+                         [0, 1])
         self.assertIsNone(mx.axis_key(m, 1, "subject_key"))
         m = self.rt(model(key("subject", "s", *a), key("subject", "o"),
                           s=who, o=who))
         self.assertEqual(mx.axis_key(m, 2, "subject_key"), 0)
-        m = self.rt(model(key("sample", "o"), key("time", None), o=of))
-        self.assertEqual(mx.axis_key(m, 2, "sample_key"), 0)
+        m = self.rt(model(key("time", None), s=who))
         self.assertIsNone(mx.axis_key(m, 2, "time_key"))
         for t in ("int8", "uint64", "float32", "float64"):
-            self.rt(model(subject, key("time", "t"), s=who,
-                          t=array(t, [1, None])))
-        self.rt(model(subject, key("time", "t"), s=who, t=array(
+            self.rt(model(key("time", "t"), t=array(t, [1, None])))
+        self.rt(model(key("time", "t"), t=array(
             "uint8", [0, 1], "enum", levels=["a", "b"], ordered=True)))
 
-        def bad(text, *attributes, section="15.1", role="subject", **values):
-            self.refuse(model(*attributes, role=role, **values), section, text)
-        bad("neither", section="8.1", s=who)
-        bad("neither", key("subject", None), section="8.1", s=who)
+        def bad(text, *attributes, role="subject", **values):
+            self.refuse(model(*attributes, role=role, **values), "15.1", text)
         bad("no axis has", key("subject", "x"), s=who)
         bad("does not have", subject, key("time", "x", *a), s=who)
         bad("not a ref to subj", subject, s=array("string", ["a", "b"]))
         bad("not a ref to subj", subject, s=of)
         bad("not a ref to subj", subject, role="other", s=who)
-        bad("not a ref to the", key("sample", "s"), s=who)
         for t in (array("string", ["a", "b"]), array("bool", [True, None]),
                   who, array("list", [1, 1], child=day)):
-            bad("no time", subject, key("time", "t"), s=who, t=t)
-        bad("no 'time_key'", subject, key("time_end", "t"), s=who, t=day)
-        bad("differ", subject, key("time", "t"), key("time_end", "e"), s=who,
-            t=array("int8", [1, 2]), e=array("int16", [1, 2]))
+            bad("no time", key("time", "t"), t=t)
         bad("scalar string", key("subject", "s", scalar=False), s=who)
         bad("scalar string", subject, attr("time_key", array("int8", [1])),
             s=who)

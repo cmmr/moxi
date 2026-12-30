@@ -229,8 +229,6 @@ void write_attrs(builder *b);
 
 /* ---- keys.c ---------------------------------------------------------------- */
 
-/* Is this column of a table of an axis what says whom or what each row is of? */
-int names_owner(const builder *b, size_t axis_no, const char *column);
 /* Gives the columns that the structural keys name their types, and makes an axis of
  * subjects when there is none. */
 void apply_keys(builder *b);

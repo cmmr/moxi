@@ -68,7 +68,7 @@ def _adder(method: str, first: str, default: str):
     return add
 
 
-add_axis = _adder("add_axis", "Adds an axis to a file: features, subjects, events or any other table.", "")
+add_axis = _adder("add_axis", "Adds an axis to a file: features, subjects or any other table.", "")
 add_matrix = _adder("add_matrix", "Adds a matrix to a file.", "")
 add_tree = _adder("add_tree", "Adds a tree to a file.", "phylogeny")
 add_hierarchy = _adder("add_hierarchy", "Adds a hierarchy to a file.", "taxonomy")

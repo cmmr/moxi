@@ -21,7 +21,7 @@ TYPE_NAMES = {code: name for name, code in TYPE_CODES.items()}
 STORE_CODES = {"": 0, "integer": 64, **TYPE_CODES}
 LOGICAL_CODES = {"none": 0, "enum": 1, "date": 2, "datetime": 3, "ref": 4}
 LOGICAL_NAMES = {code: name for name, code in LOGICAL_CODES.items()}
-ROLE_CODES = {"sample": 1, "feature": 2, "subject": 3, "event": 4, "other": 255}
+ROLE_CODES = {"sample": 1, "feature": 2, "subject": 3, "other": 255}
 ROLE_NAMES = {code: name for name, code in ROLE_CODES.items()}
 OWNER_CODES = {
     "file": 0, "axis": 1, "field": 2, "matrix": 3, "tree": 4, "hierarchy": 5,

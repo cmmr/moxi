@@ -344,34 +344,32 @@ has "axes: an axis without entries" "empty                  0 entries" "$T/axes.
 
 # ---- related tables and structural keys ----------------------------------------------
 
-create related --samples rel_samples.tsv --subjects rel_subjects.tsv --events medication=rel_medication.tsv \
-    --events biopsy=rel_biopsy.tsv --table drug=rel_drug.tsv --type 'field/medication/drug=ref(drug)' --subject-key subject \
-    --time-key date --time-key biopsy=day --time-end-key medication=end --time-end-key biopsy=until --sample-key of
+create related --samples rel_samples.tsv --subjects rel_subjects.tsv --table medication=rel_medication.tsv \
+    --table biopsy=rel_biopsy.tsv --table drug=rel_drug.tsv --type 'field/medication/drug=ref(drug)' --type 'of=ref(sample)' \
+    --subject-key subject --time-key date --time-key biopsy=day
 has "related: subjects" "subject                3 subjects" "$T/related.info"
-has "related: events" "medication             3 events" "$T/related.info"
-has "related: a table" "drug                   2 entries" "$T/related.info"
+has "related: a table" "medication             3 entries" "$T/related.info"
 has "related: a key of the file" "subject_key            subject" "$T/related.info"
-has "related: a key of an axis" "    time_end_key         end" "$T/related.info"
+has "related: a key of an axis" "    time_key             day" "$T/related.info"
 has "related: the subject" "subject                entries of axis 'subject', 1 missing, the \`subject_key\`" "$T/related.info"
-has "related: the sample" "of                     entries of axis 'sample', the \`sample_key\`" "$T/related.info"
-has "related: one type for start and end" "day                    uint16, the \`time_key\`" "$T/related.info"
-same "related: events get numbers" "event-id${TAB}subject${TAB}drug${TAB}date${TAB}end${TAB}dose
-#moxi:types${TAB}ref(subject)${TAB}ref(drug)${TAB}date${TAB}date${TAB}float64
-medication:1${TAB}anna${TAB}D1${TAB}2024-01-01${TAB}2024-01-10${TAB}0.5
-medication:2${TAB}anna${TAB}D2${TAB}2024-01-20${TAB}${TAB}250
-medication:3${TAB}ben${TAB}D1${TAB}2020-01-01${TAB}2021-01-01${TAB}1" "$MOXI" export "$T/related.moxi" -f medication --types
+has "related: a ref to the samples" "of                     entries of axis 'sample'" "$T/related.info"
+has "related: the time" "day                    uint16, the \`time_key\`" "$T/related.info"
+same "related: the medications" "id${TAB}subject${TAB}drug${TAB}date${TAB}dose
+#moxi:types${TAB}ref(subject)${TAB}ref(drug)${TAB}date${TAB}float64
+M1${TAB}anna${TAB}D1${TAB}2024-01-01${TAB}0.5
+M2${TAB}anna${TAB}D2${TAB}2024-01-20${TAB}250
+M3${TAB}ben${TAB}D1${TAB}2020-01-01${TAB}1" "$MOXI" export "$T/related.moxi" -f medication --types
 "$MOXI" export "$T/related.moxi" --all "$T/related"
-has "related: roles in the manifest" "role=event" "$T/related/manifest.tsv"
+has "related: roles in the manifest" "role=subject" "$T/related/manifest.tsv"
 create related2 --from "$T/related" --reencode
 if [ "$("$MOXI" dump "$T/related.moxi" | grep -v sha256)" = "$("$MOXI" dump "$T/related2.moxi" | grep -v sha256)" ]; then good; else bad "related: the folder changed the file"; fi
-# without a table of the subjects, the samples and then the events name them
-create whose --samples rel_samples.tsv --events medication=rel_medication.tsv --subject-key subject
+# without a table of the subjects, the samples and then the other tables name them
+create whose --samples rel_samples.tsv --table medication=rel_medication.tsv --subject-key subject
 same "whose: subjects from the tables" "subject-id
 anna
 ben" "$MOXI" export "$T/whose.moxi" -f subject
 # with features, whose options need no axis still
-create relfeat its.tsv --taxonomy Phylum --features features.csv --events visit=<(printf 'sample,day\ns1,1\ns3,2.5\n') --sample-key sample --time-key day
-has "relfeat: events of samples" "sample                 entries of axis 'sample', the \`sample_key\`" "$T/relfeat.info"
+create relfeat its.tsv --taxonomy Phylum --features features.csv --table visit=<(printf 'id,day\nv1,1\nv2,2.5\n') --time-key day
 has "relfeat: a time that is a number" "day                    float64, the \`time_key\`" "$T/relfeat.info"
 create sites --samples rel_samples.tsv --axis site:subject=rel_drug.tsv --axis person:subject=rel_subjects.tsv \
     --type 'subject=ref(person)' --subject-key subject
@@ -382,14 +380,13 @@ R="--samples rel_samples.tsv"
 refuses 1 "no table has such a column" create $N $R --subject-key who
 refuses 1 "no table of that axis has such a column" create $N $R --subject-key sample=who
 refuses 1 "holds times" create $N $R --time-key subject
-refuses 1 "no column for the start" create $N $R --time-end-key date
-refuses 1 "belong to nobody" create $N $R --events x=rel_drug.tsv
 refuses 1 "its type must be ref(AXIS)" create $N $R --subject-key subject --type subject=string
 refuses 1 "'anna' is not on the axis 'subject'" create $N $R --subject-key subject --subjects rel_drug.tsv
 refuses 1 "not a ref to an axis of role subject" create $N $R --subject-key subject --type 'subject=ref(x)' --axis x:other=rel_subjects.tsv
 refuses 2 "several axes of subjects" create $N $R --subject-key subject --axis a:subject=rel_subjects.tsv --axis b:subject
 refuses 2 "cannot be called \`subject\`" create $N $R --subject-key subject --axis subject:other
-refuses 2 "--events needs NAME=FILE" create $N $R --events medication
+refuses 2 "--table needs NAME=FILE" create $N $R --table medication
+refuses 2 "is not a role" create $N $R --axis medication:event
 refuses 2 "two axes are called 'x'" create $N $R --table x=rel_drug.tsv --table x=rel_drug.tsv
 refuses 2 "given twice" create $N $R --time-key date --time-key date
 refuses 2 "does not go with --subjects" create $N --from data --subjects rel_subjects.tsv
@@ -399,7 +396,7 @@ refuses 2 "does not go with --subjects" create $N --from data --subjects rel_sub
 create grow biom.tsv --store integer --samples rel_samples.tsv --samples <(printf 'id,ph\ns1,7\ns2,6.5\ns3,7\n')  --subject-key subject --time-key date
 cp "$T/grow.moxi" "$T/one.moxi"
 hash=$("$MOXI" info "$T/one.moxi" | awk '$1 == "sha256" { print $2 }')
-"$MOXI" add "$T/one.moxi" -m its:its=its.tsv --events medication=rel_medication.tsv --time-end-key medication=end \
+"$MOXI" add "$T/one.moxi" -m its:its=its.tsv --table medication=rel_medication.tsv \
     --table drug=rel_drug.tsv --type 'field/medication/drug=ref(drug)' --attr matrix/its/value_type=intensity --samples <(printf 'id,weight\ns1,60\ns3,80.5\n') \
     -t feature:second=<(printf '((OTU_1,OTU_2)x,OTU_3);') --attr tree/feature/second/method=hand --file-written 2026-01-03T00:00:00Z 2> "$T/err" || bad "add: $(cat "$T/err")"
 "$MOXI" validate "$T/one.moxi" > /dev/null && "$MOXI" info "$T/one.moxi" > "$T/one.info"
@@ -408,7 +405,7 @@ has "add: from the older file" "derived_from           $hash" "$T/one.info"
 has "add: a matrix" "3 x 3 (sample x its), float64, dense, part of 4 x 3" "$T/one.info"
 has "add: its attribute" "value_type           intensity" "$T/one.info"
 has "add: the key of the file holds" "subject                entries of axis 'subject', the \`subject_key\`" "$T/one.info"
-has "add: a key of the axis" "end                    date, 1 missing, the \`time_end_key\`" "$T/one.info"
+has "add: both keys" "date                   date, the \`time_key\`" "$T/one.info"
 has "add: a tree" "second" "$T/one.info"
 has "add: the history" '{"added":["its","medication","drug","its","second"]}' <("$MOXI" export "$T/one.moxi" --history)
 has "add: a column" "weight                 float64, 2 missing" "$T/one.info"
@@ -430,7 +427,7 @@ refuses 2 "two matrices are called 'its'" add "$O" -m its=its.tsv
 refuses 2 "two axes are called 'drug'" add "$O" --table drug=rel_drug.tsv
 refuses 1 "exists already" add "$O" --samples rel_samples.tsv
 refuses 1 "'s9' is not on the axis 'sample'" add "$O" --samples <(printf 'id,x\ns9,1\n')
-refuses 1 "'dora' is not on the axis 'subject'" add "$O" --events e=<(printf 'subject,date\ndora,2024-01-01\n')
+refuses 1 "'dora' is not on the axis 'subject'" add "$O" --table e=<(printf 'id,subject\ne1,dora\n')
 refuses 2 "has the attribute 'time_key' already" add "$O" --samples <(printf 'id,x\ns1,1\n') --time-key x
 refuses 2 "there is no new matrix 'matrix'" add "$O" --table t=rel_drug.tsv --attr matrix/matrix/unit=x
 refuses 2 "keeps its name" add "$O" --axis x:sample
@@ -820,7 +817,7 @@ if cmp -s "$T/a.json" "$T/b.json"; then good; else bad "info --json"; fi
 for c in "" create add export info validate dump types keys; do
     if "$MOXI" help $c | grep -Eq '^(usage: moxi|Types of columns|Attributes that)'; then good; else bad "help $c"; fi
 done
-if [ "$("$MOXI" help keys | grep -c '^  [a-z]')" -eq 52 ]; then good; else bad "help keys lists 52 keys"; fi
+if [ "$("$MOXI" help keys | grep -c '^  [a-z]')" -eq 48 ]; then good; else bad "help keys lists 48 keys"; fi
 if "$MOXI" --version | grep -q '^moxi [0-9]'; then good; else bad "--version"; fi
 
 echo "$pass passed, $fail failed"

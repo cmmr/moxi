@@ -37,8 +37,8 @@
 #'
 #' `x$version` and `x$sha256` are ignored.
 #'
-#' Columns that the structural keys name, and that hold plain identifiers of subjects or
-#' samples, are turned into references first, as [moxi_keys()] describes.
+#' Columns that the structural keys name, and that hold plain identifiers of subjects,
+#' are turned into references first, as [moxi_keys()] describes.
 #'
 #' Reading a file and writing it again keeps the logical content. These things
 #' can change:
@@ -147,7 +147,7 @@ write_content <- function (out, x) {
     what <- paste0("axis '", names(ids)[[i]], "'")
     ids[[i]] <- axis_ids(a$fields, what)
     if (!(is.character(a$role) && length(a$role) == 1L && a$role %in% names(role_codes)))
-      fail(what, ": the role must be 'sample', 'feature', 'subject', 'event' or 'other'")
+      fail(what, ": the role must be 'sample', 'feature', 'subject' or 'other'")
     if ((i == 1L) != (a$role == "sample")) fail("the first axis, and only the first, must have the role 'sample'")
     if (i > out$old[["axes"]]) .Call(C_moxi_r_add_axis, out$ptr, names(ids)[[i]], role_codes[[a$role]], add_array(out, describe(ids[[i]], what)))
   }
@@ -156,7 +156,7 @@ write_content <- function (out, x) {
   for (i in seq_along(x$axes)) {
     a      <- x$axes[[i]]
     what   <- paste0("axis '", names(ids)[[i]], "'")
-    fields <- pair_times(x, i)
+    fields <- a$fields
     there  <- if (i <= out$old[["axes"]]) out$fields[[i]]
     if (length(there) > 0L) fields <- fields[setdiff(names(fields), names(there))]
     numbers[[i]] <- c(there, write_table(out, "axis", i - 1L, fields, a$field_info, length(ids[[i]]), what))

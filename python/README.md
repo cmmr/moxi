@@ -114,7 +114,7 @@ ds.add_hierarchy(["Genus"])
 ds.add_tree([3, 3, 4, 4, 5], length=[0.1, 0.2, 0.5, 0.3, 0])   # see help(moxi.Tree)
 ```
 
-Subjects, and what happened to them, are tables of their own. The keys say which columns
+Subjects, and what is known of them, are tables of their own. The keys say which columns
 hold the subject and the time, and identifiers in them become references:
 
 ```python
@@ -123,11 +123,11 @@ ds = moxi.Dataset(
     subjects=pd.DataFrame({"sex": ["female", "male"]}, index=["anna", "ben"]),
     keys={"subject": "subject", "time": "date"})
 
-ds.add_axis("medication", role="event", keys={"time_end": "end"}, entries=pd.DataFrame({
-    "subject": ["ben"], "drug": ["metformin"], "date": pd.to_datetime(["2025-06-01"]), "end": pd.to_datetime([None])}))
+ds.add_axis("medication", role="other", entries=pd.DataFrame(
+    {"subject": ["ben"], "drug": ["metformin"], "date": pd.to_datetime(["2025-06-01"])}, index=["M1"]))
 
 ds.table("medication")        # also after reading, where fields have positions of subjects
-ds.get_keys("medication")     # {'subject': 'subject', 'time': 'date', 'time_end': 'end'}
+ds.get_keys("medication")     # {'subject': 'subject', 'time': 'date'}
 ```
 
 Without `subjects`, that axis is made of the identifiers in the column. `ds.ref(ids, axis)`
@@ -144,7 +144,7 @@ To add to a file in one call, without reading its matrices:
 
 ```python
 moxi.add_matrix("example.moxi", "metabolites", values, col_ids=names)
-moxi.add_axis("example.moxi", "symptom", events, role="event")
+moxi.add_axis("example.moxi", "symptom", symptoms, role="other")
 ```
 
 `add_matrix()`, `add_axis()`, `add_tree()` and `add_hierarchy()` take what the methods of
@@ -171,7 +171,7 @@ what its rows and columns are.
 of the field: its `attributes`, the `reason` why values are missing, and, where
 the column does not show it, the `type` or the axis of a `ref`.
 
-The `role` of an axis is `"sample"`, `"feature"`, `"subject"`, `"event"` or `"other"`.
+The `role` of an axis is `"sample"`, `"feature"`, `"subject"` or `"other"`.
 
 In a tree, `parent` is -1 for the root and for entries that are not in the tree.
 

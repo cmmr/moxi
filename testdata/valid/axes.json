@@ -1,6 +1,6 @@
 {
   "version": [0,3],
-  "sha256": "8b6832ce6a90774788e265a846de6f5017bdaa49a64050adc32a1709ccb571db",
+  "sha256": "fa55a7fabb9030d9c5f9f103fe9176249f7619dfd1d2380ba23558ab3bce2d76",
   "axes": [
     {
       "name": "sample",
@@ -39,7 +39,7 @@
     },
     {
       "name": "visit",
-      "role": "event",
+      "role": "other",
       "ids": ["V1","V2","V3"]
     }
   ],

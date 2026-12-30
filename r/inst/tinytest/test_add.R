@@ -14,7 +14,7 @@ steps <- list(
   function (x) moxi_add_matrix(x, "metabolites", more, attributes = list(value_type = "intensity")),
   function (x) moxi_add_axis(x, "site", data.frame(depth = 1:2, row.names = c("p", "q")), role = "subject"),
   function (x) moxi_add_axis(
-    x, "rain", data.frame(at = moxi_ref(c("q", "q"), "site"), day = as.Date("2026-01-01") + 0:1), role = "event", keys = c(subject = "at", time = "day")),
+    x, "rain", data.frame(at = moxi_ref(c("q", "q"), "site"), day = as.Date("2026-01-01") + 0:1, row.names = c("r1", "r2")), role = "other", keys = c(subject = "at", time = "day")),
   function (x) moxi_add_tree(x, small_tree(), name = "second", axis = "asv"),
   function (x) moxi_add_hierarchy(x, data.frame(top = c("u", "u", "v", NA, "v"), row.names = letters[1:5]), name = "other", axis = "asv"),
   function (x) moxi_add_hierarchy(x, "Phylum", name = "short", axis = "asv"))
@@ -48,9 +48,9 @@ expect_error(moxi_add_axis(temp_moxi(), "a", "b"), "there is no file", class = "
 expect_equal(moxi_info(file)$sha256, sha)
 expect_equal(length(list.files(dirname(file), "^[.]moxi-")), 0L)
 
-# events whose subjects the file does not have would change another axis
+# subjects that the file does not have would change another axis
 moxi_write(moxi_new(samples = data.frame(who = "a", row.names = "s"), keys = c(subject = "who")), file)
-moxi_add_axis(file, "e", data.frame(who = "a"), role = "event")
+moxi_add_axis(file, "e", data.frame(who = "a", row.names = "1"), role = "other")
 expect_equal(moxi_fields(moxi_read(file), "e")$who, "a")
-expect_error(moxi_add_axis(file, "f", data.frame(who = "b"), role = "event"), "changes the axis 'subject'")
+expect_error(moxi_add_axis(file, "f", data.frame(who = "b", row.names = "1"), role = "other"), "changes the axis 'subject'")
 unlink(file)

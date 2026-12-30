@@ -1,13 +1,12 @@
 /*
  * keys.c - what `create` does for the structural keys (specification, 15.1).
  *
- * subject_key, time_key, time_end_key and sample_key name a column of a table:
- *   - The column of the subject holds identifiers of an axis of subjects, and
- *     that of the sample identifiers of the samples. Such a column becomes a
- *     reference to that axis, unless --type has made it one already.
+ * subject_key and time_key name a column of a table:
+ *   - The column of the subject holds identifiers of an axis of subjects. It
+ *     becomes a reference to that axis, unless --type has made it one already.
  *   - Without an axis of subjects one is made, of the identifiers alone, in
  *     order of first appearance: the samples come first, then the other tables.
- *   - The columns for a start and an end get one type, which fits both.
+ *   - The column of the time must hold what can be one.
  * A folder that `moxi export --all` wrote has all of this in its types.
  *
  * SPDX-License-Identifier: MIT
@@ -33,18 +32,6 @@ static const char *find_key(const builder *b, const char *axis_name, const char 
 
 static const char *key_of(const builder *b, const char *axis_name, const char *key) { return find_key(b, axis_name, key, 0); }
 
-int names_owner(const builder *b, size_t axis_no, const char *column)
-{
-    static const char *const keys[2] = {"subject_key", "sample_key"};
-    int k;
-    for (k = 0; k < 2; k++) {
-        const char *name = key_of(b, b->axes[axis_no].name, keys[k]);
-        if (name == NULL) name = key_of(b, NULL, keys[k]);
-        if (name != NULL && strcmp(name, column) == 0) return 1;
-    }
-    return 0;
-}
-
 static column *find_column(fieldset *f, const char *name)
 {
     size_t i;
@@ -64,7 +51,7 @@ static column *key_column(builder *b, size_t axis_no, const char *key)
     return c;
 }
 
-/* ---- subjects and samples ------------------------------------------------- */
+/* ---- subjects ------------------------------------------------------------- */
 
 /* The axis that a column of subjects refers to. *made is set when it is new. */
 static size_t subject_axis(builder *b, size_t of, const char *name, int *made)
@@ -84,16 +71,15 @@ static size_t subject_axis(builder *b, size_t of, const char *name, int *made)
     return add_axis(b, "subject", MOXI_ROLE_SUBJECT);
 }
 
-static void refer(builder *b, size_t axis_no, int to_samples, int *made)
+static void refer(builder *b, size_t axis_no, int *made)
 {
-    const char *key = to_samples ? "sample_key" : "subject_key";
-    column *c = key_column(b, axis_no, key);
+    column *c = key_column(b, axis_no, "subject_key");
     size_t to, r;
     if (c == NULL || c->type.kind == T_REF) return;
-    if (c->declared) die("%s: the column '%s' is the `%s`, so its type must be ref(AXIS)", c->path, show(c->name), key);
-    to = to_samples ? 0 : subject_axis(b, axis_no, c->name, made);
-    c = key_column(b, axis_no, key); /* the axes may have moved */
-    for (r = 0; r < c->n && *made && !to_samples; r++) {
+    if (c->declared) die("%s: the column '%s' is the `subject_key`, so its type must be ref(AXIS)", c->path, show(c->name));
+    to = subject_axis(b, axis_no, c->name, made);
+    c = key_column(b, axis_no, "subject_key"); /* the axes may have moved */
+    for (r = 0; r < c->n && *made; r++) {
         const char *s = c->cells[r].text;
         if (s == NULL || (is_na(s) && !c->cells[r].quoted)) continue;
         if (*s == '\0') die_at(c->path, c->cells[r].line, "the name of a subject is empty (column '%s')", show(c->name));
@@ -107,93 +93,38 @@ static void refer(builder *b, size_t axis_no, int to_samples, int *made)
 
 /* ---- times ---------------------------------------------------------------- */
 
-/* Numbers get the narrowest integer type that holds them all, or float64. */
-static void one_number_type(vtype *t, const cell *c, size_t n)
+/* Looks at the type that a column of times would get, when --type does not say it. */
+static void check_time(column *c)
 {
-    whole *w = (whole *)cli_alloc(n, sizeof *w);
-    uint64_t *data = (uint64_t *)cli_alloc(n, sizeof *data);
-    uint8_t *ok = bitmap_new(n);
-    moxi_values v;
-    size_t i, bad;
-    int real = 0;
-    for (i = 0; i < n; i++) {
-        double d;
-        if (c[i].text == NULL || is_na(c[i].text)) continue;
-        if (parse_whole(c[i].text, &w[i])) SET_BIT(ok, i);
-        else if (t->kind == T_NUMBER) real = 1;
-        else if (parse_number(c[i].text, &d) == NUM_REAL && double_whole(d, &w[i])) SET_BIT(ok, i); /* or add_values says what is wrong */
-    }
-    memset(&v, 0, sizeof v);
-    v.data = data;
-    v.validity = ok;
-    v.type = real ? 0 : hold_wholes(w, ok, n, 0, data, &bad);
-    t->kind = T_PLAIN;
-    if (v.type == 0 || moxi_stored_type(&v, n, &t->type) != MOXI_OK) t->type = MOXI_FLOAT64;
-    free(w);
-    free(data);
-    free(ok);
-}
-
-static int is_open(const column *c) { return !c->declared || c->type.kind == T_INTEGER || c->type.kind == T_NUMBER; }
-
-/* Gives the column of a time, and that of its end when there is one, the type that fits
- * them, when --type does not say it. */
-static void one_time_type(column *c, column *end)
-{
-    const size_t n = c->n + (end != NULL ? end->n : 0);
-    cell *all;
     size_t i;
     vtype t;
-    if (!is_open(c) && (end == NULL || !is_open(end))) return;
-    all = (cell *)cli_alloc(n, sizeof *all);
-    for (i = 0; i < n; i++) all[i] = i < c->n ? c->cells[i] : end->cells[i - c->n];
-    if (c->declared) t = c->type;
-    else if (end != NULL && end->declared) t = end->type;
-    else t = guess_type(all, n);
-    /* one that is given, and is not only `integer` or `number`, holds for both */
-    if (end != NULL && end->declared && !is_open(end)) t = end->type;
-    if (t.kind == T_PLAIN && (t.type == MOXI_STRING || t.type == MOXI_BOOL)) {
-        for (i = 0; i < n && (all[i].text == NULL || is_na(all[i].text)); i++) {}
-        if (i < n)
-            die("%s: the column '%s' holds times, which are dates (YYYY-MM-DD), datetimes (YYYY-MM-DDThh:mm:ssZ), numbers, or an enum if --type "
-                "says so, and here is '%s'", c->path, show(c->name), show(all[i].text));
-        memset(&t, 0, sizeof t);
-        t.kind = T_DATE; /* all are missing */
-    }
-    if (t.kind == T_INTEGER || t.kind == T_NUMBER) one_number_type(&t, all, n);
-    c->type = t;
+    if (c->declared) return;
+    t = guess_type(c->cells, c->n);
+    if (t.kind != T_PLAIN || (t.type != MOXI_STRING && t.type != MOXI_BOOL)) return;
+    for (i = 0; i < c->n && (c->cells[i].text == NULL || is_na(c->cells[i].text)); i++) {}
+    if (i < c->n)
+        die("%s: the column '%s' holds times, which are dates (YYYY-MM-DD), datetimes (YYYY-MM-DDThh:mm:ssZ), numbers, or an enum if --type "
+            "says so, and here is '%s'", c->path, show(c->name), show(c->cells[i].text));
+    c->type.kind = T_DATE; /* all are missing */
     c->declared = 1;
-    if (end != NULL) {
-        end->type = t;
-        end->declared = 1;
-    }
-    free(all);
 }
 
 /* ---- all ------------------------------------------------------------------- */
 
 void apply_keys(builder *b)
 {
-    static const char *const keys[4] = {"subject_key", "time_key", "time_end_key", "sample_key"};
+    static const char *const keys[2] = {"subject_key", "time_key"};
     size_t i;
     int k, made = 0;
-    for (k = 0; k < 4; k++) {
+    for (k = 0; k < 2; k++) {
         const char *name = find_key(b, NULL, keys[k], 1);
         for (i = 0; name != NULL && i < b->n_axes && find_column(&b->axes[i].fields, name) == NULL && ids_find(&b->axes[i].fields.names, name) == CLI_NONE; i++) {}
         if (name != NULL && i == b->n_axes) die("the `%s` is '%s', and no table has such a column", keys[k], show(name));
     }
     for (i = 0; i < b->n_axes; i++) {
-        column *c, *end;
-        refer(b, i, 0, &made);
-        refer(b, i, 1, &made);
+        column *c;
+        refer(b, i, &made);
         c = key_column(b, i, "time_key");
-        end = key_column(b, i, "time_end_key");
-        if (end != NULL && c == NULL && !b->axes[i].is_old) /* or the library looks at it */
-            die("the column '%s' of '%s' is an end (`time_end_key`), and there is no column for the start (`time_key`)", show(end->name), show(b->axes[i].name));
-        if (c != NULL) one_time_type(c, end);
+        if (c != NULL) check_time(c);
     }
-    for (i = 0; i < b->n_axes; i++)
-        if (b->axes[i].role == MOXI_ROLE_EVENT && !b->axes[i].is_old && key_column(b, i, "subject_key") == NULL && key_column(b, i, "sample_key") == NULL)
-            die("the events of '%s' belong to nobody; name the column of the subject or the sample with --subject-key or --sample-key",
-                show(b->axes[i].name));
 }

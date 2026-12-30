@@ -43,7 +43,6 @@ class Column:
     child: Optional["Column"] = None  # the elements of a list, or the levels of an enum
     ordered: bool = False
     axis: Optional[str] = None        # for a ref
-    store: str = ""                   # what to store numbers as, if not in the narrowest type
 
     def __len__(self) -> int:
         return len(self.data) - (self.type == "list")
@@ -449,7 +448,7 @@ def add_column(writer, c: Column, axes: Sequence[str], what: str) -> int:
             return writer.add_list(np.require(c.data, np.uint64, ["C", "A"]), n, valid, child)
         if c.logical == "enum":  # the codes keep the width that they have
             return writer.add_enum(*in_memory(c.data, c.missing, c.type), child, c.ordered)
-        return add_numbers(writer, c.data, c.missing, c.store, c.logical, list(axes).index(c.axis) if c.logical == "ref" else 0)
+        return add_numbers(writer, c.data, c.missing, "", c.logical, list(axes).index(c.axis) if c.logical == "ref" else 0)
     except MoxiError as e:
         raise type(e)(f"{what}: {e}") from None
 

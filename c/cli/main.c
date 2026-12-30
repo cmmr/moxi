@@ -62,8 +62,8 @@ static const char HELP_CREATE[] =
     "      --keep-nan                 NaN in a table is a value and not missing\n"
     "Axes and metadata\n"
     "      --axis NAME[:ROLE][=FILE]  declares an axis. ROLE is feature (the\n"
-    "                                 default), subject, event, other, or sample,\n"
-    "                                 which renames the axis of the samples. The\n"
+    "                                 default), subject, other, or sample, which\n"
+    "                                 renames the axis of the samples. The\n"
     "                                 metadata in FILE set the order of the entries.\n"
     "                                 Repeatable\n"
     "  -s, --samples FILE             table of sample metadata. Repeatable\n"
@@ -86,26 +86,19 @@ static const char HELP_CREATE[] =
     "                                 Repeatable\n";
 
 static const char HELP_CREATE_TABLES[] =
-    "Subjects and events\n"
+    "Subjects and other tables\n"
     "      --subjects FILE            table of the individuals or sites that samples\n"
     "                                 come from: the axis `subject`. Repeatable\n"
-    "      --events NAME=FILE         table of what happened to subjects or samples,\n"
-    "                                 one row for each event, such as medications.\n"
-    "                                 When its first column is that of the subject\n"
-    "                                 or the sample, the rows are numbered.\n"
-    "                                 Repeatable\n"
-    "      --table NAME=FILE          any other table, for example of drugs, which\n"
-    "                                 columns of type ref(NAME) refer to. Repeatable\n"
+    "      --table NAME=FILE          any other table, for example of medications or\n"
+    "                                 drugs, which columns of type ref(NAME) refer to.\n"
+    "                                 Its first column has identifiers. Repeatable\n"
     "      --subject-key [AXIS=]COLUMN\n"
     "                                 the column that says whose a row is, in every\n"
     "                                 table that has it, or in that of one axis. It\n"
     "                                 refers to the subjects; without a table of\n"
     "                                 them, their identifiers are taken from it\n"
-    "      --sample-key [AXIS=]COLUMN the same for the sample that an event is of\n"
     "      --time-key [AXIS=]COLUMN   the column that says when: a date, a datetime, a\n"
-    "                                 number or an enum\n"
-    "      --time-end-key [AXIS=]COLUMN\n"
-    "                                 the column that says when an event ended\n";
+    "                                 number or an enum\n";
 
 static const char HELP_CREATE_2[] =
     "Trees\n"
@@ -178,7 +171,7 @@ static const char HELP_ADD[] =
     "  -m, --matrix NAME[:AXIS]=FILE  a matrix. AXIS can be one that the file has\n"
     "  -s, --samples FILE             more columns for the samples\n"
     "  -f, --features AXIS=FILE       more columns for any axis, or for a new one\n"
-    "      --subjects FILE, --events NAME=FILE, --table NAME=FILE, --axis NAME:ROLE\n"
+    "      --subjects FILE, --table NAME=FILE, --axis NAME:ROLE=FILE\n"
     "  -t, --tree AXIS[:NAME]=FILE    a tree\n"
     "\n"
     "and all that say how to read these and what they are; see `moxi help create`.\n"

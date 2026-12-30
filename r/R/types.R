@@ -1,7 +1,7 @@
 # Codes of the format (spec 7.4, 8.1, 9.2), and of what moxi_type() can ask for.
 store_codes   <- c(uint32 = 8L, float32 = 10L, integer = 64L)
 logical_codes <- c(none = 0L, date = 2L, datetime = 3L, ref = 4L)
-role_codes    <- c(sample = 1L, feature = 2L, subject = 3L, event = 4L, other = 255L)
+role_codes    <- c(sample = 1L, feature = 2L, subject = 3L, other = 255L)
 owner_codes   <- c(
   file = 0L, axis = 1L, field = 2L, matrix = 3L, tree = 4L, hierarchy = 5L,
   matrix_rows = 6L, matrix_cols = 7L, history = 8L)
@@ -65,7 +65,7 @@ check_type <- function (type, what) {
 store_code <- function (x, type = NULL) {
   if (is.null(type) || !is.double(x)) return(0L)
   code <- store_codes[[type]]
-  if (is.na(.Call(C_moxi_r_stored_type, x, code))) 0L else code
+  if (.Call(C_moxi_r_can_store, x, code)) code else 0L
 }
 
 integer_types <- paste0(c("", "u"), "int", rep(c(8L, 16L, 32L, 64L), each = 2L))
@@ -170,7 +170,6 @@ describe <- function (x, what, type = attr(x, "moxi_type", exact = TRUE)) {
     out$values  <- if (is.numeric(x)) x - 1 else as.vector(x) # add_array() looks them up
   } else {
     out$store <- store_code(x, type)
-    if (!is.null(attr(x, "moxi_store", exact = TRUE))) out$store <- attr(x, "moxi_store", exact = TRUE)
   }
   if (out$logical %in% c("date", "datetime")) {
     out$values[is.nan(out$values)] <- NA

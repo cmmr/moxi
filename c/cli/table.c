@@ -156,7 +156,7 @@ int rows_next(table *t)
 static int is_id_label(const char *s)
 {
     static const char *const names[] = {"id", "sample", "sampleid", "sample id", "sample-id", "sample_id", "sample name",
-                                        "feature", "featureid", "feature id", "feature-id", "feature_id", "subject-id", "event-id", "otu", "otuid",
+                                        "feature", "featureid", "feature id", "feature-id", "feature_id", "subject-id", "otu", "otuid",
                                         "otu id", "otu-id", "otu_id", "asv", "asv id", "asv_id", "name", NULL};
     const char *const *p;
     if (*s == '#') s++;

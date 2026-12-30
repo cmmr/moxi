@@ -150,7 +150,7 @@ take `None` when the file has `NONE`.
 | Key | Value |
 |---|---|
 | `name` | string |
-| `role` | `"sample"`, `"feature"`, `"subject"`, `"event"` or `"other"` |
+| `role` | `"sample"`, `"feature"`, `"subject"` or `"other"` |
 | `ids` | list of strings; its length is the axis length |
 
 **Field**
@@ -346,7 +346,7 @@ and need no change.
 ## Specification issues
 
 [SPEC-ISSUES.md](SPEC-ISSUES.md) lists the points at which the specification
-used to be ambiguous, and three that are open. Where a reader has a choice, `check` does
+used to be ambiguous, and one that is open. Where a reader has a choice, `check` does
 this:
 
 - registered keys with the wrong type or shape, unregistered keys without a

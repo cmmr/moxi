@@ -15,7 +15,7 @@ from ._attributes import attribute_column
 from ._cells import is_symmetric, to_cells, write_cells
 from ._columns import add_column, add_numbers, add_strings, pandas_or_none, table_columns, to_column, to_datetime64
 from ._core import MoxiError, UsageError
-from ._keys import check_axes, linked, make_ref, time_columns
+from ._keys import check_axes, linked, make_ref
 from ._dataset import Axis, Dataset, FieldInfo, Matrix, entry_map, to_ids
 from ._tree import file_parents, parent_array
 from ._types import INTEGER_TYPES, NONE, OWNER_CODES, ROLE_CODES, Ref, quoted, with_mask
@@ -148,7 +148,7 @@ class _Writing:
             what = f"axis '{name}'"
             self.ids[name] = to_ids(a.ids, what)
             if a.role not in ROLE_CODES:
-                raise UsageError(f"{what}: the role must be 'sample', 'feature', 'subject', 'event' or 'other'")
+                raise UsageError(f"{what}: the role must be 'sample', 'feature', 'subject' or 'other'")
             if (i == 0) != (a.role == "sample"):
                 raise UsageError("the first axis, and only the first, must have the role 'sample'")
             if i >= self.old["axes"]:
@@ -157,7 +157,7 @@ class _Writing:
         for i, (name, a) in new(ds.axes.items(), "axes"):
             what = f"axis '{name}'"
             self.check_index(a.fields, self.ids[name], what, False)
-            numbers[name] = self.table("axis", i, a.fields, a.field_info, len(self.ids[name]), what, time_columns(ds, name))
+            numbers[name] = self.table("axis", i, a.fields, a.field_info, len(self.ids[name]), what)
             self.attributes("axis", i, a.attributes, what)
 
         for i, (name, m) in new(ds.matrices.items(), "matrices"):
@@ -188,17 +188,15 @@ class _Writing:
         if list(fields.index) != list(ids):
             raise UsageError(f"{what}: the index of the DataFrame must be the identifiers, in the same order")
 
-    def table(self, owner_type: str, owner: int, fields: Any, infos: Dict[str, FieldInfo], n: int, what: str,
-              known: Optional[Dict[str, Any]] = None) -> Dict[str, int]:
-        """Writes fields and returns their numbers by name. ``known`` are some of
-        them as columns."""
+    def table(self, owner_type: str, owner: int, fields: Any, infos: Dict[str, FieldInfo], n: int, what: str) -> Dict[str, int]:
+        """Writes fields and returns their numbers by name."""
         numbers = {}
         for name, v in table_columns(fields, n, what):
             where = f"{what}, field '{name}'"
             info = (infos or {}).get(name) or FieldInfo()
             if not isinstance(info, FieldInfo):
                 raise UsageError(f"{where}: its entry in the field info must be a FieldInfo")
-            c = known[name] if known and name in known else to_column(v, where, info.type)
+            c = to_column(v, where, info.type)
             if info.ref is not None and c.logical == "none" and c.type in INTEGER_TYPES:
                 c = to_column(Ref(with_mask(c.data, c.missing), info.ref), where, info.type)
             elif info.ref is not None and c.type == "string":

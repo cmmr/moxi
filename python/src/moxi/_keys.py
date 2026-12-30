@@ -1,4 +1,4 @@
-"""The structural keys: which columns hold subjects, samples and times (spec 8.1, 15.1).
+"""The structural keys: which columns hold subjects and times (spec 15.1).
 
 A column of plain identifiers that a key names becomes a reference: its ``FieldInfo.ref``
 gets the name of the axis, and the column stays as it is. ``write()`` looks the identifiers
@@ -13,12 +13,11 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-from . import _core
-from ._columns import Column, _with_type, cast, in_memory, to_column, to_integers
+from ._columns import to_column, to_integers
 from ._core import UsageError
-from ._types import FLOAT_TYPES, INTEGER_TYPES, TYPE_NAMES, Ref, object_array, quoted
+from ._types import FLOAT_TYPES, INTEGER_TYPES, Ref, object_array, quoted
 
-KEYS = ("subject", "time", "time_end", "sample")
+KEYS = ("subject", "time")
 
 
 def key_value(attributes: Any, key: str) -> Optional[str]:
@@ -71,31 +70,31 @@ def link_keys(ds: Any) -> None:
     """Makes references of the plain identifiers in the columns that the keys name,
     and an axis of the subjects if there is none."""
     for name in list(ds.axes):
-        for key in ("subject", "sample"):
-            a = ds.axes[name]
-            column = axis_key(ds, name, key)
-            if column is None or column not in list(a.fields):
-                continue
-            v = a.fields[column]
-            info = (a.field_info or {}).get(column)
-            to = getattr(info, "ref", None)
-            if isinstance(v, Ref):
-                continue
-            what = f"axis '{name}', field '{column}', the {key}"
-            c = to_column(v, what)
-            if c.type == "list" or (to is not None and c.type != "string"):
-                continue  # positions on the axis; or nothing that could be a key
-            ids = identifiers(v, what)
-            if to is None:
-                to = next(iter(ds.axes)) if key == "sample" else _subject_axis(ds, ids, what)
-            if key == "subject":
-                _more_entries(ds, to, ids)
-            _known(ids, ds.axes[to].ids, what, to)
-            if c.type != "string":  # the numbers would be taken for positions
-                a.fields = a.fields.copy() if isinstance(a.fields, dict) else a.fields.copy(deep=False)
-                a.fields[column] = object_array(ids)
-            if info is None or info.ref != to:
-                a.field_info = {**(a.field_info or {}), column: dataclasses.replace(info, ref=to) if info is not None else ds._field_info(to)}
+        a = ds.axes[name]
+        column = axis_key(ds, name, "subject")
+        if column is None or column not in list(a.fields):
+            continue
+        v = a.fields[column]
+        info = (a.field_info or {}).get(column)
+        to = getattr(info, "ref", None)
+        if isinstance(v, Ref):
+            continue
+        what = f"axis '{name}', field '{column}', the subject"
+        c = to_column(v, what)
+        if c.type == "list" or (to is not None and c.type != "string"):
+            continue  # nothing that could be a key; or positions on the axis
+        ids = identifiers(v, what)
+        if to is None:
+            to = _subject_axis(ds, ids, what)
+        if to not in ds.axes:
+            raise UsageError(f"{what}: there is no axis '{to}'")
+        _more_entries(ds, to, ids)
+        _known(ids, ds.axes[to].ids, what, to)
+        if c.type != "string":  # the numbers would be taken for positions
+            a.fields = a.fields.copy() if isinstance(a.fields, dict) else a.fields.copy(deep=False)
+            a.fields[column] = object_array(ids)
+        if info is None or info.ref != to:
+            a.field_info = {**(a.field_info or {}), column: dataclasses.replace(info, ref=to) if info is not None else ds._field_info(to)}
 
 
 def _subject_axis(ds: Any, ids: List[Optional[str]], what: str) -> str:
@@ -183,45 +182,9 @@ def check_axes(ds: Any) -> None:
             return v.axis if isinstance(v, Ref) else getattr(info, "ref", None)
         if at["subject"] is not None and getattr(ds.axes.get(target(at["subject"])), "role", None) != "subject":
             raise UsageError(f"{what}, field '{at['subject']}': the subject must be a reference to an axis with the role 'subject'")
-        if at["sample"] is not None and target(at["sample"]) != next(iter(ds.axes)):
-            raise UsageError(f"{what}, field '{at['sample']}': the sample must be a reference to the samples")
-        if at["time_end"] is not None and at["time"] is None:
-            raise UsageError(f"{what}: it has the key 'time_end' and no field for 'time'")
         if at["time"] is not None:
             where = f"{what}, field '{at['time']}'"
             c = to_column(a.fields[at["time"]], where, getattr((a.field_info or {}).get(at["time"]), "type", None))
             if target(at["time"]) is not None or not (c.logical in ("date", "datetime", "enum") or (
                     c.logical == "none" and c.type in INTEGER_TYPES + FLOAT_TYPES)):
                 raise UsageError(f"{where}: times are dates, datetimes, numbers or an enum")
-        if a.role == "event" and at["subject"] is None and at["sample"] is None:
-            raise UsageError(f"{what}: events must belong to a subject or a sample; name the field with `keys`")
-
-
-def time_columns(ds: Any, axis: str) -> Dict[str, Column]:
-    """The start and the end of an axis as columns of one type, which the format asks for,
-    also where one alone would be stored in fewer bytes."""
-    a = ds.axes[axis]
-    names = [axis_key(ds, axis, k) for k in ("time", "time_end")]
-    if None in names or names[0] == names[1]:
-        return {}
-    start, end = (to_column(a.fields[n], f"axis '{axis}', field '{n}'", getattr((a.field_info or {}).get(n), "type", None))
-                  for n in names)
-    if end.is_missing().all():
-        end = Column(start.type, [None] * len(start) if start.type == "string" else np.zeros_like(start.data), np.ones(len(start), dtype=bool),
-                     start.logical, start.child, start.ordered)
-    if {start.logical, end.logical} == {"date", "datetime"}:  # pandas has no dates without a time
-        start, end = _with_type(start, ("date",)), _with_type(end, ("date",))
-    if start.logical == end.logical == "enum" and start.type != end.type:
-        wide = max(start.type, end.type, key=lambda t: int(t[4:]))
-        for c in (start, end):
-            c.data, c.type = c.data.astype(wide), wide
-    elif start.logical == end.logical == "none" and "string" not in (start.type, end.type) and "bool" not in (start.type, end.type):
-        if start.type in INTEGER_TYPES and end.type in INTEGER_TYPES:
-            both = [to_integers(np.where(c.is_missing(), np.zeros((), c.data.dtype), c.data)) for c in (start, end)]
-            if both[0].dtype == both[1].dtype:
-                code = _core.stored_type(*in_memory(np.concatenate(both), None, "")[:4])
-                start.store = end.store = "" if code is None else TYPE_NAMES[code]
-        elif start.type != end.type:
-            for c in (start, end):
-                c.data, c.type = cast(c.data, "float64"), "float64"
-    return dict(zip(names, (start, end)))

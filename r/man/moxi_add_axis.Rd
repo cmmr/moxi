@@ -8,7 +8,7 @@ moxi_add_axis(
   x,
   name,
   entries,
-  role = c("feature", "subject", "event", "other", "sample"),
+  role = c("feature", "subject", "other", "sample"),
   attributes = list(),
   field_info = list(),
   keys = NULL
@@ -21,17 +21,13 @@ to; see \emph{Adding to a file}.}
 \item{name}{Name of the new axis.}
 
 \item{entries}{A data frame with the metadata and the identifiers as row
-names, or a character vector of identifiers. The rows of a
-table of events that has no row names are numbered, as in
-\code{medication:1}.}
+names, or a character vector of identifiers.}
 
 \item{role}{\code{"feature"} for things that were measured; \code{"subject"} for
-the individuals or sites that samples are taken from;
-\code{"event"} for what is recorded of a subject or a sample at a
-time or over a period, such as medications, symptoms or
-readings of weight; and \code{"other"} for anything else, such as
-ordination components, or drugs that other tables refer to.
-The first axis of an object, and only that one, has
+the individuals or sites that samples are taken from; and
+\code{"other"} for anything else, such as ordination components,
+the medications of subjects, or drugs that other tables refer
+to. The first axis of an object, and only that one, has
 \code{"sample"}.}
 
 \item{attributes}{A named list of attributes of the axis, such as
@@ -41,7 +37,7 @@ The first axis of an object, and only that one, has
 missing values; see \emph{Fields} in \link{moxi-package}.}
 
 \item{keys}{The structural keys of this axis where they differ from those
-of the object, such as \code{c(time_end = "end")}; see
+of the object, such as \code{c(time = "visit")}; see
 \code{\link[=moxi_keys]{moxi_keys()}}.}
 }
 \value{
