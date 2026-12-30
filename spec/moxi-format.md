@@ -1,16 +1,8 @@
 # The moxi file format
 
 Version 0.3 (draft). Files written to a 0.x version are experimental and carry
-no compatibility promise.
-
-Version 0.3 differs from 0.2 in the codes of an axis's role (section 8.1),
-in the structural keys and related tables (sections 15.1, 15.2 and 15.7),
-in the preferred names of sample fields (section 15.3), and in how matrices are
-stored: their flags say whether one is sparse and what the cells are that it does
-not store, and a sparse matrix has no validity bitmap (sections 10.1 and 10.2). The
-reference
-implementation, the packages and the test files of the repository of this
-document are of version 0.3.
+no compatibility promise. The reasons for the rules are in
+[docs/design.md](../docs/design.md).
 
 The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are used as in
 RFC 2119.
@@ -20,8 +12,9 @@ RFC 2119.
 A moxi file stores one multi-omics dataset:
 
 - **axes**: ordered lists of identifiers. One axis holds the samples. Others
-  hold features (ASVs, genes, proteins, metabolites) or anything else that
-  indexes a matrix (ordination components, ontology terms);
+  hold features (ASVs, genes, proteins, metabolites), the subjects that samples
+  are taken from, or anything else that has entries (ordination components,
+  ontology terms, medications);
 - **matrices**: numeric tables over two axes;
 - **fields**: metadata columns attached to an axis, to one side of a matrix,
   or to the history table;
@@ -392,13 +385,12 @@ zero, a bool bit is clear, a string or list is empty.
 
 A writer SHOULD leave `validity_block` as `NONE` when nothing is missing.
 
-The values of a sparse matrix never have a bitmap. Section 10.2 says how its missing
-cells are told.
+The values of a sparse matrix never have a bitmap. Section 10.2 says how its
+missing cells are told.
 
 A floating-point NaN is a value, not a missing element. Its sign and payload
-carry no meaning. Writers that convert
-from a system with a missing-value NaN (R's `NA_real_`) MUST record it in the
-validity bitmap.
+carry no meaning. Writers that convert from a system with a missing-value NaN
+(R's `NA_real_`) MUST store such an element as a missing one.
 
 ### 7.4 Logical types
 
@@ -757,8 +749,8 @@ chunk. Readers MUST accept any chunking.
 A reader finds the chunks that hold a range of rows from the CHUNK table and
 decodes no others. There is no such way to a range of columns: matrices are
 stored by row only, and reading one column, for example the counts of one
-feature in all samples, decodes the whole matrix. BIOM files hold a second copy
-of the table, by column, for that purpose. moxi does not, because it would
+feature in all samples, decodes the whole matrix. BIOM 2.x files hold a second
+copy of the table, by column, for that purpose. moxi does not, because it would
 double the size of most files; a program that works by column reads the matrix
 once and transposes it.
 
@@ -929,8 +921,8 @@ files it came from.
 
 ## 15. Registered keys and preferred names
 
-This section is a first draft of the registry. Every key and name in it is
-optional in a file, except `file_written` and `file_writer`. A writer that
+This section is the registry of keys and names. Every one of them is optional
+in a file, except `file_written` and `file_writer`. A writer that
 writes a registered key MUST give it the type listed. A reader that finds
 another type, or a sequence where the tables below say scalar or the reverse,
 treats the attribute as one it does not know. The exceptions are
@@ -964,7 +956,7 @@ what.
   modified: every change makes a new file with a new hash and a new
   `file_written`.
 - `file_writer` is a scalar string that names the program that wrote the
-  file, with its version, for example `mieco 1.2.0 (moxi-c 0.1.0)`. It MUST
+  file, with its version, for example `mieco 1.2.0 (moxi-c 0.6.0)`. It MUST
   NOT be empty.
 - Neither may be missing.
 - A writer uses the values its caller supplies. When the caller supplies no
@@ -1284,13 +1276,7 @@ ignore without misreading the rest:
 
 While the major version is 0, registered keys and preferred names are added
 without a new version number, since a reader of 0.x would refuse the new number
-and does not need to know the new keys. Section 15.6 and the names in it were
-added to version 0.2 in this way.
-
-Version 0.3 gave `role` the codes 3 (subject) and 255 (other);
-in 0.2, code 3 was other. It also gave the end of the MATRIX record another form
-(section 10.1). A reader of 0.3 therefore does not read a file of
-0.2, nor the reverse: files of 0.2 are written again.
+and does not need to know the new keys.
 
 ## 18. Validation
 
@@ -1346,17 +1332,15 @@ small files for testing a reader.
 `tools/pyref/make_corpus.py` writes the files. They are the same on every
 machine.
 
-## 20. Not yet specified
+## 20. Not specified
+
+This version does not specify the following.
 
 - An axis of events: things that happen to a subject or a sample over an
-  interval, such as a course of antibiotics. A role for it, with the keys
-  `time_end_key` (when an event ended) and `sample_key` (the sample that a row
-  belongs to), was drafted and is deferred until a tool reads one. Until then
-  such a table is an axis of role other with fields that are refs (section
-  15.7).
+  interval, such as a course of antibiotics. Such a table is an axis of role
+  other with fields that are refs (section 15.7).
 - How a table says what it covers, so that no entries for a subject can mean
-  "none" and not "not known": drafted as field attributes on the subject axis
-  (a window from and until), and left out of 0.3.
-- Tags for the part a field plays in an analysis (study factor, outcome,
-  covariate, batch).
+  "none" and not "not known".
+- The part a field plays in an analysis, such as study factor, outcome or
+  covariate. A tool can keep it in attributes with a namespace (section 13).
 - A media type and a `file(1)` magic entry.
