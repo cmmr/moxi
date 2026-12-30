@@ -4,8 +4,8 @@
 multi-omics datasets (amplicon and shotgun sequencing, protein expression,
 metabolites, and similar), with a reference reader and writer in plain C.
 
-> **Status: draft, version 0.2.** The format may still change in ways that
-> break files, and files of version 0.1 are not read any more. The
+> **Status: draft, version 0.3.** The format may still change in ways that
+> break files, and files of version 0.2 are not read any more. The
 > specification is [spec/moxi-format.md](spec/moxi-format.md);
 > the reasoning behind it is in [docs/design.md](docs/design.md). A C reader
 > and writer and an independent Python implementation exist and agree with
@@ -23,6 +23,10 @@ leave something out, and the binary ones need HDF5 to read. moxi aims for:
 - **Everything that belongs with the data.** Sample and feature metadata,
   trees, taxonomic and other hierarchies, missing values, and key-value
   annotations on the file, the axes, the fields and the matrices.
+- **Subjects and events.** Whom the samples were taken from and what happened to
+  them - medications, symptoms, readings at their own times - are tables of their
+  own, tied together by references. Keys say which columns hold the subject and
+  the time.
 - **Typed, compact storage.** Integers stay integers, in the narrowest type
   that fits, and floating-point numbers stay floating point; sparse or dense
   chosen by the writer, strings, enums, and built-in compression.
@@ -35,7 +39,7 @@ leave something out, and the binary ones need HDF5 to read. moxi aims for:
 
 | Path | Contents |
 |---|---|
-| `spec/moxi-format.md` | Specification of the file format, version 0.3 (draft). The library and the test files are of version 0.2 until `plans/format-0.3.md` is carried out |
+| `spec/moxi-format.md` | Specification of the file format, version 0.3 (draft) |
 | `plans/` | Work that is decided and not yet done |
 | `docs/design.md` | Design decisions, their reasons, and open questions |
 | `c/moxi.h`, `c/moxi.c` | The reference reader and writer, plain C99 |
@@ -43,16 +47,16 @@ leave something out, and the binary ones need HDF5 to read. moxi aims for:
 | `c/vendor/zstd/` | Zstandard 1.6.0 as one source file (BSD-3-Clause) |
 | `c/tests/` | Unit tests, including damaged-file tests, datasets, several threads and several programs, and a fuzzer of the reader and of datasets (`fuzz/`) |
 | `c/tools/` | `moxi_dump` (file to JSON), `moxi_recode` (read and rewrite), `moxi_example`, and `moxi_results`, an example of how to keep distances, ordinations, tables of tests and dendrograms |
-| `c/cli/` | `moxi`, the command-line program: `create` (from delimited tables, BIOM tables in JSON or as text, metadata, taxonomy and Newick trees, or from a folder that `export --all` wrote), `export`, `info`, `validate`, `dump`. It can make and write out everything a file can hold. `docs/` describes how it reads Newick trees ([newick.md](c/cli/docs/newick.md)) and the folder of text files that holds a whole dataset ([text-form.md](c/cli/docs/text-form.md)) |
+| `c/cli/` | `moxi`, the command-line program: `create` (from delimited tables, BIOM tables in JSON or as text, metadata, taxonomy and Newick trees, or from a folder that `export --all` wrote), `add` (the same to an existing file), `export`, `info`, `validate`, `dump`. It can make and write out everything a file can hold. `docs/` describes how it reads Newick trees ([newick.md](c/cli/docs/newick.md)) and the folder of text files that holds a whole dataset ([text-form.md](c/cli/docs/text-form.md)) |
 | `python/` | The `moxi` Python package: `moxi.read()`, `moxi.write()` and `Dataset`, with NumPy and optionally pandas and SciPy. `tools/sync-python.sh` keeps its copies of the C core in step |
-| `r/` | The `moxi` R package: `moxi_read()`, `moxi_write()` and helpers. Its `src/` holds copies of the C core, kept in step by `tools/sync-r.sh` |
+| `r/` | The `moxi` R package: `moxi_read()`, `moxi_write()`, `moxi_add_matrix()` and helpers. Its `src/` holds copies of the C core, kept in step by `tools/sync-r.sh` |
 | `tools/pyref/` | A second implementation in pure Python, written from the specification alone, with the builder and checker for the test files |
 | `tools/fixtures/` | R scripts that export BIOM files to a neutral text dump |
 | `tools/crosscheck.sh` | Compares the C and Python implementations on every test file |
 | `testdata/biom/` | Ten published BIOM tables from five studies, with their licences |
 | `testdata/source/` | The same data as plain text |
 | `testdata/moxi/` | The five studies as `.moxi` files |
-| `testdata/valid/`, `testdata/invalid/` | Some 200 small files for testing a reader: valid ones for every construct, each with its content as JSON, and ones that break one rule each. `testdata/manifest.tsv` says what a reader must report for each |
+| `testdata/valid/`, `testdata/invalid/` | Some 250 small files for testing a reader: valid ones for every construct, each with its content as JSON, and ones that break one rule each. `testdata/manifest.tsv` says what a reader must report for each |
 
 ## The C library
 
@@ -67,6 +71,8 @@ packages are thin:
 - `moxi_read_matrix_dense()` and `moxi_read_matrix_sparse()` give a matrix, or some
   of its rows, in the type and the order that is asked for. 64-bit integers stay
   exact.
+- `moxi_axis_key()` says which field holds the subject, the time, the end or the
+  sample of a table.
 - `moxi_key_info()` says what the format wants an attribute to be, and
   `moxi_check_tree()` whether parent pointers make a tree.
 - `moxi_biom.c`, a file of its own, turns BIOM tables into datasets and back.
@@ -76,7 +82,8 @@ packages are thin:
 - A dataset can be in memory as well as in a file, for the same functions: they read
   either, and a writer makes either. `moxi_writer_open_dataset()` starts one and
   `moxi_add_dataset()` puts in all of another, without copying its arrays, or all but
-  some objects, or some samples in another order. `moxi_add_step()` adds a row to its history. Datasets do not change, share what
+  some objects, or some samples in another order. `moxi_add_step()` adds a row to its history, and
+  `moxi_add_file()` does what it takes to add to a file. Datasets do not change, share what
   they have in common, and can use the memory of their caller.
 - `moxi_status_class()` sorts errors into a few kinds: invalid, unsupported, limit,
   memory, io and usage. The packages raise errors of these classes.
@@ -114,6 +121,7 @@ from those of the vendored version, though not in their content.
 
 ```sh
 build/moxi create -o study.moxi counts.tsv -s samples.tsv -t tree.nwk
+build/moxi add study.moxi -m metabolites=metabolites.tsv
 build/moxi info study.moxi
 pip install ./python        # then: import moxi; moxi.read("study.moxi")
 ```

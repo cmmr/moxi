@@ -6,8 +6,8 @@ no compatibility promise.
 Version 0.3 differs from 0.2 in the codes of an axis's role (section 8.1),
 in the structural keys and related tables (sections 15.1, 15.2 and 15.7)
 and in the preferred names of sample fields (section 15.3). The reference
-implementation and the test files are still of version 0.2 until the work
-listed in [plans/format-0.3.md](../plans/format-0.3.md) is done.
+implementation, the packages and the test files of the repository of this
+document are of version 0.3.
 
 The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are used as in
 RFC 2119.

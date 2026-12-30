@@ -5,8 +5,7 @@ Items marked *Accepted* were proposed and then accepted by the owner on
 2026-12-22. Section 12 holds a second round of accepted additions, and section
 16 the simplifications of version 0.2; where two sections differ, the later one
 wins. Section 13 lists what is still undecided. Section 24 is version 0.3 of the
-format: related tables, more roles for an axis, and the structural keys. It is
-specified and not yet implemented ([plans/format-0.3.md](../plans/format-0.3.md)).
+format: related tables, more roles for an axis, and the structural keys.
 
 ## 1. Goals
 
@@ -794,8 +793,7 @@ has. The tests compare the two.
 ## 24. Related tables, roles and keys (version 0.3)
 
 *Accepted by the owner, 2026-12-27 to 2026-12-30.* Specification: sections 8.1,
-15.1 to 15.3, 15.7 and 17. Not yet in the library, the packages or the test
-files: [plans/format-0.3.md](../plans/format-0.3.md).
+15.1 to 15.3, 15.7 and 17. In the library from 0.6.0 on; section 25 says how.
 
 **The need.** Samples are taken from subjects at times, and what is known of a
 subject does not come one row for each sample: facts that do not change (country
@@ -883,6 +881,66 @@ file may carry them as any other fields.
   (specification, section 20).
 - *Appending to a file in place*: a file is written once. Adding a matrix or a
   table is read, add, write, which replaces the file only when it has been
-  written whole; the packages get one call for it
-  ([plans/add-to-file.md](../plans/add-to-file.md)).
+  written whole; there is one call for it (section 26).
 
+## 25. How the keys are read and checked (library 0.6.0)
+
+**When.** Opening a file does not decode arrays, and the value of a key is in one. So
+the rules of the keys are checked when a key is asked for (`moxi_axis_key`), by
+`moxi_validate`, and by a writer that finishes. Asking for one key checks all four of the
+axis and those of the file, so that nobody gets an answer from keys that contradict each
+other.
+
+**A writer can check them.** The arrays of a file are on disk when it is finished, and a
+sink cannot be read back. The writer therefore remembers the arrays that hold one string,
+which are the only ones that can name something. With the same means it now also refuses a
+`default` that names no matrix; before, only the validation of the finished file did, when
+it was asked for.
+
+**Leaving out subjects.** When `moxi_add_dataset` leaves out an axis of subjects, their
+events cannot stay, since a table of events must have a subject or a sample; so they go,
+unless they have a sample. A key goes when no field that it names is left. A *field* that a
+key names takes nothing else along: to replace a field, it is left out and added again, and
+its table should survive that. Without a replacement, finishing is refused.
+
+**Plain identifiers become references** in the command-line program and in the packages,
+and not in the library, which knows no table of a user. All three follow the same rules:
+
+- A column that `subject_key` or `sample_key` names is turned into a ref. Without an axis of
+  subjects, one named `subject` is made of the identifiers in the column, the samples
+  first.
+- A table of subjects that somebody has given is complete: an identifier that is not in it
+  is an error, and most likely a mistake in writing. (In R and Python, where tables are added
+  one after the other, an axis that has nothing but identifiers still grows.)
+- In R and Python, whole numbers are identifiers, too, unless the column says that it is a
+  reference.
+
+**One type for a start and an end.** The specification asks for the same physical type,
+while integers are stored in the narrowest one that holds them. The program and the packages
+look at both columns and store them in the wider type. (Point 6 of
+`tools/pyref/SPEC-ISSUES.md`.)
+
+## 26. One call that adds to an existing file (library 0.6.0)
+
+*Decided by the owner, 2026-12-30.* No change of the format: a file stays written once.
+
+    moxi_add_matrix("study.moxi", "metabolites", m)              R
+    moxi.add_matrix("study.moxi", "metabolites", m, col_ids=c)   Python
+    moxi add study.moxi --matrix metabolites=metabolites.tsv     command line
+
+- A first argument that is a path, not a dataset, means: take the path as a writer, open
+  the file, add, and write to the same path. The writer comes first, so that the file which
+  is read is the one that is replaced.
+- `moxi_add_file` puts a file into a writer, with one more row in the history, through a
+  dataset in memory that shares the arrays of the file. Every array is decoded once, to
+  check it, and its compressed blocks are then copied as they are. The packages read what
+  they need to check the addition: identifiers and fields, and no matrix. The new file is
+  validated before it takes the place of the older one.
+- The hash and `file_written` change, as for any new file. `derived_from` has the hash of the
+  file before, and the history says what was added.
+- What the file has stays as it is: its axes get no new entries, since its matrices, trees
+  and refs would have to follow. New columns for the samples can be added from the command
+  line. An addition that would change an axis, such as events of a subject whom the file does
+  not have, is refused.
+- *Not: appending in place.* It would complicate one writer with many readers, and a
+  half-finished append could damage a file that the present design cannot damage.
