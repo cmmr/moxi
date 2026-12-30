@@ -219,8 +219,7 @@ int cli_dump(moxi_file *f)
             if (i > 0) fputs(",\n", stdout);
             fputs("    {\n      \"name\": ", stdout);
             put_mstr(x.name);
-            printf(",\n      \"role\": \"%s\",\n      \"ids\": ",
-                   x.role == MOXI_ROLE_SAMPLE ? "sample" : x.role == MOXI_ROLE_FEATURE ? "feature" : "other");
+            printf(",\n      \"role\": \"%s\",\n      \"ids\": ", moxi_role_name(x.role));
             put_plain(x.ids_array);
             fputs("\n    }", stdout);
         }

@@ -11,7 +11,7 @@
  *
  *   moxi-text   version=1
  *   original    sha256=HASH file=FILE
- *   axis        name= role=sample|feature|other file=FILE
+ *   axis        name= role=sample|feature|subject|event|other file=FILE
  *   matrix      name= rows=AXIS cols=AXIS file=FILE, and optionally
  *               type=TYPE layout=dense|sparse symmetric=yes|no
  *               row_map=yes col_map=yes chunk_rows=N;N;...
@@ -213,7 +213,7 @@ void export_folder(moxi_file *m, const char *dir)
         moxi_get_axis(m, i, &x);
         fputs("axis", list);
         put_name(list, "name", x.name);
-        put_text(list, "role", x.role == MOXI_ROLE_SAMPLE ? "sample" : x.role == MOXI_ROLE_FEATURE ? "feature" : "other");
+        put_text(list, "role", moxi_role_name(x.role));
         f = new_file(&d, "file", "axis", &x.name, NULL, ".tsv", &path);
         write_fields_table(m, f, MOXI_OWNER_AXIS, i, '\t', TYPES_MOXI);
         done(f, path);
@@ -337,10 +337,8 @@ static int yes_or_no(const char *path, entry *e, const char *key)
 static void from_axis(builder *b, const char *path, const char *dir, entry *e)
 {
     const char *name = need(path, e, "name"), *role = need(path, e, "role"), *file = file_in(b, path, e, dir, need(path, e, "file"));
-    uint8_t code = MOXI_ROLE_SAMPLE;
-    if (strcmp(role, "feature") == 0) code = MOXI_ROLE_FEATURE;
-    else if (strcmp(role, "other") == 0) code = MOXI_ROLE_OTHER;
-    else if (strcmp(role, "sample") != 0) die_at(path, e->line, "role= must be sample, feature or other, not '%s'", show(role));
+    const uint8_t code = moxi_role_code(role, strlen(role));
+    if (code == 0) die_at(path, e->line, "role= must be sample, feature, subject, event or other, not '%s'", show(role));
     if ((b->n_axes == 0) != (code == MOXI_ROLE_SAMPLE))
         die_at(path, e->line, "the first axis, and no other, must have role=sample");
     if (find_axis(b, name, strlen(name)) < b->n_axes) die_at(path, e->line, "two axes are called '%s'", show(name));

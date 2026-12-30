@@ -1,7 +1,7 @@
 /*
  * moxi.c - reference reader and writer for the moxi file format.
  *
- * Format version 0.2 (draft). See spec/moxi-format.md; section numbers in
+ * Format version 0.3 (draft). See spec/moxi-format.md; section numbers in
  * comments refer to that document.
  *
  * SPDX-License-Identifier: MIT
@@ -727,6 +727,13 @@ static int mx_key_syntax_ok(const char *p, uint32_t len)
 
 /* ---- registered keys, spec 15 --------------------------------------------- */
 
+/* The same keys on the file and on an axis (15.1). */
+#define MX_STRUCTURAL_KEYS                                                                 \
+    {"subject_key", "string", "name of the field that says whom or what a row is of"},     \
+    {"time_key", "string", "name of the field that says when; of an event, its start"},    \
+    {"time_end_key", "string", "name of the field that says when an event ended"},         \
+    {"sample_key", "string", "name of the field that says which sample a row belongs to"}
+
 static const moxi_key MX_FILE_KEYS[] = {
     {"title", "string", "short name of the dataset"},
     {"description", "string", "longer description"},
@@ -740,6 +747,7 @@ static const moxi_key MX_FILE_KEYS[] = {
     {"file_author", "strings", "people who made this file"},
     {"derived_from", "strings", "hash of each file this one was made from directly"},
     {"default", "string", "name of the matrix to use when none is named"},
+    MX_STRUCTURAL_KEYS,
     {NULL, NULL, NULL}};
 static const moxi_key MX_AXIS_KEYS[] = {
     {"description", "string", "what the axis holds"},
@@ -751,6 +759,7 @@ static const moxi_key MX_AXIS_KEYS[] = {
     {"lib_layout", "string", "single or paired (MIxS)"},
     {"method", "string", "method that made the entries of an axis of results, such as pcoa or wilcoxon"},
     {"computed_from", "strings", "names of the matrices that the axis and its fields were computed from"},
+    MX_STRUCTURAL_KEYS,
     {NULL, NULL, NULL}};
 static const moxi_key MX_FIELD_KEYS[] = {
     {"description", "string", "what the field means"},
@@ -783,6 +792,29 @@ static const moxi_key MX_HIERARCHY_KEYS[] = {
     {"version", "string", "version of that database"},
     {"classifier", "string", "software that made the assignments"},
     {NULL, NULL, NULL}};
+
+/* The roles of an axis (8.1). */
+static const struct {
+    uint8_t code;
+    const char *name;
+} MX_ROLES[] = {{MOXI_ROLE_SAMPLE, "sample"}, {MOXI_ROLE_FEATURE, "feature"}, {MOXI_ROLE_SUBJECT, "subject"}, {MOXI_ROLE_EVENT, "event"}, {MOXI_ROLE_OTHER, "other"}};
+#define MX_N_ROLES (sizeof MX_ROLES / sizeof MX_ROLES[0])
+
+const char *moxi_role_name(uint8_t role)
+{
+    size_t i;
+    for (i = 0; i < MX_N_ROLES; i++)
+        if (MX_ROLES[i].code == role) return MX_ROLES[i].name;
+    return "unknown";
+}
+
+uint8_t moxi_role_code(const char *name, size_t name_len)
+{
+    size_t i;
+    for (i = 0; name != NULL && i < MX_N_ROLES; i++)
+        if (strlen(MX_ROLES[i].name) == name_len && memcmp(MX_ROLES[i].name, name, name_len) == 0) return MX_ROLES[i].code;
+    return 0;
+}
 
 const moxi_key *moxi_key_at(uint8_t owner_type, uint32_t index)
 {
@@ -1020,7 +1052,7 @@ static int mx_check_axes(const mx_model *m, mx_key *keys, mx_err *e)
         const moxi_array_info *ids = mx_arr(m, x->ids_array);
         if ((rc = mx_check_name(x->name, e, "axis", i)) != MOXI_OK) return rc;
         if (x->role == 0) return mx_fail(e, MOXI_E_FORMAT, "axis %u: role 0 is never valid (17)", i);
-        if (x->role > MOXI_ROLE_OTHER) return mx_fail(e, MOXI_E_UNSUPPORTED, "axis %u: unknown role %u (17)", i, x->role);
+        if (x->role > MOXI_ROLE_EVENT && x->role != MOXI_ROLE_OTHER) return mx_fail(e, MOXI_E_UNSUPPORTED, "axis %u: unknown role %u (17)", i, x->role);
         if (x->length > MX_MAX_ENTRIES)
             return mx_fail(e, MOXI_E_FORMAT, "axis %u: it has more than 2^32 - 2 entries (8.1)", i);
         if ((i == 0) != (x->role == MOXI_ROLE_SAMPLE))
@@ -1343,6 +1375,15 @@ static uint32_t mx_find_attr(const mx_model *m, uint8_t owner_type, uint32_t own
     return MOXI_NONE;
 }
 
+static uint32_t mx_find_field(const mx_model *m, uint8_t owner_type, uint32_t owner, const char *name, size_t len)
+{
+    uint32_t i;
+    for (i = mx_first_field(m->fields, m->n_fields, owner_type, owner);
+         i < m->n_fields && m->fields[i].owner_type == owner_type && m->fields[i].owner == owner; i++)
+        if (mx_str_eq(m->fields[i].name, name, len)) return i;
+    return MOXI_NONE;
+}
+
 /* Every file has `file_written` and `file_writer` attributes of the right
  * shape (spec 15.1). The text itself is checked where array data is read. */
 static int mx_check_identity(const mx_model *m, mx_err *e)
@@ -1382,6 +1423,137 @@ static int mx_check_run_date(const mx_model *m, mx_err *e)
             return mx_fail(e, MOXI_E_FORMAT, "matrix %u has `run_date` both as an attribute and as a field (15.4)", f->owner);
     }
     return MOXI_OK;
+}
+
+/* ---- attributes that name an object: `default` and the structural keys (15.1) */
+
+/* The rules for them need the text of attributes, which is in arrays. The reader and the
+ * writer get at those in different ways, and share the rules: `read` makes a copy of the one
+ * string that an array holds. */
+typedef struct mx_texts {
+    int (*read)(void *ctx, uint32_t array_no, moxi_str *out, mx_err *e);
+    void *ctx;
+    const moxi_allocator *al;
+} mx_texts;
+
+/* A copy, never NULL when it is there; mx_free frees it. */
+static int mx_copy_str(const moxi_allocator *al, moxi_str s, moxi_str *out, mx_err *e)
+{
+    char *p = (char *)mx_alloc(al, s.len);
+    if (p == NULL) return mx_fail(e, MOXI_E_NOMEM, "out of memory");
+    if (s.len > 0) memcpy(p, s.ptr, s.len);
+    out->ptr = p;
+    out->len = s.len;
+    return MOXI_OK;
+}
+
+/* The matrix that the attribute `default` names; without the attribute, MOXI_NONE. */
+static int mx_named_matrix(const mx_model *m, const mx_texts *t, uint32_t *matrix_no, mx_err *e)
+{
+    const uint32_t no = mx_find_attr(m, MOXI_OWNER_FILE, 0, "default", 7);
+    const moxi_array_info *a;
+    moxi_str name;
+    uint32_t i;
+    int rc;
+    *matrix_no = MOXI_NONE;
+    if (no == MOXI_NONE) return MOXI_OK;
+    a = &m->arrays[m->attrs[no].array];
+    if ((m->attrs[no].flags & MOXI_ATTR_SCALAR) == 0 || a->type != MOXI_STRING || a->logical != MOXI_L_NONE || a->null_count != 0)
+        return mx_fail(e, MOXI_E_FORMAT, "the `default` attribute must be one string (15.1)");
+    if ((rc = t->read(t->ctx, m->attrs[no].array, &name, e)) != MOXI_OK) return rc;
+    for (i = 0; i < m->n_matrices && *matrix_no == MOXI_NONE; i++)
+        if (mx_str_eq(m->matrices[i].name, name.ptr, name.len)) *matrix_no = i;
+    mx_free(t->al, (void *)name.ptr);
+    if (*matrix_no == MOXI_NONE) return mx_fail(e, MOXI_E_FORMAT, "the `default` attribute names a matrix that does not exist (15.1)");
+    return MOXI_OK;
+}
+
+/* The structural keys, in the order of MOXI_KEY_SUBJECT to MOXI_KEY_SAMPLE. */
+#define MX_N_KEYS 4
+static const char *const MX_KEYS[MX_N_KEYS] = {"subject_key", "time_key", "time_end_key", "sample_key"};
+enum { MX_SUBJECT = MOXI_KEY_SUBJECT - 1, MX_TIME = MOXI_KEY_TIME - 1, MX_TIME_END = MOXI_KEY_TIME_END - 1, MX_SAMPLE = MOXI_KEY_SAMPLE - 1 };
+
+static void mx_free_names(const moxi_allocator *al, moxi_str *names, uint64_t n)
+{
+    uint64_t i;
+    for (i = 0; i < n; i++) mx_free(al, (void *)names[i].ptr);
+}
+
+/* What the keys of one owner say. ptr is NULL for a key that it does not have, or whose
+ * value is missing, which is the same (15.4). After a failure all are NULL. */
+static int mx_key_names(const mx_model *m, const mx_texts *t, uint8_t owner_type, uint32_t owner, moxi_str *names, mx_err *e)
+{
+    int k, rc = MOXI_OK;
+    memset(names, 0, MX_N_KEYS * sizeof *names);
+    for (k = 0; k < MX_N_KEYS && rc == MOXI_OK; k++) {
+        const uint32_t no = mx_find_attr(m, owner_type, owner, MX_KEYS[k], strlen(MX_KEYS[k]));
+        const moxi_array_info *a;
+        if (no == MOXI_NONE) continue;
+        a = &m->arrays[m->attrs[no].array];
+        if ((m->attrs[no].flags & MOXI_ATTR_SCALAR) == 0 || a->type != MOXI_STRING || a->logical != MOXI_L_NONE)
+            rc = owner_type == MOXI_OWNER_FILE ? mx_fail(e, MOXI_E_FORMAT, "the `%s` of the file must be one string (15.1)", MX_KEYS[k])
+                                               : mx_fail(e, MOXI_E_FORMAT, "axis %u: its `%s` must be one string (15.1)", owner, MX_KEYS[k]);
+        else if (a->null_count == 0) rc = t->read(t->ctx, m->attrs[no].array, &names[k], e);
+    }
+    if (rc != MOXI_OK) {
+        mx_free_names(t->al, names, MX_N_KEYS);
+        memset(names, 0, MX_N_KEYS * sizeof *names);
+    }
+    return rc;
+}
+
+static int mx_is_time(const moxi_array_info *a)
+{
+    return a->logical == MOXI_L_DATE || a->logical == MOXI_L_DATETIME || a->logical == MOXI_L_ENUM || (a->logical == MOXI_L_NONE && mx_is_numeric(a->type));
+}
+
+/* Which fields the keys name for one axis: its own names go before those of the file, which
+ * hold where the axis has a field of that name. Checks all rules that there are for them. */
+static int mx_resolve_keys(const mx_model *m, uint32_t axis, const moxi_str *file, const moxi_str *own, uint32_t *field, mx_err *e)
+{
+    const moxi_array_info *a[MX_N_KEYS];
+    int k;
+    for (k = 0; k < MX_N_KEYS; k++) {
+        const moxi_str *s = own[k].ptr != NULL ? &own[k] : &file[k];
+        field[k] = s->ptr != NULL ? mx_find_field(m, MOXI_OWNER_AXIS, axis, s->ptr, s->len) : MOXI_NONE;
+        if (own[k].ptr != NULL && field[k] == MOXI_NONE)
+            return mx_fail(e, MOXI_E_FORMAT, "axis %u: its `%s` names a field that it does not have (15.1)", axis, MX_KEYS[k]);
+        a[k] = field[k] != MOXI_NONE ? &m->arrays[m->fields[field[k]].array] : NULL;
+    }
+    if (a[MX_SUBJECT] != NULL && (a[MX_SUBJECT]->logical != MOXI_L_REF || m->axes[a[MX_SUBJECT]->logical_param].role != MOXI_ROLE_SUBJECT))
+        return mx_fail(e, MOXI_E_FORMAT, "field %u, the `subject_key` of axis %u, is not a ref to an axis of role subject (15.1)", field[MX_SUBJECT], axis);
+    if (a[MX_SAMPLE] != NULL && (a[MX_SAMPLE]->logical != MOXI_L_REF || a[MX_SAMPLE]->logical_param != 0))
+        return mx_fail(e, MOXI_E_FORMAT, "field %u, the `sample_key` of axis %u, is not a ref to the sample axis (15.1)", field[MX_SAMPLE], axis);
+    if (a[MX_TIME] != NULL && !mx_is_time(a[MX_TIME]))
+        return mx_fail(e, MOXI_E_FORMAT, "field %u, the `time_key` of axis %u, is not a date, a datetime, a number or an enum (15.1)", field[MX_TIME], axis);
+    if (a[MX_TIME_END] != NULL && a[MX_TIME] == NULL)
+        return mx_fail(e, MOXI_E_FORMAT, "axis %u has a `time_end_key` and no `time_key` (15.1)", axis);
+    if (a[MX_TIME_END] != NULL && (a[MX_TIME_END]->type != a[MX_TIME]->type || a[MX_TIME_END]->logical != a[MX_TIME]->logical))
+        return mx_fail(e, MOXI_E_FORMAT, "axis %u: the fields of its `time_key` and `time_end_key` are not of the same type (15.1)", axis);
+    if (m->axes[axis].role == MOXI_ROLE_EVENT && a[MX_SUBJECT] == NULL && a[MX_SAMPLE] == NULL)
+        return mx_fail(e, MOXI_E_FORMAT, "axis %u holds events, and neither `subject_key` nor `sample_key` names a field of it (8.1)", axis);
+    return MOXI_OK;
+}
+
+/* Checks the structural keys of the file and of one axis, or with MOXI_NONE of every one.
+ * field, which may then be NULL, gets the fields that the keys name for the axis. */
+static int mx_check_keys(const mx_model *m, const mx_texts *t, uint32_t axis, uint32_t *field, mx_err *e)
+{
+    moxi_str file[MX_N_KEYS], own[MX_N_KEYS];
+    uint32_t found[MX_N_KEYS], i;
+    int k, rc = mx_key_names(m, t, MOXI_OWNER_FILE, 0, file, e);
+    for (k = 0; k < MX_N_KEYS && rc == MOXI_OK; k++) {
+        if (file[k].ptr == NULL) continue;
+        for (i = 0; i < m->n_fields && !(m->fields[i].owner_type == MOXI_OWNER_AXIS && mx_str_eq(m->fields[i].name, file[k].ptr, file[k].len)); i++) {}
+        if (i == m->n_fields) rc = mx_fail(e, MOXI_E_FORMAT, "the `%s` of the file names a field that no axis has (15.1)", MX_KEYS[k]);
+    }
+    for (i = axis == MOXI_NONE ? 0 : axis; i < m->n_axes && (axis == MOXI_NONE || i == axis) && rc == MOXI_OK; i++) {
+        rc = mx_key_names(m, t, MOXI_OWNER_AXIS, i, own, e);
+        if (rc == MOXI_OK) rc = mx_resolve_keys(m, i, file, own, field != NULL ? field : found, e);
+        mx_free_names(t->al, own, MX_N_KEYS);
+    }
+    mx_free_names(t->al, file, MX_N_KEYS);
+    return rc;
 }
 
 /* Marks one use of block or array `no`. Returns 0 when it is the second. */
@@ -2671,12 +2843,7 @@ MX_RUN_OF(moxi_attrs_of, mx_first_attr, attrs, n_attrs)
 
 uint32_t moxi_find_field(const moxi_file *f, uint8_t owner_type, uint32_t owner, const char *name, size_t name_len)
 {
-    uint32_t i, first, count;
-    if (f == NULL || name == NULL) return MOXI_NONE;
-    moxi_fields_of(f, owner_type, owner, &first, &count);
-    for (i = first; i < first + count; i++)
-        if (mx_str_eq(f->m.fields[i].name, name, name_len)) return i;
-    return MOXI_NONE;
+    return f != NULL && name != NULL ? mx_find_field(&f->m, owner_type, owner, name, name_len) : MOXI_NONE;
 }
 
 uint32_t moxi_find_attr(const moxi_file *f, uint8_t owner_type, uint32_t owner, const char *key, size_t key_len)
@@ -3496,33 +3663,48 @@ int moxi_verify_sha256(moxi_file *f)
     return mx_end(f, &call, mx_verify_sha256(f, &call));
 }
 
+/* The text of an attribute, for mx_texts. */
+typedef struct mx_file_texts {
+    const moxi_file *f;
+    mx_call *call;
+} mx_file_texts;
+
+static int mx_file_text(void *ctx, uint32_t array_no, moxi_str *out, mx_err *e)
+{
+    const mx_file_texts *t = (const mx_file_texts *)ctx;
+    moxi_array a;
+    moxi_str s;
+    int rc = mx_read_array(t->f, t->call, array_no, &a);
+    if (rc != MOXI_OK) {
+        if (e != &t->call->err) *e = t->call->err;
+        return rc;
+    }
+    if ((rc = moxi_array_string(&a, 0, &s)) != MOXI_OK) rc = mx_fail(e, rc, "array %u: a name is longer than 4 GiB", array_no);
+    else rc = mx_copy_str(t->call->al, s, out, e);
+    mx_free_array(t->call->al, &a);
+    return rc;
+}
+
+static mx_texts mx_texts_of(mx_file_texts *t, const moxi_file *f, mx_call *call)
+{
+    mx_texts x;
+    t->f = f;
+    t->call = call;
+    x.read = mx_file_text;
+    x.ctx = t;
+    x.al = call->al;
+    return x;
+}
+
 static int mx_default_matrix(const moxi_file *f, mx_call *call, uint32_t *matrix_no)
 {
-    uint32_t attr, found;
-    moxi_array a;
-    moxi_str name;
-    int rc;
-    *matrix_no = MOXI_NONE;
-    attr = moxi_find_attr(f, MOXI_OWNER_FILE, 0, "default", 7);
-    if (attr == MOXI_NONE) {
-        if (f->m.n_matrices == 1) {
-            *matrix_no = 0;
-            return MOXI_OK;
-        }
-        return mx_fail(&call->err, MOXI_E_ARG, "the file has %u matrices and no `default` attribute; name the matrix",
-                       f->m.n_matrices);
-    }
-    if ((rc = mx_read_array(f, call, f->m.attrs[attr].array, &a)) != MOXI_OK) return rc;
-    if (a.type != MOXI_STRING || a.logical != MOXI_L_NONE || a.length != 1 || a.null_count != 0 ||
-        (f->m.attrs[attr].flags & MOXI_ATTR_SCALAR) == 0 || moxi_array_string(&a, 0, &name) != MOXI_OK) {
-        mx_free_array(call->al, &a);
-        return mx_fail(&call->err, MOXI_E_FORMAT, "the `default` attribute must be one string (15.1)");
-    }
-    found = moxi_find_matrix(f, name.ptr, name.len);
-    mx_free_array(call->al, &a);
-    if (found == MOXI_NONE)
-        return mx_fail(&call->err, MOXI_E_FORMAT, "the `default` attribute names a matrix that does not exist (15.1)");
-    *matrix_no = found;
+    mx_file_texts ft;
+    const mx_texts t = mx_texts_of(&ft, f, call);
+    const int rc = mx_named_matrix(&f->m, &t, matrix_no, &call->err);
+    if (rc != MOXI_OK || *matrix_no != MOXI_NONE) return rc;
+    if (f->m.n_matrices != 1)
+        return mx_fail(&call->err, MOXI_E_ARG, "the file has %u matrices and no `default` attribute; name the matrix", f->m.n_matrices);
+    *matrix_no = 0;
     return MOXI_OK;
 }
 
@@ -3532,6 +3714,28 @@ int moxi_default_matrix(moxi_file *f, uint32_t *matrix_no)
     if (f == NULL || matrix_no == NULL) return MOXI_E_ARG;
     mx_begin(&call, f);
     return mx_end(f, &call, mx_default_matrix(f, &call, matrix_no));
+}
+
+static int mx_axis_key(const moxi_file *f, mx_call *call, uint32_t axis, int key, uint32_t *field_no)
+{
+    mx_file_texts ft;
+    const mx_texts t = mx_texts_of(&ft, f, call);
+    uint32_t field[MX_N_KEYS];
+    int rc;
+    *field_no = MOXI_NONE;
+    if (axis >= f->m.n_axes) return mx_fail(&call->err, MOXI_E_ARG, "axis %u does not exist", axis);
+    if (key < MOXI_KEY_SUBJECT || key > MOXI_KEY_SAMPLE) return mx_fail(&call->err, MOXI_E_ARG, "%d is not a structural key", key);
+    rc = mx_check_keys(&f->m, &t, axis, field, &call->err);
+    if (rc == MOXI_OK) *field_no = field[key - 1];
+    return rc;
+}
+
+int moxi_axis_key(moxi_file *f, uint32_t axis, int key, uint32_t *field_no)
+{
+    mx_call call;
+    if (f == NULL || field_no == NULL) return MOXI_E_ARG;
+    mx_begin(&call, f);
+    return mx_end(f, &call, mx_axis_key(f, &call, axis, key, field_no));
 }
 
 static int mx_validate(const moxi_file *f, mx_call *call)
@@ -3608,9 +3812,12 @@ static int mx_validate(const moxi_file *f, mx_call *call)
             }
         }
     }
-    if (rc == MOXI_OK && moxi_find_attr(f, MOXI_OWNER_FILE, 0, "default", 7) != MOXI_NONE) {
+    if (rc == MOXI_OK) {
+        mx_file_texts ft;
+        const mx_texts t = mx_texts_of(&ft, f, call);
         uint32_t ignored;
-        rc = mx_default_matrix(f, call, &ignored);
+        rc = mx_named_matrix(m, &t, &ignored, &call->err);
+        if (rc == MOXI_OK) rc = mx_check_keys(m, &t, MOXI_NONE, NULL, &call->err);
     }
     for (i = 0; i < m->n_fields && rc == MOXI_OK; i++) {
         moxi_array v, r;
@@ -3642,6 +3849,11 @@ int moxi_validate(moxi_file *f)
 /* ======================================================================== */
 /*  Writer                                                                   */
 /* ======================================================================== */
+
+typedef struct mx_text {
+    uint32_t array;
+    moxi_str text;
+} mx_text;
 
 struct moxi_writer {
     moxi_allocator al;
@@ -3677,6 +3889,10 @@ struct moxi_writer {
     char **names;
     uint64_t n_blocks, n_arrays, n_axes, n_fields, n_matrices, n_chunks, n_trees, n_hiers, n_levels, n_attrs, n_names;
     uint64_t c_blocks, c_arrays, c_axes, c_fields, c_matrices, c_chunks, c_trees, c_hiers, c_levels, c_attrs, c_names;
+
+    /* a file: what its arrays of one string say, which attributes may name objects with */
+    mx_text *texts;
+    uint64_t n_texts, c_texts;
 
     uint32_t open_matrix; /* the matrix that may still receive chunks */
     uint64_t open_rows;
@@ -4368,6 +4584,7 @@ int moxi_writer_close(moxi_writer *w)
     for (i = 0; w->held != NULL && i < w->n_arrays; i++) mx_held_drop(w->held[i]);
     mx_free(&al, w->held);
     mx_free(&al, w->parents);
+    mx_free(&al, w->texts);
     mx_free(&al, (void *)w->kept_keys);
     mx_free(&al, w->names);
     mx_free(&al, w->blocks);
@@ -4483,6 +4700,20 @@ static int mx_w_hold(moxi_writer *w, mx_buffers *b, mx_lent *lent)
     return MOXI_OK;
 }
 
+/* Remembers an array of one string that goes into the file, where the writer cannot read it
+ * again when it checks the attributes. `end` is where the text ends. */
+static int mx_w_keep_text(moxi_writer *w, const moxi_array_info *a, uint32_t array_no, const uint8_t *text, uint64_t end)
+{
+    mx_text t;
+    int rc;
+    if (a->type != MOXI_STRING || a->logical != MOXI_L_NONE || a->length != 1 || a->null_count != 0 || end > 0xFFFFFFFFu) return MOXI_OK;
+    if ((rc = mx_w_name(w, (const char *)text, (size_t)end, &t.text)) != MOXI_OK) return rc;
+    if (mx_reserve(&w->al, &w->texts, &w->c_texts, w->n_texts, w->n_texts + 1, sizeof *w->texts) != MOXI_OK) return mx_w_nomem(w);
+    t.array = array_no;
+    w->texts[w->n_texts++] = t;
+    return MOXI_OK;
+}
+
 /* Puts an array whose content is in order into the file or the dataset. *a has all but
  * its blocks. Whatever happens, the buffers are not the caller's any more. */
 static int mx_w_put(moxi_writer *w, moxi_array_info *a, mx_buffers *b, mx_lent *lent, uint32_t *array_no)
@@ -4508,6 +4739,7 @@ static int mx_w_put(moxi_writer *w, moxi_array_info *a, mx_buffers *b, mx_lent *
         try_delta = a->type == MOXI_UINT32 || a->type == MOXI_UINT64 || a->type == MOXI_STRING || a->type == MOXI_LIST;
         if (rc == MOXI_OK) rc = mx_w_block(w, data, b->data_size, item, try_delta, &a->data_block);
         if (rc == MOXI_OK && a->type == MOXI_STRING) rc = mx_w_block(w, b->extra, b->extra_size, 1, 0, &a->extra_block);
+        if (rc == MOXI_OK) rc = mx_w_keep_text(w, a, (uint32_t)w->n_arrays, b->extra, b->extra_size);
         if (rc == MOXI_OK) w->arrays[w->n_arrays] = *a;
     }
     mx_free_buffers(&w->al, b);
@@ -5672,6 +5904,59 @@ static int mx_w_check_keys(moxi_writer *w)
     return MOXI_OK;
 }
 
+/* The text of an attribute of what is being written, for mx_texts. */
+typedef struct mx_writer_texts {
+    moxi_writer *w;
+    mx_call *call;
+} mx_writer_texts;
+
+static int mx_w_text(void *ctx, uint32_t array_no, moxi_str *out, mx_err *e)
+{
+    const mx_writer_texts *t = (const mx_writer_texts *)ctx;
+    const moxi_writer *w = t->w;
+    uint64_t i;
+    if (w->memory) {
+        const mx_held *h = w->held[array_no];
+        moxi_str s;
+        if (h->file != NULL) {
+            mx_file_texts ft;
+            ft.f = h->file;
+            ft.call = t->call;
+            return mx_file_text(&ft, h->number, out, e);
+        }
+        if (((const uint64_t *)h->data)[1] > 0xFFFFFFFFu) return mx_fail(e, MOXI_E_RANGE, "array %u: a name is longer than 4 GiB", array_no);
+        s.ptr = (const char *)h->extra;
+        s.len = (uint32_t)((const uint64_t *)h->data)[1];
+        return mx_copy_str(&w->al, s, out, e);
+    }
+    for (i = w->n_texts; i > 0; i--)
+        if (w->texts[i - 1].array == array_no) return mx_copy_str(&w->al, w->texts[i - 1].text, out, e);
+    return mx_fail(e, MOXI_E_RANGE, "array %u: a name is longer than 4 GiB", array_no);
+}
+
+/* What the attributes name is there, and is what it must be (15.1). */
+static int mx_w_check_names(moxi_writer *w, const mx_model *m, mx_err *e)
+{
+    mx_call call;
+    mx_writer_texts wt;
+    mx_texts t;
+    uint32_t ignored;
+    int rc;
+    memset(&call, 0, sizeof call);
+    call.al = &w->al;
+    wt.w = w;
+    wt.call = &call;
+    t.read = mx_w_text;
+    t.ctx = &wt;
+    t.al = &w->al;
+    rc = mx_named_matrix(m, &t, &ignored, e);
+    if (rc == MOXI_OK) rc = mx_check_keys(m, &t, MOXI_NONE, NULL, e);
+#ifndef MOXI_NO_ZSTD
+    if (call.dctx != NULL) ZSTD_freeDCtx((ZSTD_DCtx *)call.dctx);
+#endif
+    return rc;
+}
+
 /* Puts the records in order and checks them all. */
 static int mx_w_complete(moxi_writer *w, mx_model *m)
 {
@@ -5704,7 +5989,8 @@ static int mx_w_complete(moxi_writer *w, mx_model *m)
     m->levels = w->levels;
     m->attrs = w->attrs;
     rc = mx_check_model(m, &w->al, &ce);
-    if (rc != MOXI_OK) return mx_w_fail(w, rc == MOXI_E_NOMEM ? rc : MOXI_E_ARG, "%.*s", mx_cut(ce.msg, 250), ce.msg);
+    if (rc == MOXI_OK) rc = mx_w_check_names(w, m, &ce);
+    if (rc != MOXI_OK) return mx_w_fail(w, rc == MOXI_E_NOMEM || rc == MOXI_E_IO ? rc : MOXI_E_ARG, "%.*s", mx_cut(ce.msg, 250), ce.msg);
     return mx_w_check_keys(w);
 }
 
@@ -5998,6 +6284,7 @@ typedef struct mx_carry {
     uint32_t *axis, *field, *matrix, *tree, *hier, *attr;
     uint32_t *array; /* the new number of each array that is copied as it is; MOXI_NONE: not yet */
     uint8_t *given;  /* a bitmap: that number is in use */
+    moxi_str *keys;  /* when something is left out: the structural keys of the file, and of each axis */
     /* the chosen entries */
     int choosing;
     uint32_t chosen;       /* the axis */
@@ -6037,6 +6324,56 @@ static int mx_c_refers(const mx_carry *c, uint32_t no, uint32_t axis)
     return a->logical == MOXI_L_REF && a->logical_param == axis;
 }
 
+/* The field that structural key k names for an axis: in the dataset, or with `kept` among
+ * what is not left out. */
+static uint32_t mx_c_key(const mx_carry *c, uint32_t axis, int k, int kept)
+{
+    const mx_model *m = c->m;
+    int own;
+    for (own = 1; own >= 0; own--) {
+        const moxi_str *s = &c->keys[(own ? (uint64_t)axis + 1 : 0) * MX_N_KEYS + (unsigned)k];
+        uint32_t f;
+        if (s->ptr == NULL) continue;
+        if (kept && c->attr[mx_find_attr(m, own ? MOXI_OWNER_AXIS : MOXI_OWNER_FILE, own ? axis : 0, MX_KEYS[k], strlen(MX_KEYS[k]))] == MOXI_NONE) continue;
+        f = mx_find_field(m, MOXI_OWNER_AXIS, axis, s->ptr, s->len);
+        if (!kept || (f != MOXI_NONE && c->field[f] != MOXI_NONE)) return f;
+    }
+    return MOXI_NONE;
+}
+
+/* Reads the structural keys of the file and of every axis. */
+static int mx_c_keys(mx_carry *c)
+{
+    mx_file_texts ft;
+    const mx_texts t = mx_texts_of(&ft, c->from, &c->call);
+    uint32_t i;
+    int rc;
+    c->keys = (moxi_str *)mx_calloc(&c->w->al, ((uint64_t)c->m->n_axes + 1) * MX_N_KEYS, sizeof *c->keys);
+    if (c->keys == NULL) return mx_c_nomem(c);
+    rc = mx_key_names(c->m, &t, MOXI_OWNER_FILE, 0, c->keys, &c->call.err);
+    for (i = 0; i < c->m->n_axes && rc == MOXI_OK; i++) rc = mx_key_names(c->m, &t, MOXI_OWNER_AXIS, i, c->keys + ((uint64_t)i + 1) * MX_N_KEYS, &c->call.err);
+    return mx_c_read(c, rc);
+}
+
+/* Is an attribute a structural key that would name nothing? */
+static int mx_c_idle_key(const mx_carry *c, const moxi_attr *a)
+{
+    const mx_model *m = c->m;
+    const moxi_str *s;
+    uint32_t i;
+    int k;
+    if (a->owner_type != MOXI_OWNER_FILE && a->owner_type != MOXI_OWNER_AXIS) return 0;
+    for (k = 0; k < MX_N_KEYS && !mx_str_eq(a->key, MX_KEYS[k], strlen(MX_KEYS[k])); k++) {}
+    if (k == MX_N_KEYS) return 0;
+    s = &c->keys[(a->owner_type == MOXI_OWNER_AXIS ? (uint64_t)a->owner + 1 : 0) * MX_N_KEYS + (unsigned)k];
+    if (s->ptr == NULL) return 0;
+    for (i = 0; i < m->n_fields; i++)
+        if (c->field[i] != MOXI_NONE && m->fields[i].owner_type == MOXI_OWNER_AXIS && (a->owner_type == MOXI_OWNER_FILE || m->fields[i].owner == a->owner) &&
+            mx_str_eq(m->fields[i].name, s->ptr, s->len))
+            return 0;
+    return 1;
+}
+
 /* Does an array refer to an axis that is left out? */
 static int mx_c_dangles(const mx_carry *c, uint32_t no)
 {
@@ -6045,10 +6382,18 @@ static int mx_c_dangles(const mx_carry *c, uint32_t no)
     return a->logical == MOXI_L_REF && c->axis[a->logical_param] == MOXI_NONE;
 }
 
+/* Do the events of an axis belong to subjects that are left out, and to nothing else? */
+static int mx_c_orphans(const mx_carry *c, uint32_t axis)
+{
+    const uint32_t f = c->m->axes[axis].role == MOXI_ROLE_EVENT ? mx_c_key(c, axis, MX_SUBJECT, 0) : MOXI_NONE;
+    return f != MOXI_NONE && mx_c_dangles(c, c->m->fields[f].array) && mx_c_key(c, axis, MX_SUBJECT, 1) == MOXI_NONE && mx_c_key(c, axis, MX_SAMPLE, 1) == MOXI_NONE;
+}
+
 static int mx_c_drop(mx_carry *c, const moxi_change *ch)
 {
     const mx_model *m = c->m;
     uint32_t i, k, dflt = MOXI_NONE;
+    int more = 1;
     for (i = 0; i < ch->n_drop; i++) {
         const moxi_object *o = &ch->drop[i];
         uint32_t *t = o->kind == MOXI_OWNER_AXIS ? c->axis : o->kind == MOXI_OWNER_FIELD ? c->field : o->kind == MOXI_OWNER_MATRIX ? c->matrix
@@ -6059,14 +6404,25 @@ static int mx_c_drop(mx_carry *c, const moxi_change *ch)
         if (o->kind == MOXI_OWNER_AXIS && o->number == 0) return mx_w_fail(c->w, MOXI_E_ARG, "the axis of the samples cannot be left out");
         t[o->number] = MOXI_NONE;
     }
-    for (i = 0; i < m->n_matrices; i++)
-        if (c->axis[m->matrices[i].row_axis] == MOXI_NONE || c->axis[m->matrices[i].col_axis] == MOXI_NONE) c->matrix[i] = MOXI_NONE;
-    for (i = 0; i < m->n_fields; i++) {
-        const moxi_field *f = &m->fields[i];
-        if ((f->owner_type == MOXI_OWNER_AXIS && c->axis[f->owner] == MOXI_NONE) ||
-            ((f->owner_type == MOXI_OWNER_MATRIX_ROWS || f->owner_type == MOXI_OWNER_MATRIX_COLS) && c->matrix[f->owner] == MOXI_NONE) ||
-            mx_c_dangles(c, f->array))
-            c->field[i] = MOXI_NONE;
+    if (ch->n_drop > 0) {
+        const int rc = mx_c_keys(c);
+        if (rc != MOXI_OK) return rc;
+    }
+    while (more) {
+        for (i = 0; i < m->n_matrices; i++)
+            if (c->axis[m->matrices[i].row_axis] == MOXI_NONE || c->axis[m->matrices[i].col_axis] == MOXI_NONE) c->matrix[i] = MOXI_NONE;
+        for (i = 0; i < m->n_fields; i++) {
+            const moxi_field *f = &m->fields[i];
+            if ((f->owner_type == MOXI_OWNER_AXIS && c->axis[f->owner] == MOXI_NONE) ||
+                ((f->owner_type == MOXI_OWNER_MATRIX_ROWS || f->owner_type == MOXI_OWNER_MATRIX_COLS) && c->matrix[f->owner] == MOXI_NONE) ||
+                mx_c_dangles(c, f->array))
+                c->field[i] = MOXI_NONE;
+        }
+        for (i = 0, more = 0; i < m->n_axes && ch->n_drop > 0; i++)
+            if (c->axis[i] != MOXI_NONE && mx_c_orphans(c, i)) {
+                c->axis[i] = MOXI_NONE;
+                more = 1; /* others may refer to it */
+            }
     }
     for (i = 0; i < m->n_trees; i++)
         if (c->axis[m->trees[i].axis] == MOXI_NONE) c->tree[i] = MOXI_NONE;
@@ -6084,6 +6440,7 @@ static int mx_c_drop(mx_carry *c, const moxi_change *ch)
         const uint32_t *t = a->owner_type == MOXI_OWNER_AXIS ? c->axis : a->owner_type == MOXI_OWNER_FIELD ? c->field : a->owner_type == MOXI_OWNER_MATRIX ? c->matrix
                             : a->owner_type == MOXI_OWNER_TREE ? c->tree : a->owner_type == MOXI_OWNER_HIERARCHY ? c->hier : NULL;
         if ((t != NULL && t[a->owner] == MOXI_NONE) || mx_c_dangles(c, a->array)) c->attr[i] = MOXI_NONE;
+        if (ch->n_drop > 0 && mx_c_idle_key(c, a)) c->attr[i] = MOXI_NONE;
         if (t == NULL && dflt != MOXI_NONE && c->matrix[dflt] == MOXI_NONE && mx_str_eq(a->key, "default", 7)) c->attr[i] = MOXI_NONE;
         /* what is about the old file is not about the new one (15.1) */
         if (t == NULL && !ch->same_file && c->from->held == NULL &&
@@ -6233,8 +6590,9 @@ static int mx_c_copy(mx_carry *c, uint32_t no, uint32_t *out)
         h = NULL;
     }
     if (!w->memory && h == NULL && mx_c_blocks_fit(c, src, there)) {
+        rc = mx_w_keep_text(w, &a, (uint32_t)w->n_arrays, x.extra, x.extra_size);
         mx_free_array(&w->al, &x);
-        rc = mx_w_array_room(w);
+        if (rc == MOXI_OK) rc = mx_w_array_room(w);
         if (rc == MOXI_OK && there->validity_block != MOXI_NONE) rc = mx_c_block(c, src, there->validity_block, &a.validity_block);
         if (rc == MOXI_OK) rc = mx_c_block(c, src, there->data_block, &a.data_block);
         if (rc == MOXI_OK && there->extra_block != MOXI_NONE) rc = mx_c_block(c, src, there->extra_block, &a.extra_block);
@@ -6807,6 +7165,8 @@ int moxi_add_dataset(moxi_writer *w, moxi_file *from, const moxi_change *change)
     mx_free(&w->al, c.attr);
     mx_free(&w->al, c.array);
     mx_free(&w->al, c.given);
+    if (c.keys != NULL) mx_free_names(&w->al, c.keys, ((uint64_t)c.m->n_axes + 1) * MX_N_KEYS);
+    mx_free(&w->al, c.keys);
     mx_free(&w->al, c.pick);
     mx_free(&w->al, c.moved);
     if (rc != MOXI_OK && !w->broken) w->broken = 1, w->failed = rc;

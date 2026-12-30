@@ -43,6 +43,8 @@ static int n_checks = 0, n_failed = 0;
         }                                                                        \
     } while (0)
 
+#define MX_COUNT(a) ((int)(sizeof(a) / sizeof(a)[0]))
+
 /* ---- a growable memory sink ---------------------------------------------- */
 
 typedef struct membuf {
@@ -1153,7 +1155,7 @@ static void test_tables(void)
         for (i = 0; (k = moxi_key_at(owner, i)) != NULL; i++, n++)
             CHECK(moxi_key_info(owner, k->key, strlen(k->key)) == k && strstr("string strings number datetime time", k->type) != NULL);
     }
-    CHECK(n == 44);
+    CHECK(n == 52);
     for (owner = MOXI_OWNER_AXIS; owner <= MOXI_OWNER_TREE; owner++) {
         k = moxi_key_info(owner, "computed_from", 13);
         CHECK(owner == MOXI_OWNER_FIELD ? k == NULL : k != NULL && strcmp(k->type, "strings") == 0);
@@ -1586,7 +1588,7 @@ static void test_byte_order(void)
 static void test_same_bytes(void)
 {
     enum { R = 150, C = 400 };
-    static const char *const want[2] = {"e3a79aca67edd2b9cb80dcdbeacc66454454776480e0d8e5865eb8e9e0af1f44", "3ff7e8494db0d4872ca525010008ef94e613bd5ce11ca09203ebecb901c938a9"};
+    static const char *const want[2] = {"d2abc2870ccdb3645d619cbdb99b90af9af69c9d5d5f476a8066b91f0c8a6437", "cb8280890778d75a72fc192b74155655e6c73e7c04b34bd5efb1b72dad6dbcc5"};
     static double counts[R * C], abund[R * C], back[R * C];
     static char names[C][8];
     const char *ptrs[C];
@@ -2030,7 +2032,10 @@ static void test_unsupported(void)
         {3, 0, 0, 0, MOXI_E_FORMAT},
         {3, 0, 1, 5, MOXI_E_UNSUPPORTED},     /* logical */
         {3, 0, 2, 2, MOXI_E_UNSUPPORTED},     /* flags of an array */
-        {4, 1, 0, 4, MOXI_E_UNSUPPORTED},     /* role */
+        {4, 1, 0, 5, MOXI_E_UNSUPPORTED},     /* role */
+        {4, 1, 0, 254, MOXI_E_UNSUPPORTED},
+        {4, 1, 0, MOXI_ROLE_SUBJECT, MOXI_OK},
+        {4, 1, 0, MOXI_ROLE_OTHER, MOXI_OK},
         {4, 1, 0, 0, MOXI_E_FORMAT},
         {5, 7, 0, 9, MOXI_E_UNSUPPORTED},     /* owner of a field */
         {5, 7, 0, 3, MOXI_E_FORMAT},          /* a known one, but not for fields */
@@ -2067,8 +2072,218 @@ static void test_unsupported(void)
     m.p[9] = 1; /* versions */
     CHECK(open_changed(&m, 0, err) == MOXI_E_VERSION);
     m.p[9] = 0;
-    m.p[10] = 1;
-    CHECK(open_changed(&m, 0, err) == MOXI_E_VERSION);
+    for (i = 0; i < 6; i++) { /* no reader looks at the version to decide how to read a file */
+        m.p[10] = (uint8_t)i;
+        CHECK(open_changed(&m, 0, err) == (i == MOXI_FORMAT_MINOR ? MOXI_OK : MOXI_E_VERSION));
+    }
+    free(m.p);
+}
+
+/* ---- roles and structural keys, spec 8.1 and 15.1 ------------------------- */
+
+static void test_roles(void)
+{
+    static const char *const names[5] = {"sample", "feature", "subject", "event", "other"};
+    static const uint8_t codes[5] = {1, 2, 3, 4, 255};
+    int i;
+    for (i = 0; i < 5; i++) {
+        CHECK(strcmp(moxi_role_name(codes[i]), names[i]) == 0);
+        CHECK(moxi_role_code(names[i], strlen(names[i])) == codes[i]);
+    }
+    CHECK(strcmp(moxi_role_name(0), "unknown") == 0 && strcmp(moxi_role_name(5), "unknown") == 0);
+    CHECK(moxi_role_code("Sample", 6) == 0 && moxi_role_code("sampl", 5) == 0 && moxi_role_code(NULL, 0) == 0);
+}
+
+/* What can be different from the study below. */
+enum {
+    AS_IT_IS,
+    /* these are right, too */
+    BY_SAMPLE, ON_THE_AXIS, NUMBER_TIME, FLOAT_TIME, DATETIME_TIME, ENUM_TIME, MISSING_KEY, NO_EVENTS, LAST_GOOD = NO_EVENTS,
+    /* and these are not */
+    NO_SUCH_FIELD, NO_SUCH_FIELD_OF_AXIS, EMPTY_NAME, SUBJECT_IS_TEXT, SUBJECT_IS_NO_SUBJECT, SAMPLE_IS_NO_SAMPLE, TIME_IS_TEXT, TIME_IS_BOOL,
+    TIME_IS_REF, END_WITHOUT_TIME, END_OF_ANOTHER_TYPE, END_OF_ANOTHER_WIDTH, EVENT_OF_NOBODY, KEY_IS_SEQUENCE, KEY_IS_NUMBER, NO_SUCH_DEFAULT, DEFAULT_IS_NUMBER,
+    N_STUDIES
+};
+
+static uint32_t add_strs(moxi_writer *w, const char *const *s, uint64_t n)
+{
+    uint32_t a = MOXI_NONE;
+    CHECK_OK(moxi_add_strings(w, s, NULL, n, &a));
+    return a;
+}
+
+/* Adds a field of the axis with the numbers x, or their first letters as text. */
+static void add_times(moxi_writer *w, uint32_t axis, const char *name, const int32_t *x, uint64_t n, uint8_t type, uint8_t logical, uint32_t ref_axis)
+{
+    static const char *const text[4] = {"a", "b", "c", "d"};
+    int8_t i8[4];
+    int64_t i64[4];
+    double f64[4];
+    uint8_t bits = 5;
+    moxi_values v;
+    uint32_t a = MOXI_NONE;
+    uint64_t i;
+    for (i = 0; i < n; i++) i8[i] = (int8_t)x[i], i64[i] = x[i], f64[i] = x[i];
+    v = numbers(type == MOXI_INT8 ? (const void *)i8 : type == MOXI_INT64 ? (const void *)i64 : type == MOXI_FLOAT64 ? (const void *)f64 : type == MOXI_BOOL ? (const void *)&bits : (const void *)x, type, NULL);
+    if (type == MOXI_STRING) a = add_strs(w, text, n);
+    else if (logical == MOXI_L_ENUM) CHECK_OK(moxi_add_enum(w, &v, n, add_strs(w, text, 4), 1, &a));
+    else {
+        if (logical == MOXI_L_NONE) v.store = type;
+        CHECK_OK(moxi_add_values(w, &v, n, logical, ref_axis, &a));
+    }
+    CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, axis, name, strlen(name), a, MOXI_NONE, NULL));
+}
+
+/* Three samples of two subjects from a site, and two medications. */
+static int study(moxi_writer *w, int k)
+{
+    static const char *const ids[4] = {"a", "b", "c", "d"};
+    static const int32_t of[3] = {1, 0, 1}, date[3] = {1, 2, 3}, end[2] = {3, 3};
+    static const uint8_t types[4] = {MOXI_INT8, MOXI_FLOAT64, MOXI_INT64, MOXI_INT32};
+    static const uint8_t logicals[4] = {MOXI_L_NONE, MOXI_L_NONE, MOXI_L_DATETIME, MOXI_L_ENUM};
+    const uint8_t t = k == TIME_IS_TEXT ? MOXI_STRING : k == TIME_IS_BOOL ? MOXI_BOOL : k >= NUMBER_TIME && k <= ENUM_TIME ? types[k - NUMBER_TIME] : MOXI_INT32;
+    const uint8_t l = t == MOXI_STRING || t == MOXI_BOOL ? MOXI_L_NONE : k == TIME_IS_REF ? MOXI_L_REF : k >= NUMBER_TIME && k <= ENUM_TIME ? logicals[k - NUMBER_TIME] : MOXI_L_DATE;
+    uint32_t a;
+    CHECK_OK(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, add_strs(w, ids, 3), NULL));
+    CHECK_OK(moxi_add_axis(w, "subject", 7, MOXI_ROLE_SUBJECT, add_strs(w, ids, 2), NULL));
+    CHECK_OK(moxi_add_axis(w, "site", 4, MOXI_ROLE_SUBJECT, add_strs(w, ids, 2), NULL));
+    CHECK_OK(moxi_add_axis(w, "drug", 4, MOXI_ROLE_OTHER, add_strs(w, ids, 4), NULL));
+    if (k != NO_EVENTS) CHECK_OK(moxi_add_axis(w, "medication", 10, MOXI_ROLE_EVENT, add_strs(w, ids, 2), NULL));
+    add_times(w, 0, "subject", of, 3, k == SUBJECT_IS_TEXT ? MOXI_STRING : MOXI_INT32, MOXI_L_REF, k == SUBJECT_IS_NO_SUBJECT ? 3 : 1);
+    add_times(w, 0, "date", date, 3, k == END_WITHOUT_TIME ? MOXI_INT32 : t, k == END_WITHOUT_TIME ? MOXI_L_DATE : l, 3);
+    add_times(w, 1, "age", date, 2, MOXI_FLOAT64, MOXI_L_NONE, 0);
+    if (k != NO_EVENTS) {
+        add_times(w, 4, k == EVENT_OF_NOBODY ? "whose" : k == ON_THE_AXIS ? "host" : k == BY_SAMPLE ? "of" : "subject", of + 1, 2, MOXI_INT32, MOXI_L_REF,
+                  k == ON_THE_AXIS ? 2 : k == BY_SAMPLE ? 0 : k == SAMPLE_IS_NO_SAMPLE ? 1 : 1);
+        if (k == ON_THE_AXIS) add_times(w, 4, "subject", of, 2, MOXI_STRING, MOXI_L_NONE, 0); /* not what the file's key means */
+        add_times(w, 4, k == END_WITHOUT_TIME ? "start" : "date", date, 2, k == END_OF_ANOTHER_WIDTH ? MOXI_INT8 : t, k == END_OF_ANOTHER_WIDTH ? MOXI_L_NONE : l, 3);
+        add_times(w, 4, "end", end, 2, k == END_OF_ANOTHER_TYPE ? MOXI_FLOAT64 : k == END_OF_ANOTHER_WIDTH ? MOXI_INT32 : t,
+                  k == END_OF_ANOTHER_TYPE || k == END_OF_ANOTHER_WIDTH ? MOXI_L_NONE : l, 3);
+        add_str_attr(w, MOXI_OWNER_AXIS, 4, "time_end_key", "end");
+        if (k == ON_THE_AXIS) add_str_attr(w, MOXI_OWNER_AXIS, 4, "subject_key", "host");
+        if (k == BY_SAMPLE) add_str_attr(w, MOXI_OWNER_FILE, 0, "sample_key", "of");
+        if (k == SAMPLE_IS_NO_SAMPLE) add_str_attr(w, MOXI_OWNER_AXIS, 4, "sample_key", "subject");
+    }
+    add_str_attr(w, MOXI_OWNER_FILE, 0, "subject_key", k == NO_SUCH_FIELD ? "subjects" : k == EMPTY_NAME ? "" : "subject");
+    add_str_attr(w, MOXI_OWNER_FILE, 0, "time_key", "date");
+    if (k == NO_SUCH_FIELD_OF_AXIS) add_str_attr(w, MOXI_OWNER_AXIS, 1, "time_key", "date");
+    if (k == MISSING_KEY || k == KEY_IS_SEQUENCE || k == KEY_IS_NUMBER) {
+        static const char *const absent[1] = {NULL}, *const one[1] = {"end"};
+        if (k == KEY_IS_NUMBER) CHECK_OK(add_integers(w, (const int64_t[1]){1}, 1, NULL, &a, (uint8_t[1]){0}));
+        else a = add_strs(w, k == MISSING_KEY ? absent : one, 1);
+        CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "time_end_key", 12, a, k != KEY_IS_SEQUENCE));
+    }
+    if (k == NO_SUCH_DEFAULT) add_str_attr(w, MOXI_OWNER_FILE, 0, "default", "counts");
+    if (k == DEFAULT_IS_NUMBER) {
+        CHECK_OK(add_integers(w, (const int64_t[1]){1}, 1, NULL, &a, (uint8_t[1]){0}));
+        CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "default", 7, a, 1));
+    }
+    return k;
+}
+
+/* The name of the field that a key names, or "-". */
+static int key_is(moxi_file *f, uint32_t axis, int key, const char *name)
+{
+    uint32_t no = 12345;
+    moxi_field x;
+    int rc = moxi_axis_key(f, axis, key, &no);
+    if (rc != MOXI_OK) printf("  %s\n", moxi_errmsg(f));
+    if (rc != MOXI_OK || no == MOXI_NONE) return rc == MOXI_OK && strcmp(name, "-") == 0;
+    return moxi_get_field(f, no, &x) == MOXI_OK && x.owner_type == MOXI_OWNER_AXIS && x.owner == axis && str_is(x.name, name);
+}
+
+static void test_keys(void)
+{
+    static const char *const why[N_STUDIES - LAST_GOOD - 1] = {
+        "a field that no axis has (15.1)", "axis 1: its `time_key` names a field that it does not have (15.1)", "a field that no axis has (15.1)",
+        "not a ref to an axis of role subject (15.1)", "not a ref to an axis of role subject (15.1)", "not a ref to the sample axis (15.1)",
+        "is not a date, a datetime, a number or an enum (15.1)", "is not a date, a datetime, a number or an enum (15.1)",
+        "is not a date, a datetime, a number or an enum (15.1)", "a `time_end_key` and no `time_key` (15.1)", "not of the same type (15.1)",
+        "not of the same type (15.1)", "axis 4 holds events, and neither `subject_key` nor `sample_key` names a field of it (8.1)",
+        "must be one string (15.1)", "must be one string (15.1)", "names a matrix that does not exist (15.1)", "`default` attribute must be one string (15.1)"};
+    membuf m;
+    int k, codec;
+    CHECK(MX_COUNT(why) == N_STUDIES - LAST_GOOD - 1);
+    for (codec = 0; codec < 2; codec++)
+        for (k = 0; k < N_STUDIES; k++) {
+            moxi_writer *w = open_writer(&m, codec == 0 ? MOXI_CODEC_NONE : -1, 0);
+            moxi_file *f = NULL;
+            int rc;
+            study(w, k);
+            rc = moxi_writer_finish(w);
+            if ((rc == MOXI_OK) != (k <= LAST_GOOD)) printf("  study %d: %s\n", k, moxi_writer_errmsg(w));
+            if (k > LAST_GOOD) CHECK(rc == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), why[k - LAST_GOOD - 1]) != NULL);
+            else CHECK_OK(rc);
+            if (rc == MOXI_OK) {
+                CHECK_OK(moxi_open_memory(m.p, m.n, NULL, &f));
+                CHECK_OK(moxi_validate(f));
+                CHECK(key_is(f, 0, MOXI_KEY_SUBJECT, "subject") && key_is(f, 0, MOXI_KEY_TIME, "date") && key_is(f, 0, MOXI_KEY_TIME_END, "-") && key_is(f, 0, MOXI_KEY_SAMPLE, "-"));
+                CHECK(key_is(f, 1, MOXI_KEY_SUBJECT, "-") && key_is(f, 1, MOXI_KEY_TIME, "-"));
+                if (k != NO_EVENTS) {
+                    CHECK(key_is(f, 4, MOXI_KEY_SUBJECT, k == BY_SAMPLE ? "-" : k == ON_THE_AXIS ? "host" : "subject"));
+                    CHECK(key_is(f, 4, MOXI_KEY_SAMPLE, k == BY_SAMPLE ? "of" : "-"));
+                    CHECK(key_is(f, 4, MOXI_KEY_TIME, "date") && key_is(f, 4, MOXI_KEY_TIME_END, "end"));
+                }
+                {
+                    uint32_t no = 1;
+                    CHECK(moxi_axis_key(f, 9, MOXI_KEY_TIME, &no) == MOXI_E_ARG && no == MOXI_NONE);
+                    CHECK(moxi_axis_key(f, 0, 0, &no) == MOXI_E_ARG && moxi_axis_key(f, 0, 5, &no) == MOXI_E_ARG);
+                    CHECK(moxi_axis_key(f, 0, MOXI_KEY_TIME, NULL) == MOXI_E_ARG && moxi_axis_key(NULL, 0, MOXI_KEY_TIME, &no) == MOXI_E_ARG);
+                }
+                moxi_close(f);
+                f = NULL;
+            }
+            moxi_writer_close(w);
+            free(m.p);
+            /* and a dataset in memory */
+            CHECK_OK(moxi_writer_open_dataset(NULL, &w));
+            study(w, k);
+            rc = moxi_writer_finish_dataset(w, &f);
+            CHECK(k <= LAST_GOOD ? rc == MOXI_OK : rc == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), why[k - LAST_GOOD - 1]) != NULL);
+            if (rc == MOXI_OK) CHECK(moxi_validate(f) == MOXI_OK && key_is(f, 0, MOXI_KEY_TIME, "date"));
+            moxi_close(f);
+            moxi_writer_close(w);
+        }
+}
+
+/* A file that breaks a rule opens, since no other record depends on the keys; asking for one
+ * and validating find it (spec 18). */
+static void test_keys_of_invalid_files(void)
+{
+    membuf m;
+    moxi_writer *w = open_writer(&m, MOXI_CODEC_NONE, 0);
+    moxi_file *f = NULL;
+    moxi_attr at;
+    moxi_array_info a;
+    uint32_t no;
+    char err[200];
+    uint8_t *axis, *block;
+    study(w, AS_IT_IS);
+    CHECK_OK(moxi_writer_finish(w));
+    moxi_writer_close(w);
+
+    axis = record(&m, 4, 1); /* the subjects are something else */
+    *axis = MOXI_ROLE_OTHER;
+    CHECK_OK(open_changed(&m, 0, err));
+    CHECK_OK(moxi_open_memory(m.p, m.n, NULL, &f));
+    CHECK(moxi_axis_key(f, 0, MOXI_KEY_SUBJECT, &no) == MOXI_E_FORMAT && no == MOXI_NONE && strstr(moxi_errmsg(f), "of role subject") != NULL);
+    CHECK_OK(moxi_axis_key(f, 1, MOXI_KEY_SUBJECT, &no)); /* nothing is wrong with this one */
+    CHECK(moxi_validate(f) == MOXI_E_FORMAT && strstr(moxi_errmsg(f), "of role subject") != NULL);
+    no = moxi_find_attr(f, MOXI_OWNER_FILE, 0, "time_key", 8);
+    CHECK_OK(moxi_get_attr(f, no, &at));
+    CHECK_OK(moxi_get_array(f, at.array, &a));
+    moxi_close(f);
+    f = NULL;
+    *axis = MOXI_ROLE_SUBJECT;
+
+    block = record(&m, 2, a.extra_block); /* the text of an attribute: "date" becomes "data" */
+    m.p[rd64(block) + 3] = 'a';
+    wr32(block + 24, crc32_ref(m.p + rd64(block), rd64(block + 8)));
+    CHECK_OK(open_changed(&m, 0, err));
+    CHECK_OK(moxi_open_memory(m.p, m.n, NULL, &f));
+    CHECK(moxi_axis_key(f, 1, MOXI_KEY_SUBJECT, &no) == MOXI_E_FORMAT && strstr(moxi_errmsg(f), "no axis has") != NULL);
+    CHECK(moxi_validate(f) == MOXI_E_FORMAT);
+    moxi_close(f);
     free(m.p);
 }
 
@@ -2389,6 +2604,10 @@ int main(void)
     test_many_rows();
     test_used_once();
     test_unsupported();
+    printf("roles and keys\n");
+    test_roles();
+    test_keys();
+    test_keys_of_invalid_files();
 #ifndef MOXI_NO_ZSTD
     printf("zstd frames\n");
     test_zstd_frames();
