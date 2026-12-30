@@ -20,7 +20,8 @@ moxi_add_matrix(
 )
 }
 \arguments{
-\item{x}{An object of class \code{"moxi"}.}
+\item{x}{An object of class \code{"moxi"}, or the name of a file to add
+to; see \emph{Adding to a file}.}
 
 \item{name}{Name of the new matrix.}
 
@@ -58,11 +59,21 @@ sequencing run. One row per row or column, in the same order.}
 \item{row_field_info, col_field_info}{See \emph{Fields} in \link{moxi-package}.}
 }
 \value{
-\code{x} with the matrix added.
+\code{x} with the matrix added, or for a file its new hash, invisibly.
 }
 \description{
 Add a matrix
 }
+\section{Adding to a file}{
+
+With the name of a file in place of an object, the file gets the addition, and what it
+has already is carried over without being read into R. The older file is replaced when
+the new one is complete and has been checked, and stays as it is when anything fails.
+Others who write the same file wait. The new file names the older one in the attribute
+\code{derived_from}, and a row of its history says what was added. The entries and fields
+that the file has stay as they are.
+}
+
 \examples{
 counts <- matrix(
   c(5L, 0L, 3L, 0L, 9L, 1L), nrow = 2,
@@ -72,4 +83,11 @@ x <- moxi_add_matrix(
   x, "euclidean", dist(counts),
   attributes = list(value_type = "distance", method = "euclidean"))
 x
+
+# to a file, without reading it first
+file <- tempfile(fileext = ".moxi")
+moxi_write(x, file)
+moxi_add_matrix(file, "manhattan", dist(counts, "manhattan"))
+moxi_info(file)
+unlink(file)
 }

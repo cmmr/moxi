@@ -116,7 +116,8 @@ moxi_new <- function (matrices = list(), samples = NULL, features = NULL, trees 
 #' An axis is an ordered set of identifiers with metadata. Matrices, trees and
 #' hierarchies refer to axes.
 #'
-#' @param x          An object of class `"moxi"`.
+#' @param x          An object of class `"moxi"`, or the name of a file to add
+#'                   to; see *Adding to a file*.
 #' @param name       Name of the new axis.
 #' @param entries    A data frame with the metadata and the identifiers as row
 #'                   names, or a character vector of identifiers. The rows of a
@@ -138,7 +139,8 @@ moxi_new <- function (matrices = list(), samples = NULL, features = NULL, trees 
 #'                   of the object, such as `c(time_end = "end")`; see
 #'                   [moxi_keys()].
 #'
-#' @return `x` with the axis added.
+#' @return `x` with the axis added, or for a file its new hash, invisibly.
+#' @inheritSection moxi_add_matrix Adding to a file
 #' @seealso [moxi_ref()] for columns that refer to entries of another axis.
 #' @export
 #' @examples
@@ -151,6 +153,7 @@ moxi_new <- function (matrices = list(), samples = NULL, features = NULL, trees 
 #' moxi_fields(x, "metabolite")
 moxi_add_axis <- function (x, name, entries, role = c("feature", "subject", "event", "other", "sample"), attributes = list(),
                            field_info = list(), keys = NULL) {
+  if (is_path(x)) return(add_to_file(moxi_add_axis, "moxi_add_axis", match.call(), parent.frame()))
   check_moxi(x)
   role <- match.arg(role)
   check_new_name(name, x$axes, "an axis")
@@ -177,7 +180,8 @@ check_new_name <- function (name, objects, what) {
 
 #' Add a matrix
 #'
-#' @param x          An object of class `"moxi"`.
+#' @param x          An object of class `"moxi"`, or the name of a file to add
+#'                   to; see *Adding to a file*.
 #' @param name       Name of the new matrix.
 #' @param values     A matrix of numbers or logicals, a data frame of numbers, a
 #'                   sparse matrix of the Matrix package or a `"dist"` object. The
@@ -205,7 +209,14 @@ check_new_name <- function (name, objects, what) {
 #'                   sequencing run. One row per row or column, in the same order.
 #' @param row_field_info,col_field_info See *Fields* in [moxi-package].
 #'
-#' @return `x` with the matrix added.
+#' @return `x` with the matrix added, or for a file its new hash, invisibly.
+#' @section Adding to a file:
+#' With the name of a file in place of an object, the file gets the addition, and what it
+#' has already is carried over without being read into R. The older file is replaced when
+#' the new one is complete and has been checked, and stays as it is when anything fails.
+#' Others who write the same file wait. The new file names the older one in the attribute
+#' `derived_from`, and a row of its history says what was added. The entries and fields
+#' that the file has stay as they are.
 #' @export
 #' @examples
 #' counts <- matrix(
@@ -216,9 +227,17 @@ check_new_name <- function (name, objects, what) {
 #'   x, "euclidean", dist(counts),
 #'   attributes = list(value_type = "distance", method = "euclidean"))
 #' x
+#'
+#' # to a file, without reading it first
+#' file <- tempfile(fileext = ".moxi")
+#' moxi_write(x, file)
+#' moxi_add_matrix(file, "manhattan", dist(counts, "manhattan"))
+#' moxi_info(file)
+#' unlink(file)
 moxi_add_matrix <- function (x, name, values, col_axis = NULL, row_axis = names(x$axes)[[1L]], type = NULL,
                              symmetric = NULL, attributes = list(), row_fields = NULL, col_fields = NULL,
                              row_field_info = list(), col_field_info = list()) {
+  if (is_path(x)) return(add_to_file(moxi_add_matrix, "moxi_add_matrix", match.call(), parent.frame()))
   check_moxi(x)
   what <- paste0("matrix '", name, "'")
   check_new_name(name, x$matrices, "a matrix")
@@ -276,7 +295,8 @@ moxi_add_matrix <- function (x, name, values, col_axis = NULL, row_axis = names(
 #' A hierarchy says that some fields of an axis are the levels of a
 #' classification.
 #'
-#' @param x          An object of class `"moxi"`.
+#' @param x          An object of class `"moxi"`, or the name of a file to add
+#'                   to; see *Adding to a file*.
 #' @param levels     Names of fields on the axis, from the broadest level to the
 #'                   narrowest. Or a data frame with one column per level and the
 #'                   identifiers as row names; its columns are then added to the
@@ -293,7 +313,8 @@ moxi_add_matrix <- function (x, name, values, col_axis = NULL, row_axis = names(
 #' Levels are character or factor columns. Use `NA` where an entry is not
 #' assigned, not text such as `"unclassified"`.
 #'
-#' @return `x` with the hierarchy added.
+#' @return `x` with the hierarchy added, or for a file its new hash, invisibly.
+#' @inheritSection moxi_add_matrix Adding to a file
 #' @seealso [moxi_hierarchy()]
 #' @export
 #' @examples
@@ -304,6 +325,7 @@ moxi_add_matrix <- function (x, name, values, col_axis = NULL, row_axis = names(
 #'   row.names = c("asv1", "asv2")))
 #' moxi_hierarchy(x)
 moxi_add_hierarchy <- function (x, levels, name = "taxonomy", axis = NULL, confidence = NULL, attributes = list()) {
+  if (is_path(x)) return(add_to_file(moxi_add_hierarchy, "moxi_add_hierarchy", match.call(), parent.frame()))
   check_moxi(x)
   axis   <- feature_axis(x, axis)
   what   <- paste0("hierarchy '", name, "'")

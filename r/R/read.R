@@ -30,6 +30,12 @@ moxi_read <- function (file, verify = TRUE, sparse = FALSE) {
   file <- check_file(file)
   check_flag(verify, "verify")
   check_flag(sparse, "sparse")
+  read_object(file, verify, sparse)
+}
+
+# With `cells` FALSE, the matrices have no values, and the attribute `field_numbers` has the
+# numbers of the fields of each axis.
+read_object <- function (file, verify, sparse = FALSE, cells = TRUE) {
   d <- .Call(C_moxi_r_directory, file, verify, 2L)
 
   axis_names <- member(d$axes, "name", "")
@@ -62,7 +68,7 @@ moxi_read <- function (file, verify = TRUE, sparse = FALSE) {
     ids <- matrix_ids(m, d$axes)
     row <- table_of("matrix_rows", i - 1L, ids$rows)
     col <- table_of("matrix_cols", i - 1L, ids$cols)
-    values <- read_cells(file, i - 1L, sparse && m$layout == "sparse", ids)
+    values <- if (cells) read_cells(file, i - 1L, sparse && m$layout == "sparse", ids)
     list(
       row_axis = axis_names[[m$row_axis + 1L]], col_axis = axis_names[[m$col_axis + 1L]], values = values,
       type = if (m$type %in% integer_types && !is.integer(values)) "integer", symmetric = m$symmetric,
@@ -93,6 +99,10 @@ moxi_read <- function (file, verify = TRUE, sparse = FALSE) {
   if (length(steps$fields) > 0L) x["history"] <- list(steps$fields)
   x$history_info <- steps$info
 
+  if (!cells) attr(x, "field_numbers") <- lapply(seq_along(d$axes), function (i) {
+    at <- fields[[paste("axis", i - 1L)]]
+    structure(at - 1L, names = field_names[at])
+  })
   structure(x, class = "moxi")
 }
 

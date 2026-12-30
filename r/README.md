@@ -101,6 +101,13 @@ moxi_fields(x, "medication")
 
 `moxi_ref()` makes a column that refers to any other table.
 
+With the name of a file in place of an object, `moxi_add_matrix()`, `moxi_add_axis()`,
+`moxi_add_tree()` and `moxi_add_hierarchy()` add to the file, without reading its matrices:
+
+```r
+moxi_add_matrix("example.moxi", "metabolites", m)
+```
+
 Integers stay integers and doubles stay doubles, also when all of them are whole
 numbers. Counts that are in a matrix of doubles, as in every sparse matrix of the
 Matrix package, are stored as integers with

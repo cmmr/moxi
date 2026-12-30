@@ -1,5 +1,5 @@
 /*
- * create.c - `moxi create`: the options. See build.c for what is done with
+ * create.c - `moxi create` and `moxi add`: the options. See build.c for what is done with
  * the files, attrs.c for attributes, and folder.c for --from.
  *
  * SPDX-License-Identifier: MIT
@@ -55,6 +55,7 @@ static void axis_option(builder *b, const char *text, const char **path)
     }
     no = find_axis(b, name, strlen(name));
     if (role == MOXI_ROLE_SAMPLE) {
+        if (b->adding) die_usage("add", "the axis of the samples keeps its name, '%s'", show(b->axes[0].name));
         if (no < b->n_axes && no != 0) die_usage("create", "two axes are called '%s'", show(name));
         b->axes[0].name = name;
         return;
@@ -76,7 +77,7 @@ static void matrix_option(builder *b, const char *text)
     colon = (const char *)memchr(text, ':', (size_t)(eq - text));
     if (colon == text || (colon != NULL && colon + 1 == eq)) die_usage("create", "--matrix needs a name on both sides of ':'");
     name = keep(b, text, (size_t)((colon != NULL ? colon : eq) - text));
-    if (find_matrix(b, name, strlen(name)) < b->n_mats) die_usage("create", "two matrices are called '%s'", show(name));
+    if (find_matrix(b, name, strlen(name)) < b->n_mats || ids_find(&b->old_mats, name) != CLI_NONE) die_usage("create", "two matrices are called '%s'", show(name));
     if (colon != NULL) comma = (const char *)memchr(colon, ',', (size_t)(eq - colon));
     if (comma != NULL) {
         if (comma == colon + 1 || comma + 1 == eq) die_usage("create", "--matrix needs an axis on both sides of ','");
@@ -402,7 +403,7 @@ static void read_files(builder *b, const request *reqs, size_t n, const char **a
     for (at = 0; (q = next_request(reqs, n, &at, R_TREE)) != NULL;) tree_option(b, q->text);
 }
 
-int cmd_create(int argc, char **argv)
+static int run_create(int argc, char **argv, int adding)
 {
     static const struct {
         const char *option, *key;
@@ -418,8 +419,9 @@ int cmd_create(int argc, char **argv)
                     {"", "--matrix-cols", R_COLS}, {"", "--hierarchy", R_HIERARCHY}, {"", "--subjects", R_SUBJECTS},
                     {"", "--events", R_EVENTS}, {"", "--table", R_TABLE}, {"", "--subject-key", R_KEY},
                     {"", "--time-key", R_KEY}, {"", "--time-end-key", R_KEY}, {"", "--sample-key", R_KEY}};
+    static const char *const NOT_TO_ADD[] = {"-o", "--output", "--from", "--reencode", "--default", "--history", "--derived-from"};
     enum { N_TEXT = sizeof TEXT_OPTIONS / sizeof TEXT_OPTIONS[0], N_REQ = sizeof REQUESTS / sizeof REQUESTS[0] };
-    args a = {"create", 0, 0, NULL, 0, NULL, {NULL, 0, 0}};
+    args a = {adding ? "add" : "create", 0, 0, NULL, 0, NULL, {NULL, 0, 0}};
     builder b;
     const char *opt, *operand, *to = NULL, *table_path = NULL, *default_matrix = NULL, *folder = NULL, *history = NULL;
     const char *by_sample = NULL, *input = NULL, **tables = NULL, **axis_file;
@@ -433,6 +435,14 @@ int cmd_create(int argc, char **argv)
     a.argc = argc;
     a.argv = argv;
     while ((opt = next_arg(&a, &operand)) != NULL || operand != NULL) {
+        if (opt == NULL && adding) {
+            if (to != NULL) die_usage("add", "one file at a time; use --matrix NAME=FILE for a table");
+            to = operand;
+            continue;
+        }
+        if (adding)
+            for (i = 0; i < sizeof NOT_TO_ADD / sizeof NOT_TO_ADD[0]; i++)
+                if (strcmp(opt, NOT_TO_ADD[i]) == 0) die_usage("add", "%s is for `moxi create`", opt);
         if (opt == NULL) {
             if (table_path != NULL) die_usage("create", "one plain TABLE at a time; use --matrix NAME=FILE for several");
             table_path = operand;
@@ -523,7 +533,9 @@ int cmd_create(int argc, char **argv)
             die_usage("create", "unknown option '%s'", show(opt));
         }
     }
-    if (to == NULL) die_usage("create", "no output file; use -o OUT.moxi");
+    if (to == NULL) die_usage(a.command, adding ? "no file given" : "no output file; use -o OUT.moxi");
+    if (adding && input == NULL) die_usage("add", "nothing to add");
+    if (adding) open_old(&b, to);
     if (folder != NULL && input != NULL)
         die_usage("create", "--from reads a whole dataset and does not go with %s; edit the files in the folder instead", input);
     if (b.reencode && folder == NULL) die_usage("create", "--reencode goes with --from");
@@ -541,7 +553,7 @@ int cmd_create(int argc, char **argv)
         make_tables(&b, reqs, n_reqs);
         set_keys(&b, reqs, n_reqs);
         for (i = 0; i < n_reqs; i++) any_input |= reqs[i].kind == R_SAMPLES || (reqs[i].kind == R_AXIS && strchr(reqs[i].text, '=') != NULL);
-        if (b.n_mats == 0 && !any_input) die_usage("create", "no input; give a table or --samples");
+        if (b.n_mats == 0 && !any_input && !adding) die_usage("create", "no input; give a table or --samples");
         if (all_by_sample || by_sample != NULL) orient(&b, all_by_sample ? NULL : by_sample);
         if (default_matrix != NULL && find_matrix(&b, default_matrix, strlen(default_matrix)) == b.n_mats)
             die_usage("create", "--default: there is no matrix '%s'", show(default_matrix));
@@ -557,3 +569,6 @@ int cmd_create(int argc, char **argv)
     free(a.name.p);
     return 0;
 }
+
+int cmd_create(int argc, char **argv) { return run_create(argc, argv, 0); }
+int cmd_add(int argc, char **argv) { return run_create(argc, argv, 1); }

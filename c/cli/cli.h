@@ -388,6 +388,7 @@ void export_folder(moxi_file *m, const char *dir);
 /* ---- commands ------------------------------------------------------------ */
 
 int cmd_create(int argc, char **argv);
+int cmd_add(int argc, char **argv);
 int cmd_export(int argc, char **argv);
 int cmd_info(int argc, char **argv);
 /* Prints a validated file as JSON on stdout (dump.c). Returns 0 or 1. */

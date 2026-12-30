@@ -17,7 +17,8 @@ moxi_add_tree(
 moxi_phylo(x, name = NULL, axis = NULL)
 }
 \arguments{
-\item{x}{An object of class \code{"moxi"}.}
+\item{x}{An object of class \code{"moxi"}, or for \code{moxi_add_tree()} the name
+of a file to add to; see \emph{Adding to a file}.}
 
 \item{tree}{A \code{"phylo"} object. Its tip labels must be entries of the
 axis. Entries that are not tips of the tree are allowed. To
@@ -40,7 +41,8 @@ root has at most two children.}
 \code{list(method = "FastTree 2.1")}.}
 }
 \value{
-\code{moxi_add_tree()} returns \code{x} with the tree added. \code{moxi_phylo()}
+\code{moxi_add_tree()} returns \code{x} with the tree added, or for a file its
+new hash, invisibly. \code{moxi_phylo()}
 returns a \code{"phylo"} object.
 }
 \description{
@@ -58,6 +60,16 @@ The tips of the result are in the order of the axis. A \code{"phylo"} object has
 no mark for an unrooted tree whose root has two children, so \code{rooted} in
 \code{x$trees} is the only place that says so.
 }
+\section{Adding to a file}{
+
+With the name of a file in place of an object, the file gets the addition, and what it
+has already is carried over without being read into R. The older file is replaced when
+the new one is complete and has been checked, and stays as it is when anything fails.
+Others who write the same file wait. The new file names the older one in the attribute
+\code{derived_from}, and a row of its history says what was added. The entries and fields
+that the file has stay as they are.
+}
+
 \examples{
 x <- moxi_read(system.file("extdata", "hmp50.moxi", package = "moxi"))
 tree <- moxi_phylo(x)

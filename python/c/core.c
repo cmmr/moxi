@@ -843,6 +843,31 @@ static PyObject *core_check_tree(PyObject *module, PyObject *args)
 
 static PyObject *writer_result(Writer *w, int rc, const uint32_t *no);
 
+/* add_file(path, time, tool, version, action, parameters): all of a file, with one more row
+ * in its history */
+static PyObject *writer_add_file(PyObject *self, PyObject *args)
+{
+    Writer *w;
+    PyObject *path, *bytes;
+    const char *name;
+    long long time;
+    int64_t when;
+    moxi_step step;
+    int rc;
+    if (!PyArg_ParseTuple(args, "OLssss:add_file", &path, &time, &step.tool, &step.version, &step.action, &step.parameters)) return NULL;
+    if ((w = writer_ready(self)) == NULL || (name = core_path(path, &bytes)) == NULL) return NULL;
+    when = (int64_t)time;
+    step.time = &when;
+    w->busy = 1;
+    Py_BEGIN_ALLOW_THREADS
+    rc = moxi_add_file(w->w, name, &step);
+    Py_END_ALLOW_THREADS
+    w->busy = 0;
+    Py_DECREF(bytes);
+    if (rc != MOXI_OK) return writer_fail(w, rc);
+    Py_RETURN_NONE;
+}
+
 /* add_values(data, type, store, n, validity, logical, axis) -> array number */
 static PyObject *writer_add_values(PyObject *self, PyObject *args)
 {
@@ -1150,6 +1175,7 @@ static PyObject *writer_finish(PyObject *self, PyObject *args)
 
 static PyMethodDef writer_methods[] = {
     {"close", writer_close, METH_NOARGS, "Closes the writer. An unfinished file is removed."},
+    {"add_file", writer_add_file, METH_VARARGS, "Adds all of a file, and a row to its history."},
     {"add_values", writer_add_values, METH_VARARGS, "Adds an array of numbers."},
     {"add_enum", writer_add_enum, METH_VARARGS, "Adds an array of codes into levels."},
     {"add_list", writer_add_list, METH_VARARGS, "Adds an array of lists."},

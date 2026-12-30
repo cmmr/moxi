@@ -14,7 +14,8 @@ moxi_add_hierarchy(
 )
 }
 \arguments{
-\item{x}{An object of class \code{"moxi"}.}
+\item{x}{An object of class \code{"moxi"}, or the name of a file to add
+to; see \emph{Adding to a file}.}
 
 \item{levels}{Names of fields on the axis, from the broadest level to the
 narrowest. Or a data frame with one column per level and the
@@ -33,7 +34,7 @@ the assignment at each level, \code{NA} for a level without one.}
 \code{list(source = "SILVA", version = "138.1")}.}
 }
 \value{
-\code{x} with the hierarchy added.
+\code{x} with the hierarchy added, or for a file its new hash, invisibly.
 }
 \description{
 A hierarchy says that some fields of an axis are the levels of a
@@ -43,6 +44,16 @@ classification.
 Levels are character or factor columns. Use \code{NA} where an entry is not
 assigned, not text such as \code{"unclassified"}.
 }
+\section{Adding to a file}{
+
+With the name of a file in place of an object, the file gets the addition, and what it
+has already is carried over without being read into R. The older file is replaced when
+the new one is complete and has been checked, and stays as it is when anything fails.
+Others who write the same file wait. The new file names the older one in the attribute
+\code{derived_from}, and a row of its history says what was added. The entries and fields
+that the file has stay as they are.
+}
+
 \examples{
 x <- moxi_new(samples = "s1")
 x <- moxi_add_axis(x, "asv", c("asv1", "asv2"))

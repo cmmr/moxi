@@ -7178,4 +7178,47 @@ int moxi_add_dataset(moxi_writer *w, moxi_file *from, const moxi_change *change)
     return rc;
 }
 
+#ifndef MOXI_NO_STDIO
+int moxi_add_file(moxi_writer *w, const char *path, const moxi_step *step)
+{
+    moxi_file *old = NULL, *with_step = NULL;
+    moxi_writer *made = NULL;
+    moxi_open_options oo;
+    moxi_writer_options wo;
+    char err[MX_ERRLEN] = "";
+    int rc = mx_w_ready(w);
+    if (rc != MOXI_OK) return rc;
+    if (path == NULL) return mx_w_fail(w, MOXI_E_ARG, "NULL argument");
+    memset(&oo, 0, sizeof oo);
+    oo.allocator = w->al;
+    oo.max_block_size = oo.max_total_size = UINT64_MAX; /* it is the caller's own file */
+    oo.errbuf = err;
+    oo.errbuf_size = sizeof err;
+    if ((rc = moxi_open_path(path, &oo, &old)) == MOXI_OK && step != NULL) {
+        /* the history of a writer of files is on disk already, so it gets its row before that */
+        moxi_writer_options_init(&wo);
+        wo.allocator = w->al;
+        wo.errbuf = err;
+        wo.errbuf_size = sizeof err;
+        rc = moxi_writer_open_dataset(&wo, &made);
+        if (rc == MOXI_OK && (rc = moxi_add_dataset(made, old, NULL)) == MOXI_OK && (rc = moxi_add_step(made, step)) == MOXI_OK)
+            rc = moxi_writer_finish_dataset(made, &with_step);
+        if (rc != MOXI_OK && made != NULL) snprintf(err, sizeof err, "%.*s", mx_cut(made->err.msg, 250), made->err.msg);
+        moxi_writer_close(made);
+    }
+    if (rc != MOXI_OK) {
+        const int why = errno;
+        mx_w_fail(w, rc, "%s", err);
+        if (!w->broken) w->broken = 1, w->failed = rc;
+        moxi_close(old);
+        errno = why;
+        return rc;
+    }
+    rc = moxi_add_dataset(w, with_step != NULL ? with_step : old, NULL);
+    moxi_close(with_step);
+    moxi_close(old);
+    return rc;
+}
+#endif
+
 #endif /* MOXI_NO_WRITER */

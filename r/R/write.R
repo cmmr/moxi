@@ -89,20 +89,14 @@ moxi_write <- function (x, file, ..., file_written = NULL, file_writer = NULL, v
   if (!inherits(file_written, "POSIXct") || length(file_written) != 1L || !is.finite(unclass(file_written)))
     fail("`file_written` must be one POSIXct time")
   if (is.null(file_writer))
-    file_writer <- paste0("moxi (R) ", utils::packageVersion("moxi"), " (moxi-c ", .Call(C_moxi_r_library_version), ")")
+    file_writer <- default_writer()
   if (!is.character(file_writer) || length(file_writer) != 1L || is.na(file_writer) || file_writer == "")
     fail("`file_writer` must be one string")
 
   file <- path.expand(file)
   if (!dir.exists(dirname(file))) fail("there is no folder '", dirname(file), "'", class = "moxi_io")
-  # The library writes to a temporary file and gives it its name at the end.
-  # Closing the writer before that removes it.
-  while (is.null(ptr <- .Call(C_moxi_r_writer_open, file, as.integer(level), as.double(chunk_entries), allow_unregistered,
-                              validate, lock != "none"))) {
-    if (lock == "fail") fail("another program is writing '", file, "'", class = "moxi_io")
-    Sys.sleep(0.05)
-  }
-  out <- list(ptr = ptr, axes = names(x$axes))
+  ptr <- open_writer(file, level, chunk_entries, allow_unregistered, validate, lock)
+  out <- list(ptr = ptr, axes = names(x$axes), old = no_objects)
   on.exit(.Call(C_moxi_r_writer_close, out$ptr))
 
   write_content(out, x)
@@ -110,6 +104,25 @@ moxi_write <- function (x, file, ..., file_written = NULL, file_writer = NULL, v
 }
 
 
+# The library writes to a temporary file and gives it its name at the end. Closing the
+# writer before that removes it.
+open_writer <- function (file, level, chunk_entries, allow_unregistered, validate, lock) {
+  while (is.null(ptr <- .Call(C_moxi_r_writer_open, file, as.integer(level), as.double(chunk_entries), allow_unregistered,
+                              validate, lock != "none"))) {
+    if (lock == "fail") fail("another program is writing '", file, "'", class = "moxi_io")
+    Sys.sleep(0.05)
+  }
+  ptr
+}
+
+# How many objects of each kind the writer has already.
+no_objects <- c(axes = 0L, matrices = 0L, trees = 0L, hierarchies = 0L)
+new_objects <- function (out, x, kind) {
+  i <- seq_along(x[[kind]])
+  i[i > out$old[[kind]]]
+}
+
+# Writes an object, but for what out$old says is there already.
 write_content <- function (out, x) {
   check_names(names(x$axes), length(x$axes), "an axis")
   check_names(names(x$matrices), length(x$matrices), "a matrix")
@@ -136,21 +149,22 @@ write_content <- function (out, x) {
     if (!(is.character(a$role) && length(a$role) == 1L && a$role %in% names(role_codes)))
       fail(what, ": the role must be 'sample', 'feature', 'subject', 'event' or 'other'")
     if ((i == 1L) != (a$role == "sample")) fail("the first axis, and only the first, must have the role 'sample'")
-    .Call(C_moxi_r_add_axis, out$ptr, names(ids)[[i]], role_codes[[a$role]], add_array(out, describe(ids[[i]], what)))
+    if (i > out$old[["axes"]]) .Call(C_moxi_r_add_axis, out$ptr, names(ids)[[i]], role_codes[[a$role]], add_array(out, describe(ids[[i]], what)))
   }
 
   numbers <- list() # field numbers on each axis, for the hierarchies
   for (i in seq_along(x$axes)) {
-    a    <- x$axes[[i]]
-    what <- paste0("axis '", names(ids)[[i]], "'")
-    numbers[[i]] <- write_table(out, "axis", i - 1L, pair_times(x, i), a$field_info, length(ids[[i]]), what)
-    write_attributes(out, "axis", i - 1L, a$attributes, what)
+    a      <- x$axes[[i]]
+    what   <- paste0("axis '", names(ids)[[i]], "'")
+    fields <- pair_times(x, i)
+    there  <- if (i <= out$old[["axes"]]) out$fields[[i]]
+    if (length(there) > 0L) fields <- fields[setdiff(names(fields), names(there))]
+    numbers[[i]] <- c(there, write_table(out, "axis", i - 1L, fields, a$field_info, length(ids[[i]]), what))
+    if (i > out$old[["axes"]]) write_attributes(out, "axis", i - 1L, a$attributes, what)
   }
-  names(numbers) <- names(ids)
+  for (i in new_objects(out, x, "matrices")) write_matrix(out, i - 1L, names(x$matrices)[[i]], x$matrices[[i]], ids)
 
-  for (i in seq_along(x$matrices)) write_matrix(out, i - 1L, names(x$matrices)[[i]], x$matrices[[i]], ids)
-
-  for (i in seq_along(x$trees)) {
+  for (i in new_objects(out, x, "trees")) {
     t    <- x$trees[[i]]
     what <- paste0("tree '", names(x$trees)[[i]], "'")
     axis <- axis_number(out$axes, t$axis, what)
@@ -175,7 +189,7 @@ write_content <- function (out, x) {
     write_attributes(out, "tree", i - 1L, t$attributes, what)
   }
 
-  for (i in seq_along(x$hierarchies)) {
+  for (i in new_objects(out, x, "hierarchies")) {
     h    <- x$hierarchies[[i]]
     what <- paste0("hierarchy '", names(x$hierarchies)[[i]], "'")
     axis <- axis_number(out$axes, h$axis, what)
@@ -192,6 +206,8 @@ write_content <- function (out, x) {
     .Call(C_moxi_r_add_hierarchy, out$ptr, names(x$hierarchies)[[i]], axis, find(h$levels), find(confidence))
     write_attributes(out, "hierarchy", i - 1L, h$attributes, what)
   }
+
+  if (out$old[["axes"]] > 0L) return(invisible()) # the rest is there
 
   if (length(x$history) > 0L) {
     if (!is.data.frame(x$history)) fail("`history` must be a data frame")

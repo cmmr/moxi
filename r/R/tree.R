@@ -3,7 +3,8 @@
 #' `moxi_add_tree()` stores a `"phylo"` object, the tree class of the ape
 #' package. `moxi_phylo()` turns a stored tree into one. Neither needs ape.
 #'
-#' @param x          An object of class `"moxi"`.
+#' @param x          An object of class `"moxi"`, or for `moxi_add_tree()` the name
+#'                   of a file to add to; see *Adding to a file*.
 #' @param tree       A `"phylo"` object. Its tip labels must be entries of the
 #'                   axis. Entries that are not tips of the tree are allowed. To
 #'                   drop tips that are not on the axis, use `ape::keep.tip()`
@@ -31,7 +32,9 @@
 #' no mark for an unrooted tree whose root has two children, so `rooted` in
 #' `x$trees` is the only place that says so.
 #'
-#' @return `moxi_add_tree()` returns `x` with the tree added. `moxi_phylo()`
+#' @inheritSection moxi_add_matrix Adding to a file
+#' @return `moxi_add_tree()` returns `x` with the tree added, or for a file its
+#'   new hash, invisibly. `moxi_phylo()`
 #'   returns a `"phylo"` object.
 #' @export
 #' @examples
@@ -43,6 +46,7 @@
 #' y <- moxi_add_axis(y, "16s", moxi_fields(x, "16s"))
 #' y <- moxi_add_tree(y, tree, name = "phylogeny")
 moxi_add_tree <- function (x, tree, name = "phylogeny", axis = NULL, rooted = NULL, attributes = list()) {
+  if (is_path(x)) return(add_to_file(moxi_add_tree, "moxi_add_tree", match.call(), parent.frame()))
   check_moxi(x)
   axis  <- feature_axis(x, axis)
   taken <- vapply(x$trees, `[[`, "", "axis") == axis

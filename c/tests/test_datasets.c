@@ -1096,6 +1096,90 @@ static void test_keys(void)
     }
 }
 
+static const char *history(moxi_file *f, const char *name, uint64_t row);
+
+/* ---- adding to a file ------------------------------------------------------------ */
+
+static void test_add_file(void)
+{
+    static const char path[] = "test_datasets-tmp.moxi";
+    static const char *const ids[2] = {"m1", "m2"};
+    static const double cells[6] = {1, 2, 3, 4, 5, 6};
+    moxi_file *f = with_events(), *g = NULL;
+    moxi_writer_options o = options();
+    moxi_writer *w = NULL;
+    moxi_step step;
+    moxi_matrix_spec ms;
+    moxi_cells c;
+    moxi_info n, m;
+    char hash[2][65];
+    int k;
+    moxi_get_info(f, &n);
+    CHECK_OK(moxi_writer_open_path(path, &o, &w));
+    CHECK_OK(moxi_add_dataset(w, f, NULL));
+    CHECK_OK(moxi_writer_finish(w));
+    moxi_writer_close(w);
+    memset(&step, 0, sizeof step);
+    step.action = "add";
+    memset(&ms, 0, sizeof ms);
+    ms.name_len = 2;
+    ms.row_map = ms.col_map = MOXI_NONE;
+    ms.n_rows = 3;
+    ms.n_cols = 2;
+    memset(&c, 0, sizeof c);
+    c.values.data = cells;
+    c.values.type = MOXI_FLOAT64;
+    for (k = 0; k < 2; k++) { /* once with a row in the history, and once without */
+        uint32_t axis;
+        CHECK_OK(moxi_open_path(path, NULL, &g));
+        moxi_get_info(g, &m);
+        moxi_sha256_text(m.sha256, hash[k]);
+        moxi_close(g);
+        o.validate = 1;
+        CHECK_OK(moxi_writer_open_path(path, &o, &w));
+        CHECK_OK(moxi_add_file(w, path, k == 0 ? &step : NULL));
+        CHECK(moxi_add_file(w, path, NULL) == MOXI_E_ARG); /* it has one already, and is done for */
+        moxi_writer_close(w);
+        CHECK_OK(moxi_writer_open_path(path, &o, &w));
+        CHECK_OK(moxi_add_file(w, path, k == 0 ? &step : NULL));
+        CHECK_OK(moxi_add_axis(w, k == 0 ? "a0" : "a1", 2, MOXI_ROLE_FEATURE, strings(w, ids, 2), &axis));
+        CHECK(axis == n.n_axes + (uint32_t)k);
+        ms.name = k == 0 ? "m0" : "m1";
+        ms.col_axis = axis;
+        CHECK_OK(moxi_write_matrix(w, &ms, &c, NULL));
+        CHECK_OK(moxi_writer_finish(w));
+        moxi_writer_close(w);
+    }
+    CHECK_OK(moxi_open_path(path, NULL, &g));
+    CHECK_OK(moxi_validate(g));
+    moxi_get_info(g, &m);
+    CHECK(m.n_axes == n.n_axes + 2 && m.n_matrices == 2 && m.n_fields == n.n_fields + 1);
+    CHECK(strcmp(history(g, "action", 0), "add") == 0);
+    for (k = 0; k < (int)n.n_axes; k++) {
+        moxi_axis a, b;
+        moxi_get_axis(f, (uint32_t)k, &a);
+        moxi_get_axis(g, (uint32_t)k, &b);
+        CHECK(same_str(a.name, b.name) && same_array(f, a.ids_array, g, b.ids_array));
+    }
+    { /* made from the file before it, and from no other */
+        moxi_attr t;
+        moxi_array a;
+        moxi_str s;
+        CHECK_OK(moxi_get_attr(g, moxi_find_attr(g, MOXI_OWNER_FILE, 0, "derived_from", 12), &t));
+        CHECK_OK(moxi_read_array(g, t.array, &a));
+        CHECK_OK(moxi_array_string(&a, 0, &s));
+        CHECK(a.length == 1 && str_is(s, hash[1]) && strcmp(hash[0], hash[1]) != 0);
+        moxi_free_array(g, &a);
+    }
+    moxi_close(g);
+    moxi_close(f);
+    CHECK(remove(path) == 0);
+    CHECK_OK(moxi_writer_open_path(path, &o, &w));
+    CHECK(moxi_add_file(w, path, &step) == MOXI_E_IO && strstr(moxi_writer_errmsg(w), path) != NULL);
+    CHECK(moxi_writer_finish(w) == MOXI_E_ARG && moxi_writer_close(w) == MOXI_E_IO);
+    CHECK(fopen(path, "rb") == NULL);
+}
+
 /* ---- the history -------------------------------------------------------------- */
 
 /* One cell of the history as text; "NA" for a missing one, "-" without the column. */
@@ -1525,6 +1609,7 @@ int main(int argc, char **argv)
     test_no_copies();
     test_steps();
     test_keys();
+    test_add_file();
     CHECK(lent == 0 && heap_live == 0);
     for (i = 1; i < argc; i++) {
         size_t n;

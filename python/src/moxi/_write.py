@@ -72,7 +72,7 @@ def write(dataset: Dataset, path: Any, *, level: Optional[int] = 9, file_written
     if not isinstance(file_written, (datetime.datetime, np.datetime64)) or file_written != file_written:
         raise UsageError("`file_written` must be a datetime")
     if file_writer is None:
-        file_writer = f"moxi-python {__version__} (moxi-c {_core.LIBRARY_VERSION})"
+        file_writer = _program()
     if not isinstance(file_writer, str) or not file_writer or "\0" in file_writer:
         raise UsageError("`file_writer` must be a string and not empty")
 
@@ -80,19 +80,10 @@ def write(dataset: Dataset, path: Any, *, level: Optional[int] = 9, file_written
     folder = os.path.dirname(path)
     if folder and not os.path.isdir(folder):
         raise FileNotFoundError(errno.ENOENT, "there is no such folder", folder)
-    # The C library writes to a temporary file next to the target, and moves it
-    # into place at the end of finish(). close() before that removes it.
-    while True:
-        try:
-            writer = _core.open_writer(path, level or 0, allow_unregistered, validate, int(chunk_entries), lock is not None)
-            break
-        except BlockingIOError:
-            if lock == "fail":
-                raise
-        time.sleep(0.05)
+    writer = _open_writer(path, level, allow_unregistered, validate, chunk_entries, lock)
     try:
         _Writing(writer, dataset).run()
-        written = int(to_datetime64(file_written, "`file_written`").astype(np.int64))
+        written = _to_microseconds(file_written, "`file_written`")
         try:
             return writer.finish(written, file_writer)
         except UnicodeEncodeError:
@@ -101,9 +92,34 @@ def write(dataset: Dataset, path: Any, *, level: Optional[int] = 9, file_written
         writer.close()
 
 
+def _open_writer(path: str, level: Optional[int], allow_unregistered: bool, validate: bool, chunk_entries: int, lock: Optional[str]):
+    """The C library writes to a temporary file next to the target, and moves it
+    into place at the end of finish(). close() before that removes it."""
+    while True:
+        try:
+            return _core.open_writer(path, level or 0, allow_unregistered, validate, int(chunk_entries), lock is not None)
+        except BlockingIOError:
+            if lock == "fail":
+                raise
+        time.sleep(0.05)
+
+
+def _program() -> str:
+    return f"moxi-python {__version__} (moxi-c {_core.LIBRARY_VERSION})"
+
+
+def _to_microseconds(when: Any, what: str) -> int:
+    return int(to_datetime64(when, what).astype(np.int64))
+
+
 class _Writing:
-    def __init__(self, writer, ds: Dataset):
+    """Writes a dataset. ``old`` is how many objects of each kind the writer has already,
+    and ``numbers`` are those of the fields of its axes."""
+
+    def __init__(self, writer, ds: Dataset, old: Optional[Dict[str, int]] = None, numbers: Optional[Dict[str, Dict[str, int]]] = None):
         self.w = writer
+        self.old = old or {"axes": 0, "matrices": 0, "trees": 0, "hierarchies": 0}
+        self.numbers = numbers or {}
         for name, a in ds.axes.items():
             if not isinstance(a, Axis):
                 raise UsageError(f"axis '{name}': it must be an Axis")
@@ -123,6 +139,9 @@ class _Writing:
 
         check_axes(ds)
 
+        def new(objects, kind):
+            return [(i, x) for i, x in enumerate(objects) if i >= self.old[kind]]
+
         # Axes first: everything else refers to them.
         self.ids = {}
         for i, (name, a) in enumerate(ds.axes.items()):
@@ -132,20 +151,23 @@ class _Writing:
                 raise UsageError(f"{what}: the role must be 'sample', 'feature', 'subject', 'event' or 'other'")
             if (i == 0) != (a.role == "sample"):
                 raise UsageError("the first axis, and only the first, must have the role 'sample'")
-            self.w.add_axis(name, ROLE_CODES[a.role], add_strings(self.w, list(self.ids[name]), what))
-        numbers = {}  # of the fields on each axis, for the hierarchies
-        for i, (name, a) in enumerate(ds.axes.items()):
+            if i >= self.old["axes"]:
+                self.w.add_axis(name, ROLE_CODES[a.role], add_strings(self.w, list(self.ids[name]), what))
+        numbers = dict(self.numbers)  # of the fields on each axis, for the hierarchies
+        for i, (name, a) in new(ds.axes.items(), "axes"):
             what = f"axis '{name}'"
             self.check_index(a.fields, self.ids[name], what, False)
             numbers[name] = self.table("axis", i, a.fields, a.field_info, len(self.ids[name]), what, time_columns(ds, name))
             self.attributes("axis", i, a.attributes, what)
 
-        for i, (name, m) in enumerate(ds.matrices.items()):
+        for i, (name, m) in new(ds.matrices.items(), "matrices"):
             self.matrix(i, name, m)
-        for i, t in enumerate(ds.trees):
+        for i, t in new(ds.trees, "trees"):
             self.tree(i, t)
-        for i, h in enumerate(ds.hierarchies):
+        for i, h in new(ds.hierarchies, "hierarchies"):
             self.hierarchy(i, h, numbers)
+        if self.old["axes"]:
+            return  # the rest is there
         if ds.history is not None and len(list(ds.history)) > 0:
             n = len(next(iter(ds.history.values()))) if isinstance(ds.history, dict) else len(ds.history)
             self.table("history", 0, ds.history, ds.history_info, n, "history")

@@ -938,6 +938,23 @@ typedef struct moxi_step {
  * that. */
 int moxi_add_step(moxi_writer *writer, const moxi_step *step);
 
+#ifndef MOXI_NO_STDIO
+/* Adds the objects of a file to a writer that has none yet, and a row to their history
+ * unless step is NULL. That is what it takes to add something to a file: its arrays are
+ * carried over without compressing them again, and the older file is replaced only when the
+ * new one is complete.
+ *
+ *   moxi_writer_open_path("study.moxi", &options, &w);     first, to have the path
+ *   moxi_add_file(w, "study.moxi", &step);
+ *   moxi_add_axis(w, ...);                                 their numbers go on where those
+ *   moxi_write_matrix(w, ...);                             of the file end
+ *   moxi_writer_finish(w);
+ *
+ * The new file names the older one in derived_from. After a failure the writer can only be
+ * closed. */
+int moxi_add_file(moxi_writer *writer, const char *path, const moxi_step *step);
+#endif
+
 #endif /* MOXI_NO_WRITER */
 
 #ifdef __cplusplus

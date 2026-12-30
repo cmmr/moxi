@@ -1,8 +1,8 @@
 # The `moxi` command-line program
 
 One C99 program on top of `c/moxi.c` and `c/moxi_biom.c`, with no other dependencies. Whatever a
-moxi file can hold, `moxi create` can put in from text files and options, and
-`moxi export` can get out again.
+moxi file can hold, `moxi create` can put in from text files and options, `moxi add` can
+add to a file, and `moxi export` can get out again.
 
 ```sh
 cd c && make moxi            # ../build/moxi
@@ -57,6 +57,9 @@ moxi create -o study.moxi table.tsv --samples metadata.tsv --subjects patients.t
     --type 'field/medication/drug=ref(drug)' \
     --subject-key subject --time-key date --time-end-key medication=end
 
+# more of the same study, later: another assay, and more columns for the samples
+moxi add study.moxi --matrix metabolites=metabolites.tsv --samples more.tsv
+
 moxi info study.moxi
 moxi validate study.moxi
 moxi export study.moxi --matrix 16s --biom -o 16s.tsv
@@ -78,6 +81,11 @@ file, and then gives it its name. When anything fails, nothing is left behind an
 older file of that name is as it was. Programs that write the same file take turns: `create`
 waits for its turn, or fails with `--no-wait`. Standard output gets the file when it is
 complete.
+
+`moxi add` takes the options of `moxi create` for tables, metadata, trees and attributes. What
+the file has is copied without being compressed again. Its axes get no new entries, so an
+identifier that is not there is an error; its structural keys hold for new tables. The new
+file names the older one in `derived_from`, and a row of its history says what was added.
 
 ## How text is read
 

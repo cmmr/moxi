@@ -11,6 +11,8 @@
   made when there is none.
 - `moxi_ref()` makes a column that refers to the entries of any axis, and `moxi_fields()`
   shows such columns as identifiers; `moxi_fields(ids = FALSE)` gives the numbers.
+- `moxi_add_matrix()`, `moxi_add_axis()`, `moxi_add_tree()` and `moxi_add_hierarchy()` add
+  to a file when their first argument is the name of one.
 - The preferred names `sample_role`, `subject` and `time_point` of the format are gone.
   Controls are marked by `samp_category`, `neg_cont_type` and `pos_cont_type` of MIxS.
 

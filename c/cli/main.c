@@ -24,6 +24,7 @@ static const char HELP[] =
     "Work with moxi files, which hold multi-omics datasets.\n"
     "\n"
     "  create     build a moxi file from tables, metadata and trees\n"
+    "  add        add tables, metadata and trees to a file\n"
     "  export     write a part of a file, or all of it, as text\n"
     "  info       summarize a file\n"
     "  validate   check files completely\n"
@@ -169,6 +170,27 @@ static const char HELP_CREATE_2[] =
     "Rank prefixes (`g__`) are dropped, and names such as `unclassified` become\n"
     "missing values. Empty cells and NA are missing; so is NaN in a matrix.\n";
 
+static const char HELP_ADD[] =
+    "usage: moxi add FILE.moxi [options]\n"
+    "\n"
+    "Add matrices, tables and trees to a file, with the options of `moxi create`:\n"
+    "\n"
+    "  -m, --matrix NAME[:AXIS]=FILE  a matrix. AXIS can be one that the file has\n"
+    "  -s, --samples FILE             more columns for the samples\n"
+    "  -f, --features AXIS=FILE       more columns for any axis, or for a new one\n"
+    "      --subjects FILE, --events NAME=FILE, --table NAME=FILE, --axis NAME:ROLE\n"
+    "  -t, --tree AXIS[:NAME]=FILE    a tree\n"
+    "\n"
+    "and all that say how to read these and what they are; see `moxi help create`.\n"
+    "The options -o, --from, --reencode, --default, --history and --derived-from are\n"
+    "for `create` alone.\n"
+    "\n"
+    "What the file has stays as it is and is not compressed again: axes get no new\n"
+    "entries, so every identifier of a table for such an axis must be there. The\n"
+    "structural keys of the file hold for new tables, too. The older file is replaced\n"
+    "when the new one is complete and has been checked. The new one names the older\n"
+    "one in `derived_from`, and a row of its history says what was added.\n";
+
 static const char HELP_EXPORT[] =
     "usage: moxi export FILE [what] [options]\n"
     "       moxi export FILE --all DIR\n"
@@ -264,7 +286,7 @@ static const char HELP_DUMP[] =
 
 static const struct {
     const char *name, *help, *more, *last;
-} COMMANDS[] = {{"create", HELP_CREATE, HELP_CREATE_TABLES, HELP_CREATE_2}, {"export", HELP_EXPORT, "", ""}, {"info", HELP_INFO, "", ""},
+} COMMANDS[] = {{"create", HELP_CREATE, HELP_CREATE_TABLES, HELP_CREATE_2}, {"add", HELP_ADD, "", ""}, {"export", HELP_EXPORT, "", ""}, {"info", HELP_INFO, "", ""},
                 {"validate", HELP_VALIDATE, "", ""}, {"dump", HELP_DUMP, "", ""}, {"types", HELP_TYPES, "", ""}};
 
 /* The registered keys (spec 15), as the library has them. */
@@ -383,6 +405,7 @@ static int run(int argc, char **argv)
     for (i = 1; i < argc; i++)
         if (!utf8_ok(argv[i], strlen(argv[i]))) die_usage(NULL, "argument %d is not valid UTF-8", i);
     if (strcmp(c, "create") == 0) return cmd_create(argc - 2, argv + 2);
+    if (strcmp(c, "add") == 0) return cmd_add(argc - 2, argv + 2);
     if (strcmp(c, "export") == 0) return cmd_export(argc - 2, argv + 2);
     if (strcmp(c, "info") == 0) return cmd_info(argc - 2, argv + 2);
     if (strcmp(c, "validate") == 0) return cmd_validate(argc - 2, argv + 2);

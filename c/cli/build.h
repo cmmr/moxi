@@ -49,6 +49,7 @@ typedef struct axis {
     const char *lineage_path;
     const char *levels, *ranks; /* --taxonomy and --ranks */
     arena mem;
+    int is_old; /* the file that is added to has it: no new entries */
 } axis;
 
 /* The rows or the columns of a matrix. Until the matrix is written they are
@@ -120,6 +121,7 @@ typedef struct attribute {
     size_t n, cap;
     const char *path; /* where it was given, for messages */
     uint64_t line;
+    int is_old; /* a structural key that the file has, which is not written again */
 } attribute;
 
 /* A type for one column, given with --type. */
@@ -156,6 +158,11 @@ typedef struct builder {
     const char *written;
     moxi_writer_options options;
     moxi_writer *w;
+
+    /* `moxi add`: how many the file has, and their names */
+    int adding;
+    idset old_mats;
+    uint32_t n_old_trees, n_old_hiers;
 } builder;
 
 /* Runs a function of the writer. */
@@ -195,6 +202,9 @@ void read_axis_fields(builder *b, const char *path, size_t axis_no);
 void read_side_fields(builder *b, const char *path, matrix *m, int which);
 void read_history(builder *b, const char *path);
 
+/* Begins `moxi add`: takes the file, so that nobody else writes it meanwhile, and learns what
+ * it has. */
+void open_old(builder *b, const char *path);
 /* Writes everything to a file, or for `-` to standard output, once it is complete
  * and has been checked. */
 void build_file(builder *b, const char *path);

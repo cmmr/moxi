@@ -40,26 +40,17 @@ def read(path: Any, *, verify: bool = True, sparse: bool = False, pandas: Option
     with _open(path) as file:
         if verify:
             file.validate()
-        reader = _Reader(file, _pandas(pandas), float32)
-        d = reader.directory
-        ds = Dataset()
-        ds.version = "{}.{}".format(*d["version"])
-        ds.sha256 = d["sha256"]
-        ds.attributes = reader.attributes("file", 0)
-        ds.axes = {}
-        for i, (name, role, _, _) in enumerate(d["axes"]):
-            fields, info = reader.table("axis", i, reader.ids(i))
-            axis = Axis.__new__(Axis)  # the identifiers need no second check
-            axis.ids, axis.fields, axis.role, axis.field_info = reader.ids(i), fields, ROLE_NAMES[role], info
-            axis.attributes = reader.attributes("axis", i)
-            ds.axes[name] = axis
-        ds.matrices = {m[0]: reader.matrix(i, sparse) for i, m in enumerate(d["matrices"])}
-        ds.trees = [reader.tree(i) for i in range(len(d["trees"]))]
-        ds.hierarchies = [reader.hierarchy(i) for i in range(len(d["hierarchies"]))]
-        ds.history, ds.history_info = reader.table("history", 0, None)
-        if len(list(ds.history)) == 0:
-            ds.history = None
-        return ds
+        return _Reader(file, _pandas(pandas), float32).dataset(sparse)
+
+
+def read_outline(path: Any) -> Tuple[Dataset, Dict[str, Dict[str, int]]]:
+    """A dataset for adding to: its matrices have no values. And the numbers of the fields
+    of each axis, by name."""
+    with _open(path) as file:
+        reader = _Reader(file, None)
+        ds = reader.dataset(None)
+        fields = reader.directory["fields"]
+        return ds, {name: {fields[f][0]: f for f in reader.owned("fields", "axis", i)} for i, name in enumerate(ds.axes)}
 
 
 def read_matrix(path: Any, name: Optional[str] = None, *, rows: Any = None, sparse: bool = False,
@@ -161,6 +152,31 @@ class _Reader:
             for i, record in enumerate(self.directory[table]):
                 groups.setdefault((record[1], record[2]), []).append(i)
             self._owned[table] = groups
+
+    def dataset(self, sparse: Optional[bool]) -> Dataset:
+        """Everything; without the values of matrices if ``sparse`` is None."""
+        d = self.directory
+        ds = Dataset()
+        ds.version = "{}.{}".format(*d["version"])
+        ds.sha256 = d["sha256"]
+        ds.attributes = self.attributes("file", 0)
+        ds.axes = {}
+        for i, (name, role, _, _) in enumerate(d["axes"]):
+            fields, info = self.table("axis", i, self.ids(i))
+            axis = Axis.__new__(Axis)  # the identifiers need no second check
+            axis.ids, axis.fields, axis.role, axis.field_info = self.ids(i), fields, ROLE_NAMES[role], info
+            axis.attributes = self.attributes("axis", i)
+            ds.axes[name] = axis
+        if sparse is None:
+            ds.matrices = {m[0]: Matrix(None, self.axis_names[m[1]], self.axis_names[m[2]], None, None) for m in d["matrices"]}
+        else:
+            ds.matrices = {m[0]: self.matrix(i, sparse) for i, m in enumerate(d["matrices"])}
+        ds.trees = [self.tree(i) for i in range(len(d["trees"]))]
+        ds.hierarchies = [self.hierarchy(i) for i in range(len(d["hierarchies"]))]
+        ds.history, ds.history_info = self.table("history", 0, None)
+        if len(list(ds.history)) == 0:
+            ds.history = None
+        return ds
 
     def owned(self, table: str, owner_type: str, owner: int) -> List[int]:
         """Numbers of the records of one owner."""

@@ -394,6 +394,48 @@ refuses 2 "two axes are called 'x'" create $N $R --table x=rel_drug.tsv --table 
 refuses 2 "given twice" create $N $R --time-key date --time-key date
 refuses 2 "does not go with --subjects" create $N --from data --subjects rel_subjects.tsv
 
+# ---- adding to a file ------------------------------------------------------------------
+
+create grow biom.tsv --store integer --samples rel_samples.tsv --samples <(printf 'id,ph\ns1,7\ns2,6.5\ns3,7\n')  --subject-key subject --time-key date
+cp "$T/grow.moxi" "$T/one.moxi"
+hash=$("$MOXI" info "$T/one.moxi" | awk '$1 == "sha256" { print $2 }')
+"$MOXI" add "$T/one.moxi" -m its:its=its.tsv --events medication=rel_medication.tsv --time-end-key medication=end \
+    --table drug=rel_drug.tsv --type 'field/medication/drug=ref(drug)' --attr matrix/its/value_type=intensity --samples <(printf 'id,weight\ns1,60\ns3,80.5\n') \
+    -t feature:second=<(printf '((OTU_1,OTU_2)x,OTU_3);') --attr tree/feature/second/method=hand --file-written 2026-01-03T00:00:00Z 2> "$T/err" || bad "add: $(cat "$T/err")"
+"$MOXI" validate "$T/one.moxi" > /dev/null && "$MOXI" info "$T/one.moxi" > "$T/one.info"
+if [ -n "$PY" ]; then "$PY" "$REF" check --canonical "$T/one.moxi" > /dev/null 2> "$T/err" || bad "add: moxiref check: $(cat "$T/err")"; fi
+has "add: from the older file" "derived_from           $hash" "$T/one.info"
+has "add: a matrix" "3 x 3 (sample x its), float64, dense, part of 4 x 3" "$T/one.info"
+has "add: its attribute" "value_type           intensity" "$T/one.info"
+has "add: the key of the file holds" "subject                entries of axis 'subject', the \`subject_key\`" "$T/one.info"
+has "add: a key of the axis" "end                    date, 1 missing, the \`time_end_key\`" "$T/one.info"
+has "add: a tree" "second" "$T/one.info"
+has "add: the history" '{"added":["its","medication","drug","its","second"]}' <("$MOXI" export "$T/one.moxi" --history)
+has "add: a column" "weight                 float64, 2 missing" "$T/one.info"
+same "add: what was there" "$("$MOXI" export "$T/grow.moxi" -m matrix)" "$MOXI" export "$T/one.moxi" -m matrix
+"$MOXI" add "$T/one.moxi" -m again:feature=biom.tsv --store integer --hierarchy "drug:kind=label" --features drug=<(printf 'id,label\nD1,a\nD2,b\n') \
+    --table more=rel_drug.tsv 2> "$T/err" || bad "add: a second time: $(cat "$T/err")"
+has "add: the taxonomy that is there stays" "are left out, because 'feature' has the column 'Kingdom' already" "$T/err"
+"$MOXI" info "$T/one.moxi" > "$T/two.info"
+has "add: a second time, over an axis that was there" "again                  3 x 4 (sample x feature), uint16" "$T/two.info"
+if [ "$("$MOXI" export "$T/one.moxi" --history | wc -l)" -eq 3 ]; then good; else bad "add: two rows in the history"; fi
+hash=$("$MOXI" info "$T/one.moxi" | awk '$1 == "sha256" { print $2 }')
+O=$T/one.moxi
+refuses 2 "nothing to add" add "$O"
+refuses 2 "no file given" add -m x=its.tsv
+refuses 2 "is for \`moxi create\`" add "$O" -m x=its.tsv -o "$T/none.moxi"
+refuses 2 "one file at a time" add "$O" biom.tsv
+refuses 1 "cannot open" add "$T/none.moxi" -m x=its.tsv
+refuses 2 "two matrices are called 'its'" add "$O" -m its=its.tsv
+refuses 2 "two axes are called 'drug'" add "$O" --table drug=rel_drug.tsv
+refuses 1 "exists already" add "$O" --samples rel_samples.tsv
+refuses 1 "'s9' is not on the axis 'sample'" add "$O" --samples <(printf 'id,x\ns9,1\n')
+refuses 1 "'dora' is not on the axis 'subject'" add "$O" --events e=<(printf 'subject,date\ndora,2024-01-01\n')
+refuses 2 "has the attribute 'time_key' already" add "$O" --samples <(printf 'id,x\ns1,1\n') --time-key x
+refuses 2 "there is no new matrix 'matrix'" add "$O" --table t=rel_drug.tsv --attr matrix/matrix/unit=x
+refuses 2 "keeps its name" add "$O" --axis x:sample
+if "$MOXI" info "$O" | grep -q "$hash"; then good; else bad "add: a failure changed the file"; fi
+
 # ---- metadata of a matrix, history, hierarchies --------------------------------------
 
 printf 'id,depth\ns3,9\ns1,7\n' > "$T/rows.csv"
@@ -775,7 +817,7 @@ if [ $? -eq 1 ] && grep -q "biom.moxi: valid" "$T/out"; then good; else bad "val
 "$MOXI" info --json "$T/biom.moxi" > "$T/a.json"
 "$MOXI" dump "$T/biom.moxi" > "$T/b.json"
 if cmp -s "$T/a.json" "$T/b.json"; then good; else bad "info --json"; fi
-for c in "" create export info validate dump types keys; do
+for c in "" create add export info validate dump types keys; do
     if "$MOXI" help $c | grep -Eq '^(usage: moxi|Types of columns|Attributes that)'; then good; else bad "help $c"; fi
 done
 if [ "$("$MOXI" help keys | grep -c '^  [a-z]')" -eq 52 ]; then good; else bad "help keys lists 52 keys"; fi

@@ -15,7 +15,8 @@ moxi_add_axis(
 )
 }
 \arguments{
-\item{x}{An object of class \code{"moxi"}.}
+\item{x}{An object of class \code{"moxi"}, or the name of a file to add
+to; see \emph{Adding to a file}.}
 
 \item{name}{Name of the new axis.}
 
@@ -44,12 +45,22 @@ of the object, such as \code{c(time_end = "end")}; see
 \code{\link[=moxi_keys]{moxi_keys()}}.}
 }
 \value{
-\code{x} with the axis added.
+\code{x} with the axis added, or for a file its new hash, invisibly.
 }
 \description{
 An axis is an ordered set of identifiers with metadata. Matrices, trees and
 hierarchies refer to axes.
 }
+\section{Adding to a file}{
+
+With the name of a file in place of an object, the file gets the addition, and what it
+has already is carried over without being read into R. The older file is replaced when
+the new one is complete and has been checked, and stays as it is when anything fails.
+Others who write the same file wait. The new file names the older one in the attribute
+\code{derived_from}, and a row of its history says what was added. The entries and fields
+that the file has stay as they are.
+}
+
 \examples{
 x <- moxi_new(samples = c("s1", "s2"))
 x <- moxi_add_axis(

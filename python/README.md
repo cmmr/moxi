@@ -140,6 +140,17 @@ several threads can read at the same time.
 After changing a dataset that was read from a file, `ds.derive()` records the
 hash of the original in the attribute `derived_from`.
 
+To add to a file in one call, without reading its matrices:
+
+```python
+moxi.add_matrix("example.moxi", "metabolites", values, col_ids=names)
+moxi.add_axis("example.moxi", "symptom", events, role="event")
+```
+
+`add_matrix()`, `add_axis()`, `add_tree()` and `add_hierarchy()` take what the methods of
+`Dataset` take. The new file replaces the older one when it is complete, names it in
+`derived_from`, and has a row in its history that says what was added.
+
 ## The dataset
 
 | Part | Content |

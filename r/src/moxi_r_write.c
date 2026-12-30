@@ -140,6 +140,23 @@ SEXP moxi_r_writer_finish(SEXP ptr, SEXP written, SEXP program)
     return Rf_mkString(text);
 }
 
+/* Puts all of a file into a writer that has nothing yet, with one more row in its history:
+ * the time in microseconds, and the program, its version, what was done and the settings. */
+SEXP moxi_r_add_file(SEXP ptr, SEXP path, SEXP when, SEXP texts)
+{
+    moxi_writer *w = mxw_get(ptr);
+    const int64_t time = (int64_t)Rf_asReal(when);
+    moxi_step step;
+    if (TYPEOF(texts) != STRSXP || XLENGTH(texts) != 4) mxw_stop("a step has four texts");
+    step.time = &time;
+    step.tool = Rf_translateCharUTF8(STRING_ELT(texts, 0));
+    step.version = Rf_translateCharUTF8(STRING_ELT(texts, 1));
+    step.action = Rf_translateCharUTF8(STRING_ELT(texts, 2));
+    step.parameters = Rf_translateCharUTF8(STRING_ELT(texts, 3));
+    mxw_check(w, moxi_add_file(w, mxw_path(path), &step));
+    return R_NilValue;
+}
+
 SEXP moxi_r_library_version(void) { return Rf_mkString(MOXI_LIBRARY_VERSION); }
 
 /* What the format wants the value of a key to be, or "" when it does not register

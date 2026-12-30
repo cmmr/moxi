@@ -221,6 +221,8 @@ static void add_attribute(builder *b, const owner *o, const char *key, const vty
         GROW(b->attrs, b->cap_attrs, i + 1);
         memset(&b->attrs[i], 0, sizeof b->attrs[i]);
         b->n_attrs++;
+    } else if (b->attrs[i].is_old) {
+        bad_input(path, line, "the file has the attribute '%s' already", show(key));
     } else if (line != IN_ARGS && b->attrs[i].line == IN_ARGS) {
         return;
     } else if ((line == IN_ARGS && b->attrs[i].line != IN_ARGS) || b->attrs[i].line == 0) { /* 0: what a BIOM table says */
@@ -469,6 +471,7 @@ void write_attrs(builder *b)
         const attribute *a = &b->attrs[i];
         uint8_t type;
         uint32_t no, array;
+        if (a->is_old) continue;
         find_owner(b, &a->own, a->path, a->line, &type, &no);
         if (type == MOXI_OWNER_FILE) {
             if (strcmp(a->key, "file_writer") == 0) have_writer = 1;

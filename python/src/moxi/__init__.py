@@ -13,6 +13,11 @@ Writing
     ``Dataset()`` puts matrices and metadata together; its ``add_`` methods add
     axes, matrices, trees and hierarchies. ``write()`` writes it.
 
+Adding to a file
+    ``add_matrix(path, ...)``, ``add_axis()``, ``add_tree()`` and ``add_hierarchy()`` do in
+    one call what these methods do for a ``Dataset``. What the file has is carried
+    over as it is.
+
 Related tables
     What is known of a subject does not come one row for each sample: facts that do
     not change, readings at their own times, and events such as medications, of which a
@@ -83,6 +88,7 @@ Errors
     the system does not say what is wrong. ``MemoryError`` for a lack of memory.
 """
 
+from ._add import add_axis, add_hierarchy, add_matrix, add_tree
 from ._core import FileError, InvalidError, LimitError, MoxiError, UnsupportedError, UsageError
 from ._dataset import Axis, Dataset, FieldInfo, Hierarchy, Matrix, Tree
 from ._info import Info
@@ -93,6 +99,6 @@ from ._write import write
 
 __all__ = [
     "read", "read_matrix", "info", "validate", "write", "Dataset", "Axis", "Matrix", "Tree", "Hierarchy", "FieldInfo",
-    "Info", "Enum", "Ref", "CSR", "MoxiError", "InvalidError", "UnsupportedError", "LimitError", "UsageError", "FileError",
+    "add_axis", "add_matrix", "add_tree", "add_hierarchy", "Info", "Enum", "Ref", "CSR", "MoxiError", "InvalidError", "UnsupportedError", "LimitError", "UsageError", "FileError",
     "__version__",
 ]

@@ -17,18 +17,21 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The value of a key, or NULL: of the file, or for an axis. */
-static const char *key_of(const builder *b, const char *axis_name, const char *key)
+/* The value of a key, or NULL: of the file, or for an axis. With `only_new`, not when the
+ * file that is added to has it. */
+static const char *find_key(const builder *b, const char *axis_name, const char *key, int only_new)
 {
     size_t i;
     for (i = 0; i < b->n_attrs; i++) {
         const attribute *a = &b->attrs[i];
         if (strcmp(a->key, key) != 0 || !a->scalar || a->n != 1) continue;
         if (axis_name == NULL ? a->own.kind != OWN_FILE : a->own.kind != OWN_AXIS || strcmp(a->own.name[0], axis_name) != 0) continue;
-        return a->value[0].text;
+        return only_new && a->is_old ? NULL : a->value[0].text;
     }
     return NULL;
 }
+
+static const char *key_of(const builder *b, const char *axis_name, const char *key) { return find_key(b, axis_name, key, 0); }
 
 int names_owner(const builder *b, size_t axis_no, const char *column)
 {
@@ -56,7 +59,8 @@ static column *key_column(builder *b, size_t axis_no, const char *key)
     axis *x = &b->axes[axis_no];
     const char *own = key_of(b, x->name, key), *name = own != NULL ? own : key_of(b, NULL, key);
     column *c = name != NULL ? find_column(&x->fields, name) : NULL;
-    if (own != NULL && c == NULL) die("the `%s` of the axis '%s' is '%s', and no table of that axis has such a column", key, show(x->name), show(own));
+    if (find_key(b, x->name, key, 1) != NULL && c == NULL && ids_find(&x->fields.names, own) == CLI_NONE)
+        die("the `%s` of the axis '%s' is '%s', and no table of that axis has such a column", key, show(x->name), show(own));
     return c;
 }
 
@@ -174,8 +178,8 @@ void apply_keys(builder *b)
     size_t i;
     int k, made = 0;
     for (k = 0; k < 4; k++) {
-        const char *name = key_of(b, NULL, keys[k]);
-        for (i = 0; name != NULL && i < b->n_axes && find_column(&b->axes[i].fields, name) == NULL; i++) {}
+        const char *name = find_key(b, NULL, keys[k], 1);
+        for (i = 0; name != NULL && i < b->n_axes && find_column(&b->axes[i].fields, name) == NULL && ids_find(&b->axes[i].fields.names, name) == CLI_NONE; i++) {}
         if (name != NULL && i == b->n_axes) die("the `%s` is '%s', and no table has such a column", keys[k], show(name));
     }
     for (i = 0; i < b->n_axes; i++) {
@@ -184,12 +188,12 @@ void apply_keys(builder *b)
         refer(b, i, 1, &made);
         c = key_column(b, i, "time_key");
         end = key_column(b, i, "time_end_key");
-        if (end != NULL && c == NULL)
+        if (end != NULL && c == NULL && !b->axes[i].is_old) /* or the library looks at it */
             die("the column '%s' of '%s' is an end (`time_end_key`), and there is no column for the start (`time_key`)", show(end->name), show(b->axes[i].name));
         if (c != NULL) one_time_type(c, end);
     }
     for (i = 0; i < b->n_axes; i++)
-        if (b->axes[i].role == MOXI_ROLE_EVENT && key_column(b, i, "subject_key") == NULL && key_column(b, i, "sample_key") == NULL)
+        if (b->axes[i].role == MOXI_ROLE_EVENT && !b->axes[i].is_old && key_column(b, i, "subject_key") == NULL && key_column(b, i, "sample_key") == NULL)
             die("the events of '%s' belong to nobody; name the column of the subject or the sample with --subject-key or --sample-key",
                 show(b->axes[i].name));
 }
