@@ -252,11 +252,14 @@ static cell given(const char *text)
     return c;
 }
 
-void attr_text(builder *b, const char *option, const char *key, const char *value)
+void attr_text(builder *b, const char *option, const char *key, const char *value) { attr_axis_text(b, option, NULL, key, value); }
+
+void attr_axis_text(builder *b, const char *option, const char *axis_name, const char *key, const char *value)
 {
     owner o;
     cell c = given(value);
     memset(&o, 0, sizeof o);
+    if (axis_name != NULL) o.kind = OWN_AXIS, o.name[0] = axis_name;
     add_attribute(b, &o, key, NULL, 1, &c, 1, option, IN_ARGS);
 }
 

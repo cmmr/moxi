@@ -4,8 +4,8 @@
 
 Without FILE, files are generated with the independent implementation in
 tools/pyref. Together they hold everything that the format can hold: all
-types, missing values and reasons for them, lists, maps, chunks,
-symmetric and bool matrices, trees that Newick text cannot hold, attributes
+types, missing values and reasons for them, lists, axes of every role with
+the structural keys that events need, maps, chunks, symmetric and bool matrices, trees that Newick text cannot hold, attributes
 of every owner, and names and values that are awkward in a text file.
 
 For every file, the folder that `export --all` writes is read back, and
@@ -62,6 +62,7 @@ class Maker:
     def __init__(self, seed):
         self.r = random.Random(seed)
         self.axes = []
+        self.keys = {}      # the structural keys of each axis
 
     def names(self, n, stem):
         """Different, non-empty texts."""
@@ -141,6 +142,36 @@ class Maker:
             out.append({"name": name, "owner_type": owner_type,
                         "owner": owner, "values": values, "reason": reason})
         return out
+
+    def keyed(self, axis):
+        """Fields that structural keys name, and those keys: whose the entries
+        are, which events must say, and when."""
+        r, x = self.r, self.axes[axis]
+        n, fields, keys = len(x["ids"]), [], {}
+
+        def add(key, name, values):
+            keys[key] = name
+            fields.append({"name": name, "owner_type": "axis", "owner": axis,
+                           "values": values, "reason": None})
+
+        def refs(to):
+            size = len(self.axes[to]["ids"])
+            return mx.array("uint32", [r.randrange(size) if size else None
+                                       for _ in range(n)], "ref", axis=to)
+        who = [i for i, a in enumerate(self.axes) if a["role"] == "subject"]
+        if who and r.random() < 0.7:
+            add("subject_key", "of whom", refs(r.choice(who)))
+        if x["role"] == "event" and (not keys or r.random() < 0.3):
+            add("sample_key", "of sample", refs(0))
+        if r.random() < 0.5:
+            t = r.choice(["int8", "uint64", "float32", "date", "datetime",
+                          "enum"])
+            add("time_key", "from", self.array(n, t))
+            start = fields[-1]["values"]
+            if r.random() < 0.5:
+                end = {**start, "data": start["data"][::-1]}
+                add("time_end_key", "to", end)
+        return fields, keys
 
     def matrix(self, name):
         r = self.r
@@ -271,6 +302,9 @@ class Maker:
                         if key == "identifier" and a["data"] == [""]:
                             a["data"] = ["I"]
                         add(kind, i, key, True, a)
+        for i, keys in self.keys.items():
+            for key, name in keys.items():
+                add("axis", i, key, True, mx.array("string", [name]))
         if model["matrices"] and r.random() < 0.5:
             add("file", 0, "default", True, mx.array(
                 "string", [r.choice(model["matrices"])["name"]]))
@@ -288,12 +322,16 @@ class Maker:
         for i, name in enumerate(self.names(n_axes, "axis")):
             self.axes.append({
                 "name": name,
-                "role": "sample" if i == 0 else r.choice(["feature", "other"]),
+                "role": "sample" if i == 0 else r.choice(
+                    ["feature", "other", "subject", "event"]),
                 "ids": self.names(r.choice([0, 1, 3, 6, 12]), "id")})
         m = {"axes": self.axes, "fields": [], "matrices": [], "trees": [],
              "hierarchies": [], "attributes": []}
         for i, x in enumerate(self.axes):
             m["fields"] += self.fields("axis", i, len(x["ids"]))
+            if x["role"] == "event" or r.random() < 0.3:
+                fields, self.keys[i] = self.keyed(i)
+                m["fields"] += fields
         m["matrices"] = [self.matrix(x)
                          for x in self.names(r.randrange(4), "matrix")]
         for kind, size in ("matrix_rows", "n_rows"), ("matrix_cols", "n_cols"):

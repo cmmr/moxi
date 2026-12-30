@@ -18,6 +18,8 @@
  *     a `#q2:types` line, categorical means string and numeric number. An
  *     empty cell and NA are missing. In a column of text, a quoted "" or "NA"
  *     is an ordinary value.
+ *   - The structural keys say which columns hold subjects, samples and times;
+ *     keys.c turns these into references and gives them their types.
  * A folder that `moxi export --all` wrote is read as it stands: the files of
  * the axes name all identifiers, and rows and columns keep their order.
  *
@@ -326,6 +328,8 @@ typedef struct target {
     int which;        /* the side of the matrix */
     uint32_t *number; /* and for each axis entry, the row or column of it */
     int is_history;
+    size_t axis; /* of the identifiers */
+    int may_number; /* rows without identifiers get some */
 } target;
 
 static void read_types(const table *t, column *c, const char *path)
@@ -351,17 +355,20 @@ static size_t read_fields(builder *b, const char *path, fieldset *f, target *g)
 {
     table t;
     column *c;
-    size_t j, n = 0, first = f->n, cap_entry = 0, *cap;
+    size_t j, n = 0, first = f->n, cap_entry = 0, *cap, extra, n_cols;
     uint32_t *entry = NULL;
 
     table_open(&t, path, b->sep, b->quotes);
     path = KEEP(b, t.path);
-    GROW(f->cols, f->cap, first + t.n_names);
-    cap = (size_t *)cli_alloc(t.n_names, sizeof *cap);
+    /* the first column is not one of identifiers when it says whose the rows are */
+    extra = g->may_number && t.label[0] != '\0' && names_owner(b, g->axis, t.label);
+    n_cols = t.n_names + extra;
+    GROW(f->cols, f->cap, first + n_cols);
+    cap = (size_t *)cli_alloc(n_cols, sizeof *cap);
     c = f->cols + first;
-    for (j = 0; j < t.n_names; j++) {
+    for (j = 0; j < n_cols; j++) {
         memset(&c[j], 0, sizeof c[j]);
-        c[j].name = KEEP(b, t.names[j]);
+        c[j].name = j < extra ? KEEP(b, t.label) : KEEP(b, t.names[j - extra]);
         c[j].path = path;
     }
     if (g->is_history) {
@@ -374,13 +381,22 @@ static size_t read_fields(builder *b, const char *path, fieldset *f, target *g)
         const char *id = CELL(&t, 0);
         if (!t.quoted[0] && id[0] == '#') {
             /* a comment, or the types of the columns */
-            if (same_nocase(id, TYPES_ROW) || same_nocase(id, Q2_TYPES_ROW)) read_types(&t, c, path);
+            if (same_nocase(id, TYPES_ROW) || same_nocase(id, Q2_TYPES_ROW)) read_types(&t, c + extra, path);
             continue;
         }
         GROW(entry, cap_entry, n + 1);
         if (g->is_history) {
             if (id[0] == '\0') die_at(path, t.line, "the step has no number");
             entry[n] = (uint32_t)n;
+        } else if (extra) { /* medication:1, medication:2, as the specification has it (15.7) */
+            const axis *x = &b->axes[g->axis];
+            strbuf made = {NULL, 0, 0};
+            char number[32];
+            sprintf(number, ":%lu", (unsigned long)x->ids.n + 1);
+            buf_put(&made, x->name, strlen(x->name));
+            buf_put(&made, number, strlen(number));
+            entry[n] = name_entry(b, g->source, made.p, t.line, 1);
+            free(made.p);
         } else {
             entry[n] = name_entry(b, g->source, id, t.line, g->is_new);
             if (g->m != NULL) {
@@ -389,22 +405,23 @@ static size_t read_fields(builder *b, const char *path, fieldset *f, target *g)
                 entry[n] = g->number[entry[n]];
             }
         }
-        for (j = 0; j < t.n_names; j++) {
+        for (j = 0; j < n_cols; j++) {
             cell *k;
-            const char *s = j + 1 < t.n_cells ? CELL(&t, j + 1) : NULL;
+            const size_t from = j + 1 - extra;
+            const char *s = from < t.n_cells ? CELL(&t, from) : NULL;
             GROW(c[j].cells, cap[j], n + 1);
             k = &c[j].cells[n];
             k->text = s != NULL ? KEEP(b, s) : NULL;
-            k->quoted = s != NULL && t.quoted[j + 1];
+            k->quoted = s != NULL && t.quoted[from];
             k->line = t.line;
         }
         n++;
     }
-    for (j = 0; j < t.n_names; j++) {
+    for (j = 0; j < n_cols; j++) {
         c[j].n = n;
         c[j].entry = entry;
     }
-    f->n = first + t.n_names;
+    f->n = first + n_cols;
     free(cap);
     table_close(&t);
     return n;
@@ -416,6 +433,8 @@ void read_axis_fields(builder *b, const char *path, size_t axis_no)
     memset(&g, 0, sizeof g);
     g.source = new_source(b, strcmp(path, "-") == 0 ? "standard input" : path, axis_no);
     g.is_new = 1;
+    g.axis = axis_no;
+    g.may_number = !b->from_folder && b->axes[axis_no].role == MOXI_ROLE_EVENT;
     read_fields(b, path, &b->axes[axis_no].fields, &g);
 }
 
@@ -879,6 +898,7 @@ void build_file(builder *b, const char *path)
     int k;
 
     apply_types(b);
+    if (!b->from_folder) apply_keys(b);
     if (!b->from_folder)
         for (i = 1; i < b->n_axes; i++)
             if (b->axes[i].levels == NULL) take_lineages(&b->axes[i]);

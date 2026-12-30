@@ -210,10 +210,20 @@ void read_owner(builder *b, const char **p, owner *o, int bare, const char *path
 void attr_option(builder *b, const char *text);
 /* A text attribute of the file with an option of its own. */
 void attr_text(builder *b, const char *option, const char *key, const char *value);
+/* The same for an axis; of the file when axis_name is NULL. */
+void attr_axis_text(builder *b, const char *option, const char *axis_name, const char *key, const char *value);
 /* [OWNER/]COLUMN=TYPE from the command line. */
 void type_option(builder *b, const char *text);
 void read_attrs_table(builder *b, const char *path, int sep, int quotes);
 void write_attrs(builder *b);
+
+/* ---- keys.c ---------------------------------------------------------------- */
+
+/* Is this column of a table of an axis what says whom or what each row is of? */
+int names_owner(const builder *b, size_t axis_no, const char *column);
+/* Gives the columns that the structural keys name their types, and makes an axis of
+ * subjects when there is none. */
+void apply_keys(builder *b);
 
 /* ---- folder.c -------------------------------------------------------------- */
 

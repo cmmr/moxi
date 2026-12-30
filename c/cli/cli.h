@@ -18,7 +18,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define CLI_VERSION "0.5.0"
+#define CLI_VERSION "0.6.0"
 #define CLI_NONE 0xFFFFFFFFu
 
 #if defined(__GNUC__) && !defined(_WIN32)
@@ -257,6 +257,8 @@ typedef struct vtype {
  * otherwise nothing may follow. */
 int parse_type(const char *text, vtype *out, const char **end, char err[256]);
 int is_text_type(const vtype *t);
+/* The type that fits all of the cells. */
+vtype guess_type(const cell *c, size_t n_cells);
 /* Turns n cells into an array of the file that is being built. path and name
  * are for messages. */
 struct builder;

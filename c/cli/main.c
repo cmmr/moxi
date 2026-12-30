@@ -61,9 +61,10 @@ static const char HELP_CREATE[] =
     "      --keep-nan                 NaN in a table is a value and not missing\n"
     "Axes and metadata\n"
     "      --axis NAME[:ROLE][=FILE]  declares an axis. ROLE is feature (the\n"
-    "                                 default), other, or sample, which renames the\n"
-    "                                 axis of the samples. The metadata in FILE set\n"
-    "                                 the order of the entries. Repeatable\n"
+    "                                 default), subject, event, other, or sample,\n"
+    "                                 which renames the axis of the samples. The\n"
+    "                                 metadata in FILE set the order of the entries.\n"
+    "                                 Repeatable\n"
     "  -s, --samples FILE             table of sample metadata. Repeatable\n"
     "  -f, --features [AXIS=]FILE     table of metadata of another axis. Repeatable\n"
     "      --matrix-rows [NAME=]FILE  metadata of the rows of one matrix only, which\n"
@@ -82,6 +83,28 @@ static const char HELP_CREATE[] =
     "                                 any other hierarchy, its columns taken as they\n"
     "                                 are. COL(CONF) names a column with confidences.\n"
     "                                 Repeatable\n";
+
+static const char HELP_CREATE_TABLES[] =
+    "Subjects and events\n"
+    "      --subjects FILE            table of the individuals or sites that samples\n"
+    "                                 come from: the axis `subject`. Repeatable\n"
+    "      --events NAME=FILE         table of what happened to subjects or samples,\n"
+    "                                 one row for each event, such as medications.\n"
+    "                                 When its first column is that of the subject\n"
+    "                                 or the sample, the rows are numbered.\n"
+    "                                 Repeatable\n"
+    "      --table NAME=FILE          any other table, for example of drugs, which\n"
+    "                                 columns of type ref(NAME) refer to. Repeatable\n"
+    "      --subject-key [AXIS=]COLUMN\n"
+    "                                 the column that says whose a row is, in every\n"
+    "                                 table that has it, or in that of one axis. It\n"
+    "                                 refers to the subjects; without a table of\n"
+    "                                 them, their identifiers are taken from it\n"
+    "      --sample-key [AXIS=]COLUMN the same for the sample that an event is of\n"
+    "      --time-key [AXIS=]COLUMN   the column that says when: a date, a datetime, a\n"
+    "                                 number or an enum\n"
+    "      --time-end-key [AXIS=]COLUMN\n"
+    "                                 the column that says when an event ended\n";
 
 static const char HELP_CREATE_2[] =
     "Trees\n"
@@ -240,9 +263,9 @@ static const char HELP_DUMP[] =
     "references are printed as they are stored.\n";
 
 static const struct {
-    const char *name, *help, *more;
-} COMMANDS[] = {{"create", HELP_CREATE, HELP_CREATE_2}, {"export", HELP_EXPORT, ""}, {"info", HELP_INFO, ""},
-                {"validate", HELP_VALIDATE, ""}, {"dump", HELP_DUMP, ""}, {"types", HELP_TYPES, ""}};
+    const char *name, *help, *more, *last;
+} COMMANDS[] = {{"create", HELP_CREATE, HELP_CREATE_TABLES, HELP_CREATE_2}, {"export", HELP_EXPORT, "", ""}, {"info", HELP_INFO, "", ""},
+                {"validate", HELP_VALIDATE, "", ""}, {"dump", HELP_DUMP, "", ""}, {"types", HELP_TYPES, "", ""}};
 
 /* The registered keys (spec 15), as the library has them. */
 static void print_keys(void)
@@ -269,6 +292,7 @@ static int print_help(const char *command)
         if (strcmp(command, COMMANDS[i].name) == 0) {
             fputs(COMMANDS[i].help, stdout);
             fputs(COMMANDS[i].more, stdout);
+            fputs(COMMANDS[i].last, stdout);
             return 0;
         }
     if (strcmp(command, "keys") == 0) {

@@ -261,8 +261,7 @@ static int leading_zero(const char *s)
     return s[0] == '0' && s[1] >= '0' && s[1] <= '9';
 }
 
-/* The type that fits all of the cells. */
-static vtype guess_type(const cell *c, size_t n_cells)
+vtype guess_type(const cell *c, size_t n_cells)
 {
     int is_bool = 1, is_int = 1, is_num = 1, is_date = 1, is_time = 1;
     size_t i, n = 0, n_plain = 0;

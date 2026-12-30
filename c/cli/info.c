@@ -71,12 +71,16 @@ static void put_attributes(moxi_file *m, uint8_t owner_type, uint32_t owner, int
 
 static void put_fields(moxi_file *m, uint8_t owner_type, uint32_t owner, const char *what)
 {
-    uint32_t first, n, i;
+    static const char *const keys[4] = {"subject_key", "time_key", "time_end_key", "sample_key"};
+    uint32_t first, n, i, named[4] = {MOXI_NONE, MOXI_NONE, MOXI_NONE, MOXI_NONE};
+    int k;
     moxi_field f;
     moxi_array_info a;
     moxi_fields_of(m, owner_type, owner, &first, &n);
     if (n == 0) return;
     if (what != NULL) printf("    %s:\n", what);
+    for (k = 0; k < 4 && owner_type == MOXI_OWNER_AXIS; k++) /* none, when a rule for the keys is broken */
+        if (moxi_axis_key(m, owner, MOXI_KEY_SUBJECT + k, &named[k]) != MOXI_OK) named[k] = MOXI_NONE;
     for (i = first; i < first + n; i++) {
         moxi_get_field(m, i, &f);
         moxi_get_array(m, f.array, &a);
@@ -87,6 +91,8 @@ static void put_fields(moxi_file *m, uint8_t owner_type, uint32_t owner, const c
             moxi_get_array(m, f.reason_array, &a);
             printf(", %" PRIu64 " of them with a reason", a.length - a.null_count);
         }
+        for (k = 0; k < 4; k++)
+            if (named[k] == i) printf(", the `%s`", keys[k]);
         putchar('\n');
         put_attributes(m, MOXI_OWNER_FIELD, i, what != NULL ? 8 : 4);
     }
@@ -131,8 +137,8 @@ static void put_summary(moxi_file *m, const char *path)
     for (i = 0; i < n.n_axes; i++) {
         moxi_axis x;
         moxi_get_axis(m, i, &x);
-        printf("  %-22s %" PRIu64 " %s\n", show_n(x.name.ptr, x.name.len), x.length,
-               x.role == MOXI_ROLE_SAMPLE ? "samples" : x.role == MOXI_ROLE_FEATURE ? "features" : "entries");
+        printf("  %-22s %" PRIu64 " %s%s\n", show_n(x.name.ptr, x.name.len), x.length,
+               x.role == MOXI_ROLE_OTHER ? "entries" : moxi_role_name(x.role), x.role == MOXI_ROLE_OTHER ? "" : "s");
         put_attributes(m, MOXI_OWNER_AXIS, i, 4);
         put_fields(m, MOXI_OWNER_AXIS, i, "fields");
     }

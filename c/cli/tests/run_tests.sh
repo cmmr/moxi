@@ -342,6 +342,58 @@ create axes --axis patient:sample=typed.csv -m "x:patient,sample=lopsided.csv" -
 has "axes: another name for the samples" "patient                3 samples" "$T/axes.info"
 has "axes: an axis without entries" "empty                  0 entries" "$T/axes.info"
 
+# ---- related tables and structural keys ----------------------------------------------
+
+create related --samples rel_samples.tsv --subjects rel_subjects.tsv --events medication=rel_medication.tsv \
+    --events biopsy=rel_biopsy.tsv --table drug=rel_drug.tsv --type 'field/medication/drug=ref(drug)' --subject-key subject \
+    --time-key date --time-key biopsy=day --time-end-key medication=end --time-end-key biopsy=until --sample-key of
+has "related: subjects" "subject                3 subjects" "$T/related.info"
+has "related: events" "medication             3 events" "$T/related.info"
+has "related: a table" "drug                   2 entries" "$T/related.info"
+has "related: a key of the file" "subject_key            subject" "$T/related.info"
+has "related: a key of an axis" "    time_end_key         end" "$T/related.info"
+has "related: the subject" "subject                entries of axis 'subject', 1 missing, the \`subject_key\`" "$T/related.info"
+has "related: the sample" "of                     entries of axis 'sample', the \`sample_key\`" "$T/related.info"
+has "related: one type for start and end" "day                    uint16, the \`time_key\`" "$T/related.info"
+same "related: events get numbers" "event-id${TAB}subject${TAB}drug${TAB}date${TAB}end${TAB}dose
+#moxi:types${TAB}ref(subject)${TAB}ref(drug)${TAB}date${TAB}date${TAB}float64
+medication:1${TAB}anna${TAB}D1${TAB}2024-01-01${TAB}2024-01-10${TAB}0.5
+medication:2${TAB}anna${TAB}D2${TAB}2024-01-20${TAB}${TAB}250
+medication:3${TAB}ben${TAB}D1${TAB}2020-01-01${TAB}2021-01-01${TAB}1" "$MOXI" export "$T/related.moxi" -f medication --types
+"$MOXI" export "$T/related.moxi" --all "$T/related"
+has "related: roles in the manifest" "role=event" "$T/related/manifest.tsv"
+create related2 --from "$T/related" --reencode
+if [ "$("$MOXI" dump "$T/related.moxi" | grep -v sha256)" = "$("$MOXI" dump "$T/related2.moxi" | grep -v sha256)" ]; then good; else bad "related: the folder changed the file"; fi
+# without a table of the subjects, the samples and then the events name them
+create whose --samples rel_samples.tsv --events medication=rel_medication.tsv --subject-key subject
+same "whose: subjects from the tables" "subject-id
+anna
+ben" "$MOXI" export "$T/whose.moxi" -f subject
+# with features, whose options need no axis still
+create relfeat its.tsv --taxonomy Phylum --features features.csv --events visit=<(printf 'sample,day\ns1,1\ns3,2.5\n') --sample-key sample --time-key day
+has "relfeat: events of samples" "sample                 entries of axis 'sample', the \`sample_key\`" "$T/relfeat.info"
+has "relfeat: a time that is a number" "day                    float64, the \`time_key\`" "$T/relfeat.info"
+create sites --samples rel_samples.tsv --axis site:subject=rel_drug.tsv --axis person:subject=rel_subjects.tsv \
+    --type 'subject=ref(person)' --subject-key subject
+has "sites: the type says which subjects" "entries of axis 'person', 1 missing, the \`subject_key\`" "$T/sites.info"
+create stage --samples rel_samples.tsv --time-key subject --type 'subject=ordered(ben;anna)'
+has "stage: a time that is an enum" "ordered enum of 2 levels, 1 missing, the \`time_key\`" "$T/stage.info"
+R="--samples rel_samples.tsv"
+refuses 1 "no table has such a column" create $N $R --subject-key who
+refuses 1 "no table of that axis has such a column" create $N $R --subject-key sample=who
+refuses 1 "holds times" create $N $R --time-key subject
+refuses 1 "no column for the start" create $N $R --time-end-key date
+refuses 1 "belong to nobody" create $N $R --events x=rel_drug.tsv
+refuses 1 "its type must be ref(AXIS)" create $N $R --subject-key subject --type subject=string
+refuses 1 "'anna' is not on the axis 'subject'" create $N $R --subject-key subject --subjects rel_drug.tsv
+refuses 1 "not a ref to an axis of role subject" create $N $R --subject-key subject --type 'subject=ref(x)' --axis x:other=rel_subjects.tsv
+refuses 2 "several axes of subjects" create $N $R --subject-key subject --axis a:subject=rel_subjects.tsv --axis b:subject
+refuses 2 "cannot be called \`subject\`" create $N $R --subject-key subject --axis subject:other
+refuses 2 "--events needs NAME=FILE" create $N $R --events medication
+refuses 2 "two axes are called 'x'" create $N $R --table x=rel_drug.tsv --table x=rel_drug.tsv
+refuses 2 "given twice" create $N $R --time-key date --time-key date
+refuses 2 "does not go with --subjects" create $N --from data --subjects rel_subjects.tsv
+
 # ---- metadata of a matrix, history, hierarchies --------------------------------------
 
 printf 'id,depth\ns3,9\ns1,7\n' > "$T/rows.csv"
