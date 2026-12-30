@@ -1,14 +1,12 @@
 # Version 0.3 of the format: what remains
 
 Decided by the owner, 2026-12-27 to 2026-12-30. The specification
-(`spec/moxi-format.md`) and the design (`docs/design.md`, section 24)
-describe 0.3.
+(`spec/moxi-format.md`) and the design (`docs/design.md`) describe 0.3.
 
 **Done** (2026-12-30), all of this repository: the C library 0.6.0, the
 reference tools, every test and example file, the command-line program, the R
 and the Python package, by the rules below; and one call that adds to an
-existing file, which was a plan of its own (`docs/design.md`, sections 25 and
-26).
+existing file, which was a plan of its own (`docs/design.md`, section 7.5).
 
 ## The rules, all implemented (each makes a file invalid when broken)
 
@@ -31,21 +29,22 @@ existing file, which was a plan of its own (`docs/design.md`, sections 25 and
 8. A sparse matrix has no validity bitmap. With implicit zero, a stored zero is a missing
    cell; with implicit missing, a cell that is not stored is. Zero is all bytes zero, so a
    negative zero is a value. The writer chooses the implicit value by size, like dense or
-   sparse, and drops the zeros that it is handed (`docs/design.md`, section 27).
+   sparse, and drops the zeros that it is handed (`docs/design.md`, section 2.6).
 
 ## Decided by the owner, 2026-12-30
 
 - **An axis can opt out of a key of the file**: its own key has a missing value (rule 3;
   point 6 of [tools/pyref/SPEC-ISSUES.md](../tools/pyref/SPEC-ISSUES.md)). Done.
-- **A third structural key, `batch_key`**: the processing batch (`docs/design.md`, section 24).
+- **A third structural key, `batch_key`**: the processing batch (`docs/design.md`, section 2.4).
   `groups`, `split` and `strata` are choices of an analysis and get no key; nor do the DNA
   concentration, the load and the location. Done.
 - **An unknown role code stays "unsupported"**, code 4 included, as section 17 of the
   specification has it for every unknown code.
 - **The R and the Python package get no argument that forces a way to store a matrix.** The
-  writer picks the smallest; only the C library and the text form of a file can ask for one.
+  writer picks the smallest; only the C library, the command-line program (`--store`) and the
+  text form of a file can ask for one.
 - **Whether memberships are direct or propagated** (GO, KEGG) is written in the `description` or
-  the `method` of the matrix. That is documentation (`docs/design.md`, section 28) and no
+  the `method` of the matrix. That is documentation (`docs/design.md`, section 2.13) and no
   attribute.
 - **The R package needs R 4.0 or later.**
 
@@ -67,7 +66,7 @@ existing file, which was a plan of its own (`docs/design.md`, sections 25 and
 ## Deferred: an axis of events
 
 Decided by the owner, 2026-12-30: not in 0.3, until a tool reads one. The
-reasons are in `docs/design.md`, section 24. An event is something that happens to a
+reasons are in `docs/design.md`, section 12.1. An event is something that happens to a
 subject or a sample at a time or over an interval: a course of antibiotics, a symptom, a
 reading of weight. Until then such a table is an axis of role other with refs.
 
@@ -101,3 +100,14 @@ What the implementation showed, for whoever takes it up (it was complete in comm
 - Coverage: `covers`, `bound`, `complete`.
 - Tags for a field's part in an analysis.
 - `entity`, `control_key`, a key for the reference level.
+
+## Versions of the format
+
+A reader of 0.x reads only the versions it was written for. Files of another version are written
+again from their sources.
+
+| Version | What changed |
+|---|---|
+| 0.1 | the first draft |
+| 0.2 | Numbers of axis entries and tree nodes are uint32, and branch lengths float64. No lists of lists. Names follow each other in the order of the records, not in a pool. Doubles that are whole numbers stay floating point. Every array and block is used once. An unknown code or flag makes the whole file unsupported. Later, without a new number: `computed_from`, `method` on axes, and preferred names for fields of results |
+| 0.3 | Role 3 is subject and 255 other (3 was other). The structural keys. The flags of a MATRIX record, with implicit missing, and no validity bitmap for a sparse matrix. MIxS's names for controls in place of `sample_role`, and no preferred names `subject` and `time_point` |
