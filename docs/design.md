@@ -1018,3 +1018,29 @@ the sparse classes of other packages cannot say that a cell without an entry is 
 come with the entries of the file, and the member `implicit` of the matrix, `"zero"` or
 `"missing"`, says what the others are. In R the matrix itself also has the attribute
 `moxi_implicit`, because `moxi_matrix()` returns nothing else.
+
+## 28. Annotations: which features belong to which terms
+
+*Decided by the owner, 2026-12-30: documentation, and nothing in the specification.*
+
+Gene families and the terms of GO, or KEGG orthologs and pathways, are a matrix like any other:
+features by terms, `value_type = "membership"`, with the terms as an axis of their own: of role
+other, or of role feature with the `feature_type` `term` or `pathway` when the file also has
+their abundances in the samples. A feature can belong to any number of terms, and the matrix is
+sparse; when it is of type bool, its values take no space (specification, section 10.2).
+
+- **Say whether memberships are direct or propagated.** In GO a gene is annotated to a term and
+  thereby belongs to all ancestors of that term. A matrix can hold the direct annotations alone
+  or those of the ancestors, too, and an enrichment test gives other results for the one than for
+  the other. Nothing in the numbers tells them apart. Write it in the matrix's `description`, or
+  in `method` when a program made the matrix: "GO terms of each gene family, direct annotations
+  only", or "propagated to all ancestors by is_a and part_of". Name the release of the ontology,
+  too.
+- **Relations between terms** can be a matrix of terms by terms, over the same axis twice, whose
+  `description` says which way it goes: "1 where the term of the column is a parent of the term
+  of the row". A term of GO has several parents, so that a tree or a hierarchy cannot hold them.
+- **moxi checks none of this.** It does not know an ontology, and cannot tell a matrix of direct
+  memberships from a propagated one.
+
+An attribute for "direct" and "propagated" was considered and left out: nothing reads it yet, and
+a file without it would say as little as one does now.
