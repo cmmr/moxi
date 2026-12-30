@@ -16,8 +16,11 @@ case "$PY" in */*) PY=$(abs "$PY") ;; esac
 HERE=$(cd "$(dirname "$0")" && pwd)
 REF=$HERE/../../../tools/pyref/moxiref.py
 T=$(mktemp -d)
-trap 'rm -rf "$T"' EXIT
 cd "$HERE/data" || exit 2
+# Small inputs of single tests are written here as tmp_in*.txt: a program that
+# is not of this shell (Windows) cannot open the shell's <(...), nor can one on
+# macOS started from a function.
+trap 'rm -rf "$T"; rm -f "$HERE"/data/tmp_in*.txt' EXIT
 
 pass=0
 fail=0
@@ -421,7 +424,8 @@ same "whose: subjects from the tables" "subject-id
 anna
 ben" "$MOXI" export "$T/whose.moxi" -f subject
 # with features, whose options need no axis still
-create relfeat its.tsv --taxonomy Phylum --features features.csv --table visit=<(printf 'id,day\nv1,1\nv2,2.5\n') --time-key day
+printf 'id,day\nv1,1\nv2,2.5\n' > tmp_in1.txt
+create relfeat its.tsv --taxonomy Phylum --features features.csv --table visit=tmp_in1.txt --time-key day
 has "relfeat: a time that is a number" "day                    float64, the \`time_key\`" "$T/relfeat.info"
 create sites --samples rel_samples.tsv --axis site:subject=rel_drug.tsv --axis person:subject=rel_subjects.tsv \
     --type 'subject=ref(person)' --subject-key subject
@@ -445,12 +449,15 @@ refuses 2 "does not go with --subjects" create $N --from data --subjects rel_sub
 
 # ---- adding to a file ------------------------------------------------------------------
 
-create grow biom.tsv --store integer --samples rel_samples.tsv --samples <(printf 'id,ph\ns1,7\ns2,6.5\ns3,7\n')  --subject-key subject --time-key date
+printf 'id,ph\ns1,7\ns2,6.5\ns3,7\n' > tmp_in2.txt
+create grow biom.tsv --store integer --samples rel_samples.tsv --samples tmp_in2.txt  --subject-key subject --time-key date
 cp "$T/grow.moxi" "$T/one.moxi"
 hash=$("$MOXI" info "$T/one.moxi" | awk '$1 == "sha256" { print $2 }')
+printf 'id,weight\ns1,60\ns3,80.5\n' > tmp_in3.txt
+printf '((OTU_1,OTU_2)x,OTU_3);' > tmp_in4.txt
 "$MOXI" add "$T/one.moxi" -m its:its=its.tsv --table medication=rel_medication.tsv \
-    --table drug=rel_drug.tsv --type 'field/medication/drug=ref(drug)' --attr matrix/its/value_type=intensity --samples <(printf 'id,weight\ns1,60\ns3,80.5\n') \
-    -t feature:second=<(printf '((OTU_1,OTU_2)x,OTU_3);') --attr tree/feature/second/method=hand --file-written 2026-01-03T00:00:00Z 2> "$T/err" || bad "add: $(cat "$T/err")"
+    --table drug=rel_drug.tsv --type 'field/medication/drug=ref(drug)' --attr matrix/its/value_type=intensity --samples tmp_in3.txt \
+    -t feature:second=tmp_in4.txt --attr tree/feature/second/method=hand --file-written 2026-01-03T00:00:00Z 2> "$T/err" || bad "add: $(cat "$T/err")"
 "$MOXI" validate "$T/one.moxi" > /dev/null && "$MOXI" info "$T/one.moxi" > "$T/one.info"
 if [ -n "$PY" ]; then "$PY" "$REF" check --canonical "$T/one.moxi" > /dev/null 2> "$T/err" || bad "add: moxiref check: $(cat "$T/err")"; fi
 has "add: from the older file" "derived_from           $hash" "$T/one.info"
@@ -462,7 +469,8 @@ has "add: a tree" "second" "$T/one.info"
 has "add: the history" '{"added":["its","medication","drug","its","second"]}' <("$MOXI" export "$T/one.moxi" --history)
 has "add: a column" "weight                 float64, 2 missing" "$T/one.info"
 same "add: what was there" "$("$MOXI" export "$T/grow.moxi" -m matrix)" "$MOXI" export "$T/one.moxi" -m matrix
-"$MOXI" add "$T/one.moxi" -m again:feature=biom.tsv --store integer --hierarchy "drug:kind=label" --features drug=<(printf 'id,label\nD1,a\nD2,b\n') \
+printf 'id,label\nD1,a\nD2,b\n' > tmp_in5.txt
+"$MOXI" add "$T/one.moxi" -m again:feature=biom.tsv --store integer --hierarchy "drug:kind=label" --features drug=tmp_in5.txt \
     --table more=rel_drug.tsv 2> "$T/err" || bad "add: a second time: $(cat "$T/err")"
 has "add: the taxonomy that is there stays" "are left out, because 'feature' has the column 'Kingdom' already" "$T/err"
 "$MOXI" info "$T/one.moxi" > "$T/two.info"
@@ -478,9 +486,12 @@ refuses 1 "cannot open" add "$T/none.moxi" -m x=its.tsv
 refuses 2 "two matrices are called 'its'" add "$O" -m its=its.tsv
 refuses 2 "two axes are called 'drug'" add "$O" --table drug=rel_drug.tsv
 refuses 1 "exists already" add "$O" --samples rel_samples.tsv
-refuses 1 "'s9' is not on the axis 'sample'" add "$O" --samples <(printf 'id,x\ns9,1\n')
-refuses 1 "'dora' is not on the axis 'subject'" add "$O" --table e=<(printf 'id,subject\ne1,dora\n')
-refuses 2 "has the attribute 'time_key' already" add "$O" --samples <(printf 'id,x\ns1,1\n') --time-key x
+printf 'id,x\ns9,1\n' > tmp_in6.txt
+refuses 1 "'s9' is not on the axis 'sample'" add "$O" --samples tmp_in6.txt
+printf 'id,subject\ne1,dora\n' > tmp_in7.txt
+refuses 1 "'dora' is not on the axis 'subject'" add "$O" --table e=tmp_in7.txt
+printf 'id,x\ns1,1\n' > tmp_in8.txt
+refuses 2 "has the attribute 'time_key' already" add "$O" --samples tmp_in8.txt --time-key x
 refuses 2 "there is no new matrix 'matrix'" add "$O" --table t=rel_drug.tsv --attr matrix/matrix/unit=x
 refuses 2 "keeps its name" add "$O" --axis x:sample
 if "$MOXI" info "$O" | grep -q "$hash"; then good; else bad "add: a failure changed the file"; fi
