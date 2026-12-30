@@ -5,7 +5,8 @@ Items marked *Accepted* were proposed and then accepted by the owner on
 2026-12-22. Section 12 holds a second round of accepted additions, and section
 16 the simplifications of version 0.2; where two sections differ, the later one
 wins. Section 13 lists what is still undecided. Section 24 is version 0.3 of the
-format: related tables, more roles for an axis, and the structural keys.
+format: related tables, more roles for an axis, and the structural keys; section 27
+is its three ways to store a matrix.
 
 ## 1. Goals
 
@@ -71,8 +72,8 @@ floating point. The writer chooses sparse or dense storage.
 
 ### 2.3 Missing values
 
-*Accepted.* Any array may carry a validity bitmap. In a sparse matrix the
-implicit value is zero and missing values are stored explicitly. Metabolite
+*Accepted.* Any array may carry a validity bitmap, but for the values of a sparse
+matrix, which tells its missing cells by what it stores (section 27). Metabolite
 and protein tables need this; missing is not zero.
 
 ### 2.4 Key-value metadata
@@ -396,8 +397,8 @@ have not been reviewed by the owner, except where noted.
   write an unregistered key without a namespace; readers accept them.
 - **Chunk and level order.** The chunks of the matrices, and the levels of
   the hierarchies, follow each other in the order of their owners.
-- **Negative zero.** It is a zero cell, so a sparse matrix cannot keep its
-  sign. A writer keeps such a matrix as floating point.
+- **Negative zero.** It is a value, which a sparse matrix stores (since version 0.3,
+  section 27). A writer keeps such a matrix as floating point.
 - **Determinism.** Promised for one implementation, not across
   implementations: the numbering of arrays and blocks is the writer's choice.
 - **zstd.** Version 1.6.0, vendored without multithreading. The window limit
@@ -948,3 +949,61 @@ and not in the library, which knows no table of a user. All three follow the sam
   does not have, is refused.
 - *Not: appending in place.* It would complicate one writer with many readers, and a
   half-finished append could damage a file that the present design cannot damage.
+
+## 27. Three ways to store a matrix (version 0.3)
+
+*Decided by the owner, 2026-12-30.*
+
+**The problem.** A sparse matrix left out its zeros and stored an entry for each missing
+cell, with a bitmap to tell it from the others. Many matrices are the other way round: in
+proteomics and metabolomics most cells of a table can be non-detects, whose value nobody
+knows; of pairwise results, only some pairs were tested; and a table merged from several
+studies knows nothing about the features that a study did not measure. Such a matrix took an
+entry of `elem_size + 4` bytes for every cell of which nothing is known, or was dense.
+
+**The choice.** One bit says what a sparse matrix leaves out: its zeros, or its missing
+cells. With the second, zeros are stored like any other number.
+
+- *It is storage, not meaning.* The writer picks the smallest of dense, sparse without
+  zeros and sparse without missing cells, as it has always picked between two, and nobody has
+  to ask for it. The same matrix stored in each way has the same values and the same missing
+  cells. That is why there is no attribute for it and why the packages do not carry it from
+  one file to the next.
+- *No bitmap for a sparse matrix.* It leaves out one of the two, zero and missing, and only the
+  other can be among the entries. So an entry of zero can stand for that other one, whichever
+  it is: with implicit zero a stored zero is a missing cell, and with implicit missing it is a
+  zero. A bitmap would say it twice.
+- *A zero is all bytes zero.* A negative zero is a value and is stored, so that no matrix loses
+  a sign by being sparse, and the test is one of bytes. Numeric comparison would have made a
+  stored negative zero a missing cell, or a third thing.
+- *Values read as zero, and validity says which cells are unknown.* That is the rule for
+  every missing element (specification, 7.3), so a reader has the same arrays to go through in
+  either case, and makes the validity from them. A program to which unknown is not zero has to
+  ask, as before.
+- *The price:* a writer that stores a real zero with implicit zero has made it missing, and
+  nobody can tell. Before, that file was invalid. SciPy and R's Matrix package often hold
+  explicit zeros, so every writer here drops them, and tests say so.
+
+**Not: any fill value.** Zarr and TileDB let the user name the number that stands for what is
+not stored. Every algorithm for sparse matrices takes it for zero, though, from a sum over a
+column to a product with a vector, and so do the classes of SciPy and of R's Matrix package. A
+matrix with a fill value of 1 would have to be made dense to be used at all. Zero and
+"not known" are the two that such a program can deal with.
+
+**The record.** Layout, implicit value and symmetry are three bits of one byte of flags. An
+unknown bit there makes a file invalid and not unsupported, unlike elsewhere.
+
+**In the library.** `moxi_read_matrix_dense` and `moxi_read_matrix_sparse` make `validity`,
+`*missing` and `n_missing` from what is stored. The second gives the entries of the file,
+counts in `n_missing` every missing cell, listed or not, and says with `implicit_missing`
+what the cells are that are not listed. `moxi_read_array` gives the values of a chunk as they
+are, without this. A caller who writes hands over compressed cells, with zeros and missing ones
+among them or not, and `unlisted_missing` says what the others are; that is independent of
+how they are stored. `moxi_cells.layout` and `moxi_cells.implicit` ask for one way, which only
+tests and the text form of a file need.
+
+**In the packages,** an ordinary matrix has `NA`, or is masked, as for any other file. Only
+the sparse classes of other packages cannot say that a cell without an entry is unknown. They
+come with the entries of the file, and the member `implicit` of the matrix, `"zero"` or
+`"missing"`, says what the others are. In R the matrix itself also has the attribute
+`moxi_implicit`, because `moxi_matrix()` returns nothing else.

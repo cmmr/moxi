@@ -25,6 +25,13 @@ existing file, which was a plan of its own (`docs/design.md`, sections 25 and
 6. A structural key is a scalar string. Unlike other registered keys, another
    type is invalid, not "a key the reader does not know".
 
+7. The byte of flags of a MATRIX record has bit 0 sparse, bit 1 implicit missing, bit 2
+   symmetric. Any other bit, and bit 1 without bit 0, is invalid.
+8. A sparse matrix has no validity bitmap. With implicit zero, a stored zero is a missing
+   cell; with implicit missing, a cell that is not stored is. Zero is all bytes zero, so a
+   negative zero is a value. The writer chooses the implicit value by size, like dense or
+   sparse, and drops the zeros that it is handed (`docs/design.md`, section 27).
+
 ## To be decided by the owner
 
 Point 6 of [tools/pyref/SPEC-ISSUES.md](../tools/pyref/SPEC-ISSUES.md): whether a
@@ -32,7 +39,9 @@ structural key may have a missing value, which now means the same as no key.
 
 ## Every other moxi file that can be found
 
-- `cmmr/mieco`: sync the library (`Rscript data-raw/sync_moxi.r`), then
+- `cmmr/mieco`: sync the library (`Rscript data-raw/sync_moxi.r`); its reader has to follow
+  `moxi_matrix`, which has no `layout` but a flag, and has to look at
+  `moxi_sparse.implicit_missing` or at `n_missing` wherever unknown is not zero. Then
   write again `inst/extdata/example.moxi`,
   `data-raw/reference/valencia_centroids.moxi`, `galaxy/test-data/*.moxi`,
   `nf-core/test-data/mieco/*.moxi`, the files under `python/` and
