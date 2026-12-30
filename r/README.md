@@ -81,7 +81,8 @@ moxi_write(x, "example.moxi")
 ```
 
 Subjects, and what is known of them, are tables of their own. The keys say which columns
-hold the subject and the time, and identifiers in them become references:
+hold the subject and the time (and with `batch`, the processing batch), and identifiers of subjects
+become references:
 
 ```r
 x <- moxi_new(

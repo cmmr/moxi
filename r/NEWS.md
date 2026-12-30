@@ -5,7 +5,7 @@
 - Tables of subjects: `moxi_add_axis()` takes the role `"subject"`, and `moxi_new()` a
   table of `subjects`.
 - `moxi_keys()`, and `keys` of `moxi_new()` and `moxi_add_axis()`, say which columns hold
-  the subject and the time. A column of plain identifiers of subjects then becomes a
+  the subject, the time and the processing batch. A column of plain identifiers of subjects then becomes a
   reference, and the axis of subjects is made when there is none.
 - A table can say that it has no such key, although the file has one and the table a column
   of that name: `moxi_add_axis(keys = c(subject = NA))`, or `moxi_keys(x, axis) <- c(subject = NA)`.

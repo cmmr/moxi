@@ -3,7 +3,7 @@
 \name{moxi_keys}
 \alias{moxi_keys}
 \alias{moxi_keys<-}
-\title{Say which columns hold subjects and times}
+\title{Say which columns hold subjects, times and batches}
 \usage{
 moxi_keys(x, axis = NULL)
 
@@ -26,14 +26,15 @@ columns.
 }
 \description{
 The \emph{structural keys} of a file name the columns that programs need to find: whom or
-what a row is of, and when. They hold for every table that has a column of that name,
+what a row is of, when, and in which batch it was processed. They hold for every table that has a column of that name,
 so that a study says once that \code{subject} and \code{date} are such columns. A table that
 differs has keys of its own.
 }
 \details{
 \tabular{ll}{
 \code{subject} \tab the individual or site that a row belongs to \cr
-\code{time} \tab when: of a sample, its collection
+\code{time} \tab when: of a sample, its collection \cr
+\code{batch} \tab the processing batch: the sequencing run, the extraction plate
 }
 
 A subject is a reference to an entry of another axis (see \code{\link[=moxi_ref]{moxi_ref()}}). A column of plain
@@ -49,8 +50,10 @@ axis has no such key; so does \code{keys = c(subject = NA)} of \code{\link[=moxi
 stays as it is.
 
 Times are \code{Date}, \code{POSIXct}, numbers, or a factor, whose levels should be ordered.
+Batches are text or a factor, or refer to a table of batches (\code{\link[=moxi_ref]{moxi_ref()}}), an axis of role
+\code{"other"}. Whole numbers become text, since a batch is a name.
 
-The keys are the attributes \code{subject_key} and \code{time_key}. \code{\link[=moxi_write]{moxi_write()}} checks them.
+The keys are the attributes \code{subject_key}, \code{time_key} and \code{batch_key}. \code{\link[=moxi_write]{moxi_write()}} checks them.
 }
 \examples{
 x <- moxi_new(

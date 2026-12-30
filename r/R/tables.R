@@ -1,13 +1,14 @@
-#' Say which columns hold subjects and times
+#' Say which columns hold subjects, times and batches
 #'
 #' The *structural keys* of a file name the columns that programs need to find: whom or
-#' what a row is of, and when. They hold for every table that has a column of that name,
+#' what a row is of, when, and in which batch it was processed. They hold for every table that has a column of that name,
 #' so that a study says once that `subject` and `date` are such columns. A table that
 #' differs has keys of its own.
 #'
 #' \tabular{ll}{
 #'   `subject` \tab the individual or site that a row belongs to \cr
-#'   `time` \tab when: of a sample, its collection
+#'   `time` \tab when: of a sample, its collection \cr
+#'   `batch` \tab the processing batch: the sequencing run, the extraction plate
 #' }
 #'
 #' @param x      An object of class `"moxi"`.
@@ -31,8 +32,10 @@
 #' stays as it is.
 #'
 #' Times are `Date`, `POSIXct`, numbers, or a factor, whose levels should be ordered.
+#' Batches are text or a factor, or refer to a table of batches ([moxi_ref()]), an axis of role
+#' `"other"`. Whole numbers become text, since a batch is a name.
 #'
-#' The keys are the attributes `subject_key` and `time_key`. [moxi_write()] checks them.
+#' The keys are the attributes `subject_key`, `time_key` and `batch_key`. [moxi_write()] checks them.
 #'
 #' @return `moxi_keys(x)` returns the keys of the file, and `moxi_keys(x, axis)` those that
 #'   hold for the axis, its own or those of the file: a named character vector of names of
@@ -113,7 +116,7 @@ moxi_ref <- function (x, axis) {
 }
 
 
-key_names <- c("subject", "time")
+key_names <- c("subject", "time", "batch")
 
 # The name of a column that a list of attributes has for a key, or NULL.
 key_value <- function (attributes, key) {
@@ -167,8 +170,14 @@ as_ids <- function (x, what) {
 is_ref <- function (x) !is.null(attr(x, "moxi_ref", exact = TRUE))
 
 
-# Turns the plain identifiers in the columns that the keys name into references.
+# Turns the plain identifiers in the columns that the keys name into references, and the
+# numbers of batches into text.
 link_keys <- function (x) {
+  for (axis in names(x$axes)) {
+    name <- axis_key(x, axis, "batch")
+    v    <- if (!is.null(name)) x$axes[[axis]]$fields[[name, exact = TRUE]]
+    if (is.numeric(v) && !is.object(v) && !is_ref(v)) x$axes[[axis]]$fields[[name]] <- as_ids(v, paste0("axis '", axis, "', field '", name, "', the batch"))
+  }
   for (axis in names(x$axes)) {
     name <- axis_key(x, axis, "subject")
     v    <- if (!is.null(name)) x$axes[[axis]]$fields[[name, exact = TRUE]]
@@ -227,7 +236,15 @@ check_axis_keys <- function (x) {
     if (!is.null(v$time) && !is_time(v$time))
       fail(what, ", field '", at$time, "': times are Date, POSIXct, numbers or a factor, and this is ",
            if (is_ref(v$time)) "a reference" else class(v$time)[[1L]])
+    if (!is.null(v$batch) && !is_batch(x, v$batch))
+      fail(what, ", field '", at$batch, "': batches are text, a factor or references to an axis with the role 'other', and this is ",
+           if (is_ref(v$batch)) "another reference" else class(v$batch)[[1L]])
   }
+}
+
+is_batch <- function (x, v) {
+  to <- attr(v, "moxi_ref", exact = TRUE)
+  if (!is.null(to)) identical(x$axes[[to]]$role, "other") else is.factor(v) || (is.character(v) && (!is.object(v) || inherits(v, "AsIs")))
 }
 
 is_time <- function (v) {

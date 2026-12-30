@@ -51,8 +51,8 @@ with columns \code{time}, \code{tool}, \code{version}, \code{action} and
 that the samples were taken from, and their identifiers as row
 names, or a vector of identifiers: the axis \code{"subject"}.}
 
-\item{keys}{Which columns hold the subject and the time, such as
-\code{c(subject = "patient", time = "date")}; see \code{\link[=moxi_keys]{moxi_keys()}}. A
+\item{keys}{Which columns hold the subject, the time and the processing batch, such
+as \code{c(subject = "patient", time = "date", batch = "run")}; see \code{\link[=moxi_keys]{moxi_keys()}}. A
 column of identifiers then refers to the subjects.}
 }
 \value{

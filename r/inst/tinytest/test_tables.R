@@ -108,6 +108,31 @@ expect_equal(moxi_fields(moxi_read(f), "result"), part)
 x$attributes$subject_key <- NA_character_ # of the file: no key
 expect_equal(moxi_keys(round_trip(x)), c(time = "date"))
 
+# batches: text, a factor, a table of them, and numbers, which become text
+runs <- c("r1", "r1", "r2", NA)
+for (run in list(runs, factor(runs), factor(runs, levels = c("r2", "r1")))) {
+  y <- round_trip(moxi_new(samples = cbind(samples, run = run, stringsAsFactors = FALSE), keys = c(keys, batch = "run")))
+  expect_equal(moxi_keys(y), c(keys, batch = "run"))
+  expect_equal(moxi_fields(y)$run, run)
+}
+x <- moxi_new(samples = cbind(samples, run = c(1, 1, 100000, NA)), keys = c(batch = "run"))
+expect_identical(x$axes$sample$fields$run, c("1", "1", "100000", NA))
+expect_identical(moxi_fields(round_trip(x))$run, c("1", "1", "100000", NA))
+x <- moxi_new(samples = samples)
+x <- moxi_add_axis(x, "run", data.frame(machine = c("a", "b"), row.names = c("r1", "r2"), stringsAsFactors = FALSE), role = "other")
+x$axes$sample$fields$run <- moxi_ref(runs, "run")
+moxi_keys(x) <- c(batch = "run")
+expect_identical(moxi_fields(round_trip(x))$run, runs)
+bad <- function (v, message = "batches are text, a factor or references") expect_error(
+  moxi_write(moxi_new(samples = structure(list(run = v), row.names = letters[1:2], class = "data.frame"), subjects = c("p", "q"), keys = c(batch = "run")), temp_moxi()), message)
+bad(day + 0:1)
+bad(c(TRUE, FALSE))
+bad(moxi_ref(c("p", "q"), "subject"))
+bad(c(1.5, 2), "whole numbers")
+x <- moxi_new(samples = data.frame(run = "r1", row.names = "a"), keys = c(batch = "run")) # an axis without it
+x <- moxi_add_axis(x, "test", data.frame(run = 0.5, row.names = "t"), role = "other", keys = c(batch = NA))
+expect_equal(moxi_fields(round_trip(x), "test")$run, 0.5)
+
 # references of any kind
 x <- moxi_new(samples = c("a", "b"))
 x <- moxi_add_axis(x, "tag", c("t1", "t2"), role = "other")
@@ -138,7 +163,7 @@ x <- moxi_new(samples = "a", subjects = "b"); x$axes$subject$role <- "event"
 refuse(x, "the role must be")
 x <- base; x$axes$sample$role <- "other"
 refuse(x, "role 'sample'")
-expect_error(moxi_new(samples = samples, keys = c(time_end = "date")), "'subject', 'time'")
+expect_error(moxi_new(samples = samples, keys = c(time_end = "date")), "'subject', 'time', 'batch'")
 expect_error(moxi_new(samples = samples, keys = "subject"), "keys have the names")
 expect_error(moxi_new(samples = samples, keys = list(subject = 1)), "name of one column")
 expect_error(moxi_add_axis(base, "e", data.frame(x = 1, row.names = "1"), role = "other", keys = c(subject = "y")), "no field 'y'")
