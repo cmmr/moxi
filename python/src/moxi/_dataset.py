@@ -287,13 +287,14 @@ class Dataset:
     def add_axis(self, name: str, entries: Any, *, fields: Any = None, role: str = "feature",
                  attributes: Optional[Dict[str, Any]] = None,
                  field_info: Optional[Dict[str, FieldInfo]] = None,
-                 keys: Optional[Dict[str, str]] = None) -> Axis:
+                 keys: Optional[Dict[str, Optional[str]]] = None) -> Axis:
         """Adds an axis and returns it.
 
         ``entries`` is a sequence of identifiers, a DataFrame with metadata and
         the identifiers as index, or an Axis. ``fields`` is a dict of vectors
         with metadata, for use with a sequence. ``keys`` are the structural keys of
-        this axis, where they differ from those of the dataset; see set_keys().
+        this axis, where they differ from those of the dataset, with None for one that it
+        does not have; see set_keys().
 
         The role says what the axis holds. The first axis, and only that one, has
         ``"sample"``.
@@ -442,7 +443,7 @@ class Dataset:
         self.hierarchies.append(h)
         return h
 
-    def set_keys(self, keys: Dict[str, str], axis: Optional[str] = None) -> None:
+    def set_keys(self, keys: Dict[str, Optional[str]], axis: Optional[str] = None) -> None:
         """Says which columns hold subjects and times: the structural keys.
 
         ``keys`` is a dict from either of these to the name of a column. It replaces all
@@ -453,7 +454,9 @@ class Dataset:
 
         They hold for every table that has a column of that name, so that a study says
         once that ``subject`` and ``date`` are such columns. With ``axis``, they are of
-        that table only, which goes first.
+        that table only, which goes first; and None in place of a name says that the
+        table has no such key, for one whose column of that name is something else, such as
+        a ``subject`` that is a part of the body. The column then stays as it is.
 
         A column of plain identifiers, text or whole numbers, becomes a reference to the
         subjects. If there is no axis of role ``"subject"``, one with the name
@@ -466,9 +469,9 @@ class Dataset:
 
         The keys are the attributes ``subject_key`` and ``time_key``.
         """
-        check_keys(keys)
+        check_keys(keys, axis is not None)
         owner = self if axis is None else self.axes[self._axis(axis)]
-        absent = [] if axis is None else [v for v in keys.values() if v not in list(owner.fields)]
+        absent = [] if axis is None else [v for v in keys.values() if v is not None and v not in list(owner.fields)]
         if absent:
             raise UsageError(f"axis '{axis}' has no field {quoted(absent)}")
         before = owner.attributes

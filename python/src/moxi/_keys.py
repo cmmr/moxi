@@ -27,24 +27,29 @@ def key_value(attributes: Any, key: str) -> Optional[str]:
 
 
 def axis_key(ds: Any, axis: str, key: str) -> Optional[str]:
-    """The same for an axis: its own, or that of the file if it has such a field."""
+    """The same for an axis: its own, or that of the file if it has such a field. Its own that
+    is missing says that it has none."""
     a = ds.axes[axis]
     own = key_value(a.attributes, key)
-    if own is not None:
+    if own is not None or _is_no_key((a.attributes or {}).get(f"{key}_key", "")):
         return own
     name = key_value(ds.attributes, key)
     return name if name is not None and name in list(a.fields) else None
 
 
-def check_keys(keys: Any) -> Dict[str, str]:
+def _is_no_key(v: Any) -> bool:
+    return v is None or v is np.ma.masked
+
+
+def check_keys(keys: Any, of_axis: bool) -> Dict[str, Optional[str]]:
     if not isinstance(keys, dict) or not all(k in KEYS for k in keys):
         raise UsageError(f"keys must be a dict with the keys {quoted(KEYS)}")
-    if not all(isinstance(v, str) and v for v in keys.values()):
-        raise UsageError("each key must be the name of one column")
+    if not all((isinstance(v, str) and v) or (of_axis and v is None) for v in keys.values()):
+        raise UsageError(f"each key must be the name of one column{', or None for none' if of_axis else ''}")
     return keys
 
 
-def set_keys(attributes: Dict[str, Any], keys: Dict[str, str]) -> None:
+def set_keys(attributes: Dict[str, Any], keys: Dict[str, Optional[str]]) -> None:
     for key in KEYS:
         attributes.pop(f"{key}_key", None)
     attributes.update({f"{k}_key": v for k, v in keys.items()})

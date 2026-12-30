@@ -131,7 +131,8 @@ ds.get_keys("medication")     # {'subject': 'subject', 'time': 'date'}
 ```
 
 Without `subjects`, that axis is made of the identifiers in the column. `ds.ref(ids, axis)`
-makes a column that refers to any other table. See `help(moxi.Dataset.set_keys)`.
+makes a column that refers to any other table. A table whose column of that name is
+something else says so with `keys={"subject": None}`. See `help(moxi.Dataset.set_keys)`.
 
 Programs and threads that write the same file take turns: `write()` waits until another
 one is done, or raises `BlockingIOError` with `lock="fail"`. Reading never waits, and

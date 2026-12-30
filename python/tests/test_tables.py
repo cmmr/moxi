@@ -102,6 +102,32 @@ def test_keys_of_an_axis(tmp_path):
     assert [list(table[n]) for n in ("patient", "subject", "of")] == [["ben"], ["knee"], ["s2"]]
 
 
+def test_an_axis_without_the_keys(tmp_path):
+    ds = study()
+    part = {"subject": ["knee", None], "date": ["1928", "x"], "p": [0.5, 1.0]}
+    ds.add_axis("result", ["r1", "r2"], role="other", fields=dict(part), keys={"subject": None, "time": None})
+    subjects = list(ds.axes["subject"].ids)
+    out = round_trip(ds, tmp_path)
+    assert out.get_keys("result") == {} and out.get_keys("sample") == KEYS and list(out.axes["subject"].ids) == subjects
+    assert out.axes["result"].attributes == {"subject_key": None, "time_key": None}
+    table = out.table("result")
+    assert [[None if v is None or v != v else v for v in table[n]] for n in part] == list(part.values())
+    again = round_trip(out, tmp_path)
+    assert again.get_keys("result") == {} and again.axes["result"].attributes == out.axes["result"].attributes
+    ds.set_keys({"subject": None}, "result")  # the time of the file holds again, and is text here
+    with pytest.raises(moxi.UsageError, match="times are dates"):
+        moxi.write(ds, tmp_path / "x.moxi")
+    with pytest.raises(moxi.UsageError, match="name of one column$"):
+        ds.set_keys({"subject": None})
+    path = tmp_path / "study.moxi"
+    moxi.write(study(), path)
+    moxi.add_axis(path, "result", ["r1", "r2"], role="other", fields=dict(part), keys={"subject": None, "time": None})
+    assert moxi.read(path).get_keys("result") == {}
+    ds = study()
+    ds.attributes["subject_key"] = None  # of the dataset: no key
+    assert round_trip(ds, tmp_path).get_keys() == {"time": "date"}
+
+
 def test_other_references(tmp_path):
     ds = moxi.Dataset(samples=["a", "b"])
     ds.add_axis("tag", ["t1", "t2"], role="other")
