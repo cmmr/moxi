@@ -329,12 +329,64 @@ a,0,0.5,NA
 b,0.5,0,NaN
 c,NA,NaN,0" "$MOXI" export "$T/distance.moxi" --sep comma
 create full -m d:sample,sample=distance.csv --store d=full,sparse,float32
-has "full" "float32, sparse with 6 cells stored" "$T/full.info"
+has "full" "float32, sparse with 5 cells stored (55.6%), the others missing" "$T/full.info"
 create lopsided -m d:sample,sample=lopsided.csv
 has "not symmetric" "3 x 3 (sample x sample), float64, dense" "$T/lopsided.info"
 create member --axis term:other -m go:gene,term=member.tsv --store bool,sparse
 has "member" "3 x 2 (gene x term), bool, sparse with 3 cells stored" "$T/member.info"
 has "member: the role" "term                   2 entries" "$T/member.info"
+# sparse, and what is not stored is missing: zeros are stored
+printf 'id\ts1\ts2\ts3\nP1\t0\tNA\t2.5\nP2\tNA\tNA\tNA\nP3\t0\t0\tNA\n' > "$T/lfq.tsv"
+create lfq "$T/lfq.tsv" --store sparse,implicit-missing
+has "implicit missing" "3 x 3 (sample x feature), float64, sparse with 4 cells stored (44.4%), the others missing" "$T/lfq.info"
+same "implicit missing: every cell comes back" "$(sed "s/^id/feature/" "$T/lfq.tsv")" "$MOXI" export "$T/lfq.moxi"
+same "implicit missing: some rows, samples in rows" "sample,P1,P2,P3
+s2,NA,NA,0
+s3,2.5,NA,NA" "$MOXI" export "$T/lfq.moxi" --samples-in-rows --rows 2-3 --sep comma
+create lfqd -m d:sample,sample=distance.csv --store d=sparse,implicit-missing --keep-nan
+has "implicit missing and symmetric" "symmetric, sparse with 5 cells stored (83.3%), the others missing" "$T/lfqd.info"
+create lfqb --axis term:other -m go:gene,term=member.tsv --store bool,sparse,implicit-missing
+has "implicit missing: false is stored, too" "3 x 2 (gene x term), bool, sparse with 5 cells stored (83.3%), the others missing" "$T/lfqb.info"
+"$MOXI" export "$T/lfq.moxi" --all "$T/lfq.dir"
+has "implicit missing in the manifest" "layout=sparse${TAB}implicit=missing" "$T/lfq.dir/manifest.tsv"
+"$MOXI" export "$T/lfq.moxi" --biom -o "$T/lfq.biom.tsv"
+has "implicit missing as a BIOM table" "P1${TAB}0${TAB}NA${TAB}2.5" "$T/lfq.biom.tsv"
+"$MOXI" export "$T/lfq.moxi" --biom=json -o "$T/lfq.json"
+has "implicit missing as BIOM in JSON, where only zeros can be left out" '"matrix_type": "dense"' "$T/lfq.json"
+has "implicit missing as BIOM in JSON" "[0,null,2.5]" "$T/lfq.json"
+# the program chooses the smallest: a table of mostly NA, of mostly 0, and one of neither
+for v in NA 0; do
+    awk -v most=$v 'BEGIN { OFS = "\t"; other = most == "NA" ? "0" : "NA"; h = "id"; for (j = 1; j <= 20; j++) h = h OFS "s" j; print h
+        for (i = 1; i <= 20; i++) { r = "P" i
+            for (j = 1; j <= 20; j++) r = r OFS ((i + j) % 9 == 0 ? i * j ".5" : (i * j) % 7 == 0 ? other : most)
+            print r } }' > "$T/most$v.tsv"
+    create "most$v" "$T/most$v.tsv"
+    grep -F "sparse with" "$T/most$v.info" > "$T/most$v.how"
+done
+same "mostly missing" "x" sh -c "grep -q ', the others missing' '$T/mostNA.how' && echo x"
+same "mostly zero" "x" sh -c "grep -q ', the others missing' '$T/most0.how' || echo x"
+if [ "$(cut -d, -f2 "$T/mostNA.how")" = "$(cut -d, -f2 "$T/most0.how")" ]; then good; else bad "mostly zero or missing: not as many cells"; fi
+for v in dense sparse,implicit-zero sparse,implicit-missing; do # and the cells are the same in every way
+    create "way_$v" "$T/mostNA.tsv" --store "$v"
+    same "one table, stored as $v" "$(sed "s/^id/feature/" "$T/mostNA.tsv")" "$MOXI" export "$T/way_$v.moxi"
+done
+"$MOXI" export "$T/mostNA.moxi" --biom=json -o "$T/mostNA.json"
+create mostNA2 "$T/mostNA.json"
+if cmp -s "$T/mostNA.moxi" "$T/mostNA2.moxi"; then good; else "$MOXI" info "$T/mostNA2.moxi"; bad "implicit missing: from BIOM in JSON"; fi
+# BIOM in JSON with a zero that is listed, which is a zero, and a cell that is null
+printf '%s' '{"id": null, "format": "Biological Observation Matrix 1.0.0", "format_url": "http://biom-format.org", "type": "OTU table",
+"generated_by": "x", "date": "2020-01-01T00:00:00", "matrix_type": "sparse", "matrix_element_type": "float", "shape": [2, 9], "data": [[0,0,0],[0,1,null],[1,3,2.5],[1,4,0]],
+"rows": [{"id": "a", "metadata": null}, {"id": "b", "metadata": null}], "columns": [{"id": "s0", "metadata": null}, {"id": "s1", "metadata": null},
+{"id": "s2", "metadata": null}, {"id": "s3", "metadata": null}, {"id": "s4", "metadata": null}, {"id": "s5", "metadata": null}, {"id": "s6", "metadata": null},
+{"id": "s7", "metadata": null}, {"id": "s8", "metadata": null}]}' > "$T/zeros.json"
+create zeros "$T/zeros.json" --store sparse,implicit-zero
+has "a listed zero is not stored" "sparse with 2 cells stored" "$T/zeros.info"
+same "a listed zero is not missing" "sample,a,b
+s0,0,0
+s1,NA,0
+s2,0,0
+s3,0,2.5
+s4,0,0" sh -c "'$MOXI' export '$T/zeros.moxi' --samples-in-rows --sep comma | head -6"
 create chunks biom.tsv --chunk-cells 3 --compression none
 has "no compression" "storage                not compressed" "$T/chunks.info"
 create level biom.tsv --compression zstd:19
@@ -686,6 +738,7 @@ refuses 1 "does not fit the type uint8" create $N biom.tsv --store uint8
 refuses 1 "cannot be kept exactly" create $N big.tsv
 refuses 2 "'odd' is not one of dense" create $N biom.tsv --store odd
 refuses 2 "there is no matrix 'x'" create $N biom.tsv --store x=dense
+refuses 2 "a dense matrix stores every cell" create $N biom.tsv --store dense,implicit-missing
 refuses 2 "is not a compression" create $N biom.tsv --compression gzip
 refuses 2 "is not a compression" create $N biom.tsv --compression zstd:99
 refuses 2 "needs a number of cells" create $N biom.tsv --chunk-cells 0
@@ -745,6 +798,8 @@ spoil "is not the name of a file in the folder" 's/file=history.tsv/file=\/etc\/
 spoil "does not add up to the 3 rows" 's/chunk_rows=1;2/chunk_rows=1;1/'
 spoil "chunk_rows= must be numbers" 's/chunk_rows=1;2/chunk_rows=x/'
 spoil "layout= must be dense or sparse" 's/layout=dense/layout=x/'
+spoil "implicit= must be zero or missing" "s/layout=dense/implicit=x/"
+spoil "cannot have implicit=missing" "s/layout=dense/layout=dense${TAB}implicit=missing/"
 spoil "symmetric= must be yes or no" 's/symmetric=no/symmetric=x/'
 spoil "a matrix cannot have type=string" 's/type=bool/type=string/'
 spoil "does not fit the type uint8" 's/type=uint64/type=uint8/'

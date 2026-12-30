@@ -32,7 +32,7 @@ is `moxi-text` with `version=1`. Rows that begin with `#` are comments.
 | `moxi-text` | `version` |
 | `original` | `sha256`, `file` |
 | `axis` | `name`, `role` (`sample`, `feature`, `subject` or `other`), `file` |
-| `matrix` | `name`, `rows`, `cols`, `file`; optionally `type` (a physical type, or `integer` for the narrowest one), `layout` (`dense` or `sparse`), `symmetric` (`yes` or `no`), `row_map` and `col_map` (`yes`: the file has a map, also when it lists all entries in order), `chunk_rows` (numbers joined by `;`), `true_values` (`stored`), `row_fields` and `col_fields` (files) |
+| `matrix` | `name`, `rows`, `cols`, `file`; optionally `type` (a physical type, or `integer` for the narrowest one), `layout` (`dense` or `sparse`), `implicit` (`zero` or `missing`: what the cells are that the file does not store when the matrix is sparse), `symmetric` (`yes` or `no`), `row_map` and `col_map` (`yes`: the file has a map, also when it lists all entries in order), `chunk_rows` (numbers joined by `;`), `true_values` (`stored`), `row_fields` and `col_fields` (files) |
 | `tree` | `axis`, `name`, `rooted` (`yes` or `no`), `file` |
 | `hierarchy` | `axis`, `name`, then `level` once per level, each optionally followed by `confidence` |
 | `history` | `file` |

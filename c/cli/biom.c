@@ -186,7 +186,8 @@ void read_biom(builder *b, matrix *m)
     real = s.type == MOXI_FLOAT64;
     m->path = path;
     m->any_real |= real && s.n_entries > 0;
-    for (r = 0; r < s.n_rows; r++)
+    for (r = 0; r < s.n_rows; r++) {
+        uint64_t c = 0;
         for (i = s.offsets[r]; i < s.offsets[r + 1]; i++) {
             uint8_t tag = V_MISSING;
             uint64_t bits = 0;
@@ -203,8 +204,12 @@ void read_biom(builder *b, matrix *m)
                 tag = x.neg ? V_NEGATIVE : V_WHOLE;
                 bits = x.mag;
             }
+            for (; s.implicit_missing && c < s.indices[i]; c++) add_cell(m, (uint32_t)c, (uint32_t)r, V_MISSING, 0);
+            c = (uint64_t)s.indices[i] + 1;
             add_cell(m, s.indices[i], (uint32_t)r, tag, bits);
         }
+        for (; s.implicit_missing && c < s.n_cols; c++) add_cell(m, (uint32_t)c, (uint32_t)r, V_MISSING, 0);
+    }
     moxi_free_sparse(f, &s);
     for (k = 0; k < 2; k++) take_fields(b, f, (uint32_t)k, &b->axes[part[k]->axis], entry[k], path, k == 1 && part[k]->axis != 0);
     take_attr(b, f, MOXI_OWNER_FILE, 0, "identifier", NULL, path);

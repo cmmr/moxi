@@ -155,12 +155,13 @@ static void put_summary(moxi_file *m, const char *path)
         put_axis_name(m, x.col_axis);
         printf("), %s, ", moxi_type_name(x.elem_type));
         if ((x.flags & MOXI_MATRIX_SYMMETRIC) != 0) fputs("symmetric, ", stdout);
-        if (x.layout == MOXI_LAYOUT_DENSE) {
+        if ((x.flags & MOXI_MATRIX_SPARSE) == 0) {
             fputs("dense", stdout);
         } else {
             double cells = (double)x.n_rows * (double)x.n_cols;
             if ((x.flags & MOXI_MATRIX_SYMMETRIC) != 0) cells = (double)x.n_rows * ((double)x.n_rows + 1) / 2;
             printf("sparse with %" PRIu64 " cells stored (%.3g%%)", x.n_stored, cells > 0 ? 100.0 * (double)x.n_stored / cells : 0.0);
+            if ((x.flags & MOXI_MATRIX_IMPLICIT_MISSING) != 0) fputs(", the others missing", stdout);
         }
         {
             uint64_t rows, cols;

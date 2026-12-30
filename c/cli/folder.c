@@ -13,7 +13,7 @@
  *   original    sha256=HASH file=FILE
  *   axis        name= role=sample|feature|subject|other file=FILE
  *   matrix      name= rows=AXIS cols=AXIS file=FILE, and optionally
- *               type=TYPE layout=dense|sparse symmetric=yes|no
+ *               type=TYPE layout=dense|sparse implicit=zero|missing symmetric=yes|no
  *               row_map=yes col_map=yes chunk_rows=N;N;...
  *               true_values=stored row_fields=FILE col_fields=FILE
  *   tree        axis=AXIS name= file=FILE rooted=yes|no
@@ -126,6 +126,18 @@ static void put_field_name(moxi_file *m, FILE *f, const char *key, uint32_t fiel
     put_name(f, key, x.name);
 }
 
+/* Implicit missing: a sparse bool matrix can have false cells, whose values must be listed. */
+static int all_true(moxi_file *m, uint32_t array_no)
+{
+    moxi_array a;
+    uint64_t i;
+    if (moxi_read_array(m, array_no, &a) != MOXI_OK) die("cannot read the file: %s", moxi_errmsg(m));
+    for (i = 0; i < a.length && MOXI_BIT((const uint8_t *)a.data, i); i++) {}
+    i = i == a.length;
+    moxi_free_array(m, &a);
+    return (int)i;
+}
+
 static void export_matrix(moxi_file *m, folder *d, uint32_t no)
 {
     moxi_matrix x;
@@ -142,7 +154,8 @@ static void export_matrix(moxi_file *m, folder *d, uint32_t no)
     put_name(list, "rows", row.name);
     put_name(list, "cols", col.name);
     put_text(list, "type", moxi_type_name(x.elem_type));
-    put_text(list, "layout", x.layout == MOXI_LAYOUT_SPARSE ? "sparse" : "dense");
+    put_text(list, "layout", (x.flags & MOXI_MATRIX_SPARSE) != 0 ? "sparse" : "dense");
+    if ((x.flags & MOXI_MATRIX_SPARSE) != 0) put_text(list, "implicit", (x.flags & MOXI_MATRIX_IMPLICIT_MISSING) != 0 ? "missing" : "zero");
     put_text(list, "symmetric", (x.flags & MOXI_MATRIX_SYMMETRIC) != 0 ? "yes" : "no");
     if (x.row_map != MOXI_NONE) put_text(list, "row_map", "yes");
     if (x.col_map != MOXI_NONE) put_text(list, "col_map", "yes");
@@ -158,14 +171,14 @@ static void export_matrix(moxi_file *m, folder *d, uint32_t no)
         put_key(list, "chunk_rows", rows.p, rows.n);
         free(rows.p);
     }
-    if (x.elem_type == MOXI_BOOL && x.layout == MOXI_LAYOUT_SPARSE)
+    if (x.elem_type == MOXI_BOOL && (x.flags & MOXI_MATRIX_SPARSE) != 0)
         for (k = 0; k < x.n_chunks && !stored; k++) {
             moxi_chunk c;
             moxi_array_info a;
             moxi_get_chunk(m, x.first_chunk + k, &c);
             if (c.values_array == MOXI_NONE) continue;
             moxi_get_array(m, c.values_array, &a);
-            stored = a.null_count == 0;
+            stored = a.null_count == 0 && all_true(m, c.values_array);
         }
     if (stored) put_text(list, "true_values", "stored");
     f = new_file(d, "file", "matrix", &x.name, NULL, ".tsv", &path);
@@ -365,6 +378,12 @@ static void from_matrix(builder *b, const char *path, const char *dir, entry *e)
         if (strcmp(v, "dense") == 0) m->layout = MOXI_LAYOUT_DENSE;
         else if (strcmp(v, "sparse") == 0) m->layout = MOXI_LAYOUT_SPARSE;
         else die_at(path, e->line, "layout= must be dense or sparse, not '%s'", show(v));
+    }
+    if ((v = look(path, e, "implicit")) != NULL) {
+        if (strcmp(v, "zero") == 0) m->implicit = MOXI_IMPLICIT_ZERO;
+        else if (strcmp(v, "missing") == 0) m->implicit = MOXI_IMPLICIT_MISSING;
+        else die_at(path, e->line, "implicit= must be zero or missing, not '%s'", show(v));
+        if (m->implicit == MOXI_IMPLICIT_MISSING && m->layout == MOXI_LAYOUT_DENSE) die_at(path, e->line, "a matrix with layout=dense cannot have implicit=missing");
     }
     m->symmetric = yes_or_no(path, e, "symmetric");
     m->side[0].map = yes_or_no(path, e, "row_map") == 1;

@@ -206,14 +206,17 @@ static void store_option(builder *b, const char *text)
         vtype t;
         if (strcmp(w, "dense") == 0) m->layout = MOXI_LAYOUT_DENSE;
         else if (strcmp(w, "sparse") == 0) m->layout = MOXI_LAYOUT_SPARSE;
+        else if (strcmp(w, "implicit-zero") == 0) m->implicit = MOXI_IMPLICIT_ZERO;
+        else if (strcmp(w, "implicit-missing") == 0) m->implicit = MOXI_IMPLICIT_MISSING;
         else if (strcmp(w, "symmetric") == 0) m->symmetric = 1;
         else if (strcmp(w, "full") == 0) m->symmetric = 0;
         else if (*w != '\0' && parse_type(w, &t, NULL, err) && (t.kind == T_INTEGER || (t.kind == T_PLAIN && t.type != MOXI_STRING))) {
             m->type = t.type;
             m->integers = t.kind == T_INTEGER;
-        } else die_usage("create", "--store: '%s' is not one of dense, sparse, symmetric, full, bool, integer, int8 ... uint64, float32 and float64",
+        } else die_usage("create", "--store: '%s' is not one of dense, sparse, implicit-zero, implicit-missing, symmetric, full, bool, integer, int8 ... uint64, float32 and float64",
                        show(w));
     }
+    if (m->implicit == MOXI_IMPLICIT_MISSING && m->layout == MOXI_LAYOUT_DENSE) die_usage("create", "--store: a dense matrix stores every cell; leave out dense or implicit-missing");
 }
 
 /* --hierarchy [AXIS:]NAME=LEVEL[(CONFIDENCE)],... */

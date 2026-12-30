@@ -29,7 +29,7 @@ void sheet_read(moxi_file *m, uint32_t matrix_no, uint64_t first, uint64_t n, in
     s->n_rows = flip ? x.n_cols : n;
     s->n_cols = flip ? n : x.n_cols;
     s->sparse.by_column = s->dense.by_column = flip;
-    if (x.layout == MOXI_LAYOUT_SPARSE) {
+    if ((x.flags & MOXI_MATRIX_SPARSE) != 0) {
         rc = moxi_read_matrix_sparse(m, matrix_no, first, n, &s->sparse);
         s->type = s->sparse.type;
         s->values = s->sparse.values;
@@ -68,7 +68,7 @@ void put_row(FILE *out, const sheet *s, uint64_t row, int sep)
     for (j = 0; j < s->n_cols; j++) {
         putc(sep, out);
         if (off != NULL && (at == off[row + 1] || s->sparse.indices[at] != j)) {
-            putc('0', out);
+            fputs(s->sparse.implicit_missing ? "NA" : "0", out);
             continue;
         }
         format_cell(num, s->values, s->validity, s->type, at++);
@@ -354,6 +354,7 @@ void write_matrix(builder *b, matrix *m)
     c.indices_type = MOXI_UINT32;
     c.n_entries = s.n;
     c.layout = m->layout;
+    c.implicit = m->implicit;
     c.keep_true = m->store_true;
     c.chunk_rows = m->n_chunk_rows > 0 ? m->chunk_rows : NULL;
     c.n_chunks = (uint32_t)m->n_chunk_rows;

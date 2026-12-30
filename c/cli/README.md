@@ -129,6 +129,12 @@ In short:
   shortest text, `5` for 5.0, so keep the types with `--types` or `--all`.
 - A matrix over the same entries on both sides is stored as symmetric when it
   is. `--store` overrides that, the number type and the layout.
+- The program stores a matrix in whichever way is the smallest: dense, sparse
+  without its zeros, or sparse without its missing cells, which suits one that is mostly
+  unknown, as in proteomics or in tests of only some pairs. `--store NAME=sparse,implicit-zero`
+  or `--store NAME=sparse,implicit-missing` asks for one of the two. The cells read the same
+  whichever it is. A BIOM table can leave out only zeros, so one of a matrix without
+  its missing cells is written with every cell.
 - In a taxonomy, prefixes such as `g__` are dropped, and `unclassified`,
   `unassigned`, `unidentified`, `unknown`, `ambiguous_taxa`, `NA` and empty
   names become missing values. `--hierarchy` takes columns as they are.
@@ -190,7 +196,7 @@ moxi-text	version=1
 original	sha256=a233...	file=original.tsv
 axis	name=sample	role=sample	file=axis_sample.tsv
 axis	name=asv	role=feature	file=axis_asv.tsv
-matrix	name=counts	rows=sample	cols=asv	type=uint32	layout=sparse	symmetric=no	file=matrix_counts.tsv
+matrix	name=counts	rows=sample	cols=asv	type=uint32	layout=sparse	implicit=zero	symmetric=no	file=matrix_counts.tsv
 tree	axis=asv	name=phylogeny	rooted=yes	file=tree_asv_phylogeny.nwk
 hierarchy	axis=asv	name=taxonomy	level=Kingdom	confidence=Kingdom conf.	level=Genus
 history	file=history.tsv

@@ -68,7 +68,7 @@ typedef struct matrix {
     int flip;      /* the rows of the table are the columns of the matrix */
     int two_axes;  /* both axes were named */
     /* how to store it; 0 and -1 leave the choice to the program */
-    uint8_t type, layout;
+    uint8_t type, layout, implicit;
     int integers; /* without a type: the narrowest integer type */
     int symmetric;
     int store_true;       /* list the values of a sparse bool matrix although all are true */

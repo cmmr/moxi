@@ -112,6 +112,37 @@ static void put_plain(uint32_t no)
     moxi_free_array(F, &a);
 }
 
+/* The values of a chunk. In a sparse matrix that leaves out its zeros, a zero is a missing
+ * cell (10.2). */
+static void put_cells(uint32_t no, int zero_is_missing)
+{
+    static const unsigned width[12] = {0, 0, 1, 2, 4, 8, 1, 2, 4, 8, 4, 8};
+    static const uint8_t zero[8] = {0};
+    moxi_array a;
+    const uint8_t *was, *data;
+    uint8_t *ok;
+    uint64_t i;
+    if (no == MOXI_NONE || !zero_is_missing || moxi_read_array(F, no, &a) != MOXI_OK) {
+        put_plain(no);
+        return;
+    }
+    data = (const uint8_t *)a.data;
+    ok = (uint8_t *)calloc((size_t)(a.length / 8 + 1), 1);
+    if (ok == NULL) {
+        die("array");
+        moxi_free_array(F, &a);
+        return;
+    }
+    for (i = 0; i < a.length; i++)
+        if (a.type == MOXI_BOOL ? MOXI_BIT(data, i) : memcmp(data + i * width[a.type], zero, width[a.type]) != 0) ok[i >> 3] |= (uint8_t)(1u << (i & 7));
+    was = a.validity;
+    a.validity = ok;
+    put_data(&a);
+    a.validity = was;
+    free(ok);
+    moxi_free_array(F, &a);
+}
+
 /* An array object, or null for MOXI_NONE. `in` is the indentation of the
  * line the object begins on. */
 static void put_array(uint32_t no, int in)
@@ -252,8 +283,9 @@ int cli_dump(moxi_file *f)
             member_array("row_map", x.row_map, 6, 0);
             member_array("col_map", x.col_map, 6, 0);
             printf("      \"n_rows\": %" PRIu64 ",\n      \"n_cols\": %" PRIu64 ",\n", x.n_rows, x.n_cols);
-            printf("      \"elem_type\": \"%s\",\n      \"layout\": \"%s\",\n      \"symmetric\": %s,\n",
-                   moxi_type_name(x.elem_type), x.layout == MOXI_LAYOUT_DENSE ? "dense" : "sparse",
+            printf("      \"elem_type\": \"%s\",\n      \"layout\": \"%s\",\n      \"implicit_missing\": %s,\n      \"symmetric\": %s,\n",
+                   moxi_type_name(x.elem_type), (x.flags & MOXI_MATRIX_SPARSE) == 0 ? "dense" : "sparse",
+                   (x.flags & MOXI_MATRIX_IMPLICIT_MISSING) ? "true" : "false",
                    (x.flags & MOXI_MATRIX_SYMMETRIC) ? "true" : "false");
             if (open_list("chunks", x.n_chunks, 6, 1)) {
                 for (k = 0; k < x.n_chunks; k++) {
@@ -265,7 +297,7 @@ int cli_dump(moxi_file *f)
                     fputs(",\n          \"indices\": ", stdout);
                     put_plain(c.indices_array);
                     fputs(",\n          \"values\": ", stdout);
-                    put_plain(c.values_array);
+                    put_cells(c.values_array, (x.flags & (MOXI_MATRIX_SPARSE | MOXI_MATRIX_IMPLICIT_MISSING)) == MOXI_MATRIX_SPARSE);
                     fputs("\n        }", stdout);
                 }
                 close_list(6, 1);

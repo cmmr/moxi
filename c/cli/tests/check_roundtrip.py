@@ -187,12 +187,13 @@ class Maker:
             n_cols, col_map = n_rows, row_map
         type = r.choice([*INTS, "bool", "bool", "float32", "float64"])
         layout = r.choice(["dense", "sparse"])
+        implicit = layout == "sparse" and r.random() < 0.4
         zero = r.choice([0.1, 0.8])
 
         def cell():
             if r.random() < zero:
                 return False if type == "bool" else 0
-            if r.random() < 0.1:
+            if r.random() < (0.5 if implicit else 0.1):
                 return None
             return self.number(type)
         cells = [[cell() for _ in range(n_cols)] for _ in range(n_rows)]
@@ -200,6 +201,7 @@ class Maker:
             cells = [[v if v is None else float(v) for v in x] for x in cells]
         return mx.make_matrix(name, row, col, cells, type, n_cols=n_cols,
                               layout=layout, symmetric=symmetric,
+                              implicit_missing=implicit,
                               row_map=row_map, col_map=col_map,
                               omit_values=r.random() < 0.5,
                               max_entries=r.choice([1, 7, 10**6]))
