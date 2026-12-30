@@ -845,10 +845,10 @@ These are decisions. *Deferred* marks what may come in a later version, by the r
   of the directory, in up to twelve more blocks that a reader has to fetch before it knows what anything
   is called.
 - **Serving the parts of a file that an unknown code does not touch.** No reader does so.
-- **Appending to or editing a file in place.** The directory is at the end, and the hash covers all the bytes before it, so a writer would
-  have to take both away while others read. Files would no longer be complete at any moment, nor their
-  hash a name for their content. A half-finished append could damage a file that the present design
-  cannot damage.
+- **Appending to or editing a file in place.** The directory is at the end, and the hash covers all the
+  bytes before it, so a writer would have to take both away while others read. Files would no longer be
+  complete at any moment, nor their hash a name for their content. A half-finished append could damage a
+  file that the present design cannot damage.
 
 ### 12.5 The library
 
