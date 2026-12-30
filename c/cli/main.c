@@ -101,7 +101,10 @@ static const char HELP_CREATE_TABLES[] =
     "                                 them, their identifiers are taken from it\n"
     "      --time-key [AXIS=]COLUMN   the column that says when: a date, a datetime, a\n"
     "                                 number or an enum\n"
-    "      --subject-key AXIS=, --time-key AXIS=\n"
+    "      --batch-key [AXIS=]COLUMN  the column that says which processing batch, such\n"
+    "                                 as the sequencing run or the extraction plate; its\n"
+    "                                 values are text\n"
+    "      --subject-key AXIS=, --time-key AXIS=, --batch-key AXIS=\n"
     "                                 the axis has no such key, although it has a column\n"
     "                                 of that name\n";
 

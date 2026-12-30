@@ -1,12 +1,13 @@
 /*
  * keys.c - what `create` does for the structural keys (specification, 15.1).
  *
- * subject_key and time_key name a column of a table:
+ * subject_key, time_key and batch_key name a column of a table:
  *   - The column of the subject holds identifiers of an axis of subjects. It
  *     becomes a reference to that axis, unless --type has made it one already.
  *   - Without an axis of subjects one is made, of the identifiers alone, in
  *     order of first appearance: the samples come first, then the other tables.
  *   - The column of the time must hold what can be one.
+ *   - The column of the batch is text, also when its names are numbers.
  *   - A key of an axis with a missing value (--subject-key AXIS=) leaves the columns
  *     of that axis as they are.
  * A folder that `moxi export --all` wrote has all of this in its types.
@@ -115,10 +116,10 @@ static void check_time(column *c)
 
 void apply_keys(builder *b)
 {
-    static const char *const keys[2] = {"subject_key", "time_key"};
+    static const char *const keys[3] = {"subject_key", "time_key", "batch_key"};
     size_t i;
     int k, made = 0;
-    for (k = 0; k < 2; k++) {
+    for (k = 0; k < 3; k++) {
         const cell *of = find_key(b, NULL, keys[k], 1);
         const char *name = of != NULL ? of->text : NULL;
         for (i = 0; name != NULL && i < b->n_axes && find_column(&b->axes[i].fields, name) == NULL && ids_find(&b->axes[i].fields.names, name) == CLI_NONE; i++) {}
@@ -129,5 +130,12 @@ void apply_keys(builder *b)
         refer(b, i, &made);
         c = key_column(b, i, "time_key");
         if (c != NULL) check_time(c);
+        c = key_column(b, i, "batch_key");
+        if (c != NULL && !c->declared && c->type.kind != T_REF) {
+            memset(&c->type, 0, sizeof c->type);
+            c->type.kind = T_PLAIN;
+            c->type.type = MOXI_STRING;
+            c->declared = 1;
+        }
     }
 }

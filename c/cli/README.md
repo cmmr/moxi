@@ -108,10 +108,10 @@ In short:
 - An axis holds every identifier that any table or metadata file names, in
   order of first appearance. A matrix that lacks some of them says so with a
   map; missing samples are not zeros. `--strict` refuses files that differ.
-- `--subject-key` and `--time-key` set the structural keys of the format
+- `--subject-key`, `--time-key` and `--batch-key` set the structural keys of the format
   (specification, section 15.1), for every table with a column of that name, or with
   `AXIS=` for one. The column of the subject becomes a reference to the axis of the
-  subjects, and must name entries of it. Without a table of subjects (`--subjects`), that
+  subjects, and must name entries of it; that of the batch is text, also when its names are numbers. Without a table of subjects (`--subjects`), that
   axis is made of the identifiers in the column. Dates are `YYYY-MM-DD`. `AXIS=` with
   nothing after it says that the axis has no such key, although it has a column of the
   name; the column then stays what it is.

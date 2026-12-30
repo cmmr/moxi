@@ -419,7 +419,7 @@ static int run_create(int argc, char **argv, int adding)
                     {"-t", "--tree", R_TREE}, {"", "--axis", R_AXIS}, {"", "--store", R_STORE},
                     {"", "--taxonomy", R_LEVELS}, {"", "--ranks", R_RANKS}, {"", "--matrix-rows", R_ROWS},
                     {"", "--matrix-cols", R_COLS}, {"", "--hierarchy", R_HIERARCHY}, {"", "--subjects", R_SUBJECTS},
-                    {"", "--table", R_TABLE}, {"", "--subject-key", R_KEY}, {"", "--time-key", R_KEY}};
+                    {"", "--table", R_TABLE}, {"", "--subject-key", R_KEY}, {"", "--time-key", R_KEY}, {"", "--batch-key", R_KEY}};
     static const char *const NOT_TO_ADD[] = {"-o", "--output", "--from", "--reencode", "--default", "--history", "--derived-from"};
     enum { N_TEXT = sizeof TEXT_OPTIONS / sizeof TEXT_OPTIONS[0], N_REQ = sizeof REQUESTS / sizeof REQUESTS[0] };
     args a = {adding ? "add" : "create", 0, 0, NULL, 0, NULL, {NULL, 0, 0}};

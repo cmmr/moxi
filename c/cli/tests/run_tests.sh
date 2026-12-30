@@ -432,6 +432,18 @@ create sites --samples rel_samples.tsv --axis site:subject=rel_drug.tsv --axis p
 has "sites: the type says which subjects" "entries of axis 'person', 1 missing, the \`subject_key\`" "$T/sites.info"
 create stage --samples rel_samples.tsv --time-key subject --type 'subject=ordered(ben;anna)'
 has "stage: a time that is an enum" "ordered enum of 2 levels, 1 missing, the \`time_key\`" "$T/stage.info"
+# batches are names, also when these are numbers
+printf 'id,run,plate\ns1,1,p1\ns2,1,p2\ns3,2,p1\n' > tmp_in11.txt
+printf 'id,plate\np1,front\np2,back\n' > tmp_in12.txt
+create runs --samples tmp_in11.txt --batch-key run
+has "runs: a key" "batch_key              run" "$T/runs.info"
+has "runs: numbers are text" "run                    string, the \`batch_key\`" "$T/runs.info"
+create runs2 --samples tmp_in11.txt --batch-key run --type 'run=enum(2;1)' --table plate=tmp_in12.txt
+has "runs: an enum" "enum of 2 levels, the \`batch_key\`" "$T/runs2.info"
+create runs3 --samples tmp_in11.txt --table plate=tmp_in12.txt --type 'field/sample/plate=ref(plate)' --batch-key plate --batch-key plate=
+has "runs: a table of them" "plate                  entries of axis 'plate', the \`batch_key\`" "$T/runs3.info"
+refuses 1 "is not an enum, a string or a ref" create $N --samples tmp_in11.txt --batch-key run --type run=integer
+refuses 1 "no table has such a column" create $N --samples tmp_in11.txt --batch-key lane
 # a table whose column of that name is something else
 printf 'id,subject,date\nR1,knee,1928\nR2,,x\n' > tmp_in9.txt
 create parts --samples rel_samples.tsv --subjects rel_subjects.tsv --table result=tmp_in9.txt \
@@ -909,7 +921,7 @@ if cmp -s "$T/a.json" "$T/b.json"; then good; else bad "info --json"; fi
 for c in "" create add export info validate dump types keys; do
     if "$MOXI" help $c | grep -Eq '^(usage: moxi|Types of columns|Attributes that)'; then good; else bad "help $c"; fi
 done
-if [ "$("$MOXI" help keys | grep -c '^  [a-z]')" -eq 48 ]; then good; else bad "help keys lists 48 keys"; fi
+if [ "$("$MOXI" help keys | grep -c '^  [a-z]')" -eq 50 ]; then good; else bad "help keys lists 50 keys"; fi
 if "$MOXI" --version | grep -q '^moxi [0-9]'; then good; else bad "--version"; fi
 
 echo "$pass passed, $fail failed"

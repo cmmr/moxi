@@ -896,12 +896,12 @@ static void open_out(builder *b, const char *path, strbuf *bytes)
 /* The structural keys of the file and its axes, which say what new columns are. */
 static void old_key(builder *b, moxi_file *f, const moxi_attr *t)
 {
-    static const char *const keys[2] = {"subject_key", "time_key"};
+    static const char *const keys[3] = {"subject_key", "time_key", "batch_key"};
     attribute *a;
     values v;
     int k;
-    for (k = 0; k < 2 && (t->key.len != strlen(keys[k]) || memcmp(t->key.ptr, keys[k], t->key.len) != 0); k++) {}
-    if (k == 2 || (t->owner_type != MOXI_OWNER_FILE && t->owner_type != MOXI_OWNER_AXIS)) return;
+    for (k = 0; k < 3 && (t->key.len != strlen(keys[k]) || memcmp(t->key.ptr, keys[k], t->key.len) != 0); k++) {}
+    if (k == 3 || (t->owner_type != MOXI_OWNER_FILE && t->owner_type != MOXI_OWNER_AXIS)) return;
     values_open(f, t->array, &v);
     if (v.a.type == MOXI_STRING && v.a.length == 1 && (MOXI_IS_VALID(&v.a, 0) || t->owner_type == MOXI_OWNER_AXIS)) {
         GROW(b->attrs, b->cap_attrs, b->n_attrs + 1);

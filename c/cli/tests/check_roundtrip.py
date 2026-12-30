@@ -166,7 +166,11 @@ class Maker:
             t = r.choice(["int8", "uint64", "float32", "date", "datetime",
                           "enum"])
             add("time_key", "when", self.array(n, t))
-        for key in ("subject_key", "time_key"):  # or it says that it has none
+        if r.random() < 0.4:
+            others = [i for i, a in enumerate(self.axes) if a["role"] == "other"]
+            add("batch_key", "run", refs(r.choice(others)) if others and
+                r.random() < 0.3 else self.array(n, r.choice(["string", "enum"])))
+        for key in ("subject_key", "time_key", "batch_key"):  # or it says that it has none
             if key not in keys and r.random() < 0.2:
                 keys[key] = None
         return fields, keys
