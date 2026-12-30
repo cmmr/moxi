@@ -90,6 +90,9 @@
 #' `description`, `data_license` and `identifier` for the file, or `unit` for
 #' a field. Keys of your own need a namespace: `mylab:batch`.
 #'
+#' For `unit`, UCUM spelling (such as `mg/dL` or `ug/L`) is preferred, so that units
+#' compare across files; moxi does not check it.
+#'
 #' @section Types:
 #' \tabular{ll}{
 #'   **moxi** \tab **R** \cr

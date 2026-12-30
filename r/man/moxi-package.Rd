@@ -106,6 +106,9 @@ sequence of length one. \code{data_owner}, \code{data_citation}, \code{file_auth
 Keys without a namespace are defined by the format, for example \code{title},
 \code{description}, \code{data_license} and \code{identifier} for the file, or \code{unit} for
 a field. Keys of your own need a namespace: \code{mylab:batch}.
+
+For \code{unit}, UCUM spelling (such as \code{mg/dL} or \code{ug/L}) is preferred, so that units
+compare across files; moxi does not check it.
 }
 
 \section{Types}{

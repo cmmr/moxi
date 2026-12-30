@@ -31,7 +31,8 @@ class FieldInfo:
                 is a ``Ref``.)
     reason:     an ``Enum`` with one element per row that says why a value is
                 missing, itself missing where the value is present.
-    attributes: a dict, for example ``{"unit": "years"}``.
+    attributes: a dict, for example ``{"unit": "mg/dL"}``. UCUM spelling is preferred for
+                units; moxi does not check it.
     """
 
     type: Optional[Type] = None

@@ -66,7 +66,9 @@ Attributes
     A single value is stored as one, and an array, list or tuple as a sequence.
     Keys without a namespace are defined by the format, for example ``title``,
     ``description`` and ``data_license`` for the file. Keys of your own need a
-    namespace: ``mylab:batch``.
+    namespace: ``mylab:batch``. For the ``unit`` of a field or a matrix, UCUM spelling
+    (such as ``mg/dL`` or ``ug/L``) is preferred, so that units compare across files;
+    moxi does not check it.
 
 Errors
     ``MoxiError``, a ``ValueError``, with one subclass for each kind of error:

@@ -218,6 +218,9 @@ case.
 
 The full list is still to be written.
 
+For the attribute `unit`, UCUM spelling (such as `mg/dL` or `ug/L`) is preferred, so
+that units compare across files; moxi does not check it.
+
 ## 10. Conformance
 
 *Accepted.* The specification ships with a corpus of valid and invalid files,
