@@ -159,9 +159,17 @@ The [command-line guide](c/cli/README.md#biom-tables) has the details.
   and a hash of its own.
 - **Missing cells that are not zeros**, in sparse and dense matrices. BIOM describes none.
 - **Integers that stay integers.** BIOM 2.1 stores every value as float64.
-
-Two more differences matter when files are shared: [compression](#compression-without-the-risk)
-and [safety](#files-from-people-you-dont-know).
+- **Every reader can open every file.** Zstandard is part of the format and comes with the
+  library. BIOM 2.1 is built on HDF5, where newer codecs such as zstd are
+  [plugins](https://github.com/HDFGroup/hdf5_plugins) that each computer has to install, and
+  the BIOM description doesn't say which a reader must have. A BIOM 2.1 file written with
+  zstd failed to open in `biom-format` 2.1.18 without the plugin.
+- **Less to trust.** The reader is one C file and a bundled copy of Zstandard, with no HDF5
+  library or plugins to keep up to date. A moxi file can't point to data outside itself. An
+  HDF5 file can, through
+  [external storage and external links](https://support.hdfgroup.org/documentation/hdf5/latest/_h5_d__u_g.html),
+  and `biom-format` 2.1.18 followed them: it returned text from another file as sample names.
+  That matters to any site that accepts uploads.
 
 And what BIOM has that moxi doesn't:
 
@@ -172,40 +180,6 @@ And what BIOM has that moxi doesn't:
 - **A second copy of the table, sorted the other way.** BIOM 2.x reads one feature across
   all samples quickly. moxi stores matrices by sample only.
 - **Text as matrix values**, which BIOM 1.0 allows.
-
-### Compression without the risk
-
-BIOM 2.1 is built on HDF5, and HDF5 does not come with modern codecs such as zstd. They are
-[plugins](https://github.com/HDFGroup/hdf5_plugins) that each computer has to install. The
-BIOM description doesn't say which codecs a reader must have. So a program can write a
-valid-looking BIOM 2.1 file with zstd that other people can't open. We tried it with
-`biom-format` 2.1.18, and without the plugin its own reader fails:
-
-```text
-OSError: Can't synchronously read data (can't open directory (/usr/local/lib/plugin). Please verify its existence)
-```
-
-With BIOM 2.1, gzip is the safe choice, and it is what `biom-format` writes. moxi doesn't
-make you choose between modern and safe. Zstandard is part of the format and comes with the
-library, and every reader has to support it.
-
-### Files from people you don't know
-
-An HDF5 file can point to data outside itself. Its
-[external storage and external links](https://support.hdfgroup.org/documentation/hdf5/latest/_h5_d__u_g.html)
-are ordinary features, and useful for splitting large datasets. Any BIOM 2.x file can use
-them too, and the HDF5 library follows them by default.
-
-That is a risk for any website that accepts BIOM uploads. Someone can upload a file whose
-sample names are "stored" in another file on the server, and the site then shows what that
-file says. We tried it with `biom-format` 2.1.18: it returned text from a separate file as
-sample names. A server that takes HDF5 uploads should refuse files that use these features,
-or read them where there is nothing to find.
-
-A moxi file can't do this. The format has no links, paths or addresses outside the file,
-and the reader refuses a file in which any piece of data lies beyond its end. It also
-limits how much memory a small file can unpack to. The text in an uploaded file is still
-someone else's text, so a website has to escape it, as always.
 
 ## Arranging your study
 
