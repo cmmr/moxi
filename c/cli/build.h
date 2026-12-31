@@ -133,6 +133,7 @@ typedef struct type_request {
 } type_request;
 
 typedef struct builder {
+    const char *command; /* that was run, for messages: `create` or `add` */
     axis *axes; /* the first is the one of the samples */
     size_t n_axes, cap_axes;
     matrix *mats;

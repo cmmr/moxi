@@ -525,7 +525,11 @@ refuses 2 "no file given" add -m x=its.tsv
 refuses 2 "is for \`moxi create\`" add "$O" -m x=its.tsv -o "$T/none.moxi"
 refuses 2 "one file at a time" add "$O" biom.tsv
 refuses 1 "cannot open" add "$T/none.moxi" -m x=its.tsv
-refuses 2 "two matrices are called 'its'" add "$O" -m its=its.tsv
+refuses 2 "moxi: add: two matrices are called 'its'" add "$O" -m its=its.tsv
+refuses 2 "moxi: add: unknown option '--nothing' (see \`moxi help add\`)" add "$O" --nothing
+refuses 2 "moxi: add: 'today' is not a time" add "$O" -m x=its.tsv --file-written today
+refuses 2 "moxi: add: --type: no table has the column 'zz' (see \`moxi help add\`)" add "$O" --table t=rel_drug.tsv --type zz=text
+refuses 2 "moxi: create: unknown option '--nothing' (see \`moxi help create\`)" create biom.tsv -o "$T/none.moxi" --nothing
 refuses 2 "two axes are called 'drug'" add "$O" --table drug=rel_drug.tsv
 refuses 1 "exists already" add "$O" --samples rel_samples.tsv
 printf 'id,x\ns9,1\n' > tmp_in6.txt

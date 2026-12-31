@@ -85,11 +85,11 @@ static size_t subject_axis(builder *b, size_t of, const char *name, int *made)
     int several;
     const size_t found = axis_of_subjects(b, 1, &several);
     if (several)
-        die_usage("create", "there are several axes of subjects; say which the column means, as in --type field/%s/%s=ref(%s)",
+        die_usage(b->command, "there are several axes of subjects; say which the column means, as in --type field/%s/%s=ref(%s)",
                   show(b->axes[of].name), show(name), show(b->axes[found].name));
     if (found < b->n_axes) return found;
     if (find_axis(b, "subject", 7) < b->n_axes)
-        die_usage("create", "the axis `subject` is that of the samples or of features; say which axis has the subjects, as in --type field/%s/%s=ref(NAME)",
+        die_usage(b->command, "the axis `subject` is that of the samples or of features; say which axis has the subjects, as in --type field/%s/%s=ref(NAME)",
                   show(b->axes[of].name), show(name));
     *made = 1;
     return add_axis(b, "subject", 0);

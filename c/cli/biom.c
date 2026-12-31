@@ -153,7 +153,7 @@ void read_biom(builder *b, matrix *m)
     uint64_t r, i;
     int k, real;
     if (!m->flip && !m->two_axes)
-        die_usage("create", "%s: a BIOM table in JSON says itself which are the samples; leave out --samples-in-rows for the matrix '%s'", show(path), show(m->name));
+        die_usage(b->command, "%s: a BIOM table in JSON says itself which are the samples; leave out --samples-in-rows for the matrix '%s'", show(path), show(m->name));
     read_bytes(m->path, &bytes);
     memset(&o, 0, sizeof o);
     o.errbuf = err;

@@ -46,22 +46,22 @@ static void axis_option(builder *b, const char *text, const char **path)
     int is_feature = 1, is_sample = 0;
     size_t no;
     *path = eq != NULL ? eq + 1 : NULL;
-    if (name[0] == '\0' || (eq != NULL && eq[1] == '\0')) die_usage("create", "--axis needs NAME, NAME:KIND or NAME:KIND=FILE, not '%s'", show(text));
+    if (name[0] == '\0' || (eq != NULL && eq[1] == '\0')) die_usage(b->command, "--axis needs NAME, NAME:KIND or NAME:KIND=FILE, not '%s'", show(text));
     if (colon != NULL) {
         word = keep(b, colon + 1, (size_t)(text + len - colon - 1));
         is_feature = strcmp(word, "feature") == 0;
         is_sample = strcmp(word, "sample") == 0;
-        if (!is_feature && !is_sample && strcmp(word, "other") != 0) die_usage("create", "--axis: '%s' is not one of feature, other and sample", show(word));
+        if (!is_feature && !is_sample && strcmp(word, "other") != 0) die_usage(b->command, "--axis: '%s' is not one of feature, other and sample", show(word));
     }
     no = find_axis(b, name, strlen(name));
     if (is_sample) {
-        if (b->adding) die_usage("add", "the axis of the samples keeps its name, '%s'", show(b->axes[0].name));
-        if (no < b->n_axes && no != 0) die_usage("create", "two axes are called '%s'", show(name));
+        if (b->adding) die_usage(b->command, "the axis of the samples keeps its name, '%s'", show(b->axes[0].name));
+        if (no < b->n_axes && no != 0) die_usage(b->command, "two axes are called '%s'", show(name));
         b->axes[0].name = name;
         return;
     }
     if (no == 0 && word == NULL) return; /* the samples, with a file */
-    if (no < b->n_axes) die_usage("create", "two axes are called '%s'", show(name));
+    if (no < b->n_axes) die_usage(b->command, "two axes are called '%s'", show(name));
     add_axis(b, name, is_feature);
 }
 
@@ -73,19 +73,19 @@ static void matrix_option(builder *b, const char *text)
     matrix *m;
     size_t row_axis = 0, col_axis;
     if (eq == NULL || eq == text || eq[1] == '\0')
-        die_usage("create", "--matrix needs NAME=FILE, NAME:AXIS=FILE or NAME:ROWS,COLUMNS=FILE, not '%s'", show(text));
+        die_usage(b->command, "--matrix needs NAME=FILE, NAME:AXIS=FILE or NAME:ROWS,COLUMNS=FILE, not '%s'", show(text));
     colon = (const char *)memchr(text, ':', (size_t)(eq - text));
-    if (colon == text || (colon != NULL && colon + 1 == eq)) die_usage("create", "--matrix needs a name on both sides of ':'");
+    if (colon == text || (colon != NULL && colon + 1 == eq)) die_usage(b->command, "--matrix needs a name on both sides of ':'");
     name = keep(b, text, (size_t)((colon != NULL ? colon : eq) - text));
-    if (find_matrix(b, name, strlen(name)) < b->n_mats || ids_find(&b->old_mats, name) != CLI_NONE) die_usage("create", "two matrices are called '%s'", show(name));
+    if (find_matrix(b, name, strlen(name)) < b->n_mats || ids_find(&b->old_mats, name) != CLI_NONE) die_usage(b->command, "two matrices are called '%s'", show(name));
     if (colon != NULL) comma = (const char *)memchr(colon, ',', (size_t)(eq - colon));
     if (comma != NULL) {
-        if (comma == colon + 1 || comma + 1 == eq) die_usage("create", "--matrix needs an axis on both sides of ','");
+        if (comma == colon + 1 || comma + 1 == eq) die_usage(b->command, "--matrix needs an axis on both sides of ','");
         row_axis = add_axis(b, keep(b, colon + 1, (size_t)(comma - colon - 1)), 1);
         col_axis = add_axis(b, keep(b, comma + 1, (size_t)(eq - comma - 1)), 1);
     } else {
         col_axis = add_axis(b, colon != NULL ? keep(b, colon + 1, (size_t)(eq - colon - 1)) : name, 1);
-        if (col_axis == 0) die_usage("create", "the name `%s` is taken by the axis of the samples; use NAME:AXIS=FILE", show(b->axes[0].name));
+        if (col_axis == 0) die_usage(b->command, "the name `%s` is taken by the axis of the samples; use NAME:AXIS=FILE", show(b->axes[0].name));
     }
     m = add_matrix(b, name, eq + 1, row_axis, col_axis);
     m->two_axes = comma != NULL;
@@ -96,7 +96,7 @@ static void matrix_option(builder *b, const char *text)
 static char *table_name(builder *b, const char *text, const char **path)
 {
     const char *eq = strchr(text, '=');
-    if (eq == NULL || eq == text || eq[1] == '\0') die_usage("create", "--table needs NAME=FILE, not '%s'", show(text));
+    if (eq == NULL || eq == text || eq[1] == '\0') die_usage(b->command, "--table needs NAME=FILE, not '%s'", show(text));
     *path = eq + 1;
     return keep(b, text, (size_t)(eq - text));
 }
@@ -105,7 +105,7 @@ static void table_option(builder *b, const char *text)
 {
     const char *path;
     char *name = table_name(b, text, &path);
-    if (find_axis(b, name, strlen(name)) < b->n_axes) die_usage("create", "two axes are called '%s'", show(name));
+    if (find_axis(b, name, strlen(name)) < b->n_axes) die_usage(b->command, "two axes are called '%s'", show(name));
     add_axis(b, name, 0);
 }
 
@@ -114,9 +114,9 @@ static size_t subjects_axis(builder *b)
 {
     int several;
     const size_t found = axis_of_subjects(b, 0, &several);
-    if (several) die_usage("create", "--subjects: there are several axes of subjects; use --features AXIS=FILE for each");
+    if (several) die_usage(b->command, "--subjects: there are several axes of subjects; use --features AXIS=FILE for each");
     if (found < b->n_axes) return found;
-    if (find_axis(b, "subject", 7) < b->n_axes) die_usage("create", "--subjects: the axis `subject` is that of the samples or of features; use --table NAME=FILE");
+    if (find_axis(b, "subject", 7) < b->n_axes) die_usage(b->command, "--subjects: the axis `subject` is that of the samples or of features; use --table NAME=FILE");
     return add_axis(b, "subject", 0);
 }
 
@@ -132,7 +132,7 @@ static void key_option(builder *b, const char *option, const char *text)
         if (key[i] == '-') key[i] = '_';
     if (no < b->n_axes) text = eq + 1;
     if (*text == '\0') {
-        if (no == b->n_axes) die_usage("create", "%s needs the name of a column", option);
+        if (no == b->n_axes) die_usage(b->command, "%s needs the name of a column", option);
         text = NULL;
     }
     attr_axis_text(b, option, no < b->n_axes ? b->axes[no].name : NULL, key, text);
@@ -146,7 +146,7 @@ static size_t only_axis(const builder *b, const char *option)
     for (i = 0; i < b->n_axes; i++)
         if (b->axes[i].is_feature) n++, found = i;
     if (n != 1 && b->n_axes != 2)
-        die_usage("create", n == 0 ? "%s needs a matrix with a feature axis" : "%s: there are several feature axes; use AXIS=...", option);
+        die_usage(b->command, n == 0 ? "%s needs a matrix with a feature axis" : "%s: there are several feature axes; use AXIS=...", option);
     return found;
 }
 
@@ -166,9 +166,9 @@ static size_t split_axis(builder *b, const char *option, const char *text, const
             *rest = eq + 1;
             return no;
         }
-        if (b->n_axes > 2) die_usage("create", "%s: there is no axis '%s'", option, show_n(text, (size_t)(eq - text)));
+        if (b->n_axes > 2) die_usage(b->command, "%s: there is no axis '%s'", option, show_n(text, (size_t)(eq - text)));
         /* (A file's name may have a '='; one that is no file is an axis that is not there.) */
-        if (!is_input(text)) die_usage("create", "%s: there is no axis '%s'", option, show_n(text, (size_t)(eq - text)));
+        if (!is_input(text)) die_usage(b->command, "%s: there is no axis '%s'", option, show_n(text, (size_t)(eq - text)));
     }
     return only_axis(b, option);
 }
@@ -179,11 +179,11 @@ static matrix *split_matrix(builder *b, const char *option, const char *text, co
     const char *eq = strchr(text, '=');
     size_t no = eq != NULL ? find_matrix(b, text, (size_t)(eq - text)) : 0;
     if (eq == NULL) {
-        if (b->n_mats != 1) die_usage("create", "%s needs MATRIX=..., not '%s'", option, show(text));
+        if (b->n_mats != 1) die_usage(b->command, "%s needs MATRIX=..., not '%s'", option, show(text));
         *rest = text;
         return &b->mats[0];
     }
-    if (no == b->n_mats) die_usage("create", "%s: there is no matrix '%s'", option, show_n(text, (size_t)(eq - text)));
+    if (no == b->n_mats) die_usage(b->command, "%s: there is no matrix '%s'", option, show_n(text, (size_t)(eq - text)));
     *rest = eq + 1;
     return &b->mats[no];
 }
@@ -216,10 +216,10 @@ static void store_option(builder *b, const char *text)
         else if (*w != '\0' && parse_type(w, &t, NULL, err) && (t.kind == T_INTEGER || (t.kind == T_PLAIN && t.type != MOXI_STRING))) {
             m->type = t.type;
             m->integers = t.kind == T_INTEGER;
-        } else die_usage("create", "--store: '%s' is not one of dense, sparse, implicit-zero, implicit-missing, symmetric, full, bool, integer, int8 ... uint64, float32 and float64",
+        } else die_usage(b->command, "--store: '%s' is not one of dense, sparse, implicit-zero, implicit-missing, symmetric, full, bool, integer, int8 ... uint64, float32 and float64",
                        show(w));
     }
-    if (m->implicit == MOXI_IMPLICIT_MISSING && m->layout == MOXI_LAYOUT_DENSE) die_usage("create", "--store: a dense matrix stores every cell; leave out dense or implicit-missing");
+    if (m->implicit == MOXI_IMPLICIT_MISSING && m->layout == MOXI_LAYOUT_DENSE) die_usage(b->command, "--store: a dense matrix stores every cell; leave out dense or implicit-missing");
 }
 
 /* --hierarchy [AXIS:]NAME=LEVEL[(CONFIDENCE)],... */
@@ -228,7 +228,7 @@ static void hierarchy_option(builder *b, const char *text)
     const char *eq = strchr(text, '='), *s, *name = text;
     size_t axis_no = b->n_axes, i;
     hierarchy *h;
-    if (eq == NULL || eq == text || eq[1] == '\0') die_usage("create", "--hierarchy needs [AXIS:]NAME=COLUMN,..., not '%s'", show(text));
+    if (eq == NULL || eq == text || eq[1] == '\0') die_usage(b->command, "--hierarchy needs [AXIS:]NAME=COLUMN,..., not '%s'", show(text));
     for (i = 0; text + i < eq; i++) /* the axis is a name that exists, up to a colon */
         if (text[i] == ':' && (axis_no = find_axis(b, text, i)) < b->n_axes) break;
     if (axis_no < b->n_axes) name = text + i + 1;
@@ -237,7 +237,7 @@ static void hierarchy_option(builder *b, const char *text)
     for (i = 0; i < b->n_hiers; i++)
         if (b->hiers[i].axis == axis_no && strcmp(b->hiers[i].name, name) == 0) break;
     if (i < b->n_hiers || (b->axes[axis_no].levels != NULL && strcmp(name, "taxonomy") == 0))
-        die_usage("create", "two hierarchies over '%s' are called '%s'", show(b->axes[axis_no].name), show(name));
+        die_usage(b->command, "two hierarchies over '%s' are called '%s'", show(b->axes[axis_no].name), show(name));
     h = add_hierarchy(b, axis_no, name);
     for (s = eq + 1; ; s++) {
         strbuf part[2] = {{NULL, 0, 0}, {NULL, 0, 0}};
@@ -253,7 +253,7 @@ static void hierarchy_option(builder *b, const char *text)
             }
         }
         if (in == 1 || part[0].n == 0 || (in == 2 && part[1].n == 0))
-            die_usage("create", "--hierarchy needs [AXIS:]NAME=COLUMN,... or COLUMN(CONFIDENCE),..., not '%s'", show(text));
+            die_usage(b->command, "--hierarchy needs [AXIS:]NAME=COLUMN,... or COLUMN(CONFIDENCE),..., not '%s'", show(text));
         add_level(h, keep(b, part[0].p, part[0].n), in == 2 ? keep(b, part[1].p, part[1].n) : NULL);
         free(part[0].p);
         free(part[1].p);
@@ -270,9 +270,9 @@ static void orient(builder *b, const char *list)
         for (i = 0; i < b->n_mats; i++) b->mats[i].flip = 0;
     while (next_word(&list, &word, &len)) {
         i = find_matrix(b, word, len);
-        if (i == b->n_mats) die_usage("create", "--samples-in-rows: there is no matrix '%s'", show_n(word, len));
+        if (i == b->n_mats) die_usage(b->command, "--samples-in-rows: there is no matrix '%s'", show_n(word, len));
         if (b->mats[i].two_axes)
-            die_usage("create", "--samples-in-rows: the axes of the matrix '%s' are given, so its table is read as it is", show(b->mats[i].name));
+            die_usage(b->command, "--samples-in-rows: the axes of the matrix '%s' are given, so its table is read as it is", show(b->mats[i].name));
         b->mats[i].flip = 0;
     }
 }
@@ -282,7 +282,7 @@ static void root_trees(builder *b, const char *option, const char *list, int roo
 {
     const char *word;
     size_t i, len, n;
-    if (b->n_trees == 0) die_usage("create", "%s: there is no tree", option);
+    if (b->n_trees == 0) die_usage(b->command, "%s: there is no tree", option);
     if (list == NULL) {
         for (i = 0; i < b->n_trees; i++) b->trees[i].rooted = rooted;
         return;
@@ -297,7 +297,7 @@ static void root_trees(builder *b, const char *option, const char *list, int roo
             b->trees[i].rooted = rooted;
             n++;
         }
-        if (n == 0) die_usage("create", "%s: there is no tree '%s'", option, show_n(word, len));
+        if (n == 0) die_usage(b->command, "%s: there is no tree '%s'", option, show_n(word, len));
     }
 }
 
@@ -308,7 +308,7 @@ static void tree_option(builder *b, const char *text)
     if (name == NULL) name = "phylogeny";
     for (i = 0; i < b->n_trees; i++)
         if (b->trees[i].axis == no && strcmp(b->trees[i].name, name) == 0)
-            die_usage("create", "two trees over '%s' are called '%s'; use AXIS:NAME=FILE", show(b->axes[no].name), show(name));
+            die_usage(b->command, "two trees over '%s' are called '%s'; use AXIS:NAME=FILE", show(b->axes[no].name), show(name));
     add_tree(b, no, name, path);
 }
 
@@ -322,7 +322,7 @@ static void compression_option(builder *b, const char *text)
     }
     if (n != 4 || memcmp(text, "zstd", 4) != 0 ||
         (text[4] == ':' && (parse_number(text + 5, &level) != NUM_INT || level < 1 || level > 22)))
-        die_usage("create", "'%s' is not a compression; use none, zstd or zstd:LEVEL, with a level from 1 to 22", show(text));
+        die_usage(b->command, "'%s' is not a compression; use none, zstd or zstd:LEVEL, with a level from 1 to 22", show(text));
     b->options.codec = MOXI_CODEC_ZSTD;
     b->options.level = (int)level;
 }
@@ -385,15 +385,15 @@ static void read_files(builder *b, const request *reqs, size_t n, const char **a
         for (at = 0; (q = next_request(reqs, n, &at, kind)) != NULL;) {
             const char **to;
             no = split_axis(b, q->option, q->text, &rest, NULL);
-            if (no == 0) die_usage("create", "a taxonomy belongs to a feature axis; use --hierarchy for the samples");
+            if (no == 0) die_usage(b->command, "a taxonomy belongs to a feature axis; use --hierarchy for the samples");
             to = pass == 0 ? &b->axes[no].levels : &b->axes[no].ranks;
-            if (*to != NULL) die_usage("create", "%s is given twice for the axis '%s'", q->option, show(b->axes[no].name));
+            if (*to != NULL) die_usage(b->command, "%s is given twice for the axis '%s'", q->option, show(b->axes[no].name));
             *to = rest;
         }
     }
     for (at = 0; (q = next_request(reqs, n, &at, R_FEATURES)) != NULL;) {
         no = split_axis(b, "--features", q->text, &rest, NULL);
-        if (no == 0) die_usage("create", "use --samples for the metadata of the samples");
+        if (no == 0) die_usage(b->command, "use --samples for the metadata of the samples");
         read_axis_fields(b, rest, no);
     }
     for (pass = 0; pass < 2; pass++)
@@ -432,20 +432,21 @@ static int run_create(int argc, char **argv, int adding)
     int64_t us;
 
     builder_init(&b);
+    b.command = a.command;
     add_axis(&b, "sample", 0);
     a.argc = argc;
     a.argv = argv;
     while ((opt = next_arg(&a, &operand)) != NULL || operand != NULL) {
         if (opt == NULL && adding) {
-            if (to != NULL) die_usage("add", "one file at a time; use --matrix NAME=FILE for a table");
+            if (to != NULL) die_usage(a.command, "one file at a time; use --matrix NAME=FILE for a table");
             to = operand;
             continue;
         }
         if (adding)
             for (i = 0; i < sizeof NOT_TO_ADD / sizeof NOT_TO_ADD[0]; i++)
-                if (strcmp(opt, NOT_TO_ADD[i]) == 0) die_usage("add", "%s is for `moxi create`", opt);
+                if (strcmp(opt, NOT_TO_ADD[i]) == 0) die_usage(a.command, "%s is for `moxi create`", opt);
         if (opt == NULL) {
-            if (table_path != NULL) die_usage("create", "one plain TABLE at a time; use --matrix NAME=FILE for several");
+            if (table_path != NULL) die_usage(a.command, "one plain TABLE at a time; use --matrix NAME=FILE for several");
             table_path = operand;
             input = "a table";
             continue;
@@ -483,10 +484,10 @@ static int run_create(int argc, char **argv, int adding)
             if (strcmp(v, "auto") == 0) b.node_labels = LABELS_AUTO;
             else if (strcmp(v, "name") == 0) b.node_labels = LABELS_NAME;
             else if (strcmp(v, "support") == 0) b.node_labels = LABELS_SUPPORT;
-            else die_usage("create", "--node-labels needs auto, name or support, not '%s'", show(v));
+            else die_usage(a.command, "--node-labels needs auto, name or support, not '%s'", show(v));
             input = "--node-labels";
         } else if (strcmp(opt, "--history") == 0) {
-            if (history != NULL) die_usage("create", "--history is given twice");
+            if (history != NULL) die_usage(a.command, "--history is given twice");
             history = arg_value(&a);
             input = "--history";
         } else if (strcmp(opt, "--default") == 0) {
@@ -510,13 +511,13 @@ static int run_create(int argc, char **argv, int adding)
             attr_text(&b, "--derived-from", "derived_from", hash);
         } else if (strcmp(opt, "--file-written") == 0) {
             b.written = arg_value(&a);
-            if (!parse_datetime(b.written, 1, &us)) die_usage("create", "'%s' is not a time; use YYYY-MM-DDThh:mm:ssZ", show(b.written));
+            if (!parse_datetime(b.written, 1, &us)) die_usage(a.command, "'%s' is not a time; use YYYY-MM-DDThh:mm:ssZ", show(b.written));
         } else if (strcmp(opt, "--compression") == 0) {
             compression_option(&b, arg_value(&a));
         } else if (strcmp(opt, "--chunk-cells") == 0) {
             const char *v = arg_value(&a);
             whole w;
-            if (!parse_whole(v, &w) || w.neg || w.mag == 0) die_usage("create", "--chunk-cells needs a number of cells, not '%s'", show(v));
+            if (!parse_whole(v, &w) || w.neg || w.mag == 0) die_usage(a.command, "--chunk-cells needs a number of cells, not '%s'", show(v));
             b.options.chunk_entries = w.mag;
         } else if (strcmp(opt, "--sep") == 0) {
             b.sep = parse_separator(&a, arg_value(&a));
@@ -531,15 +532,15 @@ static int run_create(int argc, char **argv, int adding)
         } else if (strcmp(opt, "--keep-nan") == 0) {
             b.keep_nan = 1;
         } else {
-            die_usage("create", "unknown option '%s'", show(opt));
+            die_usage(a.command, "unknown option '%s'", show(opt));
         }
     }
     if (to == NULL) die_usage(a.command, adding ? "no file given" : "no output file; use -o OUT.moxi");
-    if (adding && input == NULL) die_usage("add", "nothing to add");
+    if (adding && input == NULL) die_usage(a.command, "nothing to add");
     if (adding) open_old(&b, to);
     if (folder != NULL && input != NULL)
-        die_usage("create", "--from reads a whole dataset and does not go with %s; edit the files in the folder instead", input);
-    if (b.reencode && folder == NULL) die_usage("create", "--reencode goes with --from");
+        die_usage(a.command, "--from reads a whole dataset and does not go with %s; edit the files in the folder instead", input);
+    if (b.reencode && folder == NULL) die_usage(a.command, "--reencode goes with --from");
 
     if (folder != NULL) {
         read_folder(&b, folder);
@@ -548,16 +549,16 @@ static int run_create(int argc, char **argv, int adding)
         axis_file = (const char **)cli_alloc(n_reqs, sizeof *axis_file);
         make_objects(&b, reqs, n_reqs, axis_file);
         if (table_path != NULL) {
-            if (b.n_mats > 0) die_usage("create", "use either a plain TABLE or --matrix, not both");
+            if (b.n_mats > 0) die_usage(a.command, "use either a plain TABLE or --matrix, not both");
             add_matrix(&b, "matrix", table_path, 0, add_axis(&b, "feature", 1))->flip = 1;
         }
         make_tables(&b, reqs, n_reqs);
         set_keys(&b, reqs, n_reqs);
         for (i = 0; i < n_reqs; i++) any_input |= reqs[i].kind == R_SAMPLES || (reqs[i].kind == R_AXIS && strchr(reqs[i].text, '=') != NULL);
-        if (b.n_mats == 0 && !any_input && !adding) die_usage("create", "no input; give a table or --samples");
+        if (b.n_mats == 0 && !any_input && !adding) die_usage(a.command, "no input; give a table or --samples");
         if (all_by_sample || by_sample != NULL) orient(&b, all_by_sample ? NULL : by_sample);
         if (default_matrix != NULL && find_matrix(&b, default_matrix, strlen(default_matrix)) == b.n_mats)
-            die_usage("create", "--default: there is no matrix '%s'", show(default_matrix));
+            die_usage(a.command, "--default: there is no matrix '%s'", show(default_matrix));
         read_files(&b, reqs, n_reqs, axis_file);
         if (history != NULL) read_history(&b, history);
         for (i = 0; i < n_reqs; i++)

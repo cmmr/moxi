@@ -445,7 +445,7 @@ void read_history(builder *b, const char *path)
     target g;
     memset(&g, 0, sizeof g);
     g.is_history = 1;
-    if (b->history.n > 0) die_usage("create", "the history is given twice");
+    if (b->history.n > 0) die_usage(b->command, "the history is given twice");
     b->n_steps = read_fields(b, path, &b->history, &g);
 }
 
@@ -480,9 +480,9 @@ static void apply_types(builder *b)
             if (any || (kind == OWN_COL_FIELD && mine)) n += apply_type(&b->mats[k].side[1].fields, q);
         }
         if (any || kind == OWN_HISTORY_FIELD) n += apply_type(&b->history, q);
-        if (n == 0) die_usage("create", "--type: no table has the column '%s'", show(q->column));
+        if (n == 0) die_usage(b->command, "--type: no table has the column '%s'", show(q->column));
         if (n > 1 && any)
-            die_usage("create", "--type: several tables have a column '%s'; say which, as in field/%s/%s=...", show(q->column),
+            die_usage(b->command, "--type: several tables have a column '%s'; say which, as in field/%s/%s=...", show(q->column),
                       show(b->axes[0].name), show(q->column));
     }
 }
@@ -928,7 +928,7 @@ void open_old(builder *b, const char *path)
     moxi_file *f;
     moxi_info n;
     uint32_t i, k;
-    if (strcmp(path, "-") == 0) die_usage("add", "standard input cannot be added to; name a file");
+    if (strcmp(path, "-") == 0) die_usage(b->command, "standard input cannot be added to; name a file");
     f = open_moxi(path); /* so that a mistake in the name leaves nothing behind */
     moxi_close(f);
     b->adding = 1;
