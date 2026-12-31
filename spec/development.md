@@ -10,8 +10,9 @@ language, that reads or writes moxi files. It has two parts:
 - **The behaviour of programs** (sections D16 to D20): what a writer must do and may
   choose, what a reader must refuse and must accept, and what holds for later versions.
 
-Those two documents are all that an implementation needs. The third,
-[standard-usage.md](standard-usage.md), recommends names, attributes and ways to arrange
+Beside those two documents, an implementation needs the tables of registered keys in
+[U2](standard-usage.md#u2-attributes), with the type of each (section D13.1). The rest of
+[standard-usage.md](standard-usage.md) recommends names, attributes and ways to arrange
 a study, and no reader refuses a file over it. An **axis** is a named, ordered list of
 identifiers; [F1](file-format.md#f1-overview) has the definition, and the notation
 `axis.field` or `matrix.axis.field` for a field. The reasons for the rules are in
@@ -360,31 +361,53 @@ root has no branch above it, so a writer SHOULD leave its support missing.
   byte by byte as unsigned values, and a key comes before a longer key that starts with
   it.
 
-The format **registers** some keys, each for the kinds of owner it applies to. A
-registered key has the meaning and the type given in section D15 or in
-[U2](standard-usage.md#u2-attributes). Any other key is the user's own, with a value of
-any type: a writer MAY write it. A reader MUST accept it and SHOULD pass it on to its
-caller.
+### D13.1 Registered keys
 
-Where these documents give the type of a key, "string", "number", "date" and "datetime"
-mean a scalar unless "sequence" is added; a sequence of one element is not a scalar.
-"String" means the physical type string with logical type none, and "number" a physical
-type from int8 to float64 with logical type none. The value of an optional scalar key
-MAY be missing, which means the same as leaving the key out. There are two exceptions:
-`default` is never missing, and a structural key of an axis with a missing value says
-that the axis has no such key, whatever that of the file is (section D15.3).
+The format **registers** some keys, each for the kinds of owner it applies to: the file,
+an axis, a field, a matrix, a tree or a hierarchy. The tables of
+[U2](standard-usage.md#u2-attributes) list them all, with their meanings and types.
+Section D15 has further rules for some of them.
+
+**A registered key MUST have its registered type on every owner of its kind.** A file in
+which it has another type is invalid. The words of the tables mean:
+
+| Type in the tables | Scalar flag | The array of the value |
+|---|---|---|
+| string | set | physical type string, logical type none |
+| string, sequence | clear | the same, of any length, also 0 |
+| number | set | physical type from int8 to float64, logical type none |
+| datetime | set | logical type datetime |
+| date or datetime | set | logical type date or datetime |
+
+- **One value or a sequence** is part of the type. A sequence of one string is not a
+  string, and a string is not a sequence.
+- **A missing value has a type, too**, and it MUST be the registered one. A scalar key
+  with a missing value means the same as no key, with two exceptions. `file_written`,
+  `file_writer` and `default` MUST NOT be missing (sections D15.1 and D15.2). And a
+  structural key of an axis with a missing value says that the axis has no such key,
+  whatever that of the file is (section D15.3). Elements of a sequence MAY be missing.
+- **The kind of owner counts.** The keys of a field hold for the fields of an axis, of
+  one side of a matrix and of the history alike. On an owner of a kind for which it is
+  not registered, a key is the user's own: `title` of a matrix can be a number.
+- **Only the type is enforced.** Where the tables list values, such as those of
+  `value_type`, any other string is valid.
+- **The registry belongs to a version of the format.** The keys and types that hold for
+  a file are those of the version that it declares (section D19).
+
+Any other key is the user's own, with a value of any type. That includes a key that
+differs from a registered one only by case. A writer MAY write such a key. A reader MUST
+accept it and SHOULD pass it on to its caller.
 
 ## D14. History
 
 The fields of the history have owner code 8. They follow section D9, and nothing else is
 required of them.
 
-## D15. Attributes that the format reads
+## D15. Attributes with further rules
 
-Every registered key is optional in a file, except `file_written` and `file_writer`. The
-attributes of this section can make a file invalid. Any other registered key cannot: a
-reader that finds another type than the one listed, or a sequence where a scalar is
-listed or the reverse, treats the attribute as it does a key of the user's own.
+Every registered key is optional in a file, except `file_written` and `file_writer`. All
+have their registered types (section D13.1). The attributes of this section have rules
+beyond that, and a file that breaks one is invalid.
 
 ### D15.1 `file_written` and `file_writer`
 
@@ -392,24 +415,23 @@ Every file has the file attributes `file_written` and `file_writer`. A file with
 either is invalid. Together with the hash in the trailer (section D4.1) they say what a
 file is, when it was written and by what.
 
-- `file_written` is a scalar datetime. It says when the file was written. Files are
+- `file_written` is a datetime. It says when the file was written. Files are
   never edited in place, so it is also when the file was last modified: every change
   makes a new file with a new hash and a new `file_written`.
-- `file_writer` is a scalar string that names the program that wrote the file, with its
+- `file_writer` is a string that names the program that wrote the file, with its
   version, for example `mieco 1.2.0 (moxi-c 0.7.0)`. It MUST NOT be empty.
 - Neither may be missing.
 
 ### D15.2 `default`
 
 The file attribute `default` names the matrix to use when none is named (section D17.4).
-It MUST be a scalar string that is the name of a matrix in the file. A file in which it
-is anything else is invalid.
+It MUST be the name of a matrix in the file, and MUST NOT be missing.
 
 ### D15.3 The structural keys
 
 Three attributes say which field of a table plays a part that programs need to find:
-whom a row belongs to, when, and in which batch it was processed. Each is a scalar
-string, the **name of a field**. The format names no such fields itself: a key says
+whom a row belongs to, when, and in which batch it was processed. Each is a string, the
+**name of a field**. The format names no such fields itself: a key says
 which field plays the part, whatever it is called.
 
 | Key | Names the field that holds | That field MUST be |
@@ -441,16 +463,13 @@ when it validates a file or when a key is asked for.
 ([U4.4](standard-usage.md#u44-when-the-data-were-produced)). It is an attribute of the
 matrix, or a field of its rows or columns, such as `counts.sample.run_date`. The field
 MUST be a date or a datetime. A matrix MUST NOT have both the field and an attribute
-with the key `run_date`, whatever the type and value of the attribute. Apart from that,
-an attribute `run_date` of another type than [U2.5](standard-usage.md#u25-of-a-matrix)
-lists is treated like any other registered key.
+with the key `run_date`, also when the value of the attribute is missing.
 
 ### D15.5 `identifier`
 
 The file attribute `identifier` is any identifier that the user gives the dataset
-([U4.5](standard-usage.md#u45-where-a-dataset-comes-from)), as a scalar string. The
-format puts no rule on its content, except that it MUST NOT be empty. An `identifier` of
-another type is treated like any other registered key.
+([U4.5](standard-usage.md#u45-where-a-dataset-comes-from)), as a string. The format puts
+no rule on its content, except that it MUST NOT be empty.
 
 # The behaviour of programs
 
@@ -559,8 +578,8 @@ column-major matrix of features by samples, which is how R and Fortran hold it.
 - A writer uses the values of `file_written` and `file_writer` that its caller supplies.
   When the caller supplies no `file_written`, the writer MUST use the current time. When
   the caller supplies no `file_writer`, the writer MUST use its own name and version.
-- A writer that writes a registered key MUST give it the type listed in section D15 or
-  in [U2](standard-usage.md#u2-attributes).
+- A writer MUST refuse a value of another type for a registered key (section D13.1), or
+  convert it to that type. It does not drop the attribute without a word.
 - Each entry of `derived_from` is a hash in text form
   ([F4.1](file-format.md#f41-the-file-hash)), and none is missing. A reader does not
   reject a file over a malformed entry.
@@ -630,9 +649,9 @@ chose:
   tables that it does not know and that are not critical (section D6.1);
 - blocks and arrays that nothing refers to;
 - reserved bytes that are not zero (section D2);
-- keys that it does not know, and registered keys of another type, but for those of
-  section D15;
-- a file that follows no SHOULD, and nothing of standard-usage.md.
+- keys that it does not know, of any type (section D13.1);
+- a file that follows no SHOULD, and nothing of standard-usage.md but the types of
+  registered keys.
 
 ### D17.4 What a file leaves implicit
 
@@ -714,7 +733,8 @@ only the 0.x versions it was written for. From version 1.0 on, a reader that kno
 major version knows all its minor versions.
 
 New codes, new flags and new critical tables need a new major version, since a reader
-refuses those that it does not know (section D1). A minor version MAY add only what a
+refuses those that it does not know (section D1). So does another type for a registered
+key, which would make files invalid that were valid. A minor version MAY add only what a
 reader of an earlier one can ignore without misreading the rest:
 
 - tables without the critical bit, which a reader skips (section D6.1);

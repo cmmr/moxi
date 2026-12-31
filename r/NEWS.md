@@ -12,6 +12,8 @@
 - Attributes can have any key, such as `project` or `pH (water)`. A key that the format does not
   define needs no namespace any more, and the argument `allow_unregistered` of `moxi_write()` is
   gone.
+- A file in which an attribute that the format defines has another type, such as a number as
+  `title`, is invalid, and `moxi_read()` refuses it. `moxi_write()` has never written one.
 
 # moxi 0.6.0
 

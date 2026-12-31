@@ -287,6 +287,13 @@ sequence. A missing value is a missing element of the array.
 Section U2 of the specification registers keys, for each kind of owner, with a meaning and a type.
 Any other key is the user's own, in any letters and with any value.
 
+**Why the types are enforced.** A file in which a registered key has another type is invalid. The
+other choice was that a reader treats such an attribute as the user's own. But then every program
+that asks for `depth` has to look at its type first and decide what a text means there, each would
+decide something else, and only some writers would tell the user of the mistake. With the rule, a
+program that finds the key knows what it has. It costs users nothing, since any other name is
+free. The values are not enforced: a list of `value_type` can never be complete.
+
 **Why a key needs no namespace.** Most metadata have no term in MIxS or another vocabulary. To ask
 for a conversion to one, or for a prefix on every key, is a barrier to using the format at all, and a
 prefix that is there only because it must be says nothing. So the format recommends names and lets

@@ -12,9 +12,10 @@
  * equals sign and \\ for a backslash; in a key also \( and \[ for brackets.
  *
  * A key that the format registers for this kind of owner (spec U2) has a value
- * of the type listed there. Any other key is the user's own, and is text unless
- * a type is given. An attribute with [] after its type is a sequence of values,
- * even when there is only one.
+ * of the type listed there; a file with another is invalid (spec D13.1), so another
+ * is refused here. Any other key is the user's own, and is text unless a type is
+ * given. An attribute with [] after its type is a sequence of values, even when
+ * there is only one.
  *
  * A table of attributes has the columns owner, key, type and value. A
  * sequence is written like a list, [a;b;c].
@@ -199,10 +200,8 @@ static void add_attribute(builder *b, const owner *o, const char *key, const vty
             int32_t day;
             usual.kind = n > 0 && value[0].text != NULL && parse_date(value[0].text, 1, &day) ? T_DATE : T_DATETIME;
         }
-    } else if (k != NULL && !fits_key(k, type, scalar)) {
-        if (!b->from_folder) bad_input(path, line, "the attribute '%s' of %s must be %s", show(key), OWNERS[o->kind].what, in_words(k));
-        warn("the attribute '%s' of %s is kept, although it should be %s", show(key), OWNERS[o->kind].what, in_words(k));
     }
+    if (k != NULL && !fits_key(k, type, scalar)) bad_input(path, line, "the attribute '%s' of %s must be %s", show(key), OWNERS[o->kind].what, in_words(k));
     for (i = 0; i < b->n_attrs && (strcmp(b->attrs[i].key, key) != 0 || !same_owner(&b->attrs[i].own, o)); i++) {}
     if (i == b->n_attrs) {
         GROW(b->attrs, b->cap_attrs, i + 1);

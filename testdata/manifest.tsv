@@ -19,7 +19,7 @@ valid/empty_matrices.moxi	valid	D10.3	matrices without rows, which have no chunk
 valid/trees.moxi	valid	F11.2	trees with several children, with one child, unrooted, without internal nodes, and with tips left out; lengths, labels and support values, also missing; one name on two axes
 valid/hierarchies.moxi	valid	D12	levels that are strings and enums, with and without confidence; an entry with a genus but no family; a field in two hierarchies
 valid/attributes.moxi	valid	F13	attributes of every kind of owner; single values, sequences of none, one and several, lists, and missing values; the attribute `default`
-valid/unknown_keys.moxi	valid	D13	a key that is not registered, and a registered one with another type: a reader accepts both
+valid/unknown_keys.moxi	valid	D13.1	keys that are not registered, on the file or not for an axis: they are the user's own, of any type
 valid/any_key.moxi	valid	D13	keys of the user: with capitals, blanks, digits, colons and other characters, and one that differs from a registered key by case
 valid/history.moxi	valid	F14	a history of two steps
 valid/replicates.moxi	valid	U8.1	technical replicates: an axis of runs with a ref to the samples, and a matrix of means over the samples
@@ -244,11 +244,30 @@ invalid/no_file_written.moxi	invalid	D15.1	there is no `file_written`
 invalid/no_file_writer.moxi	invalid	D15.1	there is no `file_writer`
 invalid/file_writer_empty.moxi	invalid	D15.1	`file_writer` is empty
 invalid/file_writer_missing.moxi	invalid	D15.1	`file_writer` is a missing value
-invalid/file_written_is_a_date.moxi	invalid	D15.1	`file_written` is a date and not a datetime
-invalid/file_written_sequence.moxi	invalid	D15.1	`file_written` is a sequence
+invalid/file_written_is_a_date.moxi	invalid	D13.1	`file_written` is a date and not a datetime
+invalid/file_written_sequence.moxi	invalid	D13.1	`file_written` is a sequence
 invalid/identifier_empty.moxi	invalid	D15.5	`identifier` is empty
 invalid/default_absent.moxi	invalid	D15.2	`default` names a matrix that does not exist
-invalid/default_is_a_number.moxi	invalid	D15.2	`default` is not a string
+invalid/default_is_a_number.moxi	invalid	D13.1	`default` is not a string
+invalid/type_of_title_is_a_number.moxi	invalid	D13.1	`title` of the file is a number
+invalid/type_of_title_is_a_sequence.moxi	invalid	D13.1	`title` of the file is a sequence of one string
+invalid/type_of_title_is_an_enum.moxi	invalid	D13.1	`title` of the file is an enum
+invalid/type_of_title_missing_is_a_bool.moxi	invalid	D13.1	`title` of the file is a bool whose value is missing
+invalid/type_of_data_owner_is_one_string.moxi	invalid	D13.1	`data_owner` of the file is one string and not a sequence
+invalid/type_of_file_author_is_numbers.moxi	invalid	D13.1	`file_author` of the file is a sequence of numbers
+invalid/type_of_lib_layout_is_a_bool.moxi	invalid	D13.1	`lib_layout` of an axis is a bool
+invalid/type_of_computed_from_is_one_string.moxi	invalid	D13.1	`computed_from` of an axis is one string and not a sequence
+invalid/type_of_unit_is_a_number.moxi	invalid	D13.1	`unit` of a field of an axis is a number
+invalid/type_of_unit_is_a_list.moxi	invalid	D13.1	`unit` of a field of the rows of a matrix is a list of strings
+invalid/type_of_tz_is_a_sequence.moxi	invalid	D13.1	`tz` of a field of the history is a sequence
+invalid/type_of_depth_is_text.moxi	invalid	D13.1	`depth` of a matrix is a string
+invalid/type_of_depth_is_a_bool.moxi	invalid	D13.1	`depth` of a matrix is a bool
+invalid/type_of_depth_is_a_date.moxi	invalid	D13.1	`depth` of a matrix is a date
+invalid/type_of_depth_is_a_sequence.moxi	invalid	D13.1	`depth` of a matrix is a sequence of one number
+invalid/type_of_run_date_is_text.moxi	invalid	D13.1	the attribute `run_date` of a matrix is a string
+invalid/type_of_run_date_is_a_plain_number.moxi	invalid	D13.1	the attribute `run_date` of a matrix is an integer
+invalid/type_of_method_is_a_ref.moxi	invalid	D13.1	`method` of a tree is a ref
+invalid/type_of_database_version_is_a_number.moxi	invalid	D13.1	`version` of a hierarchy is a number
 invalid/run_date_is_a_number.moxi	invalid	D15.4	the field `run_date` of the rows of a matrix is neither a date nor a datetime
 invalid/run_date_twice.moxi	invalid	D15.4	a matrix has `run_date` as a field and as an attribute, whose value is missing
 invalid/key_of_no_field.moxi	invalid	D15.3	`time_key` of the file names a field that no axis has
@@ -259,7 +278,7 @@ invalid/time_is_text.moxi	invalid	D15.3	the field of `time_key` is a string
 invalid/batch_of_no_field.moxi	invalid	D15.3	`batch_key` of the file names a field that no axis has
 invalid/batch_is_a_number.moxi	invalid	D15.3	the field of `batch_key` is an integer
 invalid/batch_is_a_date.moxi	invalid	D15.3	the field of `batch_key` is a date
-invalid/key_is_a_sequence.moxi	invalid	D15.3	`subject_key` is a sequence of one string
-invalid/key_is_a_number.moxi	invalid	D15.3	`subject_key` is a number
+invalid/key_is_a_sequence.moxi	invalid	D13.1	`subject_key` is a sequence of one string
+invalid/key_is_a_number.moxi	invalid	D13.1	`subject_key` is a number
 invalid/no_key_elsewhere.moxi	invalid	D15.3	an axis says with a missing value that it has no `subject_key`, and the field of another, for which that of the file holds, is a number
-invalid/no_key_is_a_number.moxi	invalid	D15.3	`subject_key` of an axis is a number whose value is missing
+invalid/no_key_is_a_number.moxi	invalid	D13.1	`subject_key` of an axis is a number whose value is missing

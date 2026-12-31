@@ -25,8 +25,8 @@ from it, and how each was settled. A new one is added at the end, with what
 4. **`run_date` twice.** A matrix must not have `run_date` both as an attribute and
    as a field. The two implementations differed when the attribute had another
    type or a missing value, which elsewhere means the same as no attribute.
-   *Settled in D15.4:* the rule holds whatever the type and value of the
-   attribute.
+   *Settled in D15.4:* the rule holds also when the value of the attribute is
+   missing. Since point 7, an attribute of another type is invalid by itself.
 
 5. **`elem_type` of a matrix.** Codes 12 and 13 are known types, but not allowed
    there, and higher ones are unknown. The C library called all of them invalid.
@@ -39,3 +39,8 @@ from it, and how each was settled. A new one is added at the end, with what
    it. *Settled in D13 and D15.3* (the owner, 2026-12-30): a structural key of an
    axis with a missing value says that the axis has no such key, and the file's
    does not apply there. On the file, a missing value is the same as no key.
+
+7. **A registered key of another type.** Only some of the registered keys were
+   enforced. A reader took the others, such as a `title` that was a number, for the
+   user's own, and only some writers refused them. *Settled in D13.1* (the owner,
+   2026-12-31): every registered key has its registered type, or the file is invalid.

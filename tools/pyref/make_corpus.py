@@ -607,9 +607,12 @@ def make_valid():
 
     m = base(1)
     m["attributes"] += [attr("from_the_future", ints(1)),
-                        attr("title", ints(1))]
-    valid("unknown_keys", "D13", "a key that is not registered, and a "
-          "registered one with another type: a reader accepts both", m)
+                        attr("depth", ints(1), "axis"),
+                        attr("title", ints(1), "axis")]
+    m["attributes"].sort(key=lambda t: (t["owner_type"] != "file",
+                                        t["key"]))
+    valid("unknown_keys", "D13.1", "keys that are not registered, on the file "
+          "or not for an axis: they are the user's own, of any type", m)
 
     m = base(1)
     m["attributes"] += [attr(key, ints(1)) for key in (
@@ -1574,9 +1577,67 @@ def make_object_errors():
              [attr("default", text("x")), writer, written]),
             ("default_is_a_number", "`default` is not a string",
              [attr("default", one), writer, written])):
-        section = "D15.5" if name.startswith("identifier") else \
+        section = "D13.1" if "_is_a_" in name or "sequence" in name else \
+            "D15.5" if name.startswith("identifier") else \
             "D15.2" if name.startswith("default") else "D15.1"
         invalid(name, section, what, base(attributes=attributes))
+
+    # A registered key of another type, on each kind of owner. small() has two
+    # attributes of the file and one of each kind of object.
+    number, two = ints(1), text("a", "b")
+    for name, what, t in (
+            ("title_is_a_number", "`title` of the file is a number",
+             attr("title", number)),
+            ("title_is_a_sequence", "`title` of the file is a sequence of one "
+             "string", attr("title", text("a"), scalar=False)),
+            ("title_is_an_enum", "`title` of the file is an enum",
+             attr("title", enum([0], ["a"]))),
+            ("title_missing_is_a_bool", "`title` of the file is a bool whose "
+             "value is missing", attr("title", array("bool", [None]))),
+            ("data_owner_is_one_string", "`data_owner` of the file is one "
+             "string and not a sequence", attr("data_owner", text("a"))),
+            ("file_author_is_numbers", "`file_author` of the file is a "
+             "sequence of numbers", attr("file_author", ints(1, 2),
+                                         scalar=False)),
+            ("lib_layout_is_a_bool", "`lib_layout` of an axis is a bool",
+             attr("lib_layout", array("bool", [True]), "axis", 1)),
+            ("computed_from_is_one_string", "`computed_from` of an axis is "
+             "one string and not a sequence",
+             attr("computed_from", text("counts"), "axis", 0)),
+            ("unit_is_a_number", "`unit` of a field of an axis is a number",
+             attr("unit", number, "field", 1)),
+            ("unit_is_a_list", "`unit` of a field of the rows of a matrix is "
+             "a list of strings", attr("unit", array(
+                 "list", [2], child=two), "field", 5)),
+            ("tz_is_a_sequence", "`tz` of a field of the history is a "
+             "sequence", attr("tz", two, "field", 6, scalar=False)),
+            ("depth_is_text", "`depth` of a matrix is a string",
+             attr("depth", text("1000"), "matrix", 0)),
+            ("depth_is_a_bool", "`depth` of a matrix is a bool",
+             attr("depth", array("bool", [True]), "matrix", 0)),
+            ("depth_is_a_date", "`depth` of a matrix is a date",
+             attr("depth", array("int32", [1], "date"), "matrix", 1)),
+            ("depth_is_a_sequence", "`depth` of a matrix is a sequence of one "
+             "number", attr("depth", number, "matrix", 1, scalar=False)),
+            ("run_date_is_text", "the attribute `run_date` of a matrix is a "
+             "string", attr("run_date", text("2025-12-23"), "matrix", 1)),
+            ("run_date_is_a_plain_number", "the attribute `run_date` of a "
+             "matrix is an integer", attr("run_date", number, "matrix", 1)),
+            ("method_is_a_ref", "`method` of a tree is a ref",
+             attr("method", ref([0], 0), "tree")),
+            ("database_version_is_a_number", "`version` of a hierarchy is a "
+             "number", attr("version", array("float64", [138.1]),
+                            "hierarchy"))):
+        m = small()
+        same = [i for i, a in enumerate(m["attributes"])
+                if (a["owner_type"], a["owner"], a["key"]) ==
+                (t["owner_type"], t["owner"], t["key"])]
+        for i in same:
+            del m["attributes"][i]
+        m["attributes"].append(t)
+        m["attributes"].sort(key=lambda a: (
+            mx.OWNER_CODES[a["owner_type"]], a["owner"], a["key"]))
+        invalid("type_of_" + name, "D13.1", what, m)
     m = base(2, fields=[field("run_date", ints(1, 2), "matrix_rows")])
     m["matrices"] = [mx.make_matrix("m", 0, 0, [[1, 2], [3, 4]], "int8")]
     invalid("run_date_is_a_number", "D15.4", "the field `run_date` of the rows "
@@ -1600,7 +1661,7 @@ def make_key_errors():
         m = related()
         change(m, m["attributes"], {(f["owner"], f["name"]): f
                                     for f in m["fields"]})
-        invalid(name, "D15.3", what, m)
+        invalid(name, "D13.1" if "key_is_a_" in name else "D15.3", what, m)
 
     def holds(owner, name, values):
         def change(m, attributes, fields):

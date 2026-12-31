@@ -301,7 +301,10 @@ static void print_keys(void)
 {
     static const char *const owners[6] = {"the file", "an axis", "a field", "a matrix", "a tree", "a hierarchy"};
     uint8_t owner;
-    fputs("Attributes that the format defines, and the type that each has. `strings` is a\nsequence of text, and `time` a date or a datetime. Any other key is your own, and\nis text unless a type is given.\n", stdout);
+    fputs("Attributes that the format defines, and the type that each has: a file in which one\n"
+          "has another type is invalid. `strings` is a sequence of text, and `time` a date or a\n"
+          "datetime. Any other key is your own, also one that is listed for another kind of\n"
+          "owner, and is text unless a type is given.\n", stdout);
     for (owner = 0; owner < 6; owner++) {
         const moxi_key *k;
         uint32_t i;

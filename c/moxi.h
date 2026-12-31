@@ -168,7 +168,7 @@ typedef struct moxi_allocator {
     void *ctx;
 } moxi_allocator;
 
-/* ---- registered keys (spec U2) ------------------------------------------- */
+/* ---- registered keys (spec U2, D13.1) ------------------------------------ */
 
 typedef struct moxi_key {
     const char *key;
@@ -181,9 +181,10 @@ typedef struct moxi_key {
 } moxi_key;
 
 /* Looks up the attribute key that the format registers for a kind of owner,
- * MOXI_OWNER_FILE to MOXI_OWNER_HIERARCHY. Returns NULL when it registers none
- * of this name: the key is then the user's own, and its value can be anything
- * (spec D13). */
+ * MOXI_OWNER_FILE to MOXI_OWNER_HIERARCHY. A file in which it has another type is
+ * invalid, and is neither opened nor written (spec D13.1). Returns NULL when the
+ * format registers none of this name for that kind of owner: the key is then the
+ * user's own, and its value can be anything. */
 const moxi_key *moxi_key_info(uint8_t owner_type, const char *key, size_t key_len);
 /* The registered keys of a kind of owner, one by one from 0; NULL after the
  * last. */

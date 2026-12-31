@@ -106,9 +106,11 @@ value, anything else as a sequence. Wrap a vector in \code{\link[=I]{I()}} to st
 sequence of length one. \code{data_owner}, \code{data_citation}, \code{file_author},
 \code{derived_from} and \code{computed_from} are always sequences, as the format requires.
 
-The format defines some keys and what their values are, for example \code{title},
+The format defines some keys and the type of each, for example \code{title},
 \code{description}, \code{data_license} and \code{identifier} for the file, or \code{unit} for
-a field. Any other key is your own, with a value of any type: \code{project}, or
+a field, which are one string each. A file in which one of them has another type
+is invalid, so \code{\link[=moxi_write]{moxi_write()}} refuses to write it and \code{\link[=moxi_read]{moxi_read()}} to read it.
+Any other key is your own, with a value of any type: \code{project}, or
 \code{pH (water)}. A program that keeps something of its own in a file should put
 its name before the key, as in \code{mieco:depth}, so that no other program takes
 the same key.

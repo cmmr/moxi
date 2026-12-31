@@ -777,6 +777,13 @@ refuses 2 "there is no axis 'c'" create $N -m a=biom.tsv -m b=its.tsv -t c=tree.
 refuses 2 "two trees over 'feature' are called 'phylogeny'" create $N biom.tsv -t tree.nwk -t tree_poly.nwk
 refuses 2 "there is no matrix 'c'" create $N biom.tsv --default c
 refuses 2 "must be one string" create $N biom.tsv --attr 'title(uint8)=1'
+refuses 2 "the attribute 'title' of the file must be one string" create $N biom.tsv --attr 'title[]=a'
+refuses 2 "the attribute 'data_owner' of the file must be a sequence of strings" create $N biom.tsv --attr 'data_owner[](integer)=1'
+refuses 2 "the attribute 'feature_type' of an axis must be one string" create $N biom.tsv --attr 'axis/feature/feature_type(bool)=true'
+refuses 2 "the attribute 'unit' of a field must be one string" create $N -s typed.csv --attr 'field/sample/age/unit(enum)=years'
+refuses 2 "the attribute 'run_date' of a matrix must be one date or datetime" create $N biom.tsv --attr 'matrix/matrix/run_date(string)=today'
+refuses 1 "wrong.tsv:2: the attribute 'title' of the file must be one string" create $N biom.tsv \
+    --attributes "$(printf 'key\ttype\tvalue\ntitle\tinteger\t5\n' > "$T/wrong.tsv"; echo "$T/wrong.tsv")"
 refuses 2 "has no key" create $N biom.tsv --attr =1
 refuses 2 "has a control character" create $N biom.tsv --attr "a${TAB}b=1"
 refuses 2 "KEY=VALUE is needed" create $N biom.tsv --attr 'a\=1'
@@ -884,6 +891,7 @@ spoil "a confidence= must follow" 's/level=Kingdom//'
 spoil "a second row 'history'" '$s/attributes/history/'
 spoil "sha256= must be 64 digits" 's/sha256=0/sha256=x/'
 spoil "'s9' is not on the axis 'sample'" 's/^s4/s9/' matrix_counts.tsv
+spoil "the attribute 'title' of the file must be one string" 's/	title	string	/	title	uint8	5/' attributes.tsv
 spoil "is not one of the 5 levels" 's/	gut	/	elbow	/' axis_sample.tsv
 # a file that cannot be built leaves nothing behind, and an older one as it was
 mkdir "$T/atomic"

@@ -712,7 +712,7 @@ static int mx_has_control(moxi_str s)
     return 0;
 }
 
-/* ---- registered keys, spec U2 --------------------------------------------- */
+/* ---- registered keys, spec U2; that they have these types is spec D13.1 ---- */
 
 /* The same keys on the file and on an axis (D15.3). */
 #define MX_STRUCTURAL_KEYS                                                                 \
@@ -1351,23 +1351,53 @@ static uint32_t mx_find_field(const mx_model *m, uint8_t owner_type, uint32_t ow
     return MOXI_NONE;
 }
 
-/* Every file has `file_written` and `file_writer` attributes of the right
- * shape (spec D15.1). The text itself is checked where array data is read. */
+/* Every file has the attributes `file_written` and `file_writer`, with a value (spec D15.1).
+ * That the text is not empty is checked where array data is read. */
 static int mx_check_identity(const mx_model *m, mx_err *e)
 {
     static const char *const keys[2] = {"file_writer", "file_written"};
     uint32_t k;
     for (k = 0; k < 2; k++) {
-        uint32_t no = mx_find_attr(m, MOXI_OWNER_FILE, 0, keys[k], strlen(keys[k]));
-        const moxi_array_info *a;
-        int ok;
+        const uint32_t no = mx_find_attr(m, MOXI_OWNER_FILE, 0, keys[k], strlen(keys[k]));
         if (no == MOXI_NONE) return mx_fail(e, MOXI_E_FORMAT, "the file has no `%s` attribute (D15.1)", keys[k]);
-        a = &m->arrays[m->attrs[no].array];
-        ok = (m->attrs[no].flags & MOXI_ATTR_SCALAR) != 0 && a->null_count == 0;
-        if (k < 1) ok = ok && a->type == MOXI_STRING && a->logical == MOXI_L_NONE;
-        else ok = ok && a->logical == MOXI_L_DATETIME;
-        if (!ok)
-            return mx_fail(e, MOXI_E_FORMAT, "`%s` must be one %s (D15.1)", keys[k], k < 1 ? "string" : "datetime");
+        if (m->arrays[m->attrs[no].array].null_count != 0) return mx_fail(e, MOXI_E_FORMAT, "`%s` is a missing value (D15.1)", keys[k]);
+    }
+    return MOXI_OK;
+}
+
+/* Is an array of the type that a registered key has? The words are those of moxi_key.type. */
+static int mx_has_type(const moxi_array_info *a, const char *type)
+{
+    if (strcmp(type, "time") == 0) return a->logical == MOXI_L_DATE || a->logical == MOXI_L_DATETIME;
+    if (strcmp(type, "datetime") == 0) return a->logical == MOXI_L_DATETIME;
+    return a->logical == MOXI_L_NONE && (strcmp(type, "number") == 0 ? mx_is_numeric(a->type) : a->type == MOXI_STRING);
+}
+
+static const char *mx_type_in_words(const moxi_array_info *a)
+{
+    static const char *const logical[] = {NULL, "enum", "date", "datetime", "ref"};
+    return a->logical != MOXI_L_NONE ? logical[a->logical] : moxi_type_name(a->type);
+}
+
+/* A key that the format registers for this kind of owner has the type that it is registered
+ * with, and is one value or a sequence as listed there (spec D13.1). */
+static int mx_check_key_types(const mx_model *m, mx_err *e)
+{
+    static const char *const owners[6] = {"file", "axis", "field", "matrix", "tree", "hierarchy"};
+    uint32_t i;
+    for (i = 0; i < m->n_attrs; i++) {
+        const moxi_attr *t = &m->attrs[i];
+        const moxi_array_info *a = &m->arrays[t->array];
+        const moxi_key *k = moxi_key_info(t->owner_type, t->key.ptr, t->key.len);
+        const int scalar = (t->flags & MOXI_ATTR_SCALAR) != 0;
+        char owner[32];
+        if (k == NULL || (scalar == (strcmp(k->type, "strings") != 0) && mx_has_type(a, k->type))) continue;
+        if (t->owner_type == MOXI_OWNER_FILE) strcpy(owner, "the file");
+        else snprintf(owner, sizeof owner, "%s %u", owners[t->owner_type], t->owner);
+        return mx_fail(e, MOXI_E_FORMAT, "`%s` of %s must be %s, and is %s of type %s (D13.1)", k->key, owner,
+                       strcmp(k->type, "strings") == 0 ? "a sequence of strings" : strcmp(k->type, "time") == 0 ? "one date or datetime"
+                       : strcmp(k->type, "string") == 0 ? "one string" : strcmp(k->type, "number") == 0 ? "one number" : "one datetime",
+                       scalar ? "one value" : "a sequence", mx_type_in_words(a));
     }
     return MOXI_OK;
 }
@@ -1394,9 +1424,9 @@ static int mx_check_run_date(const mx_model *m, mx_err *e)
 
 /* ---- attributes that name an object: `default` and the structural keys (D15.2, D15.3) */
 
-/* The rules for them need the text of attributes, which is in arrays. The reader and the
- * writer get at those in different ways, and share the rules: `read` makes a copy of the one
- * string that an array holds. */
+/* That each is one string has been checked (mx_check_key_types). The rules here need the text
+ * of attributes, which is in arrays. The reader and the writer get at those in different
+ * ways, and share the rules: `read` makes a copy of the one string that an array holds. */
 typedef struct mx_texts {
     int (*read)(void *ctx, uint32_t array_no, moxi_str *out, mx_err *e);
     void *ctx;
@@ -1425,8 +1455,7 @@ static int mx_named_matrix(const mx_model *m, const mx_texts *t, uint32_t *matri
     *matrix_no = MOXI_NONE;
     if (no == MOXI_NONE) return MOXI_OK;
     a = &m->arrays[m->attrs[no].array];
-    if ((m->attrs[no].flags & MOXI_ATTR_SCALAR) == 0 || a->type != MOXI_STRING || a->logical != MOXI_L_NONE || a->null_count != 0)
-        return mx_fail(e, MOXI_E_FORMAT, "the `default` attribute must be one string (D15.2)");
+    if (a->null_count != 0) return mx_fail(e, MOXI_E_FORMAT, "the `default` attribute is a missing value (D15.2)");
     if ((rc = t->read(t->ctx, m->attrs[no].array, &name, e)) != MOXI_OK) return rc;
     for (i = 0; i < m->n_matrices && *matrix_no == MOXI_NONE; i++)
         if (mx_str_eq(m->matrices[i].name, name.ptr, name.len)) *matrix_no = i;
@@ -1469,10 +1498,7 @@ static int mx_key_names(const mx_model *m, const mx_texts *t, uint8_t owner_type
         const moxi_array_info *a;
         if (no == MOXI_NONE) continue;
         a = &m->arrays[m->attrs[no].array];
-        if ((m->attrs[no].flags & MOXI_ATTR_SCALAR) == 0 || a->type != MOXI_STRING || a->logical != MOXI_L_NONE)
-            rc = owner_type == MOXI_OWNER_FILE ? mx_fail(e, MOXI_E_FORMAT, "the `%s` of the file must be one string (D15.3)", MX_KEYS[k])
-                                               : mx_fail(e, MOXI_E_FORMAT, "axis %u: its `%s` must be one string (D15.3)", owner, MX_KEYS[k]);
-        else if (a->null_count == 0) rc = t->read(t->ctx, m->attrs[no].array, &names[k], e);
+        if (a->null_count == 0) rc = t->read(t->ctx, m->attrs[no].array, &names[k], e);
         else names[k].len = 1;
     }
     if (rc != MOXI_OK) {
@@ -1608,6 +1634,7 @@ static int mx_check_model(const mx_model *m, const moxi_allocator *al, mx_err *e
         if (rc == MOXI_OK) rc = mx_check_trees(m, keys, e);
         if (rc == MOXI_OK) rc = mx_check_hierarchies(m, keys, level_keys, e);
         if (rc == MOXI_OK) rc = mx_check_attrs(m, e);
+        if (rc == MOXI_OK) rc = mx_check_key_types(m, e);
         if (rc == MOXI_OK && !m->memory) rc = mx_check_identity(m, e);
         if (rc == MOXI_OK) rc = mx_check_run_date(m, e);
         if (rc == MOXI_OK && !m->memory) rc = mx_check_used_once(m, al, e);
@@ -3820,12 +3847,11 @@ static int mx_validate(const moxi_file *f, mx_call *call)
             rc = mx_fail(&call->err, MOXI_E_FORMAT, "`file_writer` is empty (D15.1)");
         mx_free_array(call->al, &a);
         if (rc == MOXI_OK) {
-            /* identifier, when it is a present string, is not empty (D15.5) */
+            /* identifier, when it is present, is not empty (D15.5) */
             uint32_t no = moxi_find_attr(f, MOXI_OWNER_FILE, 0, "identifier", 10);
             if (no != MOXI_NONE) {
                 rc = mx_read_array(f, call, m->attrs[no].array, &a);
-                if (rc == MOXI_OK && a.type == MOXI_STRING && (m->attrs[no].flags & MOXI_ATTR_SCALAR) != 0 && MOXI_IS_VALID(&a, 0) &&
-                    ((const uint64_t *)a.data)[1] == 0)
+                if (rc == MOXI_OK && MOXI_IS_VALID(&a, 0) && ((const uint64_t *)a.data)[1] == 0)
                     rc = mx_fail(&call->err, MOXI_E_FORMAT, "`identifier` is empty (D15.5)");
                 mx_free_array(call->al, &a);
             }

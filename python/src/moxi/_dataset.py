@@ -197,7 +197,8 @@ class Dataset:
     version:      version of the file format, such as ``"0.3"``.
     sha256:       hash of the file it was read from, or None. Changing the
                   dataset does not change it.
-    attributes:   a dict with the attributes of the file.
+    attributes:   a dict with the attributes of the file. A key that the format defines, such
+                  as ``title``, has the type that the format gives it, or the file is invalid.
     axes:         a dict of Axis by name. The first one holds the samples.
     matrices:     a dict of Matrix by name.
     trees:        a list of Tree. Names are unique on one axis only.

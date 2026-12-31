@@ -89,9 +89,11 @@
 #' sequence of length one. `data_owner`, `data_citation`, `file_author`,
 #' `derived_from` and `computed_from` are always sequences, as the format requires.
 #'
-#' The format defines some keys and what their values are, for example `title`,
+#' The format defines some keys and the type of each, for example `title`,
 #' `description`, `data_license` and `identifier` for the file, or `unit` for
-#' a field. Any other key is your own, with a value of any type: `project`, or
+#' a field, which are one string each. A file in which one of them has another type
+#' is invalid, so [moxi_write()] refuses to write it and [moxi_read()] to read it.
+#' Any other key is your own, with a value of any type: `project`, or
 #' `pH (water)`. A program that keeps something of its own in a file should put
 #' its name before the key, as in `mieco:depth`, so that no other program takes
 #' the same key.

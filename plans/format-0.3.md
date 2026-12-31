@@ -21,8 +21,8 @@ existing file, which was a plan of its own (`docs/design.md`, section 7.5).
 4. The field that `subject_key` resolves to is an enum, a string or a ref to an axis, whichever it is (as `batch_key`: the owner, 2026-12-31).
 5. The field of `time_key` is a date, a datetime, an integer, a float or an
    enum. That of `batch_key` is an enum, a string or a ref to an axis.
-6. A structural key is a scalar string. Unlike other registered keys, another
-   type is invalid, not "a key the reader does not know".
+6. Every registered key has its registered type (the owner, 2026-12-31; section D13.1 of
+   the specification). A structural key is a scalar string.
 
 7. The byte of flags of a MATRIX record has bit 0 sparse, bit 1 implicit missing, bit 2
    symmetric. Any other bit, and bit 1 without bit 0, is invalid.

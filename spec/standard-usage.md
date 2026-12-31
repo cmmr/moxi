@@ -3,8 +3,9 @@
 Version 0.3 (draft). This document is for those who put data into moxi files and take
 them out: users, and authors of tools for a field of research. It recommends names,
 attributes and ways to arrange a study, so that one program finds what another has
-written. **Nothing here is enforced.** A file that follows none of it is as valid as one
-that follows it all, and a program should not refuse a file over it.
+written. **These are recommendations.** A file that follows none of them is as valid as
+one that follows them all, and a program should not refuse a file over it. There is one
+exception, marked where it applies: a registered name has a fixed type (U2.1).
 
 What makes a file valid is in [development.md](development.md), and what its bytes mean
 in [file-format.md](file-format.md). An **axis** is a named, ordered list of
@@ -33,10 +34,14 @@ of this document fits, prefer it.
 ### U2.1 Keys
 
 An attribute is a key and a value, on the file, an axis, a field, a matrix, a tree or a
-hierarchy. The tables below list the keys that the format registers, each with its type;
-[D13](development.md#d13-attributes) says what the types mean. All are optional except
-`file_written` and `file_writer`. Where a value is one of a list, the list is a
-recommendation, too.
+hierarchy. The tables below list the keys that the format registers, each with its type.
+All are optional except `file_written` and `file_writer`.
+
+**The types are enforced.** When you use one of these keys on an object of the kind that
+its table is for, the value must have the type listed there, or the file is invalid:
+`title` is a string and never a number. [D13.1](development.md#d131-registered-keys) has
+the rule and says what the types mean. The values are not enforced: where the table lists
+some, they are a recommendation.
 
 Any other key is your own, with a value of any type.
 

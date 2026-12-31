@@ -1296,8 +1296,8 @@ class TestInvalidModels(Base):
             m = self.rt(model(subject, feature=feature, s=s))
             self.assertEqual(mx.axis_key(m, 2, "subject_key"), 0)
 
-        def bad(text, *attributes, **values):
-            self.refuse(model(*attributes, **values), "D15.3", text)
+        def bad(text, *attributes, section="D15.3", **values):
+            self.refuse(model(*attributes, **values), section, text)
         bad("no axis has", key("subject", "x"), s=who)
         bad("does not have", subject, key("time", "x", *a), s=who)
         for s in (array("int8", [1, 2]), array("bool", [True, None]), day):
@@ -1312,11 +1312,13 @@ class TestInvalidModels(Base):
         bad("does not have", key("batch", "x", *a), s=who)
         bad("no axis has", subject, key("subject", None, *a), x=who)
         bad("or a ref", subject, key("subject", None, "axis", 1), s=day)
-        bad("scalar string", key("subject", "s", scalar=False), s=who)
-        bad("scalar string", subject, attr("subject_key", array(
-            "int8", [None]), *a), s=of)
-        bad("scalar string", subject, attr("time_key", array("int8", [1])),
-            s=who)
+        bad("one string, and is a sequence", key("subject", "s", scalar=False),
+            section="D13.1", s=who)
+        bad("one string, and is one value of type int8", subject,
+            attr("subject_key", array("int8", [None]), *a), section="D13.1",
+            s=of)
+        bad("one string, and is one value of type int8", subject,
+            attr("time_key", array("int8", [1])), section="D13.1", s=who)
 
     def test_longest_axis(self):
         """Known from the record alone, before anything is decoded."""
@@ -1588,44 +1590,66 @@ class TestInvalidModels(Base):
                     "owned")
 
     def test_registered_keys(self):
-        """The writer refuses what the reader accepts with a warning."""
+        """Neither the reader nor the writer takes a registered key of another
+        type."""
         num, text = array("int8", [1]), array("string", ["a"])
-        two = array("string", ["a", "b"])
         when = array("int64", [0], "datetime")
-        for t, section in (
-                (attr("identifier", num), "D16.6"),
-                (attr("identifier", text, scalar=False), "D16.6"),
-                (attr("title", num), "D16.6"),
-                (attr("title", two, scalar=False), "D16.6"),
-                (attr("title", array("uint8", [0], "enum", levels=["a"])),
-                 "D16.6"),
-                (attr("data_owner", text), "D16.6")):
-            m = identified(base(1, attributes=[t]))
-            m["matrices"] = [mx.make_matrix("a", 0, 0, [[1]], "int8")]
-            with self.subTest(key=t["key"]):
-                self.refuse_build(m, section)
-                warnings = []
-                self.assertEqual(self.load(mx._build(m), warnings=warnings), m)
-                self.assertEqual(len(warnings), 1, warnings)
-        m = base(1, attributes=[attr("data_owner", text, scalar=False)])
-        m = identified(m)
-        m["trees"] = [tree([1, 2])]
-        m["matrices"] = [mx.make_matrix(n, 0, 0, [[1]], "int8") for n in "ab"]
-        m["attributes"] += [
-            attr("run_date", when, "matrix"),
-            attr("run_date", array("int32", [0], "date"), "matrix", 1),
-            attr("description", text, "tree"), attr("method", text, "tree")]
+        values = {
+            "string": text, "enum": array("uint8", [0], "enum", levels=["a"]),
+            "bool": array("bool", [True]), "int8": num,
+            "uint64": array("uint64", [1]), "float32": array("float32", [1.5]),
+            "float64": array("float64", [1.5]), "datetime": when,
+            "date": array("int32", [0], "date"),
+            "ref": array("uint32", [0], "ref", axis=0),
+            "list": array("list", [1], child=array("string", ["a"]))}
+        fits = {"string": ("string",), "string*": ("string",),
+                "number": ("int8", "uint64", "float32", "float64"),
+                "datetime": ("datetime",),
+                "date or datetime": ("date", "datetime")}
+        for kind, keys in mx.REGISTERED.items():
+            for key, want in keys.items():
+                for name, v in values.items():
+                    for scalar in (True, False):
+                        # `a` is also the name of a matrix and of a field.
+                        m = base(1, fields=[field("a", values["enum"])])
+                        m["matrices"] = [mx.make_matrix("a", 0, 0, [[1]],
+                                                        "int8")]
+                        m["trees"] = [tree([1, 2])]
+                        m["hierarchies"] = [{"name": "h", "axis": 0, "levels": [
+                            {"field": 0, "confidence": None}]}]
+                        if key == "derived_from" and name == "string":
+                            v = array("string", [HASH])
+                        t = attr(key, v, kind, scalar=scalar)
+                        m["attributes"] = sorted(
+                            [a for a in m["attributes"] + [t]
+                             if a is t or a["key"] != key],
+                            key=lambda a: (a["owner_type"] != "file", a["key"]))
+                        with self.subTest(kind=kind, key=key, value=name,
+                                          scalar=scalar):
+                            if name in fits[want] and \
+                                    scalar != want.endswith("*"):
+                                self.rt(m)
+                            else:
+                                self.refuse(m, "D13.1", repr(key))
+        # A value that is missing has a type, too.
+        m = base(1)
+        for v, good in ((array("string", [None]), True),
+                        (array("bool", [None]), False)):
+            m["attributes"] = [*identity(), attr("title", v)]
+            if good:
+                self.rt(m)
+            else:
+                self.refuse(m, "D13.1", "'title'")
+        # On an owner of another kind the key is the user's.
+        m["attributes"] = [*identity(), attr("title", num, "axis"),
+                           attr("unit", num, "axis")]
         self.rt(m)
+        # Only by case is a warning.
         warnings = []
-        mx.loads(mx._build(m), warnings=warnings)
-        self.assertEqual(warnings, [])
-        for v, scalar in ((text, True), (when, False),
-                          (array("int64", [0]), True)):
-            m["attributes"][-4] = attr("run_date", v, "matrix", scalar=scalar)
-            self.refuse_build(m, "D16.6", "date or datetime")
-            warnings = []
-            mx.loads(mx._build(m), warnings=warnings)
-            self.assertEqual(len(warnings), 1, warnings)
+        m["attributes"] = [attr("Title", num), *identity()]
+        mx.loads(mx.dumps(m), warnings=warnings)
+        self.assertEqual(len(warnings), 1, warnings)
+        self.assertIn("only by case", str(warnings[0]))
 
     def test_run_date_field(self):
         day = array("int32", [5, None], "date")
@@ -1641,11 +1665,9 @@ class TestInvalidModels(Base):
             self.rt(m)
             m["attributes"][-1]["owner"] = 1
             self.refuse(m, "D15.4", "both")
-            # Whatever its value and type
+            # Whatever its value
             m["attributes"][-1]["value"] = array("int32", [None], "date")
             self.refuse(m, "D15.4", "both")
-            m["attributes"][-1]["value"] = array("int8", [1])
-            self.bad(mx._build(m), "D15.4", "both")
             m["attributes"].pop()
             m["fields"][0]["values"] = array("string", ["2026-12-01", None])
             self.refuse(m, "D15.4", "date or datetime")
@@ -1696,11 +1718,8 @@ class TestInvalidModels(Base):
             self.assertEqual(e.exception.section, "D17.4")
         self.refuse(model("a", attr("default", text)), "D15.2", "no matrix")
         self.refuse(model("", attr("default", text)), "D15.2", "no matrix")
-        for a, scalar in ((array("string", [None]), True), (text, False),
-                          (array("int8", [1]), True),
-                          (array("uint8", [0], "enum", levels=["b"]), True)):
-            self.refuse(model("ab", attr("default", a, scalar=scalar)),
-                        "D15.2")
+        self.refuse(model("ab", attr("default", array("string", [None]))),
+                    "D15.2")
         # The key means nothing special on another object.
         mx.loads(mx._build(model("ab", attr("default", array("int8", [1]),
                                             "axis"))))
@@ -1820,18 +1839,18 @@ class TestInvalidModels(Base):
                      "no attribute %r" % a["key"])
         self.bad(mx._build(base(1, attributes=[])), "D15.1")
 
-        def go(key, value, scalar=True):
+        def go(key, value, scalar=True, section="D13.1"):
             m = base(1)
             for a in m["attributes"]:
                 if a["key"] == key:
                     a.update(value=value, scalar=scalar)
             with self.subTest(key=key, value=value, scalar=scalar):
-                self.refuse(m, "D15.1", repr(key))
+                self.refuse(m, section, repr(key))
         for text in ("", None):
-            go("file_writer", array("string", [text]))
+            go("file_writer", array("string", [text]), section="D15.1")
         go("file_writer", array("string", ["a"]), scalar=False)
         go("file_writer", array("int8", [1]))
-        go("file_written", array("int64", [None], "datetime"))
+        go("file_written", array("int64", [None], "datetime"), section="D15.1")
         go("file_written", array("int64", [0], "datetime"), scalar=False)
         go("file_written", array("int64", [0]))
         go("file_written", array("int32", [0], "date"))

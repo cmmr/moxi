@@ -1,6 +1,6 @@
 {
   "version": [0,3],
-  "sha256": "0cb6ac43e3fada2aa5473022f1a514d5b7fae60a77b17e32fd5bc342fb67a87b",
+  "sha256": "97fd6a5eb3ab2d190b4172ce16b4b31a90c94b183f2e34fc8aaf4ef75a674531",
   "axes": [
     {
       "name": "sample",
@@ -47,8 +47,19 @@
       }
     },
     {
+      "key": "depth",
+      "owner_type": "axis",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int8",
+        "logical": "none",
+        "data": [1]
+      }
+    },
+    {
       "key": "title",
-      "owner_type": "file",
+      "owner_type": "axis",
       "owner": 0,
       "scalar": true,
       "value": {

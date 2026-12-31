@@ -224,7 +224,9 @@ attributes and matrices alike.
 sequence. Values of type int64, float64, bool and string come back as Python's
 own types, larger integers as NumPy scalars, dates as `datetime64`. An array
 without dimensions stands for a single value that has no other form: a missing
-number, or a list.
+number, or a list. The format defines some keys and the type of each, such as
+`title`, one string. A file in which one of them has another type is invalid:
+`write()` refuses to write it and `read()` to read it. Any other key takes any value.
 
 **Sparse matrices.** `read(path, sparse=True)` returns matrices that are stored
 as sparse in compressed rows. SciPy has no missing cells, so a matrix with

@@ -31,8 +31,6 @@ def test_file(name, result, section, shows, tmp_path):
     moxi.validate(path)
     moxi.info(path)
     compare(path, json.loads(path.with_suffix(".json").read_text("utf-8")))
-    if name == "valid/unknown_keys.moxi":   # a reader takes them and a writer does not
-        return
     x = moxi.read(path, pandas=False, sparse=True)
     new = round_trip(x, tmp_path)
     assert round_trip(new, tmp_path).sha256 == new.sha256

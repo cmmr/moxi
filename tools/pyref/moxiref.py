@@ -185,7 +185,7 @@ def is_zero(v):
 
 
 def _wrong_type(want, a, scalar):
-    """Section U2: does an attribute array differ from its registered type?"""
+    """Section D13.1: does an attribute differ from its registered type?"""
     base = want.rstrip("*")
     if base == "number":
         ok = a["type"] in _NUMERIC and a["logical"] == "none"
@@ -1160,25 +1160,22 @@ class _Reader:
             _need(not scalar or a.length == 1, "D13", "%s: a scalar has %d "
                   "elements", what, a.length)
             value = self.model_array(a)
+            _need(not want or not _wrong_type(want, value, scalar), "D13.1",
+                  "%r of %s must be %s, and is %s of type %s", key,
+                  "the file" if kind == "file" else "%s %d" % (kind, owner),
+                  "a sequence of strings" if want == "string*"
+                  else "one %s" % want, "one value" if scalar
+                  else "a sequence",
+                  a.type if a.logical == "none" else a.logical)
             if kind == "file" and key == "default":
-                _need(scalar and a.type == "string", "D15.2",
-                      "the attribute 'default' is not a scalar string")
                 _need(any(m["name"] == a.data[0] for m in matrices), "D15.2",
                       "the attribute 'default' names no matrix of the file")
             elif kind == "file" and key in REQUIRED:
                 required.add(key)
-                _need(not _wrong_type(want, value, scalar), "D15.1",
-                      "the attribute %r is not a scalar %s", key, want)
                 _need(a.data[0] is not None, "D15.1", "the attribute %r is "
                       "missing its value", key)
                 _need(a.data[0] != "", "D15.1", "the attribute %r is empty",
                       key)
-            elif want and key in STRUCTURAL:
-                _need(not _wrong_type(want, value, scalar), "D15.3",
-                      "%s: %r is not a scalar string", what, key)
-            elif want and _wrong_type(want, value, scalar):
-                self.warn("U2", "%s: %r is not a %s" % (
-                    what, key, want.replace("*", ", sequence")))
             elif want and key == "derived_from" and \
                     not _all_hashes(a.data):
                 self.warn("D16.6", "'derived_from' holds something other than "
@@ -1723,14 +1720,9 @@ def _check_keys(model):
         what = "attribute %d" % i
         _need((t["owner_type"], t["key"]) != ("file", "sha256"), "D4.1",
               "%s: the hash of a file is not an attribute", what)
-        want = REGISTERED[t["owner_type"]].get(t["key"])
-        if want:
-            _need(not _wrong_type(want, t["value"], t["scalar"]), "D16.6",
-                  "%s: %r is not a %s", what, t["key"],
-                  want.replace("*", ", sequence"))
-            _need(t["key"] != "derived_from" or
-                  _all_hashes(t["value"]["data"]), "D16.6", "%s: 'derived_from' "
-                  "holds something other than hashes in text form", what)
+        _need((t["owner_type"], t["key"]) != ("file", "derived_from") or
+              _all_hashes(t["value"]["data"]), "D16.6", "%s: 'derived_from' "
+              "holds something other than hashes in text form", what)
 
 
 def _all_hashes(values):

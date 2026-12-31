@@ -1692,7 +1692,7 @@ static void test_writer_refusals(void)
     w = open_writer(&m, -1, 0);
     CHECK_OK(moxi_add_strings(w, two, NULL, 2, &ids));
     CHECK_OK(moxi_add_axis(w, "sample", 6, 0, ids, NULL));
-    CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "title", 5, ids, 0));
+    CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "titles", 6, ids, 0));
     CHECK(moxi_writer_finish(w) == MOXI_E_ARG);
     CHECK(strstr(moxi_writer_errmsg(w), "used elsewhere") != NULL);
     moxi_writer_close(w);
@@ -2490,8 +2490,9 @@ static void test_keys(void)
         "a ref to an axis (D15.3)",
         "is not a date, a datetime, a number or an enum (D15.3)", "is not a date, a datetime, a number or an enum (D15.3)",
         "is not a date, a datetime, a number or an enum (D15.3)",
-        "must be one string (D15.3)", "must be one string (D15.3)", "axis 4: its `subject_key` must be one string (D15.3)",
-        "the `subject_key` of axis 4, is not an enum, a string or a ref to an axis (D15.3)", "names a matrix that does not exist (D15.2)", "`default` attribute must be one string (D15.2)",
+        "`time_key` of axis 1 must be one string, and is a sequence of type string (D13.1)", "`time_key` of axis 1 must be one string, and is one value of type uint8 (D13.1)",
+        "`subject_key` of axis 4 must be one string, and is one value of type uint8 (D13.1)",
+        "the `subject_key` of axis 4, is not an enum, a string or a ref to an axis (D15.3)", "names a matrix that does not exist (D15.2)", "`default` of the file must be one string, and is one value of type uint8 (D13.1)",
         "the `batch_key` of the file names a field that no axis has (D15.3)", "the `batch_key` of axis 0, is not an enum, a string or a ref to an axis (D15.3)",
         "the `batch_key` of axis 0", "the `batch_key` of axis 0"};
     membuf m;
@@ -2536,8 +2537,143 @@ static void test_keys(void)
         }
 }
 
-/* A file that breaks a rule opens, since no other record depends on the keys; asking for one
- * and validating find it (spec D18). */
+/* ---- the types of registered keys, spec D13.1 -------------------------------- */
+
+/* What a value can be. A sequence of the first is what "strings" asks for. */
+enum { V_STRING, V_ENUM, V_REF, V_BOOL, V_INT8, V_UINT64, V_FLOAT32, V_FLOAT64, V_DATE, V_DATETIME, V_LIST, N_VALUES };
+
+static uint32_t add_one_value(moxi_writer *w, int v, int missing)
+{
+    static const uint8_t types[N_VALUES] = {MOXI_STRING, MOXI_UINT8, MOXI_UINT32, MOXI_BOOL, MOXI_INT8, MOXI_UINT64, MOXI_FLOAT32, MOXI_FLOAT64, MOXI_INT32, MOXI_INT64, MOXI_LIST};
+    static const uint8_t logicals[N_VALUES] = {0, MOXI_L_ENUM, MOXI_L_REF, 0, 0, 0, 0, 0, MOXI_L_DATE, MOXI_L_DATETIME, 0};
+    static const char *const text[1] = {"m"}, *const none[1] = {NULL};
+    static const uint64_t zero[2] = {0, 0}, one[2] = {0, 1};
+    static const uint8_t no = 0;
+    moxi_array_spec s;
+    uint32_t a = MOXI_NONE;
+    if (v == V_STRING) return add_strs(w, missing ? none : text, 1);
+    memset(&s, 0, sizeof s);
+    s.type = types[v];
+    s.logical = logicals[v];
+    s.child_array = v == V_ENUM || v == V_LIST ? add_strs(w, text, 1) : MOXI_NONE;
+    s.length = 1;
+    s.validity = missing ? &no : NULL;
+    s.data = v == V_LIST && !missing ? one : zero;
+    if (v == V_LIST && missing) s.child_array = add_strs(w, text, 0);
+    CHECK_OK(moxi_add_array(w, &s, &a));
+    return a;
+}
+
+/* A file with a tree, a hierarchy, a matrix, a history, and fields of each kind, all of them
+ * called m, which is also what every string says: so `default` and the structural keys name
+ * something. */
+static void add_all_kinds(moxi_writer *w)
+{
+    static const uint8_t field_of[4] = {MOXI_OWNER_AXIS, MOXI_OWNER_MATRIX_ROWS, MOXI_OWNER_MATRIX_COLS, MOXI_OWNER_HISTORY};
+    static const uint32_t root[1] = {MOXI_NONE};
+    static const int8_t cell[1] = {1};
+    const moxi_values parents = numbers(root, MOXI_UINT32, NULL);
+    moxi_cells c;
+    moxi_matrix_spec ms;
+    moxi_tree_spec ts;
+    const uint32_t level = 0, none = MOXI_NONE;
+    int i;
+    CHECK_OK(moxi_add_axis(w, "m", 1, 0, add_strs(w, (const char *const[1]){"m"}, 1), NULL));
+    for (i = 0; i < 4; i++) CHECK_OK(moxi_add_field(w, field_of[i], 0, "m", 1, add_one_value(w, V_ENUM, 0), MOXI_NONE, NULL));
+    memset(&ms, 0, sizeof ms);
+    ms.name = "m";
+    ms.name_len = 1;
+    ms.row_map = ms.col_map = MOXI_NONE;
+    ms.n_rows = ms.n_cols = 1;
+    memset(&c, 0, sizeof c);
+    c.values = numbers(cell, MOXI_INT8, NULL);
+    CHECK_OK(moxi_write_matrix(w, &ms, &c, NULL));
+    memset(&ts, 0, sizeof ts);
+    ts.name = "m";
+    ts.name_len = 1;
+    ts.n_nodes = 1;
+    ts.length_array = ts.label_array = ts.support_array = MOXI_NONE;
+    CHECK_OK(moxi_add_values(w, &parents, 1, MOXI_L_NONE, 0, &ts.parent_array));
+    CHECK_OK(moxi_add_tree(w, &ts, NULL));
+    CHECK_OK(moxi_add_hierarchy(w, "m", 1, 0, &level, &none, 1, NULL));
+}
+
+/* Every registered key with a value of every type, as one value and as a sequence, also when
+ * the value is missing: the writer takes the ones that the specification lists. */
+static void test_key_types(void)
+{
+    uint8_t owner;
+    uint32_t i;
+    int v, missing, scalar, memory, n = 0, n_good = 0;
+    const moxi_key *k;
+    for (owner = MOXI_OWNER_FILE; owner <= MOXI_OWNER_HIERARCHY; owner++)
+        for (i = 0; (k = moxi_key_at(owner, i)) != NULL; i++)
+            for (v = 0; v < N_VALUES; v++)
+                for (missing = 0; missing < 2; missing++)
+                    for (scalar = 0; scalar < 2; scalar++) {
+                        const int fits = strcmp(k->type, "strings") == 0 ? v == V_STRING && !scalar : scalar &&
+                                         (strcmp(k->type, "string") == 0 ? v == V_STRING : strcmp(k->type, "number") == 0 ? v >= V_INT8 && v <= V_FLOAT64
+                                          : v == V_DATETIME || (v == V_DATE && strcmp(k->type, "time") == 0));
+                        /* a value that every file has, or that names the default matrix, is never missing */
+                        const int value = !missing || owner != MOXI_OWNER_FILE ||
+                                          (strcmp(k->key, "file_written") != 0 && strcmp(k->key, "file_writer") != 0 && strcmp(k->key, "default") != 0);
+                        for (memory = 0; memory < 2; memory++) {
+                            membuf m;
+                            moxi_file *f = NULL;
+                            moxi_writer *w;
+                            int rc;
+                            if (memory) CHECK_OK(moxi_writer_open_dataset(NULL, &w));
+                            else w = open_writer(&m, MOXI_CODEC_NONE, 0);
+                            add_all_kinds(w);
+                            CHECK_OK(moxi_add_attr(w, owner, owner == MOXI_OWNER_FIELD ? i : 0, k->key, strlen(k->key), add_one_value(w, v, missing), scalar));
+                            rc = memory ? moxi_writer_finish_dataset(w, &f) : moxi_writer_finish(w);
+                            /* a dataset in memory need not say when it was written */
+                            if (fits && (value || (memory && strcmp(k->key, "default") != 0 && strcmp(k->key, "file_writer") != 0))) {
+                                CHECK_OK(rc);
+                                if (rc == MOXI_OK && !memory) CHECK_OK(moxi_open_memory(m.p, m.n, NULL, &f));
+                                if (f != NULL) CHECK_OK(moxi_validate(f));
+                                n_good++;
+                            } else {
+                                CHECK(rc == MOXI_E_ARG || (memory && fits && rc == MOXI_OK));
+                                if (!fits) CHECK(strstr(moxi_writer_errmsg(w), k->key) != NULL && strstr(moxi_writer_errmsg(w), "(D13.1)") != NULL);
+                            }
+                            moxi_close(f);
+                            moxi_writer_close(w);
+                            if (!memory) free(m.p);
+                            n++;
+                        }
+                    }
+    printf("  %d of %d values fit their key\n", n_good, n);
+}
+
+/* A key means nothing on an owner of another kind, and neither does one that is not
+ * registered: any type will do. */
+static void test_keys_of_the_user(void)
+{
+    static const struct { uint8_t owner; const char *key; } free_keys[] = {
+        {MOXI_OWNER_FILE, "depth"}, {MOXI_OWNER_FILE, "Title"}, {MOXI_OWNER_FILE, "lab:title"}, {MOXI_OWNER_AXIS, "title"}, {MOXI_OWNER_AXIS, "default"},
+        {MOXI_OWNER_FIELD, "subject_key"}, {MOXI_OWNER_FIELD, "computed_from"}, {MOXI_OWNER_MATRIX, "file_written"}, {MOXI_OWNER_MATRIX, "source"},
+        {MOXI_OWNER_TREE, "unit"}, {MOXI_OWNER_HIERARCHY, "method"}};
+    size_t i;
+    int v;
+    for (i = 0; i < MX_COUNT(free_keys); i++)
+        for (v = 0; v < N_VALUES; v++) {
+            membuf m;
+            moxi_file *f = NULL;
+            moxi_writer *w = open_writer(&m, MOXI_CODEC_NONE, 0);
+            add_all_kinds(w);
+            CHECK_OK(moxi_add_attr(w, free_keys[i].owner, 0, free_keys[i].key, strlen(free_keys[i].key), add_one_value(w, v, v % 3 == 0), v % 2));
+            CHECK_OK(moxi_writer_finish(w));
+            moxi_writer_close(w);
+            CHECK_OK(moxi_open_memory(m.p, m.n, NULL, &f));
+            CHECK_OK(moxi_validate(f));
+            moxi_close(f);
+            free(m.p);
+        }
+}
+
+/* A file that breaks a rule on what the keys name opens, since no other record depends on
+ * them; asking for one and validating find it (spec D18). */
 static void test_keys_of_invalid_files(void)
 {
     membuf m;
@@ -2908,6 +3044,8 @@ int main(void)
     printf("feature axes and keys\n");
     test_feature_axes();
     test_keys();
+    test_key_types();
+    test_keys_of_the_user();
     test_keys_of_invalid_files();
 #ifndef MOXI_NO_ZSTD
     printf("zstd frames\n");
