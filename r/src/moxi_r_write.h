@@ -19,7 +19,7 @@ SEXP moxi_r_add_strings(SEXP ptr, SEXP x);
 SEXP moxi_r_add_values(SEXP ptr, SEXP x, SEXP store, SEXP logical, SEXP axis);
 SEXP moxi_r_add_enum(SEXP ptr, SEXP codes, SEXP levels, SEXP ordered);
 SEXP moxi_r_add_list(SEXP ptr, SEXP lengths, SEXP child);
-SEXP moxi_r_add_axis(SEXP ptr, SEXP name, SEXP role, SEXP ids);
+SEXP moxi_r_add_axis(SEXP ptr, SEXP name, SEXP feature, SEXP ids);
 SEXP moxi_r_add_field(SEXP ptr, SEXP owner_type, SEXP owner, SEXP name, SEXP array, SEXP reason);
 SEXP moxi_r_add_attr(SEXP ptr, SEXP owner_type, SEXP owner, SEXP key, SEXP array, SEXP scalar);
 SEXP moxi_r_add_tree(SEXP ptr, SEXP name, SEXP axis, SEXP rooted, SEXP n_nodes, SEXP arrays);

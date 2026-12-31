@@ -8,7 +8,7 @@ moxi_add_axis(
   x,
   name,
   entries,
-  role = c("feature", "subject", "other", "sample"),
+  feature = TRUE,
   attributes = list(),
   field_info = list(),
   keys = NULL
@@ -23,12 +23,12 @@ to; see \emph{Adding to a file}.}
 \item{entries}{A data frame with the metadata and the identifiers as row
 names, or a character vector of identifiers.}
 
-\item{role}{\code{"feature"} for things that were measured; \code{"subject"} for
-the individuals or sites that samples are taken from; and
-\code{"other"} for anything else, such as ordination components,
-the medications of subjects, or drugs that other tables refer
-to. The first axis of an object, and only that one, has
-\code{"sample"}.}
+\item{feature}{\code{TRUE} when the entries are features: what was measured in the
+samples, such as taxa, genes or metabolites. \code{FALSE} for
+anything else, such as the individuals or sites that samples
+are taken from, ordination components, the medications of
+subjects, or drugs that other tables refer to. The first axis
+of an object holds the samples, and has \code{FALSE}.}
 
 \item{attributes}{A named list of attributes of the axis, such as
 \code{list(feature_type = "asv")}.}

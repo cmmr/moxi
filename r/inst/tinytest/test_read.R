@@ -42,7 +42,7 @@ info <- moxi_info(file)
 expect_equal(info$sha256, x$sha256)
 expect_equal(nchar(info$sha256), 64L)
 expect_equal(info$file_size, file.size(file))
-expect_equal(info$axes, data.frame(name = c("sample", "16s"), role = c("sample", "feature"), length = c(50, 490),
+expect_equal(info$axes, data.frame(name = c("sample", "16s"), feature = c(FALSE, TRUE), length = c(50, 490),
                                    n_fields = c(4L, 7L), stringsAsFactors = FALSE))
 expect_equal(info$matrices$type, "uint16")
 expect_equal(info$matrices$layout, "sparse")

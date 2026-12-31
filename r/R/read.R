@@ -60,7 +60,7 @@ read_object <- function (file, verify, sparse = FALSE, cells = TRUE) {
 
   x$axes <- lapply(seq_along(d$axes), function (i) {
     tab <- table_of("axis", i - 1L, d$axes[[i]]$ids)
-    list(role = d$axes[[i]]$role, fields = tab$fields, field_info = tab$info,
+    list(feature = d$axes[[i]]$feature, fields = tab$fields, field_info = tab$info,
          attributes = attributes_of("axis", i - 1L))
   })
   names(x$axes) <- axis_names

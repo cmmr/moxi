@@ -49,7 +49,8 @@ Changing the object does not change it.}
 \emph{Attributes} below.}
 \item{\code{axes}}{A named list. Each axis is an ordered set of identifiers.
 The first one holds the samples. An axis is a list of
-\code{role} (\code{"sample"}, \code{"feature"}, \code{"subject"} or \code{"other"}),
+\code{feature} (\code{TRUE} when the entries are features, which is what was
+measured in the samples, such as taxa, genes or metabolites),
 \code{fields} (a data frame with the metadata, one row per entry; \strong{the
 identifiers are its row names}),
 \code{field_info} (see \emph{Fields}) and \code{attributes}.}

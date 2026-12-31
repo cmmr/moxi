@@ -21,8 +21,9 @@
 #' @details
 #' A subject is a reference to an entry of another axis (see [moxi_ref()]). A column of plain
 #' identifiers, text or whole numbers, becomes one when the key is given, here or in
-#' [moxi_new()] or [moxi_add_axis()]. When the object has no axis of role `"subject"`, one
-#' with the name `"subject"` is made of the identifiers in the column. As long as that axis
+#' [moxi_new()] or [moxi_add_axis()]. It refers to the axis that the subjects of
+#' another table are on, or to the one with the name `"subject"`. Without either, an axis
+#' `"subject"` is made of the identifiers in the column. As long as that axis
 #' has nothing but identifiers, new ones are added to it. Otherwise it is an error when an
 #' identifier is not there.
 #'
@@ -32,8 +33,8 @@
 #' stays as it is.
 #'
 #' Times are `Date`, `POSIXct`, numbers, or a factor, whose levels should be ordered.
-#' Batches are text or a factor, or refer to a table of batches ([moxi_ref()]), an axis of role
-#' `"other"`. Whole numbers become text, since a batch is a name.
+#' Batches are text or a factor, or refer to a table of batches ([moxi_ref()]).
+#' Whole numbers become text, since a batch is a name.
 #'
 #' The keys are the attributes `subject_key`, `time_key` and `batch_key`. [moxi_write()] checks them.
 #'
@@ -49,7 +50,7 @@
 #'     row.names = c("s1", "s2", "s3")),
 #'   keys = c(subject = "subject", time = "date"))
 #' x <- moxi_add_axis(
-#'   x, "medication", role = "other",
+#'   x, "medication", feature = FALSE,
 #'   entries = data.frame(
 #'     subject   = c("anna", "ben"),
 #'     drug      = c("amoxicillin", "metformin"),
@@ -103,7 +104,7 @@ moxi_keys <- function (x, axis = NULL) {
 #' x <- moxi_new(samples = "s1")
 #' x <- moxi_add_axis(
 #'   x, "drug", data.frame(class = c("antibiotic", "biguanide"), row.names = c("D1", "D2")),
-#'   role = "other")
+#'   feature = FALSE)
 #' x$axes$sample$fields$given <- moxi_ref("D2", "drug")
 #' moxi_fields(x)
 moxi_ref <- function (x, axis) {
@@ -184,13 +185,12 @@ link_keys <- function (x) {
     if (is.null(v) || is_ref(v) || is.list(v)) next
     what <- paste0("axis '", axis, "', field '", name, "', the subject")
     ids  <- as_ids(v, what)
-    role <- vapply(x$axes, `[[`, "", "role")
-    to   <- names(x$axes)[role == "subject"]
+    to   <- subject_axes(x)
     if (length(to) > 1L) fail(what, ": there are several axes of subjects; say which with moxi_ref()")
     if (length(to) == 0L) {
       to <- "subject"
-      if (to %in% names(x$axes)) fail(what, ": add an axis with the role 'subject' first; the name 'subject' is taken by another one")
-      x <- moxi_add_axis(x, to, unique(ids[!is.na(ids)]), role = "subject")
+      if (to %in% names(x$axes)) fail(what, ": the axis 'subject' is that of the samples or of features; refer to another one with moxi_ref()")
+      x <- moxi_add_axis(x, to, unique(ids[!is.na(ids)]), feature = FALSE)
     }
     x  <- more_entries(x, to, ids)
     at <- match(ids, row.names(x$axes[[to]]$fields))
@@ -198,6 +198,17 @@ link_keys <- function (x) {
     x$axes[[axis]]$fields[[name]] <- structure(at, moxi_ref = to)
   }
   x
+}
+
+# The axes that subjects are on: those that the columns named by the keys refer to, and the one
+# called "subject", unless it is that of the samples or of features.
+subject_axes <- function (x) {
+  to <- lapply(names(x$axes), function (axis) {
+    name <- axis_key(x, axis, "subject")
+    if (!is.null(name)) attr(x$axes[[axis]]$fields[[name, exact = TRUE]], "moxi_ref", exact = TRUE)
+  })
+  named <- if ("subject" %in% names(x$axes)[-1L] && !isTRUE(x$axes[["subject"]]$feature)) "subject"
+  unique(c(intersect(unlist(to), names(x$axes)), named))
 }
 
 # Adds identifiers to an axis that has nothing else, and that nothing covers.
@@ -230,21 +241,21 @@ check_axis_keys <- function (x) {
       if (!is.null(at[[key]]) && is.null(v[[key]])) fail(what, ": its key '", key, "' is '", at[[key]], "', and it has no field of that name")
     if (!is.null(v$subject)) {
       to <- attr(v$subject, "moxi_ref", exact = TRUE)
-      if (is.null(to) || !identical(x$axes[[to]]$role, "subject"))
-        fail(what, ", field '", at$subject, "': the subject must be a reference to an axis with the role 'subject'")
+      if (is.null(to) || !(to %in% names(x$axes)))
+        fail(what, ", field '", at$subject, "': the subject must be a reference to an axis")
     }
     if (!is.null(v$time) && !is_time(v$time))
       fail(what, ", field '", at$time, "': times are Date, POSIXct, numbers or a factor, and this is ",
            if (is_ref(v$time)) "a reference" else class(v$time)[[1L]])
     if (!is.null(v$batch) && !is_batch(x, v$batch))
-      fail(what, ", field '", at$batch, "': batches are text, a factor or references to an axis with the role 'other', and this is ",
-           if (is_ref(v$batch)) "another reference" else class(v$batch)[[1L]])
+      fail(what, ", field '", at$batch, "': batches are text, a factor or references to an axis, and this is ",
+           if (is_ref(v$batch)) "a reference to none" else class(v$batch)[[1L]])
   }
 }
 
 is_batch <- function (x, v) {
   to <- attr(v, "moxi_ref", exact = TRUE)
-  if (!is.null(to)) identical(x$axes[[to]]$role, "other") else is.factor(v) || (is.character(v) && (!is.object(v) || inherits(v, "AsIs")))
+  if (!is.null(to)) to %in% names(x$axes) else is.factor(v) || (is.character(v) && (!is.object(v) || inherits(v, "AsIs")))
 }
 
 is_time <- function (v) {

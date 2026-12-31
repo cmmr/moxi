@@ -1,7 +1,6 @@
-# Codes of the format (spec 7.4, 8.1, 9.2), and of what moxi_type() can ask for.
+# Codes of the format (spec 7.4, 9.2), and of what moxi_type() can ask for.
 store_codes   <- c(uint32 = 8L, float32 = 10L, integer = 64L)
 logical_codes <- c(none = 0L, date = 2L, datetime = 3L, ref = 4L)
-role_codes    <- c(sample = 1L, feature = 2L, subject = 3L, other = 255L)
 owner_codes   <- c(
   file = 0L, axis = 1L, field = 2L, matrix = 3L, tree = 4L, hierarchy = 5L,
   matrix_rows = 6L, matrix_cols = 7L, history = 8L)

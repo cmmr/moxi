@@ -27,7 +27,7 @@ medication or the feature that a test is about.
 x <- moxi_new(samples = "s1")
 x <- moxi_add_axis(
   x, "drug", data.frame(class = c("antibiotic", "biguanide"), row.names = c("D1", "D2")),
-  role = "other")
+  feature = FALSE)
 x$axes$sample$fields$given <- moxi_ref("D2", "drug")
 moxi_fields(x)
 }

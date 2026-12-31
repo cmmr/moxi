@@ -20,7 +20,7 @@ add_to_file <- function (fun, action, call, envir) {
   for (axis in names(old$axes)) {
     a <- old$axes[[axis]]
     b <- new$axes[[axis]]
-    if (!identical(b$fields[names(a$fields)], a$fields) || !identical(b[c("role", "attributes")], a[c("role", "attributes")]))
+    if (!identical(b$fields[names(a$fields)], a$fields) || !identical(b[c("feature", "attributes")], a[c("feature", "attributes")]))
       fail("this changes the axis '", axis, "', which the file has; read the file, add to the object, and write it")
   }
 

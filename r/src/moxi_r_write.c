@@ -302,12 +302,12 @@ SEXP moxi_r_add_list(SEXP ptr, SEXP lengths, SEXP child)
 
 /* ---- objects ------------------------------------------------------------------- */
 
-SEXP moxi_r_add_axis(SEXP ptr, SEXP name, SEXP role, SEXP ids)
+SEXP moxi_r_add_axis(SEXP ptr, SEXP name, SEXP feature, SEXP ids)
 {
     moxi_writer *w = mxw_get(ptr);
     const char *nm = mxw_text(name);
     uint32_t no;
-    mxw_check(w, moxi_add_axis(w, nm, strlen(nm), (uint8_t)Rf_asInteger(role), mxw_no(ids), &no));
+    mxw_check(w, moxi_add_axis(w, nm, strlen(nm), Rf_asLogical(feature) == TRUE, mxw_no(ids), &no));
     return Rf_ScalarInteger((int)no);
 }
 

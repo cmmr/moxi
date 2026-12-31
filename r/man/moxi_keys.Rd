@@ -39,8 +39,9 @@ differs has keys of its own.
 
 A subject is a reference to an entry of another axis (see \code{\link[=moxi_ref]{moxi_ref()}}). A column of plain
 identifiers, text or whole numbers, becomes one when the key is given, here or in
-\code{\link[=moxi_new]{moxi_new()}} or \code{\link[=moxi_add_axis]{moxi_add_axis()}}. When the object has no axis of role \code{"subject"}, one
-with the name \code{"subject"} is made of the identifiers in the column. As long as that axis
+\code{\link[=moxi_new]{moxi_new()}} or \code{\link[=moxi_add_axis]{moxi_add_axis()}}. It refers to the axis that the subjects of
+another table are on, or to the one with the name \code{"subject"}. Without either, an axis
+\code{"subject"} is made of the identifiers in the column. As long as that axis
 has nothing but identifiers, new ones are added to it. Otherwise it is an error when an
 identifier is not there.
 
@@ -50,8 +51,8 @@ axis has no such key; so does \code{keys = c(subject = NA)} of \code{\link[=moxi
 stays as it is.
 
 Times are \code{Date}, \code{POSIXct}, numbers, or a factor, whose levels should be ordered.
-Batches are text or a factor, or refer to a table of batches (\code{\link[=moxi_ref]{moxi_ref()}}), an axis of role
-\code{"other"}. Whole numbers become text, since a batch is a name.
+Batches are text or a factor, or refer to a table of batches (\code{\link[=moxi_ref]{moxi_ref()}}).
+Whole numbers become text, since a batch is a name.
 
 The keys are the attributes \code{subject_key}, \code{time_key} and \code{batch_key}. \code{\link[=moxi_write]{moxi_write()}} checks them.
 }
@@ -63,7 +64,7 @@ x <- moxi_new(
     row.names = c("s1", "s2", "s3")),
   keys = c(subject = "subject", time = "date"))
 x <- moxi_add_axis(
-  x, "medication", role = "other",
+  x, "medication", feature = FALSE,
   entries = data.frame(
     subject   = c("anna", "ben"),
     drug      = c("amoxicillin", "metformin"),

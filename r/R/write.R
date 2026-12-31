@@ -145,10 +145,9 @@ write_content <- function (out, x) {
     a    <- x$axes[[i]]
     what <- paste0("axis '", names(ids)[[i]], "'")
     ids[[i]] <- axis_ids(a$fields, what)
-    if (!(is.character(a$role) && length(a$role) == 1L && a$role %in% names(role_codes)))
-      fail(what, ": the role must be 'sample', 'feature', 'subject' or 'other'")
-    if ((i == 1L) != (a$role == "sample")) fail("the first axis, and only the first, must have the role 'sample'")
-    if (i > out$old[["axes"]]) .Call(C_moxi_r_add_axis, out$ptr, names(ids)[[i]], role_codes[[a$role]], add_array(out, describe(ids[[i]], what)))
+    if (!isTRUE(a$feature) && !isFALSE(a$feature)) fail(what, ": its member `feature` must be TRUE or FALSE")
+    if (i == 1L && a$feature) fail(what, ": the first axis holds the samples, so its member `feature` must be FALSE")
+    if (i > out$old[["axes"]]) .Call(C_moxi_r_add_axis, out$ptr, names(ids)[[i]], a$feature, add_array(out, describe(ids[[i]], what)))
   }
 
   numbers <- list() # field numbers on each axis, for the hierarchies

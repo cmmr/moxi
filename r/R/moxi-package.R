@@ -36,7 +36,8 @@
 #'     *Attributes* below.}
 #'   \item{`axes`}{A named list. Each axis is an ordered set of identifiers.
 #'     The first one holds the samples. An axis is a list of
-#'     `role` (`"sample"`, `"feature"`, `"subject"` or `"other"`),
+#'     `feature` (`TRUE` when the entries are features, which is what was
+#'     measured in the samples, such as taxa, genes or metabolites),
 #'     `fields` (a data frame with the metadata, one row per entry; **the
 #'     identifiers are its row names**),
 #'     `field_info` (see *Fields*) and `attributes`.}

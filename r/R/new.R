@@ -93,7 +93,7 @@ moxi_new <- function (matrices = list(), samples = NULL, features = NULL, trees 
     list(version = "0.3", sha256 = NULL, attributes = list(), axes = list(), matrices = list(),
          trees = list(), hierarchies = list(), history = history, history_info = list()),
     class = "moxi")
-  x <- moxi_add_axis(x, "sample", samples, role = "sample")
+  x <- moxi_add_axis(x, "sample", samples, feature = FALSE)
 
   for (i in seq_along(matrices)) {
     f <- features[[axis[[i]]]]
@@ -104,7 +104,7 @@ moxi_new <- function (matrices = list(), samples = NULL, features = NULL, trees 
   }
   for (a in names(taxonomy)) x <- moxi_add_hierarchy(x, taxonomy[[a]], axis = a)
   for (a in names(trees)) x <- moxi_add_tree(x, trees[[a]], axis = a)
-  if (!is.null(subjects)) x <- moxi_add_axis(x, "subject", subjects, role = "subject")
+  if (!is.null(subjects)) x <- moxi_add_axis(x, "subject", subjects, feature = FALSE)
   x$attributes <- as.list(attributes)
   if (!is.null(keys)) moxi_keys(x) <- keys
   link_keys(x)
@@ -121,12 +121,12 @@ moxi_new <- function (matrices = list(), samples = NULL, features = NULL, trees 
 #' @param name       Name of the new axis.
 #' @param entries    A data frame with the metadata and the identifiers as row
 #'                   names, or a character vector of identifiers.
-#' @param role       `"feature"` for things that were measured; `"subject"` for
-#'                   the individuals or sites that samples are taken from; and
-#'                   `"other"` for anything else, such as ordination components,
-#'                   the medications of subjects, or drugs that other tables refer
-#'                   to. The first axis of an object, and only that one, has
-#'                   `"sample"`.
+#' @param feature    `TRUE` when the entries are features: what was measured in the
+#'                   samples, such as taxa, genes or metabolites. `FALSE` for
+#'                   anything else, such as the individuals or sites that samples
+#'                   are taken from, ordination components, the medications of
+#'                   subjects, or drugs that other tables refer to. The first axis
+#'                   of an object holds the samples, and has `FALSE`.
 #' @param attributes A named list of attributes of the axis, such as
 #'                   `list(feature_type = "asv")`.
 #' @param field_info A named list with attributes of the fields and reasons for
@@ -148,13 +148,13 @@ moxi_new <- function (matrices = list(), samples = NULL, features = NULL, trees 
 #'   attributes = list(feature_type = "metabolite"),
 #'   field_info = list(mass = list(attributes = list(unit = "Da"))))
 #' moxi_fields(x, "metabolite")
-moxi_add_axis <- function (x, name, entries, role = c("feature", "subject", "other", "sample"), attributes = list(),
+moxi_add_axis <- function (x, name, entries, feature = TRUE, attributes = list(),
                            field_info = list(), keys = NULL) {
   if (is_path(x)) return(add_to_file(moxi_add_axis, "moxi_add_axis", match.call(), parent.frame()))
   check_moxi(x)
-  role <- match.arg(role)
+  if (!isTRUE(feature) && !isFALSE(feature)) fail("`feature` must be TRUE or FALSE")
   check_new_name(name, x$axes, "an axis")
-  if ((length(x$axes) == 0L) != (role == "sample")) fail("the first axis, and only the first, has the role 'sample'")
+  if (length(x$axes) == 0L && feature) fail("the first axis holds the samples, so `feature` must be FALSE")
   if (is.character(entries) || is.factor(entries)) {
     entries <- as.character(entries)
     if (anyDuplicated(entries)) fail("axis '", name, "': the identifiers must be unique and not empty")
@@ -162,7 +162,7 @@ moxi_add_axis <- function (x, name, entries, role = c("feature", "subject", "oth
   }
   if (is.data.frame(entries)) entries <- as.data.frame(entries, stringsAsFactors = FALSE)
   axis_ids(entries, paste0("axis '", name, "'"))
-  x$axes[[name]] <- list(role = role, fields = entries, field_info = field_info, attributes = as.list(attributes))
+  x$axes[[name]] <- list(feature = feature, fields = entries, field_info = field_info, attributes = as.list(attributes))
   if (!is.null(keys)) moxi_keys(x, name) <- keys
   link_keys(x)
 }
@@ -186,7 +186,7 @@ check_new_name <- function (name, objects, what) {
 #' @param col_axis   Name of the axis that the columns refer to. The default is
 #'                   the row axis for a `"dist"` object, and otherwise an axis
 #'                   with the name of the matrix. If there is no such axis, one is
-#'                   made from the column names, with the role `"feature"`.
+#'                   made from the column names, as an axis of features.
 #' @param row_axis   Name of the axis that the rows refer to. The default is the
 #'                   sample axis.
 #' @param type       What the values are, when their R type does not say it.
@@ -380,7 +380,7 @@ append_named <- function (objects, name, object) c(objects, structure(list(objec
 # The axis a tree or hierarchy goes with.
 feature_axis <- function (x, axis) {
   if (!is.null(axis)) return(check_axis(x, axis))
-  role <- vapply(x$axes, `[[`, "", "role")
-  if (sum(role == "feature") != 1L) fail("there are ", sum(role == "feature"), " feature axes; name the `axis`")
-  names(role)[role == "feature"]
+  found <- names(x$axes)[vapply(x$axes, `[[`, NA, "feature")]
+  if (length(found) != 1L) fail("there are ", length(found), " feature axes; name the `axis`")
+  found
 }

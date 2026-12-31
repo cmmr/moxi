@@ -92,7 +92,7 @@ x <- moxi_new(
   keys     = c(subject = "subject", time = "date"))
 
 x <- moxi_add_axis(
-  x, "medication", role = "other",
+  x, "medication", feature = FALSE,
   entries = data.frame(subject = "ben", drug = "metformin", date = as.Date("2025-06-01"), row.names = "M1"))
 
 moxi_fields(x, "medication")

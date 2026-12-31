@@ -1,3 +1,15 @@
+# moxi 0.7.0
+
+- Axes have no roles any more. The member `role` of an axis is gone, and so is the argument
+  `role` of `moxi_add_axis()`. In their place, `feature` says whether the entries of an axis are
+  features: `TRUE` for what was measured in the samples, such as taxa, genes or metabolites, and
+  `FALSE` for the samples and everything else. The first axis is that of the samples.
+- The format changed with them, and its version is still 0.3: files that 0.6.0 wrote cannot be
+  read any more; write them again from their sources.
+- The subjects of a table, and its batches, can be on any axis. A column of plain identifiers of
+  subjects refers to the axis that the subjects of another table are on, or to the one called
+  `"subject"`, which is made when there is none.
+
 # moxi 0.6.0
 
 - Reads and writes version 0.3 of the format. Files of version 0.2 cannot be read any

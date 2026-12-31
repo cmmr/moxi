@@ -13,7 +13,7 @@
 #'   \item{`default`}{name of the default matrix, see [moxi_matrix()], or `NA`}
 #'   \item{`attributes`}{the attributes of the file}
 #'   \item{`history`}{names of the columns of the history table}
-#'   \item{`axes`}{data frame: `name`, `role`, `length`, `n_fields`}
+#'   \item{`axes`}{data frame: `name`, `feature`, `length`, `n_fields`}
 #'   \item{`matrices`}{data frame: `name`, `row_axis`, `col_axis`, `n_rows`,
 #'     `n_cols`, `type`, `layout`, `implicit`, `symmetric`, `n_stored`. `implicit` is what
 #'     the cells are that a sparse matrix does not store, `"zero"` or `"missing"`, and `NA` for a
@@ -40,7 +40,7 @@ moxi_info <- function (file) {
     default = if (is.na(d$default_matrix)) NA_character_ else names[[d$default_matrix + 1L]],
     attributes = read_attributes(Filter(function (a) a$owner_type == "file", d$attributes)),
     axes = list(
-      name = axis, role = member(d$axes, "role", ""), length = len,
+      name = axis, feature = member(d$axes, "feature", NA), length = len,
       n_fields = vapply(seq_along(axis), function (i) sum(owner == paste("axis", i - 1L)), 0L)),
     matrices = list(
       name = names, row_axis = axis[member(d$matrices, "row_axis", 0L) + 1L],
@@ -88,7 +88,7 @@ summary.moxi <- function (object, ...) {
     file = NA_character_, file_size = NA_real_, history = as.character(names(x$history)), version = x$version,
     sha256 = if (is.null(x$sha256)) NA_character_ else x$sha256, default = default, attributes = x$attributes,
     axes = list(
-      name = if (length(x$axes) > 0L) names(x$axes) else character(), role = member(x$axes, "role", ""),
+      name = if (length(x$axes) > 0L) names(x$axes) else character(), feature = member(x$axes, "feature", NA),
       length = as.double(vapply(x$axes, n_rows, 0L)), n_fields = vapply(x$axes, function (a) length(a$fields), 0L)),
     matrices = list(
       name = if (length(matrix) > 0L) names(matrix) else character(), row_axis = member(matrix, "row_axis", ""),
@@ -132,8 +132,9 @@ format.moxi_info <- function (x, width = getOption("width"), ...) {
     if (length(shown) > 0L) paste0(names(shown), ": ", vapply(shown, text, "")),
     if (length(keys) > 0L) paste0("keys: ", paste(names(keys), "=", keys, collapse = ", ")),
     if (rest > 0L) paste0("(", some(rest, "more attribute"), ")"),
-    section("axes", paste0(pad(ax$name), "  ", pad(ax$role), "  ", each(ax, function (r) {
-      paste0(some(r$length, "entry", "entries"), ", ", some(r$n_fields, "field"))
+    section("axes", paste0(pad(ax$name), "  ", each(ax, function (r) {
+      what <- if (r$name == ax$name[[1L]]) some(r$length, "sample") else if (r$feature) some(r$length, "feature") else some(r$length, "entry", "entries")
+      paste0(what, ", ", some(r$n_fields, "field"))
     }))[seq_len(nrow(ax))]),
     section("matrices", paste0(pad(mx$name), "  ", each(mx, function (r) {
       paste0(num(r$n_rows), " x ", num(r$n_cols), "  (", r$row_axis, " x ", r$col_axis, ")",

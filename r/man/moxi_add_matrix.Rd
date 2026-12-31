@@ -35,7 +35,7 @@ names must have one row (or column) per entry of the axis.}
 \item{col_axis}{Name of the axis that the columns refer to. The default is
 the row axis for a \code{"dist"} object, and otherwise an axis
 with the name of the matrix. If there is no such axis, one is
-made from the column names, with the role \code{"feature"}.}
+made from the column names, as an axis of features.}
 
 \item{row_axis}{Name of the axis that the rows refer to. The default is the
 sample axis.}
