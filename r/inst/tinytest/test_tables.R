@@ -174,7 +174,7 @@ refuse(x, "no field of that name")
 x <- base; x$axes$sample$fields$date <- "today"
 refuse(x, "times are Date, POSIXct, numbers or a factor, and this is character")
 x <- base; x$axes$sample$fields$subject <- list("anna", "anna", "ben", NULL)
-refuse(x, "the subject must be a reference to an axis")
+refuse(x, "subjects are text, a factor or references to an axis, and this is list")
 x <- base; x$attributes$subject_key <- c("subject", "site")
 refuse(x, "one string")
 x <- moxi_new(samples = "a", subjects = "b"); x$axes$subject$feature <- "yes"

@@ -942,8 +942,8 @@ treats the attribute as one it does not know. The exceptions are
 | `title` | string | short name of the dataset |
 | `description` | string | longer description |
 | `comment` | string | free text |
-| `data_owner` | string, sequence | people or organisations the data belong to |
 | `identifier` | string | any identifier the user gives the dataset |
+| `data_owner` | string, sequence | people or organisations the data belong to |
 | `data_license` | string | license the data are released under, as an SPDX identifier |
 | `data_citation` | string, sequence | how to cite the data, including persistent identifiers such as a DOI |
 | `file_written` | datetime | when this file was written; required |
@@ -1018,7 +1018,7 @@ whatever it is called.
 
 | Key | Names the field that holds | That field MUST be |
 |---|---|---|
-| `subject_key` | the individual or site that a row belongs to | a ref (section 7.4) to an axis |
+| `subject_key` | the individual or site that a row belongs to | an enum, a string, or a ref (section 7.4) to an axis |
 | `time_key` | when: of a sample, its collection | a date, a datetime, an integer, a float or an enum |
 | `batch_key` | which processing batch: the sequencing run, the extraction plate | an enum, a string, or a ref to an axis |
 
@@ -1049,6 +1049,10 @@ whatever it is called.
   these numbers as text or as an enum. A file that knows more of its batches,
   such as their dates, MAY have a table of them, an axis that the
   field refers to.
+- A subject is a name as well, under the same rule. A field of subjects that is
+  an enum or a string says which rows are of one subject and no more. A file that
+  knows more of its subjects, such as their age, SHOULD have a table of them, an
+  axis that the field refers to.
 - The first level of an enum is its reference level. There is no key for
   it.
 

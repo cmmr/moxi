@@ -2378,7 +2378,7 @@ enum {
     /* these are right, too */
     ON_THE_AXIS, SUBJECT_ON_ANY_AXIS, NUMBER_TIME, FLOAT_TIME, DATETIME_TIME, ENUM_TIME, MISSING_KEY, NO_KEY_HERE, NO_KEY_OF_FILE, TEXT_BATCH, ENUM_BATCH, REF_BATCH, BATCH_ON_ANY_AXIS, NO_BATCH_HERE, LAST_GOOD = NO_BATCH_HERE,
     /* and these are not */
-    NO_SUCH_FIELD, NO_SUCH_FIELD_OF_AXIS, EMPTY_NAME, SUBJECT_IS_TEXT, TIME_IS_TEXT, TIME_IS_BOOL,
+    NO_SUCH_FIELD, NO_SUCH_FIELD_OF_AXIS, EMPTY_NAME, SUBJECT_IS_NUMBER, TIME_IS_TEXT, TIME_IS_BOOL,
     TIME_IS_REF, KEY_IS_SEQUENCE, KEY_IS_NUMBER, NO_KEY_IS_NUMBER, NO_KEY_ELSEWHERE, NO_SUCH_DEFAULT, DEFAULT_IS_NUMBER,
     NO_SUCH_BATCH, BATCH_IS_NUMBER, BATCH_IS_DATE, BATCH_IS_BOOL,
     N_STUDIES
@@ -2431,11 +2431,11 @@ static int study(moxi_writer *w, int k)
     CHECK_OK(moxi_add_axis(w, "site", 4, 0, add_strs(w, ids, 2), NULL));
     CHECK_OK(moxi_add_axis(w, "drug", 4, 1, add_strs(w, ids, 4), NULL));
     CHECK_OK(moxi_add_axis(w, "medication", 10, 0, add_strs(w, ids, 2), NULL));
-    add_times(w, 0, "subject", of, 3, k == SUBJECT_IS_TEXT ? MOXI_STRING : MOXI_INT32, MOXI_L_REF, k == SUBJECT_ON_ANY_AXIS ? 3 : 1);
+    add_times(w, 0, "subject", of, 3, k == SUBJECT_IS_NUMBER ? MOXI_FLOAT64 : MOXI_INT32, k == SUBJECT_IS_NUMBER ? MOXI_L_NONE : MOXI_L_REF, k == SUBJECT_IS_NUMBER ? 0 : k == SUBJECT_ON_ANY_AXIS ? 3 : 1);
     add_times(w, 0, "date", date, 3, t, l, 3);
     add_times(w, 1, "age", date, 2, MOXI_FLOAT64, MOXI_L_NONE, 0);
     add_times(w, 4, SUBJECT_IS_ELSE(k) ? "host" : "subject", of + 1, 2, MOXI_INT32, MOXI_L_REF, SUBJECT_IS_ELSE(k) ? 2 : 1);
-    if (SUBJECT_IS_ELSE(k)) add_times(w, 4, "subject", of, 2, MOXI_STRING, MOXI_L_NONE, 0); /* not what the file's key means */
+    if (SUBJECT_IS_ELSE(k)) add_times(w, 4, "subject", of, 2, MOXI_FLOAT64, MOXI_L_NONE, 0); /* not what the file's key means */
     add_times(w, 4, "date", date, 2, t, l, 3);
     if (k == ON_THE_AXIS) add_str_attr(w, MOXI_OWNER_AXIS, 4, "subject_key", "host");
     if (k == NO_KEY_HERE || k == NO_KEY_ELSEWHERE) CHECK_OK(moxi_add_attr(w, MOXI_OWNER_AXIS, k == NO_KEY_HERE ? 4 : 0, "subject_key", 11, add_strs(w, absent, 1), 1));
@@ -2486,11 +2486,11 @@ static void test_keys(void)
 {
     static const char *const why[N_STUDIES - LAST_GOOD - 1] = {
         "a field that no axis has (15.1)", "axis 1: its `time_key` names a field that it does not have (15.1)", "a field that no axis has (15.1)",
-        "not a ref to an axis (15.1)",
+        "a ref to an axis (15.1)",
         "is not a date, a datetime, a number or an enum (15.1)", "is not a date, a datetime, a number or an enum (15.1)",
         "is not a date, a datetime, a number or an enum (15.1)",
         "must be one string (15.1)", "must be one string (15.1)", "axis 4: its `subject_key` must be one string (15.1)",
-        "the `subject_key` of axis 4, is not a ref to an axis (15.1)", "names a matrix that does not exist (15.1)", "`default` attribute must be one string (15.1)",
+        "the `subject_key` of axis 4, is not an enum, a string or a ref to an axis (15.1)", "names a matrix that does not exist (15.1)", "`default` attribute must be one string (15.1)",
         "the `batch_key` of the file names a field that no axis has (15.1)", "the `batch_key` of axis 0, is not an enum, a string or a ref to an axis (15.1)",
         "the `batch_key` of axis 0", "the `batch_key` of axis 0"};
     membuf m;
@@ -2563,9 +2563,9 @@ static void test_keys_of_invalid_files(void)
     subjects[20] = 0;
     CHECK_OK(open_changed(&m, 0, err));
     CHECK_OK(moxi_open_memory(m.p, m.n, NULL, &f));
-    CHECK(moxi_axis_key(f, 0, MOXI_KEY_SUBJECT, &no) == MOXI_E_FORMAT && no == MOXI_NONE && strstr(moxi_errmsg(f), "is not a ref to an axis") != NULL);
+    CHECK(moxi_axis_key(f, 0, MOXI_KEY_SUBJECT, &no) == MOXI_E_FORMAT && no == MOXI_NONE && strstr(moxi_errmsg(f), "is not an enum, a string or a ref to an axis") != NULL);
     CHECK_OK(moxi_axis_key(f, 1, MOXI_KEY_SUBJECT, &no)); /* nothing is wrong with this one */
-    CHECK(moxi_validate(f) == MOXI_E_FORMAT && strstr(moxi_errmsg(f), "is not a ref to an axis") != NULL);
+    CHECK(moxi_validate(f) == MOXI_E_FORMAT && strstr(moxi_errmsg(f), "is not an enum, a string or a ref to an axis") != NULL);
     no = moxi_find_attr(f, MOXI_OWNER_FILE, 0, "time_key", 8);
     CHECK_OK(moxi_get_attr(f, no, &at));
     CHECK_OK(moxi_get_array(f, at.array, &a));

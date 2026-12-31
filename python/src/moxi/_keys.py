@@ -206,16 +206,16 @@ def check_axes(ds: Any) -> None:
         for key, name in at.items():
             if name is not None and name not in list(a.fields):
                 raise UsageError(f"{what}: its key '{key}' is '{name}', and it has no field of that name")
-        if at["subject"] is not None and target(a, at["subject"]) not in ds.axes:
-            raise UsageError(f"{what}, field '{at['subject']}': the subject must be a reference to an axis")
         if at["time"] is not None:
             where = f"{what}, field '{at['time']}'"
             c = to_column(a.fields[at["time"]], where, getattr((a.field_info or {}).get(at["time"]), "type", None))
             if target(a, at["time"]) is not None or not (c.logical in ("date", "datetime", "enum") or (
                     c.logical == "none" and c.type in INTEGER_TYPES + FLOAT_TYPES)):
                 raise UsageError(f"{where}: times are dates, datetimes, numbers or an enum")
-        if at["batch"] is not None:
-            where, to = f"{what}, field '{at['batch']}'", target(a, at["batch"])
-            c = to_column(a.fields[at["batch"]], where, getattr((a.field_info or {}).get(at["batch"]), "type", None))
+        for k, many in (("subject", "subjects"), ("batch", "batches")):
+            if at[k] is None:
+                continue
+            where, to = f"{what}, field '{at[k]}'", target(a, at[k])
+            c = to_column(a.fields[at[k]], where, getattr((a.field_info or {}).get(at[k]), "type", None))
             if to not in ds.axes if to is not None else not (c.logical == "enum" or (c.logical == "none" and c.type == "string")):
-                raise UsageError(f"{where}: batches are text, an enum or references to an axis")
+                raise UsageError(f"{where}: {many} are text, an enum or references to an axis")

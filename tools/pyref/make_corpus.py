@@ -879,6 +879,15 @@ def make_related():
           "features, and on that axis a ref to itself; `batch_key` names a ref "
           "to the samples", m)
 
+    for name, what, values in (
+            ("subject_is_text", "a string", text("anna", "ben", "anna")),
+            ("subject_is_an_enum", "an enum", enum([0, 1, 0], ["anna", "ben"]))):
+        m = base(3)
+        m["fields"] = [field("subject", values)]
+        m["attributes"] = [*m["attributes"], attr("subject_key", text("subject"))]
+        valid(name, "15.1", "`subject_key` names a field that is " + what +
+              ": subjects with no table of their own", m)
+
 
 # ---------------------------------------------------------------------------
 # Files that a reader must refuse
@@ -1587,10 +1596,10 @@ def make_key_errors():
     go("key_of_a_field_elsewhere", "`time_key` of an axis names a field that "
        "only another axis has", lambda m, a, f: a.append(
            attr("time_key", text("date"), "axis", 1)))
-    go("subject_is_text", "the field of `subject_key` is not a ref",
-       holds(0, "subject", text(*"abcd")))
-    go("subject_is_an_enum", "the field of `subject_key` is an enum",
-       holds(0, "subject", enum([0, 0, 1, 1], ["anna", "ben"])))
+    go("subject_is_a_number", "the field of `subject_key` is an integer",
+       holds(0, "subject", ints(1, 1, 2, 2)))
+    go("subject_is_a_date", "the field of `subject_key` is a date",
+       holds(0, "subject", array("int32", [1, 1, 2, 2], "date")))
     go("time_is_text", "the field of `time_key` is a string",
        holds(2, "date", text(*"abc")))
 
@@ -1618,12 +1627,12 @@ def make_key_errors():
 
     def no_key(value, owner):
         def change(m, attributes, fields):
-            fields[2, "subject"]["values"] = text("knee", "hip", None)
+            fields[2, "subject"]["values"] = ints(1, 2, None)
             attributes.append(attr("subject_key", value, "axis", owner))
         return change
     go("no_key_elsewhere", "an axis says with a missing value that it has no "
        "`subject_key`, and the field of another, for which that of the file "
-       "holds, is not a ref", no_key(text(None), 0))
+       "holds, is a number", no_key(text(None), 0))
     go("no_key_is_a_number", "`subject_key` of an axis is a number whose "
        "value is missing", no_key(ints(None), 2))
 

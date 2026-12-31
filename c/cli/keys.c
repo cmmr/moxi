@@ -100,7 +100,9 @@ static void refer(builder *b, size_t axis_no, int *made)
     column *c = key_column(b, axis_no, "subject_key");
     size_t to, r;
     if (c == NULL || c->type.kind == T_REF) return;
-    if (c->declared) die("%s: the column '%s' is the `subject_key`, so its type must be ref(AXIS)", c->path, show(c->name));
+    /* (Declared an enum or text, it stays that: subjects with no table of their own.) */
+    if (c->declared && (c->type.kind == T_ENUM || (c->type.kind == T_PLAIN && c->type.type == MOXI_STRING))) return;
+    if (c->declared) die("%s: the column '%s' is the `subject_key`, so its type must be ref(AXIS), enum or string", c->path, show(c->name));
     to = subject_axis(b, axis_no, c->name, made);
     c = key_column(b, axis_no, "subject_key"); /* the axes may have moved */
     for (r = 0; r < c->n && *made; r++) {

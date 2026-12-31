@@ -737,8 +737,8 @@ static const moxi_key MX_FILE_KEYS[] = {
     {"title", "string", "short name of the dataset"},
     {"description", "string", "longer description"},
     {"comment", "string", "free text"},
-    {"data_owner", "strings", "people or organisations the data belong to"},
     {"identifier", "string", "any identifier the user gives the dataset"},
+    {"data_owner", "strings", "people or organisations the data belong to"},
     {"data_license", "string", "license the data are released under, as an SPDX identifier"},
     {"data_citation", "strings", "how to cite the data, including identifiers such as a DOI"},
     {"file_written", "datetime", "when this file was written; every file has it"},
@@ -1503,8 +1503,7 @@ static int mx_key_fits(const mx_model *m, uint32_t field, int k)
 {
     const moxi_array_info *a = &m->arrays[m->fields[field].array];
     if (k == MX_TIME) return mx_is_time(a);
-    if (a->logical == MOXI_L_REF) return 1;
-    return k != MX_SUBJECT && (a->logical == MOXI_L_ENUM || (a->logical == MOXI_L_NONE && a->type == MOXI_STRING));
+    return a->logical == MOXI_L_REF || a->logical == MOXI_L_ENUM || (a->logical == MOXI_L_NONE && a->type == MOXI_STRING);
 }
 
 /* Which fields the keys name for one axis: its own names go before those of the file, which
@@ -1513,7 +1512,7 @@ static int mx_key_fits(const mx_model *m, uint32_t field, int k)
 static int mx_resolve_keys(const mx_model *m, uint32_t axis, const moxi_str *file, const moxi_str *own, uint32_t *field, mx_err *e)
 {
     static const char *const what[MX_N_KEYS] = {
-        "field %u, the `subject_key` of axis %u, is not a ref to an axis (15.1)",
+        "field %u, the `subject_key` of axis %u, is not an enum, a string or a ref to an axis (15.1)",
         "field %u, the `time_key` of axis %u, is not a date, a datetime, a number or an enum (15.1)",
         "field %u, the `batch_key` of axis %u, is not an enum, a string or a ref to an axis (15.1)"};
     int k;

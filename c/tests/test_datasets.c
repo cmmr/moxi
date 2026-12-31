@@ -953,6 +953,18 @@ static uint32_t refs(moxi_writer *w, const uint32_t *x, uint64_t n, uint32_t axi
     return a;
 }
 
+/* Numbers that refer to nothing. */
+static uint32_t plain(moxi_writer *w, const uint32_t *x, uint64_t n)
+{
+    moxi_values v;
+    uint32_t a = MOXI_NONE;
+    memset(&v, 0, sizeof v);
+    v.data = x;
+    v.type = MOXI_UINT32;
+    CHECK_OK(moxi_add_values(w, &v, n, MOXI_L_NONE, MOXI_NONE, &a));
+    return a;
+}
+
 /* Subjects, their pains, and what was given for each pain. */
 static moxi_file *with_subjects(void)
 {
@@ -1031,7 +1043,7 @@ static int says_no_key(moxi_file *f, uint8_t owner_type, uint32_t owner)
     return no != MOXI_NONE && moxi_get_attr(f, no, &t) == MOXI_OK && moxi_get_array(f, t.array, &a) == MOXI_OK && a.type == MOXI_STRING && a.null_count == 1;
 }
 
-/* Samples, pains and remedies, each with the part of the body as `subject`, or what the file
+/* Samples, pains and remedies, each with a number as `subject`, or what the file
  * means by it, or both; the pains and the remedies differ from the file. */
 static moxi_file *with_parts(int fits)
 {
@@ -1044,9 +1056,9 @@ static moxi_file *with_parts(int fits)
     CHECK_OK(moxi_add_axis(w, "pain", 4, 0, strings(w, ids, 3), NULL));
     CHECK_OK(moxi_add_axis(w, "remedy", 6, 0, strings(w, ids, 3), NULL));
     CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 0, "subject", 7, refs(w, of, 3, 1), MOXI_NONE, NULL));
-    CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 2, "subject", 7, fits ? refs(w, of, 3, 1) : strings(w, ids, 3), MOXI_NONE, NULL));
+    CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 2, "subject", 7, fits ? refs(w, of, 3, 1) : plain(w, of, 3), MOXI_NONE, NULL));
     CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 2, "whose", 5, refs(w, of, 3, 1), MOXI_NONE, NULL));
-    CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 3, "subject", 7, fits ? refs(w, of, 3, 1) : strings(w, ids, 3), MOXI_NONE, NULL));
+    CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 3, "subject", 7, fits ? refs(w, of, 3, 1) : plain(w, of, 3), MOXI_NONE, NULL));
     CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "subject_key", 11, strings(w, keys, 1), 1));
     CHECK_OK(moxi_add_attr(w, MOXI_OWNER_AXIS, 2, "subject_key", 11, strings(w, keys + 1, 1), 1));
     CHECK_OK(moxi_add_attr(w, MOXI_OWNER_AXIS, 3, "subject_key", 11, strings(w, keys + 2, 1), 1));

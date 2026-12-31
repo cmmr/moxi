@@ -1224,8 +1224,10 @@ class _Reader:
             at = {k: has[n] for k, n in {**of_file, **own}.items()
                   if n in has}
             a = at.get("subject_key")
-            _need(a is None or a["logical"] == "ref", "15.1", "axis %d: the "
-                  "field of 'subject_key' is not a ref", i)
+            _need(a is None or a["logical"] in ("ref", "enum") or
+                  a["logical"] == "none" and a["type"] == "string", "15.1",
+                  "axis %d: the field of 'subject_key' is not an enum, a "
+                  "string or a ref", i)
             a = at.get("time_key")
             _need(a is None or a["logical"] in ("date", "datetime", "enum") or
                   a["logical"] == "none" and a["type"] in _NUMERIC, "15.1",

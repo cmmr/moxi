@@ -239,11 +239,9 @@ check_axis_keys <- function (x) {
     v    <- lapply(at, function (name) if (!is.null(name)) a$fields[[name, exact = TRUE]])
     for (key in key_names)
       if (!is.null(at[[key]]) && is.null(v[[key]])) fail(what, ": its key '", key, "' is '", at[[key]], "', and it has no field of that name")
-    if (!is.null(v$subject)) {
-      to <- attr(v$subject, "moxi_ref", exact = TRUE)
-      if (is.null(to) || !(to %in% names(x$axes)))
-        fail(what, ", field '", at$subject, "': the subject must be a reference to an axis")
-    }
+    if (!is.null(v$subject) && !is_batch(x, v$subject))
+      fail(what, ", field '", at$subject, "': subjects are text, a factor or references to an axis, and this is ",
+           if (is_ref(v$subject)) "a reference to none" else class(v$subject)[[1L]])
     if (!is.null(v$time) && !is_time(v$time))
       fail(what, ", field '", at$time, "': times are Date, POSIXct, numbers or a factor, and this is ",
            if (is_ref(v$time)) "a reference" else class(v$time)[[1L]])

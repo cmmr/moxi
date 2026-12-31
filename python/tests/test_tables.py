@@ -208,7 +208,7 @@ def test_refused(tmp_path):
     refuse("has no field of that name", attribute("time_key", "when"))
     refuse("times are dates", lambda ds: ds.samples.fields.update(date=["now"] * 4))
     refuse("times are dates", lambda ds: ds.samples.fields.update(date=[True] * 4))
-    refuse("the subject must be a reference to an axis", lambda ds: ds.samples.fields.update(subject=moxi.Ref([0] * 4, "nowhere")))
+    refuse("subjects are text, an enum or references to an axis", lambda ds: ds.samples.fields.update(subject=moxi.Ref([0] * 4, "nowhere")))
     refuse("one string", lambda ds: ds.attributes.update(subject_key=["subject", "date"]))
     refuse("must be True or False", lambda ds: setattr(ds.axes["subject"], "feature", "yes"), lambda: moxi.Dataset(samples=["a"], subjects=["b"]))
     ds = study()

@@ -1,0 +1,64 @@
+{
+  "version": [0,3],
+  "sha256": "05c5aa02a17994057370570633bccbc416b964db9af38bccbee1661f2c4ffcc3",
+  "axes": [
+    {
+      "name": "sample",
+      "feature": false,
+      "ids": ["S1","S2","S3"]
+    }
+  ],
+  "fields": [
+    {
+      "name": "subject",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "uint8",
+        "logical": "enum",
+        "ordered": false,
+        "levels": ["anna","ben"],
+        "data": [0,1,0]
+      },
+      "reason": null
+    }
+  ],
+  "matrices": [],
+  "trees": [],
+  "hierarchies": [],
+  "attributes": [
+    {
+      "key": "file_writer",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["make_corpus 1"]
+      }
+    },
+    {
+      "key": "file_written",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int64",
+        "logical": "datetime",
+        "data": [1766448000000000]
+      }
+    },
+    {
+      "key": "subject_key",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["subject"]
+      }
+    }
+  ]
+}

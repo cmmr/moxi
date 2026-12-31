@@ -1300,9 +1300,8 @@ class TestInvalidModels(Base):
             self.refuse(model(*attributes, **values), "15.1", text)
         bad("no axis has", key("subject", "x"), s=who)
         bad("does not have", subject, key("time", "x", *a), s=who)
-        for s in (array("string", ["a", "b"]), array("int8", [1, 2]), array(
-                "uint8", [0, 1], "enum", levels=["a", "b"], ordered=False)):
-            bad("not a ref", subject, s=s)
+        for s in (array("int8", [1, 2]), array("bool", [True, None]), day):
+            bad("not an enum, a string or a ref", subject, s=s)
         for t in (array("string", ["a", "b"]), array("bool", [True, None]),
                   who, array("list", [1, 1], child=day)):
             bad("no time", key("time", "t"), t=t)
@@ -1312,7 +1311,7 @@ class TestInvalidModels(Base):
         bad("no axis has", run, s=who)
         bad("does not have", key("batch", "x", *a), s=who)
         bad("no axis has", subject, key("subject", None, *a), x=who)
-        bad("not a ref", subject, key("subject", None, "axis", 1), s=day)
+        bad("or a ref", subject, key("subject", None, "axis", 1), s=day)
         bad("scalar string", key("subject", "s", scalar=False), s=who)
         bad("scalar string", subject, attr("subject_key", array(
             "int8", [None]), *a), s=of)

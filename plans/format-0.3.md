@@ -18,7 +18,7 @@ existing file, which was a plan of its own (`docs/design.md`, section 7.5).
 3. For an axis, a key resolves to: the axis's own attribute, and to none when
    that has a missing value; else the file's, when the axis has a field of that
    name; else none.
-4. The field that `subject_key` resolves to is a ref to an axis, whichever it is.
+4. The field that `subject_key` resolves to is an enum, a string or a ref to an axis, whichever it is (as `batch_key`: the owner, 2026-12-31).
 5. The field of `time_key` is a date, a datetime, an integer, a float or an
    enum. That of `batch_key` is an enum, a string or a ref to an axis.
 6. A structural key is a scalar string. Unlike other registered keys, another

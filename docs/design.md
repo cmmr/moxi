@@ -128,6 +128,10 @@ time, or the processing batch. They are attributes of the file or of an axis. Th
 and a file's key applies to every axis that has a field of that name. Users should set the keys on
 the file and use the same field names in every table. Specification, section 15.1.
 
+The subject and the batch may each be an enum, a string or a ref to an axis. A ref is for a file
+that has a table of its subjects; an enum or a string is for one that only knows which rows are of
+the same subject, as a table read from a spreadsheet does.
+
 **What gets a key.** A key is for a fixed fact about how the study was done, with one answer for a
 file, that several functions need. The subject, the time and the batch are such facts. What an
 analysis chooses gets no key (section 12.2).
@@ -631,7 +635,7 @@ the library, which knows no table of a user. All three follow the same rules:
 - A column that `subject_key` names is turned into a ref, to the axis that such a column of another
   table refers to, or to the one named `subject`. Without either, an axis `subject` is made of the
   identifiers in the column, the samples first. When there are several such axes, the user has to
-  say which.
+  say which. A column whose type the user declared as enum or string stays that.
 - A table of subjects that somebody has given is complete: an identifier that is not in it is an
   error, and most likely a mistake in writing. (In R and Python, where tables are added one after the
   other, an axis that has nothing but identifiers still grows.)

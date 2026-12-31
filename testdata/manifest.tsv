@@ -29,6 +29,8 @@ valid/keys.moxi	valid	15.1	keys on the file, and on an axis that differs from it
 valid/no_key.moxi	valid	15.1	an axis says with missing values that it has none of the keys of the file, although it has fields of these names, which are text
 valid/batches.moxi	valid	15.1	`batch_key` names a ref to a table of the batches, a string whose values look like numbers, and on another axis an enum
 valid/keys_to_any_axis.moxi	valid	15.1	`subject_key` names a ref to an axis of features, and on that axis a ref to itself; `batch_key` names a ref to the samples
+valid/subject_is_text.moxi	valid	15.1	`subject_key` names a field that is a string: subjects with no table of their own
+valid/subject_is_an_enum.moxi	valid	15.1	`subject_key` names a field that is an enum: subjects with no table of their own
 valid/filters.moxi	valid	5.2	filters without a codec: shuffled items of 2 and 8 bytes, and differences of items of 1, 4 and 8
 valid/zstd.moxi	valid	5.2	zstd frames made by hand, also for the directory: with and without a content size, a content checksum, one segment, the largest window that is allowed, and dictionary 0
 valid/later_minor_version.moxi	valid	6.1	what a later minor version may add, and a reader skips: an unknown table without the critical bit, and fields at the end of records. The tables are in another order than their entries
@@ -250,13 +252,13 @@ invalid/run_date_is_a_number.moxi	invalid	15.4	the field `run_date` of the rows 
 invalid/run_date_twice.moxi	invalid	15.4	a matrix has `run_date` as a field and as an attribute, whose value is missing
 invalid/key_of_no_field.moxi	invalid	15.1	`time_key` of the file names a field that no axis has
 invalid/key_of_a_field_elsewhere.moxi	invalid	15.1	`time_key` of an axis names a field that only another axis has
-invalid/subject_is_text.moxi	invalid	15.1	the field of `subject_key` is not a ref
-invalid/subject_is_an_enum.moxi	invalid	15.1	the field of `subject_key` is an enum
+invalid/subject_is_a_number.moxi	invalid	15.1	the field of `subject_key` is an integer
+invalid/subject_is_a_date.moxi	invalid	15.1	the field of `subject_key` is a date
 invalid/time_is_text.moxi	invalid	15.1	the field of `time_key` is a string
 invalid/batch_of_no_field.moxi	invalid	15.1	`batch_key` of the file names a field that no axis has
 invalid/batch_is_a_number.moxi	invalid	15.1	the field of `batch_key` is an integer
 invalid/batch_is_a_date.moxi	invalid	15.1	the field of `batch_key` is a date
 invalid/key_is_a_sequence.moxi	invalid	15.1	`subject_key` is a sequence of one string
 invalid/key_is_a_number.moxi	invalid	15.1	`subject_key` is a number
-invalid/no_key_elsewhere.moxi	invalid	15.1	an axis says with a missing value that it has no `subject_key`, and the field of another, for which that of the file holds, is not a ref
+invalid/no_key_elsewhere.moxi	invalid	15.1	an axis says with a missing value that it has no `subject_key`, and the field of another, for which that of the file holds, is a number
 invalid/no_key_is_a_number.moxi	invalid	15.1	`subject_key` of an axis is a number whose value is missing

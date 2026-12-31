@@ -477,7 +477,11 @@ refuses 1 "holds times" create $N $R --table result=tmp_in9.txt --time-key date
 refuses 1 "no table has such a column" create $N $R --subject-key who
 refuses 1 "no table of that axis has such a column" create $N $R --subject-key sample=who
 refuses 1 "holds times" create $N $R --time-key subject
-refuses 1 "its type must be ref(AXIS)" create $N $R --subject-key subject --type subject=string
+refuses 1 "its type must be ref(AXIS), enum or string" create $N $R --subject-key subject --type subject=integer
+# Declared a string or an enum, the subjects stay that: no axis is made of them.
+create subject_text $R --subject-key subject --type subject=string
+create subject_enum $R --subject-key subject --type subject=enum
+if grep -q "subject" "$T/subject_text.info" && ! grep -qE "^ *axis.*subject|subjects" "$T/subject_enum.info"; then good; else bad "subjects that are no axis: $(cat "$T/subject_enum.info")"; fi
 refuses 1 "'anna' is not on the axis 'subject'" create $N $R --subject-key subject --subjects rel_drug.tsv
 refuses 2 "several axes of subjects" create $N $R --subject-key subject --subjects rel_subjects.tsv --table a=rel_subjects.tsv \
     --table m=rel_medication.tsv --type 'field/m/subject=ref(a)'
