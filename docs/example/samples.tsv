@@ -1,0 +1,5 @@
+sample	day	treatment
+s1	0	placebo
+s2	14	placebo
+s3	0	drug
+s4	14	drug

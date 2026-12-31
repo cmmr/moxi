@@ -2,8 +2,11 @@
 
 How to arrange a study in a moxi file, from one count table to pooled samples and
 technical replicates. Each example shows its input files, the command and what
-`moxi info` says about the result. The R and Python packages can build the same files; see
-[the last section](#the-same-in-r-and-python).
+`moxi info` says about the result. The R and Python packages can build the same files, as
+[an example below](#the-same-in-r-and-python) shows.
+
+The [README](../README.md#building-a-study-one-piece-at-a-time) builds one small study step
+by step with `moxi add`. The examples here have their own input files.
 
 Two ideas are enough for all of it:
 
@@ -14,6 +17,19 @@ Two ideas are enough for all of it:
   key.
 
 A **matrix** lies between two axes: one names its rows and the other its columns.
+
+If you know SQL, this table shows what corresponds to what. moxi has no query language.
+
+| SQL | moxi |
+|---|---|
+| table | an axis and its fields, such as `sample` or `subject` |
+| primary key | the identifiers of the axis |
+| column with a type | a field: integers, floats, text, true/false, dates, lists |
+| `ENUM` | an enum: text with a fixed set of levels, which can be ordered |
+| `NULL` | a missing value, in a field of any type |
+| foreign key | a field that is a ref to another axis |
+
+These are the sections, and the study that each is about:
 
 | Section | Use it when |
 |---|---|
@@ -26,6 +42,9 @@ A **matrix** lies between two axes: one names its rows and the other its columns
 | [7](#7-related-tables) | you have lists of medications, diagnoses or visits |
 | [8](#8-results-beside-the-data) | you want to keep distances or ordinations |
 | [9](#9-where-the-data-came-from) | you want to record what was done |
+
+[A table at the end](#compared-with-other-formats) compares moxi with BIOM, h5ad and text
+files.
 
 ## 1. One table and its metadata
 
@@ -492,3 +511,23 @@ moxi.write(ds, "pooled.moxi")
 The [R](../r/README.md#writing) and [Python](../python/README.md#writing) guides show the
 other cases. Recommended names and layouts are in
 [Standard usage](../spec/standard-usage.md), sections U7 and U8.
+
+## Compared with other formats
+
+| | BIOM 1.0 | BIOM 2.1 | h5ad | TSV files | moxi |
+|---|---|---|---|---|---|
+| Matrices in one file | one | one | several of one shape, plus arrays per sample or feature | one per file | any number |
+| Sets of features | one | one | one | one per file | any number |
+| Numbers | integer or float | float64 | many types | text | integers of 8 to 64 bits, float32, float64, true/false |
+| Tree | not described | Newick text | not described | separate file | nodes tied to the features |
+| Taxonomy | list without rank names | list without rank names | ordinary columns | ordinary columns | named ranks, in order |
+| Tables that refer to each other | no | no | not described | by convention | yes |
+| Compression | none | gzip; newer codecs need a plugin | gzip; newer codecs need a plugin | none | zstd, in every reader |
+| Can point to data in other files | no | yes | yes | no | no |
+| Built on | JSON | HDF5 | HDF5 | text | its own layout |
+
+The first two columns follow the
+[BIOM format descriptions](http://biom-format.org/documentation/biom_format.html), and the
+third the
+[AnnData description](https://anndata.readthedocs.io/en/stable/fileformat-prose.html) of
+its files.
