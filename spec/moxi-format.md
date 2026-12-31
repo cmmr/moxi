@@ -468,7 +468,11 @@ Values of type bool are neither, and stay bool.
 | 8 | 8 | length | number of entries, `u64` |
 
 - `length` is at most 4,294,967,294 (`2^32 - 2`), so every entry has a number
-  that fits in a `u32` and differs from `NONE`.
+  that fits in a `u32` and differs from `NONE`. The limit is that of the `u32`
+  entry numbers in refs (section 7.4), sparse indices, row maps and trees, and
+  not of this field, which is a `u64` for the record's alignment and so that a
+  later version of the format can lift the limit without another record. A
+  file with a greater `length` is invalid.
 - AXIS record 0 is the **sample axis**, by its position. Every file has it, and its
   feature flag MUST be clear.
 - The feature flag says that the entries of the axis are features: what is
