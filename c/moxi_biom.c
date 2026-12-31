@@ -1661,6 +1661,17 @@ static int bm_open_view(bm_view *v, uint32_t matrix, const moxi_biom_options *o,
     v->cells.by_column = samples_in_rows;
     v->cells.type = m.elem_type == MOXI_BOOL ? MOXI_UINT8 : m.elem_type;
     if (bm_r(v, moxi_read_matrix_sparse(v->f, matrix, 0, MOXI_ALL, &v->cells)) != MOXI_OK) return v->b->rc;
+    if (v->cells.type == MOXI_UINT64) { /* a count that no reader of BIOM takes as an integer: all as float */
+        uint64_t *u = (uint64_t *)v->cells.values, i;
+        for (i = 0; i < v->cells.n_entries && u[i] <= (uint64_t)INT64_MAX; i++) {}
+        if (i < v->cells.n_entries) {
+            for (i = 0; i < v->cells.n_entries; i++) {
+                const double d = (double)u[i];
+                memcpy(&u[i], &d, sizeof d);
+            }
+            v->cells.type = MOXI_FLOAT64;
+        }
+    }
     for (which = 0; which < 2; which++) {
         bm_part *p = &v->part[which];
         const int rows = (which == 1) == samples_in_rows;

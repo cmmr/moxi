@@ -1475,6 +1475,7 @@ static int mx_named_matrix(const mx_model *m, const mx_texts *t, uint32_t *matri
 static const char *const MX_KEYS[MX_N_KEYS] = {"subject_key", "time_key", "batch_key"};
 enum { MX_SUBJECT = MOXI_KEY_SUBJECT - 1, MX_TIME = MOXI_KEY_TIME - 1 };
 
+#ifndef MOXI_NO_WRITER
 /* The number of a structural key by its name, or MX_N_KEYS. */
 static int mx_key_number(moxi_str key)
 {
@@ -1482,6 +1483,7 @@ static int mx_key_number(moxi_str key)
     for (k = 0; k < MX_N_KEYS && !mx_str_eq(key, MX_KEYS[k], strlen(MX_KEYS[k])); k++) {}
     return k;
 }
+#endif
 
 static void mx_free_names(const moxi_allocator *al, moxi_str *names, uint64_t n)
 {
