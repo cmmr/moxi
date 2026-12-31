@@ -111,15 +111,31 @@ def link_keys(ds: Any) -> None:
             a.field_info = {**(a.field_info or {}), column: dataclasses.replace(info, ref=to) if info is not None else ds._field_info(to)}
 
 
+def target(a: Any, column: str) -> Optional[str]:
+    """The axis that a column refers to, or None."""
+    v, info = a.fields[column], (a.field_info or {}).get(column)
+    return v.axis if isinstance(v, Ref) else getattr(info, "ref", None)
+
+
 def _subject_axis(ds: Any, ids: List[Optional[str]], what: str) -> str:
-    found = [n for n, a in ds.axes.items() if a.role == "subject"]
+    """The axis that the subjects of another table are on, or the one called "subject"."""
+    found = []
+    for name, a in ds.axes.items():
+        column = axis_key(ds, name, "subject")
+        if column is not None and column in list(a.fields):
+            to = target(a, column)
+            if to in ds.axes and to not in found:
+                found.append(to)
+    taken = "subject" in ds.axes and ("subject" == next(iter(ds.axes)) or ds.axes["subject"].feature)
+    if "subject" in ds.axes and not taken and "subject" not in found:
+        found.append("subject")
     if len(found) > 1:
         raise UsageError(f"{what}: there are several axes of subjects, {quoted(found)}; say which with a Ref, or with FieldInfo(ref=)")
     if found:
         return found[0]
-    if "subject" in ds.axes:
-        raise UsageError(f"{what}: add an axis with the role 'subject' first; the name 'subject' is taken by another one")
-    ds.add_axis("subject", list(dict.fromkeys(v for v in ids if v is not None)), role="subject")
+    if taken:
+        raise UsageError(f"{what}: the axis 'subject' is that of the samples or of features; refer to another one with a Ref, or with FieldInfo(ref=)")
+    ds.add_axis("subject", list(dict.fromkeys(v for v in ids if v is not None)), feature=False)
     return "subject"
 
 
@@ -190,20 +206,16 @@ def check_axes(ds: Any) -> None:
         for key, name in at.items():
             if name is not None and name not in list(a.fields):
                 raise UsageError(f"{what}: its key '{key}' is '{name}', and it has no field of that name")
-
-        def target(name):
-            v, info = a.fields[name], (a.field_info or {}).get(name)
-            return v.axis if isinstance(v, Ref) else getattr(info, "ref", None)
-        if at["subject"] is not None and getattr(ds.axes.get(target(at["subject"])), "role", None) != "subject":
-            raise UsageError(f"{what}, field '{at['subject']}': the subject must be a reference to an axis with the role 'subject'")
+        if at["subject"] is not None and target(a, at["subject"]) not in ds.axes:
+            raise UsageError(f"{what}, field '{at['subject']}': the subject must be a reference to an axis")
         if at["time"] is not None:
             where = f"{what}, field '{at['time']}'"
             c = to_column(a.fields[at["time"]], where, getattr((a.field_info or {}).get(at["time"]), "type", None))
-            if target(at["time"]) is not None or not (c.logical in ("date", "datetime", "enum") or (
+            if target(a, at["time"]) is not None or not (c.logical in ("date", "datetime", "enum") or (
                     c.logical == "none" and c.type in INTEGER_TYPES + FLOAT_TYPES)):
                 raise UsageError(f"{where}: times are dates, datetimes, numbers or an enum")
         if at["batch"] is not None:
-            where, to = f"{what}, field '{at['batch']}'", target(at["batch"])
+            where, to = f"{what}, field '{at['batch']}'", target(a, at["batch"])
             c = to_column(a.fields[at["batch"]], where, getattr((a.field_info or {}).get(at["batch"]), "type", None))
-            if getattr(ds.axes.get(to), "role", None) != "other" if to is not None else not (c.logical == "enum" or (c.logical == "none" and c.type == "string")):
-                raise UsageError(f"{where}: batches are text, an enum or references to an axis with the role 'other'")
+            if to not in ds.axes if to is not None else not (c.logical == "enum" or (c.logical == "none" and c.type == "string")):
+                raise UsageError(f"{where}: batches are text, an enum or references to an axis")

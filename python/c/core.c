@@ -283,7 +283,7 @@ static PyObject *rec_axis(const moxi_file *f, uint32_t i)
 {
     moxi_axis x;
     moxi_get_axis(f, i, &x);
-    return Py_BuildValue("(NiIK)", core_str(x.name), (int)x.role, x.ids_array, (unsigned long long)x.length);
+    return Py_BuildValue("(NiIK)", core_str(x.name), (int)x.is_feature, x.ids_array, (unsigned long long)x.length);
 }
 
 static PyObject *rec_field(const moxi_file *f, uint32_t i)
@@ -993,18 +993,18 @@ static PyObject *writer_result(Writer *w, int rc, const uint32_t *no)
     Py_RETURN_NONE;
 }
 
-/* add_axis(name, role, ids_array) -> axis number */
+/* add_axis(name, feature, ids_array) -> axis number */
 static PyObject *writer_add_axis(PyObject *self, PyObject *args)
 {
     Writer *w;
     const char *name;
     Py_ssize_t len;
-    int role;
+    int feature;
     unsigned int ids;
     uint32_t no = MOXI_NONE;
-    if (!PyArg_ParseTuple(args, "s#iI:add_axis", &name, &len, &role, &ids)) return NULL;
+    if (!PyArg_ParseTuple(args, "s#pI:add_axis", &name, &len, &feature, &ids)) return NULL;
     if ((w = writer_ready(self)) == NULL) return NULL;
-    return writer_result(w, moxi_add_axis(w->w, name, (size_t)len, (uint8_t)role, ids, &no), &no);
+    return writer_result(w, moxi_add_axis(w->w, name, (size_t)len, feature, ids, &no), &no);
 }
 
 /* add_field(owner_type, owner, name, array, reason_array) -> field handle */

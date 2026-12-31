@@ -16,9 +16,9 @@ from ._cells import is_symmetric, to_cells, write_cells
 from ._columns import add_column, add_numbers, add_strings, pandas_or_none, table_columns, to_column, to_datetime64
 from ._core import MoxiError, UsageError
 from ._keys import check_axes, linked, make_ref
-from ._dataset import Axis, Dataset, FieldInfo, Matrix, check_implicit, entry_map, to_ids
+from ._dataset import Axis, Dataset, FieldInfo, Matrix, check_feature, check_implicit, entry_map, to_ids
 from ._tree import file_parents, parent_array
-from ._types import INTEGER_TYPES, NONE, OWNER_CODES, ROLE_CODES, Ref, quoted, with_mask
+from ._types import INTEGER_TYPES, NONE, OWNER_CODES, Ref, quoted, with_mask
 from ._version import __version__
 
 
@@ -147,12 +147,9 @@ class _Writing:
         for i, (name, a) in enumerate(ds.axes.items()):
             what = f"axis '{name}'"
             self.ids[name] = to_ids(a.ids, what)
-            if a.role not in ROLE_CODES:
-                raise UsageError(f"{what}: the role must be 'sample', 'feature', 'subject' or 'other'")
-            if (i == 0) != (a.role == "sample"):
-                raise UsageError("the first axis, and only the first, must have the role 'sample'")
+            check_feature(a.feature, i == 0, what)
             if i >= self.old["axes"]:
-                self.w.add_axis(name, ROLE_CODES[a.role], add_strings(self.w, list(self.ids[name]), what))
+                self.w.add_axis(name, a.feature, add_strings(self.w, list(self.ids[name]), what))
         numbers = dict(self.numbers)  # of the fields on each axis, for the hierarchies
         for i, (name, a) in new(ds.axes.items(), "axes"):
             what = f"axis '{name}'"

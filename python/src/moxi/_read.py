@@ -17,7 +17,7 @@ from ._core import InvalidError, MoxiError, UsageError
 from ._dataset import Axis, Dataset, FieldInfo, Hierarchy, Matrix, Tree, pick_matrix
 from ._info import AxisInfo, HierarchyInfo, Info, MatrixInfo, TreeInfo
 from ._tree import check_parents, from_file_parents
-from ._types import IMPLICIT, NONE, OWNER_CODES, ROLE_NAMES, TYPE_CODES, TYPE_NAMES, Ref
+from ._types import IMPLICIT, NONE, OWNER_CODES, TYPE_CODES, TYPE_NAMES, Ref
 
 
 def read(path: Any, *, verify: bool = True, sparse: bool = False, pandas: Optional[bool] = None,
@@ -94,8 +94,8 @@ def info(path: Any) -> Info:
             path=os.fsdecode(path), file_size=d["file_size"], version="{}.{}".format(*d["version"]), sha256=d["sha256"],
             default=None if default == NONE else matrices[default][0],
             attributes=reader.attributes("file", 0),
-            axes=[AxisInfo(name, ROLE_NAMES[role], length, len(reader.owned("fields", "axis", i)))
-                  for i, (name, role, _, length) in enumerate(axes)],
+            axes=[AxisInfo(name, bool(feature), length, len(reader.owned("fields", "axis", i)))
+                  for i, (name, feature, _, length) in enumerate(axes)],
             matrices=[MatrixInfo(m[0], names[m[1]], names[m[2]], m[5], m[6], TYPE_NAMES[m[8]],
                                  "sparse" if m[9] else "dense", m[11], m[7], IMPLICIT[m[10]] if m[9] else None) for m in matrices],
             trees=[TreeInfo(t[0], names[t[1]], t[2], t[3] - axes[t[1]][3]) for t in d["trees"]],
@@ -163,10 +163,10 @@ class _Reader:
         ds.sha256 = d["sha256"]
         ds.attributes = self.attributes("file", 0)
         ds.axes = {}
-        for i, (name, role, _, _) in enumerate(d["axes"]):
+        for i, (name, feature, _, _) in enumerate(d["axes"]):
             fields, info = self.table("axis", i, self.ids(i))
             axis = Axis.__new__(Axis)  # the identifiers need no second check
-            axis.ids, axis.fields, axis.role, axis.field_info = self.ids(i), fields, ROLE_NAMES[role], info
+            axis.ids, axis.fields, axis.feature, axis.field_info = self.ids(i), fields, bool(feature), info
             axis.attributes = self.attributes("axis", i)
             ds.axes[name] = axis
         if sparse is None:

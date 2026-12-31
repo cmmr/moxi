@@ -89,7 +89,7 @@ def compare(path, d):
     names = [a["name"] for a in d["axes"]]
     assert list(x.axes) == names
     for a, b in zip(x.axes.values(), d["axes"]):
-        assert (a.ids.tolist(), a.role) == (b["ids"], b["role"])
+        assert (a.ids.tolist(), a.feature) == (b["ids"], b["feature"])
 
     owned = {"axis": [(a.fields, a.field_info) for a in x.axes.values()],
              "matrix_rows": [(m.row_fields, m.row_field_info) for m in x.matrices.values()],

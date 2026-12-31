@@ -13,7 +13,7 @@ from ._columns import Type, fits, pandas_or_none, table_columns
 from ._core import UsageError
 from ._keys import KEYS, axis_key, check_keys, key_value, link_keys, make_ref, set_keys, show_ids
 from ._tree import check_parents, parent_array, to_newick
-from ._types import CSR, IMPLICIT, ROLE_CODES, Ref, object_array, quoted
+from ._types import CSR, IMPLICIT, Ref, object_array, quoted
 
 
 @dataclass
@@ -48,9 +48,8 @@ class Axis:
     ids:        the identifiers, an object array of str.
     fields:     the metadata: a DataFrame with the identifiers as its index,
                 or a dict of vectors.
-    role:       ``"sample"`` for the first axis, else ``"feature"``,
-                ``"subject"`` or ``"other"``; see
-                ``Dataset.add_axis()``.
+    feature:    whether the entries are features, which is what was measured in
+                the samples; see ``Dataset.add_axis()``.
     field_info: a dict of FieldInfo by the name of the field. Entries for
                 fields that do not exist are ignored.
     attributes: a dict.
@@ -58,7 +57,7 @@ class Axis:
 
     ids: Any
     fields: Any = field(default_factory=dict)
-    role: str = "feature"
+    feature: bool = True
     field_info: Dict[str, FieldInfo] = field(default_factory=dict)
     attributes: Dict[str, Any] = field(default_factory=dict)
 
@@ -69,7 +68,14 @@ class Axis:
         return len(self.ids)
 
     def __repr__(self) -> str:
-        return f"<Axis: {self.role}, {len(self.ids)} entries, fields: {', '.join(map(str, self.fields)) or 'none'}>"
+        return f"<Axis: {len(self.ids)} {'features' if self.feature else 'entries'}, fields: {', '.join(map(str, self.fields)) or 'none'}>"
+
+
+def check_feature(feature: Any, first: bool, what: str) -> None:
+    if not isinstance(feature, (bool, np.bool_)):
+        raise UsageError(f"{what}: `feature` must be True or False, not {feature!r}")
+    if first and feature:
+        raise UsageError(f"{what}: the first axis holds the samples, so `feature` must be False")
 
 
 def check_implicit(implicit: Any, what: str) -> None:
@@ -262,7 +268,7 @@ class Dataset:
                     raise UsageError(f"matrix '{name}': without row names, `samples` must give the identifiers")
                 samples.update(dict.fromkeys(ids))
             samples = list(samples)
-        self.add_axis("sample", samples, role="sample")
+        self.add_axis("sample", samples, feature=False)
         for name, values in matrices.items():
             axis = axis_of[name]
             entries = features.get(name)
@@ -275,7 +281,7 @@ class Dataset:
         for name, levels in taxonomy.items():
             self.add_hierarchy(levels, axis=axis_of[name])
         if subjects is not None:
-            self.add_axis("subject", subjects, role="subject")
+            self.add_axis("subject", subjects, feature=False)
         self.attributes = dict(attributes or {})
         if keys is not None:
             self.set_keys(keys)
@@ -284,7 +290,7 @@ class Dataset:
 
     # ---- building ----
 
-    def add_axis(self, name: str, entries: Any, *, fields: Any = None, role: str = "feature",
+    def add_axis(self, name: str, entries: Any, *, fields: Any = None, feature: bool = True,
                  attributes: Optional[Dict[str, Any]] = None,
                  field_info: Optional[Dict[str, FieldInfo]] = None,
                  keys: Optional[Dict[str, Optional[str]]] = None) -> Axis:
@@ -296,13 +302,11 @@ class Dataset:
         this axis, where they differ from those of the dataset, with None for one that it
         does not have; see set_keys().
 
-        The role says what the axis holds. The first axis, and only that one, has
-        ``"sample"``.
-
-        ``"feature"``  things that were measured
-        ``"subject"``  the individuals or sites that samples are taken from
-        ``"other"``    anything else: ordination components, the medications of
-                       subjects, or drugs that other tables refer to
+        ``feature`` says whether the entries are features: what was measured in the
+        samples, such as taxa, genes or metabolites. It is False for anything else: the
+        individuals or sites that samples are taken from, ordination components, the
+        medications of subjects, or drugs that other tables refer to. The first axis of a
+        dataset holds the samples, and has False.
         """
         self._new_name(name, self.axes, "an axis")
         what = f"axis '{name}'"
@@ -310,17 +314,14 @@ class Dataset:
         if isinstance(entries, Axis):
             if fields is not None:
                 raise UsageError(f"{what}: an Axis has its own fields")
-            axis = Axis(entries.ids, entries.fields, role, field_info or entries.field_info, attributes or entries.attributes)
+            axis = Axis(entries.ids, entries.fields, feature, field_info or entries.field_info, attributes or entries.attributes)
         elif pd is not None and isinstance(entries, pd.DataFrame):
             if fields is not None:
                 raise UsageError(f"{what}: a DataFrame has its own fields")
-            axis = Axis(to_ids(entries.index, what), entries, role, field_info or {}, attributes or {})
+            axis = Axis(to_ids(entries.index, what), entries, feature, field_info or {}, attributes or {})
         else:
-            axis = Axis(to_ids(entries, what), {} if fields is None else fields, role, field_info or {}, attributes or {})
-        if role not in ROLE_CODES:
-            raise UsageError(f"{what}: the role must be 'sample', 'feature', 'subject' or 'other'")
-        if (not self.axes) != (role == "sample"):
-            raise UsageError(f"{what}: the first axis, and only the first, has the role 'sample'")
+            axis = Axis(to_ids(entries, what), {} if fields is None else fields, feature, field_info or {}, attributes or {})
+        check_feature(feature, not self.axes, what)
         table_columns(axis.fields, len(axis), what)
         self.axes[name] = axis
         try:
@@ -460,14 +461,13 @@ class Dataset:
         a ``subject`` that is a part of the body. The column then stays as it is.
 
         A column of plain identifiers, text or whole numbers, becomes a reference to the
-        subjects. If there is no axis of role ``"subject"``, one with the name
-        ``"subject"`` is made of the identifiers in the column. As long as it has nothing
-        but identifiers, new ones are added to it; otherwise it is an error if one is not
-        there.
+        axis that the subjects of another table are on, or to the one with the name
+        ``"subject"``. If there is neither, an axis ``"subject"`` is made of the
+        identifiers in the column. As long as it has nothing but identifiers, new ones are
+        added to it; otherwise it is an error if one is not there.
 
         Times are dates, datetimes, numbers or an enum, whose levels should be ordered.
-        Batches are text or an enum, or refer to a table of them (ref()), an axis of role
-        ``"other"``. Whole numbers become text, since a batch is a name.
+        Batches are text or an enum, or refer to a table of them (ref()). Whole numbers become text, since a batch is a name.
         ``write()`` checks all this.
 
         The keys are the attributes ``subject_key``, ``time_key`` and ``batch_key``.
@@ -595,7 +595,7 @@ class Dataset:
     def _feature_axis(self, name: Optional[str]) -> str:
         if name is not None:
             return self._axis(name)
-        found = [n for n, a in self.axes.items() if a.role == "feature"]
+        found = [n for n, a in self.axes.items() if a.feature]
         if len(found) != 1:
             raise UsageError(f"there are {len(found)} feature axes; name the `axis`")
         return found[0]

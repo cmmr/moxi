@@ -24,7 +24,7 @@ def test_readme_example(tmp_path):
 def test_new_axis_from_a_matrix():
     ds = moxi.Dataset(samples=["a", "b"])
     m = ds.add_matrix("m", np.eye(2), col_ids=["x", "y"])
-    assert ds.axes["m"].ids.tolist() == ["x", "y"] and ds.axes["m"].role == "feature"
+    assert ds.axes["m"].ids.tolist() == ["x", "y"] and ds.axes["m"].feature is True
     assert not m.symmetric
     s = ds.add_matrix("d", np.eye(2), "sample")
     assert s.symmetric
@@ -133,7 +133,7 @@ def test_info(tmp_path):
     sha256 = moxi.write(full_dataset(), path, file_written=FIXED, file_writer="tests 1.0")
     info = moxi.info(path)
     assert info.sha256 == sha256 and info.version == "0.3" and info.file_size == path.stat().st_size
-    assert info.axes[1] == ("asv", "feature", 5, 4)
+    assert info.axes[1] == ("asv", True, 5, 4)
     m = {m.name: m for m in info.matrices}
     assert m["counts"][1:7] == ("sample", "asv", 4, 5, "uint32", "sparse")
     assert m["distance"].symmetric and m["distance"].n_stored == 21
@@ -142,7 +142,7 @@ def test_info(tmp_path):
     assert info.history == ["time", "tool", "version", "action", "parameters"]
     text = repr(info)
     for part in ("<moxi> x.moxi, ", "format version 0.3", "title: Everything", "file_written: 2026-01-02 03:04:05 UTC",
-                 "asv        feature  5 entries, 4 fields", "counts          4 x 5  (sample x asv), uint32, sparse, default",
+                 "asv        5 features, 4 fields", "counts          4 x 5  (sample x asv), uint32, sparse, default",
                  "clusters   on sample, 2 internal nodes, unrooted", "taxonomy  on asv: Kingdom > Phylum",
                  "history: time, tool, version, action, parameters"):
         assert part in text

@@ -167,7 +167,7 @@ def full_dataset():
         "Phylum": E([0, 1, -1, -1, 0], ["Bacillota", "Bacteroidota", "Other"]),
         "Kingdom confidence": masked([0.99, 0.5, 0.25, 0, 1], float, 3),
         "sequence": lists("ACGT", "ACGA", "TTGA", "GGCC", "ACGT")})
-    ds.add_axis("component", ["PC1", "PC2"], role="other")
+    ds.add_axis("component", ["PC1", "PC2"], feature=False)
     ds.add_hierarchy(["Kingdom", "Phylum"], confidence=["Kingdom confidence", None], attributes={"source": "SILVA", "version": "138.1"})
     #  ((a,b)x,(c,d)y); e is not in the tree
     ds.add_tree([5, 5, 6, 6, 8, 7, 7, 8], length=masked([0.1, 0.25, 0, 2, 0, 0.5, 1.5, 0.75], float, 6), label=["x", None, "root"],

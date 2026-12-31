@@ -16,7 +16,7 @@ from ._types import Enum, Ref
 
 class AxisInfo(NamedTuple):
     name: str
-    role: str
+    feature: bool             # whether its entries are features; not for the first, the samples
     length: int
     n_fields: int
 
@@ -91,7 +91,8 @@ class Info:
         if rest:
             lines.append(f"({some(rest, 'more attribute')})")
         section("axes", [a.name for a in self.axes],
-                [f"{a.role:<7}  {some(a.length, 'entry', 'entries')}, {some(a.n_fields, 'field')}" for a in self.axes])
+                [f"{some(a.length, *(('sample',) if i == 0 else ('feature',) if a.feature else ('entry', 'entries')))}, {some(a.n_fields, 'field')}"
+                 for i, a in enumerate(self.axes)])
         section("matrices", [m.name for m in self.matrices], [
             f"{m.n_rows:,} x {m.n_cols:,}  ({m.row_axis} x {m.col_axis})"
             + "".join(f", {v}" for v in (m.type, m.layout) if v) + (", implicit missing" if m.implicit == "missing" else "")
@@ -124,7 +125,7 @@ def summary(ds: Any) -> Info:
     return Info(
         path=None, file_size=None, version=ds.version, sha256=ds.sha256, default=default,
         attributes=ds.attributes,
-        axes=[AxisInfo(n, a.role, len(a.ids), len(list(a.fields))) for n, a in ds.axes.items()],
+        axes=[AxisInfo(n, a.feature, len(a.ids), len(list(a.fields))) for n, a in ds.axes.items()],
         matrices=[MatrixInfo(n, m.row_axis, m.col_axis, m.shape[0], m.shape[1], str(getattr(m.values, "dtype", "")) or None,
                              None, bool(m.symmetric), None)
                   for n, m in ds.matrices.items()],

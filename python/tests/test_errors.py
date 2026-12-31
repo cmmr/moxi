@@ -285,8 +285,7 @@ def test_building():
     a = np.zeros((2, 3))
     for match, call in {
         "already is an axis": lambda: ds.add_axis("asv", ["a"]),
-        "only the first": lambda: ds.add_axis("t", ["a"], role="sample"),
-        "role must be": lambda: ds.add_axis("t", ["a"], role="thing"),
+        "must be True or False": lambda: ds.add_axis("t", ["a"], feature="yes"),
         "unique": lambda: ds.add_axis("t", ["a", "a"]),
         "not empty": lambda: ds.add_axis("t", ["a", ""]),
         "must be strings": lambda: ds.add_axis("t", [1, 2]),
@@ -356,7 +355,7 @@ def test_changed_parts(tmp_path):
     bad("2, but 3 identifiers", lambda ds: setattr(m(ds), "values", np.zeros((2, 2))))
     bad("no axis 'q'", lambda ds: setattr(m(ds), "col_axis", "q"))
     bad("marked as symmetric", lambda ds: setattr(m(ds), "symmetric", True))
-    bad("first axis", lambda ds: setattr(ds.samples, "role", "other"))
+    bad("first axis holds the samples", lambda ds: setattr(ds.samples, "feature", True))
     bad("no sample axis", lambda ds: ds.axes.clear())
     bad("unique", lambda ds: setattr(ds.samples, "ids", ["a", "a"]))
     bad("must be an Axis", lambda ds: ds.axes.update(q={}))

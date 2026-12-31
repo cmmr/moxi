@@ -124,7 +124,7 @@ ds = moxi.Dataset(
     subjects=pd.DataFrame({"sex": ["female", "male"]}, index=["anna", "ben"]),
     keys={"subject": "subject", "time": "date"})
 
-ds.add_axis("medication", role="other", entries=pd.DataFrame(
+ds.add_axis("medication", feature=False, entries=pd.DataFrame(
     {"subject": ["ben"], "drug": ["metformin"], "date": pd.to_datetime(["2025-06-01"])}, index=["M1"]))
 
 ds.table("medication")        # also after reading, where fields have positions of subjects
@@ -146,7 +146,7 @@ To add to a file in one call, without reading its matrices:
 
 ```python
 moxi.add_matrix("example.moxi", "metabolites", values, col_ids=names)
-moxi.add_axis("example.moxi", "symptom", symptoms, role="other")
+moxi.add_axis("example.moxi", "symptom", symptoms, feature=False)
 ```
 
 `add_matrix()`, `add_axis()`, `add_tree()` and `add_hierarchy()` take what the methods of
@@ -159,7 +159,7 @@ moxi.add_axis("example.moxi", "symptom", symptoms, role="other")
 |---|---|
 | `version`, `sha256` | version of the format; hash of the file it was read from |
 | `attributes` | dict |
-| `axes` | dict of `Axis`: `ids`, `role`, `fields`, `field_info`, `attributes`. The first one holds the samples |
+| `axes` | dict of `Axis`: `ids`, `feature`, `fields`, `field_info`, `attributes`. The first one holds the samples |
 | `matrices` | dict of `Matrix`: `values`, `row_axis`, `col_axis`, `row_ids`, `col_ids`, `symmetric`, `row_fields`, `col_fields`, `row_field_info`, `col_field_info`, `attributes` |
 | `trees` | list of `Tree`: `parent`, `axis`, `name`, `rooted`, `length`, `label`, `support`, `attributes` |
 | `hierarchies` | list of `Hierarchy`: `levels`, `axis`, `name`, `confidence`, `attributes` |
@@ -173,7 +173,8 @@ what its rows and columns are.
 of the field: its `attributes`, the `reason` why values are missing, and, where
 the column does not show it, the `type` or the axis of a `ref`.
 
-The `role` of an axis is `"sample"`, `"feature"`, `"subject"` or `"other"`.
+The `feature` of an axis is True when its entries are features: what was measured in the samples,
+such as taxa, genes or metabolites. It is False for the samples and for everything else.
 
 In a tree, `parent` is -1 for the root and for entries that are not in the tree.
 
