@@ -1,7 +1,7 @@
 # moxiref: an independent moxi reader and writer in Python
 
 `moxiref.py` reads and writes moxi files, format version 0.3. It was written
-from `spec/moxi-format.md` alone, without looking at the C library, so that
+from the specification in `spec/` alone, without looking at the C library, so that
 the two can check each other and the specification. It favours strictness over
 speed, holds whole files in memory, and is not meant for production use.
 
@@ -11,7 +11,7 @@ speed, holds whole files in memory, and is not meant for production use.
 | `test_moxiref.py` | tests (unittest) |
 | `build_fixtures.py` | builds `testdata/moxi/*.moxi` from `testdata/source` |
 | `check_fixtures.py` | compares those files with `testdata/source` |
-| `make_corpus.py` | writes the files of section 19, `testdata/valid`, `testdata/invalid` and `testdata/manifest.tsv` |
+| `make_corpus.py` | writes the files of section D20, `testdata/valid`, `testdata/invalid` and `testdata/manifest.tsv` |
 | `SPEC-ISSUES.md` | points at which the specification was ambiguous, and how each was settled |
 
 ## Running it
@@ -37,19 +37,19 @@ python -m venv .venv
 ```
 
 - `check` validates a file. It prints `FILE: valid` and exits with 0, or prints
-  `invalid`, `unsupported` or `too large` (section 5.3) with the reason and its
+  `invalid`, `unsupported` or `too large` (section D17.2) with the reason and its
   section to stderr and exits with 1. Departures from a
   SHOULD, non-zero reserved bytes and similar oddities are printed to stderr as
   warnings and do not change the exit status.
-- `check --canonical` also checks what a reader can see of section 16: the
+- `check --canonical` also checks what a reader can see of section D16: the
   position of every block, and that no array or block is unused. A valid file
   need not pass.
-- Both commands recompute the hash of the file (section 4.1) and treat a
+- Both commands recompute the hash of the file (section D4.1) and treat a
   mismatch as an error. This finds damage that no other rule finds, such as a
   changed reserved byte. `--no-verify` leaves it out.
 - `dump` validates a file and prints its content as JSON (below). On an invalid
   file it prints nothing to stdout and exits with 1.
-- `--max-decoded-size N` and `--max-total-size N` set the limits of section 5.3:
+- `--max-decoded-size N` and `--max-total-size N` set the limits of section D17.2:
   2^31 bytes for a block by default, and for all blocks together the larger of
   that and 1024 times the length of the file.
 
@@ -68,7 +68,7 @@ model = mx.loads(data)
   be a list, to which the messages are appended. `verify=False` skips the check
   of the hash; the model then has the stored one, right or wrong.
 - `write(model, path, *, codec, level)` returns the model as it was written, and
-  leaves its argument alone. The writer adds the file attributes of section 15.1
+  leaves its argument alone. The writer adds the file attributes of section D15.1
   that the model does not have: the current time as `file_written`, and
   `moxiref 0.3` as `file_writer`. Values that the model does have are kept, or
   refused when they are malformed. The writer then computes the hash from the
@@ -100,16 +100,16 @@ model = mx.loads(data)
 - `MoxiError.section` is the section of the broken rule, or `"model"` when the
   model does not have the shape described below. It has two subclasses:
   `MoxiUnsupported`, for a version, code, flag bit or critical table that this
-  reader does not know (section 17), and `MoxiLimit`, for a file that decodes to
-  more than the caller allows (section 5.3).
+  reader does not know (section D1), and `MoxiLimit`, for a file that decodes to
+  more than the caller allows (section D17.2).
 - `array()` and `make_matrix()` help to build models. `matrix_cells()` expands
   a matrix model to full rows. `default_matrix(model)` returns the matrix to use
-  when none is named, by the three steps of section 15.1, or raises `MoxiError`.
+  when none is named, by the three steps of section D17.4, or raises `MoxiError`.
   `axis_key(model, axis, key)` gives the number of the field that a structural key
   such as `"subject_key"` names for an axis, or None.
 
 The writer stores what the model says. It does not narrow integers, turn floats
-into integers or change a layout; the SHOULD rules of sections 7.5 and 10.2 are
+into integers or change a layout; the SHOULD rules of sections D16.3 and D16.4 are
 left to whoever builds the model. `make_matrix()` applies the rules for choosing a
 layout and for closing chunks.
 
@@ -141,7 +141,7 @@ take `None` when the file has `NONE`.
 | Key | Value |
 |---|---|
 | `version` | `[0, 3]` |
-| `sha256` | the hash of the file (section 4.1) in text form, 64 hexadecimal digits; ignored when writing |
+| `sha256` | the hash of the file (section F4.1) in text form, 64 hexadecimal digits; ignored when writing |
 | `axes`, `fields`, `matrices`, `trees`, `hierarchies`, `attributes` | lists of the objects below, in the order of their tables |
 
 **Axis**
@@ -330,7 +330,7 @@ numbers, as sets of (parent clade, child clade, length) and (clade, label).
 
 ## Test files
 
-`make_corpus.py` writes the small files that section 19 of the specification
+`make_corpus.py` writes the small files that section D20 of the specification
 describes, and the expected content of the valid ones, as `dump` prints it. It
 checks that `moxiref` says of each file what the manifest says, with the same
 section. `--check` compares the result with what is there and writes nothing.

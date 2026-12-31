@@ -1685,7 +1685,7 @@ static int bm_open_view(bm_view *v, uint32_t matrix, const moxi_biom_options *o,
         if (rc == MOXI_OK && map != MOXI_NONE) {
             uint64_t i;
             for (i = 0; i < p->n; i++)
-                if (bm_entry(p, i) >= ax.length) return bm_fail(v->b, MOXI_E_FORMAT, "matrix %lu: a map value is out of range (10.1)", (unsigned long)matrix);
+                if (bm_entry(p, i) >= ax.length) return bm_fail(v->b, MOXI_E_FORMAT, "matrix %lu: a map value is out of range (D10.1)", (unsigned long)matrix);
         }
         if (rc == MOXI_OK && which == 0) rc = bm_open_taxonomy(v, o->plain_taxa);
         if (rc == MOXI_OK && with_fields) rc = bm_open_fields(v, matrix, which, rows);

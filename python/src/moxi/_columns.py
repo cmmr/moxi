@@ -67,7 +67,7 @@ def native(a: np.ndarray) -> np.ndarray:
 def in_memory(a: np.ndarray, missing: Optional[np.ndarray], store: str = "") -> tuple:
     """Numbers as the library takes them: (memory, type, what to store them as,
     their number, bitmap of those that are present). By default they keep their
-    kind, and integers get the narrowest type that holds them (spec 7.5). A NumPy
+    kind, and integers get the narrowest type that holds them (spec D16.3). A NumPy
     bool is a byte that is 0 or 1."""
     if not store and a.dtype.kind == "b":
         store = "bool"
@@ -93,7 +93,7 @@ def to_integers(a: np.ndarray) -> np.ndarray:
 
 def host_type(a: np.ndarray, float32: bool = False) -> np.ndarray:
     """Numbers from a file with the type that a reader gets, whatever their
-    width in the file (spec 7.5): int64, or uint64 if a value is too large for
+    width in the file (spec D17.5): int64, or uint64 if a value is too large for
     that, and float64, unless float32 is to stay as it is."""
     if a.dtype.kind in "iu":
         return to_integers(a)

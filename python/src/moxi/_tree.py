@@ -37,7 +37,7 @@ def from_file_parents(p: np.ndarray) -> np.ndarray:
 
 
 def check_parents(p: np.ndarray, n: int, what: str) -> None:
-    """Checks the shape of a tree over n axis entries (spec 11.2)."""
+    """Checks the shape of a tree over n axis entries (spec D11.2)."""
     try:
         _core.check_tree(np.ascontiguousarray(file_parents(p)), n)
     except MoxiError as e:

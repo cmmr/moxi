@@ -1,4 +1,4 @@
-"""The structural keys: which columns hold subjects, times and batches (spec 15.1).
+"""The structural keys: which columns hold subjects, times and batches (spec D15.3).
 
 A column of plain identifiers that a key names becomes a reference: its ``FieldInfo.ref``
 gets the name of the axis, and the column stays as it is. ``write()`` looks the identifiers

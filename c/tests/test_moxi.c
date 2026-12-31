@@ -759,7 +759,7 @@ static void test_symmetric_sparse(void)
     free(m.p);
 }
 
-/* A sparse matrix that leaves out what is missing, and not its zeros (10.2). */
+/* A sparse matrix that leaves out what is missing, and not its zeros (F10.2). */
 static void test_implicit_missing(void)
 {
     static const char *const names[3] = {"a", "b", "c"};
@@ -876,7 +876,7 @@ static void test_implicit_missing(void)
         ms.n_rows = ms.n_cols = 2;
         CHECK_OK(moxi_begin_matrix(w, &ms, MOXI_FLOAT64, MOXI_LAYOUT_SPARSE, MOXI_IMPLICIT_MISSING, &no));
         CHECK_OK(moxi_add_chunk(w, no, 2, v, ix, of));
-        CHECK(moxi_writer_finish(w) == (i == 0 ? MOXI_E_ARG : MOXI_OK) && (i == 1 || strstr(moxi_writer_errmsg(w), "(10.2)") != NULL));
+        CHECK(moxi_writer_finish(w) == (i == 0 ? MOXI_E_ARG : MOXI_OK) && (i == 1 || strstr(moxi_writer_errmsg(w), "(D10.2)") != NULL));
         moxi_writer_close(w);
         free(m.p);
     }
@@ -1235,7 +1235,7 @@ static void test_any_matrix(void)
         implicit = (mx.flags & MOXI_MATRIX_IMPLICIT_MISSING) != 0;
         CHECK(in.implicit == 0 || best == MOXI_LAYOUT_DENSE || implicit == (in.implicit == MOXI_IMPLICIT_MISSING));
         n_implicit += implicit;
-        if (in.implicit == 0) { /* the smallest encoding, by the rule of spec 10.2 */
+        if (in.implicit == 0) { /* the smallest encoding, by the rule of spec D16.4 */
             const uint64_t width = mx.elem_type == MOXI_BOOL ? 1 : width_of(mx.elem_type), more = 8 * (nr + 1);
             uint64_t n_dense = 0, n_zero = 0, n_known = 0, sparse;
             for (r = 0; r < nr; r++)
@@ -1922,7 +1922,7 @@ static void test_same_bytes(void)
         moxi_sha256_text(sha, text);
         printf("  %u bytes, sha256 %s\n", (unsigned)m.n, text);
 #ifdef MOXI_SYSTEM_ZSTD
-        if (k == 0) text[0] = '\0'; /* see spec 16: another zstd may write other bytes */
+        if (k == 0) text[0] = '\0'; /* see spec D16.2: another zstd may write other bytes */
 #endif
         CHECK(FLIPPED || text[0] == '\0' || strcmp(text, want[k]) == 0);
         CHECK_OK(moxi_open_memory(m.p, m.n, NULL, &f));
@@ -2106,7 +2106,7 @@ static void add_record(const membuf *in, unsigned table, unsigned size, const ui
 }
 
 /* CHUNK and LEVEL records that no matrix or hierarchy owns: nothing would
- * check them, so a file cannot have them (spec 10.1, 12). */
+ * check them, so a file cannot have them (spec D10.1, D12). */
 static void test_unowned_records(void)
 {
     membuf good, bad;
@@ -2237,8 +2237,8 @@ static int open_changed(const membuf *m, uint64_t max_total, char *err)
 }
 
 /* Many records that share one array, or arrays that share one block, would
- * make a brief file decode to a very large one (spec 7.1); and a file that
- * decodes to more than the caller allows is refused (5.3). */
+ * make a brief file decode to a very large one (spec D7.1); and a file that
+ * decodes to more than the caller allows is refused (D17.2). */
 static void test_used_once(void)
 {
     membuf m;
@@ -2279,7 +2279,7 @@ static void test_used_once(void)
 }
 
 /* An unknown code or flag means that the file needs a newer reader; code 0 is
- * invalid where it has no meaning (spec 17). */
+ * invalid where it has no meaning (spec D1). */
 static void test_unsupported(void)
 {
     static const struct {
@@ -2294,7 +2294,7 @@ static void test_unsupported(void)
         {3, 0, 2, 2, MOXI_E_UNSUPPORTED},     /* flags of an array */
         {4, 1, 0, 0, MOXI_OK},                /* flags of an axis: no features, features */
         {4, 1, 0, 1, MOXI_OK},
-        {4, 1, 0, 2, MOXI_E_FORMAT},          /* no bit but the first is allowed (8.1) */
+        {4, 1, 0, 2, MOXI_E_FORMAT},          /* no bit but the first is allowed (D8.1) */
         {4, 1, 0, 3, MOXI_E_FORMAT},
         {4, 1, 0, 0x80, MOXI_E_FORMAT},
         {4, 1, 1, 1, MOXI_OK},                /* reserved */
@@ -2306,7 +2306,7 @@ static void test_unsupported(void)
         {6, 0, 48, 0, MOXI_E_FORMAT},
         {6, 0, 49, 2, MOXI_E_FORMAT},         /* flags of a matrix: implicit missing, but dense */
         {6, 0, 49, 1, MOXI_E_FORMAT},         /* sparse, with the chunks of a dense one */
-        {6, 0, 49, 8, MOXI_E_FORMAT},         /* no bit but the three is allowed (10.1) */
+        {6, 0, 49, 8, MOXI_E_FORMAT},         /* no bit but the three is allowed (D10.1) */
         {6, 0, 49, 0x80, MOXI_E_FORMAT},
         {6, 0, 50, 1, MOXI_OK},               /* reserved */
         {6, 0, 55, 1, MOXI_OK},
@@ -2344,7 +2344,7 @@ static void test_unsupported(void)
     free(m.p);
 }
 
-/* ---- the feature flag and the structural keys, spec 8.1 and 15.1 ---------- */
+/* ---- the feature flag and the structural keys, spec D8.1 and D15.3 ---------- */
 
 static void test_feature_axes(void)
 {
@@ -2486,13 +2486,13 @@ static int key_is(moxi_file *f, uint32_t axis, int key, const char *name)
 static void test_keys(void)
 {
     static const char *const why[N_STUDIES - LAST_GOOD - 1] = {
-        "a field that no axis has (15.1)", "axis 1: its `time_key` names a field that it does not have (15.1)", "a field that no axis has (15.1)",
-        "a ref to an axis (15.1)",
-        "is not a date, a datetime, a number or an enum (15.1)", "is not a date, a datetime, a number or an enum (15.1)",
-        "is not a date, a datetime, a number or an enum (15.1)",
-        "must be one string (15.1)", "must be one string (15.1)", "axis 4: its `subject_key` must be one string (15.1)",
-        "the `subject_key` of axis 4, is not an enum, a string or a ref to an axis (15.1)", "names a matrix that does not exist (15.1)", "`default` attribute must be one string (15.1)",
-        "the `batch_key` of the file names a field that no axis has (15.1)", "the `batch_key` of axis 0, is not an enum, a string or a ref to an axis (15.1)",
+        "a field that no axis has (D15.3)", "axis 1: its `time_key` names a field that it does not have (D15.3)", "a field that no axis has (D15.3)",
+        "a ref to an axis (D15.3)",
+        "is not a date, a datetime, a number or an enum (D15.3)", "is not a date, a datetime, a number or an enum (D15.3)",
+        "is not a date, a datetime, a number or an enum (D15.3)",
+        "must be one string (D15.3)", "must be one string (D15.3)", "axis 4: its `subject_key` must be one string (D15.3)",
+        "the `subject_key` of axis 4, is not an enum, a string or a ref to an axis (D15.3)", "names a matrix that does not exist (D15.2)", "`default` attribute must be one string (D15.2)",
+        "the `batch_key` of the file names a field that no axis has (D15.3)", "the `batch_key` of axis 0, is not an enum, a string or a ref to an axis (D15.3)",
         "the `batch_key` of axis 0", "the `batch_key` of axis 0"};
     membuf m;
     int k, codec;
@@ -2537,7 +2537,7 @@ static void test_keys(void)
 }
 
 /* A file that breaks a rule opens, since no other record depends on the keys; asking for one
- * and validating find it (spec 18). */
+ * and validating find it (spec D18). */
 static void test_keys_of_invalid_files(void)
 {
     membuf m;
@@ -2630,7 +2630,7 @@ static int read_frame(const char *frame, size_t n)
     return rc;
 }
 
-/* The header of a zstd frame, against RFC 8878 and spec 5.2. */
+/* The header of a zstd frame, against RFC 8878 and spec D5.2. */
 static void test_zstd_frames(void)
 {
 #define MAGIC "\x28\xB5\x2F\xFD"

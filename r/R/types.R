@@ -1,4 +1,4 @@
-# Codes of the format (spec 7.4, 9.2), and of what moxi_type() can ask for.
+# Codes of the format (spec F7.4, F9.2), and of what moxi_type() can ask for.
 store_codes   <- c(uint32 = 8L, float32 = 10L, integer = 64L)
 logical_codes <- c(none = 0L, date = 2L, datetime = 3L, ref = 4L)
 owner_codes   <- c(

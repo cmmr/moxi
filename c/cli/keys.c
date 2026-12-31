@@ -1,5 +1,5 @@
 /*
- * keys.c - what `create` does for the structural keys (specification, 15.1).
+ * keys.c - what `create` does for the structural keys (specification, D15.3).
  *
  * subject_key, time_key and batch_key name a column of a table:
  *   - The column of the subject holds identifiers of an axis of subjects. It

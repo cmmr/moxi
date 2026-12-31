@@ -10,7 +10,7 @@ from ._core import UsageError
 
 NONE = 0xFFFFFFFF  # "no such object" in a record
 
-# Codes of the format (spec 7.2, 7.4, 8.1, 9.2).
+# Codes of the format (spec F7.2, F7.4, F8.1, F9.2).
 TYPE_CODES = {
     "bool": 1, "int8": 2, "int16": 3, "int32": 4, "int64": 5, "uint8": 6, "uint16": 7,
     "uint32": 8, "uint64": 9, "float32": 10, "float64": 11, "string": 12, "list": 13,

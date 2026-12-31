@@ -23,7 +23,7 @@
  * words of QIIME 2, categorical and numeric, mean string and number.
  *
  * Text does not say whether a number is an integer or a floating-point number,
- * and a moxi file does (spec 7.5). Without a type, the way it is written
+ * and a moxi file does (spec D16.3). Without a type, the way it is written
  * decides: 3 is an integer, and 3.0 and 3e0 are not.
  *
  * Items of lists, levels and names in parentheses:

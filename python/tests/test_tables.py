@@ -1,4 +1,4 @@
-"""Subjects, other tables and the structural keys (sections 8.1, 15.1 and 15.7 of the specification)."""
+"""Subjects, other tables and the structural keys (sections D8.1, D15.3 and U7.2 of the specification)."""
 
 import numpy as np
 import pytest

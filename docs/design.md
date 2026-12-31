@@ -1,9 +1,13 @@
 # moxi design
 
 This document says why the moxi file format, version 0.3, and its C library are the way they
-are. The rules themselves are in the specification, [spec/moxi-format.md](../spec/moxi-format.md),
-called "the specification" below. Where the two differ, the specification is right. The functions
-of the library are documented in [c/moxi.h](../c/moxi.h).
+are. The rules themselves are in the three documents of the [specification](../spec/README.md): how a
+file is laid out ([file-format.md](../spec/file-format.md), sections F1 to F14), what readers and
+writers must do ([development.md](../spec/development.md), D1 to D20) and the recommended names and
+usage ([standard-usage.md](../spec/standard-usage.md), U1 to U9). Where the specification and this
+document differ, the specification is right. The functions of the library are documented in
+[c/moxi.h](../c/moxi.h). A field is written here as there: `sample.treatment` is a field of the axis
+`sample`, and `counts.sample.depth` one of that side of the matrix `counts`.
 
 1. [Goals and scope](#1-goals-and-scope)
 2. [Data model](#2-data-model)
@@ -91,10 +95,10 @@ readings, drugs, diagnoses.
 
 ### 2.2 Fields
 
-A field is a named column with one value for each entry of its owner. An axis has fields (for
-samples: age, collection date, pH, treatment; for features: sequence, phylum, genus). So does each
-side of a matrix, for metadata that belong to one assay only: sequencing run, read depth, injection
-order. MuData has such fields; phyloseq and BIOM do not.
+A field is a named column with one value for each entry of its owner. An axis has fields, such as
+`sample.age`, `sample.treatment`, `taxon.sequence` and `taxon.genus`. So does each side of a matrix,
+for metadata that belong to one assay only, such as `counts.sample.run`, `counts.sample.depth` and
+`intensity.sample.injection_order`. MuData has such fields; phyloseq and BIOM do not.
 
 Three kinds of columns go beyond numbers and text:
 
@@ -118,15 +122,15 @@ has many or none.
 
 Each kind of thing is an axis with its fields, and a field of type ref ties one table to another.
 This needs nothing beyond what axes, refs and lists offer anyway. Each table is a data frame in R
-and in pandas, and a biopsy that belongs to a subject *and* to a sample has two refs. Specification,
-section 15.7.
+and in pandas, and a biopsy that belongs to a subject *and* to a sample has two refs,
+`biopsy.subject` and `biopsy.sample`. Specification, section U7.2.
 
 ### 2.4 Structural keys
 
 `subject_key`, `time_key` and `batch_key` each name the field of a table that holds the subject, the
 time, or the processing batch. They are attributes of the file or of an axis. The axis's key wins,
 and a file's key applies to every axis that has a field of that name. Users should set the keys on
-the file and use the same field names in every table. Specification, section 15.1.
+the file and use the same field names in every table. Specification, sections D15.3 and U7.1.
 
 The subject and the batch may each be an enum, a string or a ref to an axis. A ref is for a file
 that has a table of its subjects; an enum or a string is for one that only knows which rows are of
@@ -136,9 +140,7 @@ the same subject, as a table read from a spreadsheet does.
 file, that several functions need. The subject, the time and the batch are such facts. What an
 analysis chooses gets no key (section 12.2).
 
-**The subject** is always a ref to an axis. To use the key, a file has a table of
-subjects, even for a paired design with nothing known of them but their identifiers. Readers then
-have one rule, and the ref says which axis has the subjects, such as people or sites.
+**The subject**, when it is a ref, says which axis has the subjects, such as people or sites.
 
 **The batch** is the sequencing run or the extraction plate. Batch correction and the search for
 contaminants need it. The field is a name: an enum, a string, or a ref to a table of the batches.
@@ -147,7 +149,7 @@ anything, and a program that took it for a quantity would fit a slope.
 
 **An axis can opt out.** A key of an axis with a missing value says that the axis has no such key,
 although the file's names a field that it has. The file's key also reaches tables that a program
-adds later and that know nothing of it. A table of results with a text column `subject` would
+adds later and that know nothing of it. A table of results with a column of text `result.subject` would
 otherwise make the file invalid, or its column would have to be renamed. Naming another field does
 not help such a table, since there is none to name. On the file, a missing value is the same as no
 key.
@@ -174,7 +176,7 @@ A file stores any number of numeric matrices, each over two axes.
 - **A membership matrix** that is sparse and of type bool may leave out its values.
 - **Replicates.** A matrix has at most one row for each entry of its row axis. Technical
   replicates are an axis of their own, with a ref that says which sample each belongs to
-  (specification, section 10.1).
+  (specification, section U8.1).
 - **Above and below a sample.** The sample axis is the set of identifiers that the feature tables
   have in common: the unit that is compared. What several samples come from, such as a subject or a
   specimen that was split, is an axis that the sample axis refers to. What repeats
@@ -182,7 +184,7 @@ A file stores any number of numeric matrices, each over two axes.
   points from the many to the one, and a reader sees the ties by the refs, whatever the axes and
   fields are called. A matrix of runs is not analysed directly: its rows are combined by sample
   first, and a file with such a matrix should also have the one with a row for each sample.
-  Specification, section 15.8.
+  Specification, section U8.
 
 Attributes with fixed vocabularies say what the numbers are: `value_type`, `unit`, `transform`,
 `normalization`. Other formats do not say whether a table holds raw counts. `companion_of` and
@@ -282,7 +284,7 @@ An attribute is a key and a typed value, on the file or on an axis, field, matri
 hierarchy. The value is stored in an array, and the scalar flag says whether it is one value or a
 sequence. A missing value is a missing element of the array.
 
-Section 15 of the specification registers keys, for each kind of owner, with a meaning and a type.
+Section U2 of the specification registers keys, for each kind of owner, with a meaning and a type.
 Any other key is the user's own, in any letters and with any value.
 
 **Why a key needs no namespace.** Most metadata have no term in MIxS or another vocabulary. To ask
@@ -352,7 +354,7 @@ says what it was. So neither the reader nor `moxi_add_dataset` does anything abo
 
 `method` names the method that made a matrix, a tree or an axis of results, and the specification has
 preferred names for fields such as `variance_explained` and `p_value`. The conventions are in
-section 15.6 of the specification, and [c/tools/moxi_results.c](../c/tools/moxi_results.c) writes one
+section U6 of the specification, and [c/tools/moxi_results.c](../c/tools/moxi_results.c) writes one
 result of each kind.
 
 Choosing samples of a dataset also chooses among the scores of an ordination and the distances. The
@@ -365,7 +367,7 @@ Gene families and the terms of GO, or KEGG orthologs and pathways, are a matrix 
 features by terms, with `value_type = "membership"`. The terms are an axis of their own. It has the
 feature flag, with the `feature_type` `term` or `pathway`, when the file also has their abundances
 in the samples, and otherwise not. A feature can belong to any number of terms, and the matrix is
-sparse. When it is of type bool, its values take no space (specification, section 10.3).
+sparse. When it is of type bool, its values take no space (specification, section F10.3).
 
 - **Say whether memberships are direct or propagated.** In GO a gene is annotated to a term and
   thereby belongs to all ancestors of that term. A matrix can hold the direct annotations alone or
@@ -856,7 +858,7 @@ These are decisions. *Deferred* marks what may come in a later version, by the r
   sample-by-feature one. An index of the columns could be added later as an optional section, without
   breaking files.
 - **Reading a range of columns.** Matrices are chunked by rows only, so reading one feature decodes the
-  whole matrix (specification, section 10.3).
+  whole matrix (specification, section D17.6).
 - **Any fill value,** as Zarr and TileDB let the user name the number that stands for what is not
   stored. Every algorithm for sparse matrices takes it for zero, from a sum over a column to a product
   with a vector, and so do the classes of SciPy and of R's Matrix package. A matrix with a fill value of

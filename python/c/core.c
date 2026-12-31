@@ -25,7 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The largest block this reader decodes (spec 5.3), 16 GiB. */
+/* The largest block this reader decodes (spec D17.2), 16 GiB. */
 #define CORE_MAX_BLOCK ((uint64_t)1 << 34)
 
 static PyObject *MoxiError;

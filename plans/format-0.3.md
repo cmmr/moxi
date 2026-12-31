@@ -1,7 +1,7 @@
 # Version 0.3 of the format: what remains
 
 Decided by the owner, 2026-12-27 to 2026-12-31. The specification
-(`spec/moxi-format.md`) and the design (`docs/design.md`) describe 0.3.
+(`spec/`) and the design (`docs/design.md`) describe 0.3.
 
 **Done** (2026-12-31), all of this repository: the C library 0.7.0, the
 reference tools, every test and example file, the command-line program, the R
@@ -12,7 +12,7 @@ existing file, which was a plan of its own (`docs/design.md`, section 7.5).
 
 1. Axis 0 is the sample axis, by its position. The first byte of an AXIS record is flags:
    bit 0 says that the entries are features, and is clear for axis 0. Any other bit is
-   invalid (section 8.1 of the specification).
+   invalid (section D8.1 of the specification).
 2. A key on an axis names a field of that axis. A key on the file names a
    field of at least one axis.
 3. For an axis, a key resolves to: the axis's own attribute, and to none when
@@ -35,7 +35,7 @@ existing file, which was a plan of its own (`docs/design.md`, section 7.5).
 
 - **No axis roles.** The byte that held one is flags, with one bit, for features. What is above
   and below a sample is told by refs alone, without recommended names (`docs/design.md`, sections
-  2.1, 2.5 and 12.1; section 15.8 of the specification). Done, in library 0.7.0. The version of the
+  2.1, 2.5 and 12.1; section U8 of the specification). Done, in library 0.7.0. The version of the
   format stays 0.3. A file of the earlier draft of 0.3 is invalid by rule 1, since its first axis
   has the code 1, sample, where there is now the feature flag.
 
@@ -92,7 +92,7 @@ What the implementation showed, for whoever takes it up (it was complete in comm
 `6467d80` to `3489302` of this repository):
 
 - "The same physical type" for a start and an end makes files of integers invalid by
-  accident, since each column is stored in the narrowest type that holds it (section 7.5).
+  accident, since each column is stored in the narrowest type that holds it (section D16.3 of the specification).
   Ask for the same *kind*.
 - Say whether `sample_key` of the file applies to the sample axis itself, when it has a
   field of that name.

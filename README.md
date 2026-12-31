@@ -6,8 +6,11 @@ metabolites, and similar), with a reference reader and writer in plain C.
 
 > **Status: draft, version 0.3.** The format may still change in ways that
 > break files, and files of version 0.2 are not read any more. The
-> specification is [spec/moxi-format.md](spec/moxi-format.md);
-> the reasoning behind it is in [docs/design.md](docs/design.md). A C reader
+> specification is in [spec/](spec/README.md): how a file is laid out
+> ([file-format.md](spec/file-format.md)), what a reader or writer of your own
+> has to do ([development.md](spec/development.md)), and recommended names and
+> usage ([standard-usage.md](spec/standard-usage.md)). The reasoning behind
+> it is in [docs/design.md](docs/design.md). A C reader
 > and writer and an independent Python implementation exist and agree with
 > each other on the test files. On top of the C library there are a
 > command-line program (`c/cli/`), an R package (`r/`) and a Python package
@@ -38,7 +41,9 @@ leave something out, and the binary ones need HDF5 to read. moxi aims for:
 
 | Path | Contents |
 |---|---|
-| `spec/moxi-format.md` | Specification of the file format, version 0.3 (draft) |
+| `spec/file-format.md` | Specification, version 0.3 (draft): the layout of a file on disk, and what every byte means |
+| `spec/development.md` | Specification: the rules that make a file valid, and what readers and writers must do. For those who write their own |
+| `spec/standard-usage.md` | Specification: recommended names, attributes, units and ways to arrange a study, which nothing enforces. For those who put data into files |
 | `plans/` | Work that is decided and not yet done |
 | `docs/design.md` | Design decisions, their reasons, and open questions |
 | `c/moxi.h`, `c/moxi.c` | The reference reader and writer, plain C99 |
@@ -106,7 +111,7 @@ system has can check it, without this library:
 [ "$(head -c -32 FILE | sha256sum | cut -c1-64)" = "$(tail -c 32 FILE | od -An -v -tx1 | tr -d ' \n')" ] && echo good
 ```
 
-[Section 4.1](spec/moxi-format.md#41-the-file-hash) of the specification has a
+[Section F4.1](spec/file-format.md#f41-the-file-hash) of the specification has a
 variant for macOS.
 
 The cross-check needs Python with zstd support; see

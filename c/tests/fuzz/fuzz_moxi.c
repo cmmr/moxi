@@ -206,7 +206,7 @@ static void compare_rows(moxi_file *f, uint32_t no, uint64_t first, uint64_t n, 
     }
 }
 
-/* Are these the same numbers? Which NaN one is has no meaning (spec 7.3), and does change:
+/* Are these the same numbers? Which NaN one is has no meaning (spec F7.3), and does change:
  * on the way through a double a signaling NaN of 4 bytes becomes a quiet one. */
 static int same_cells(uint8_t type, const void *a, const void *b, uint64_t size)
 {

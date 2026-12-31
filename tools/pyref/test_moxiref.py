@@ -41,7 +41,7 @@ HASH = "0123456789abcdef" * 4
 
 
 def stamped(data):
-    """A file with the hash that section 4.1 asks for. It shares nothing with
+    """A file with the hash that section D4.1 asks for. It shares nothing with
     moxiref."""
     data = bytes(data)[:-32]
     return data + hashlib.sha256(data).digest()
@@ -422,7 +422,7 @@ class TestRoundTrip(Base):
         # There are no lists of lists.
         nested = array("list", [2, None, 0, 2], child=array(
             "list", [1, 0, None, 3], child=ints))
-        self.refuse_build(base(4, fields=[field("x", nested)]), "7.2",
+        self.refuse_build(base(4, fields=[field("x", nested)]), "D7.2",
                           "list of lists")
         self.rt(base(4, fields=[field("x", array(
             "list", [None, 0, 0, None], child=array("float32", [])))]))
@@ -456,7 +456,7 @@ class TestRoundTrip(Base):
                 m["matrices"] = [x]
                 back = self.rt(m)
                 self.assertEqual(mx.matrix_cells(back["matrices"][0]), cells)
-        # The worked examples of section 10.2
+        # The worked examples of section F10.2
         c = mx.make_matrix("m", 0, 1, cells[:1], "int8",
                            layout="sparse")["chunks"][0]
         self.assertEqual(c, {"row_count": 1, "offsets": [0, 3],
@@ -528,7 +528,7 @@ class TestRoundTrip(Base):
         self.assertEqual(p.get(MATRIX, 0, 8, "I"), p.get(MATRIX, 0, 12, "I"))
         # and it is the only one that may have two places
         p.set(MATRIX, 0, 49, "B", 0)
-        self.bad(p.done(), "7.1", "used twice")
+        self.bad(p.done(), "D7.1", "used twice")
 
     def test_maps(self):
         m = base(4)
@@ -671,16 +671,16 @@ class TestRoundTrip(Base):
         self.assertEqual(self.load(p.done()), m)
 
     def test_everything_is_used_once(self):
-        """Section 7.1: a small file could otherwise decode to a large one."""
+        """Section D7.1: a small file could otherwise decode to a large one."""
         m = base(4, fields=[field("a", array("int8", [1, 2, 0, 4])),
                             field("b", array("int8", [1, 2, None, 4]))])
         p = Patch(m)
         # b uses the data block of a, whose third element is zero.
         p.set(ARRAY, 2, 8, "I", p.get(ARRAY, 1, 8, "I"))
-        self.bad(p.done(), "7.1", "used twice")
+        self.bad(p.done(), "D7.1", "used twice")
         p = Patch(m)
         p.set(FIELD, 1, 8, "I", p.get(FIELD, 0, 8, "I"))
-        self.bad(p.done(), "7.1", "used twice")
+        self.bad(p.done(), "D7.1", "used twice")
         # Nothing refers to array 2 any more; that is allowed.
         p = Patch(base(4, fields=[field("a", array("int8", [1, None, 0, 4]),
                                         reason=array("uint8", [None] * 4,
@@ -689,7 +689,7 @@ class TestRoundTrip(Base):
         mx.loads(p.done())
 
     def test_unknown_table_and_longer_records(self):
-        """Section 6.1: skip unknown tables, step by record_size."""
+        """Section D6.1: skip unknown tables, step by record_size."""
         data = mx.dumps(base(2), codec="none")
         t = len(data) - 80
         off, size = struct.unpack_from("<QQ", data, t)
@@ -714,7 +714,7 @@ class TestRoundTrip(Base):
             out += struct.pack("<Q", len(out) + 48) + b"\x89MOXIEND"
             out = stamped(out + bytes(32))
             if critical:
-                self.bad(out, "17", "unknown critical", MoxiUnsupported)
+                self.bad(out, "D1", "unknown critical", MoxiUnsupported)
             else:
                 self.assertEqual(self.load(out), base(2))
 
@@ -753,7 +753,7 @@ class TestRoundTrip(Base):
 
 
 class TestCorruptFrame(Base):
-    """Sections 3 to 5: header, trailer and blocks."""
+    """Sections D3 to D5: header, trailer and blocks."""
 
     def setUp(self):
         self.model = full_model()
@@ -766,15 +766,15 @@ class TestCorruptFrame(Base):
         for i in range(9):
             q = Patch(self.model)
             q.buf[i] ^= 0x80
-            self.bad(q.done(), "3", "magic")
+            self.bad(q.done(), "D3", "magic")
         self.p.buf[-33] ^= 1
-        self.bad(self.p.done(), "4", "end magic")
+        self.bad(self.p.done(), "D4", "end magic")
 
     def test_version(self):
         for at, v in ((9, 1), (10, 1), (10, 2), (10, 4)):
             q = Patch(self.model)
             q.buf[at] = v
-            self.bad(q.done(), "17", "version", MoxiUnsupported)
+            self.bad(q.done(), "D1", "version", MoxiUnsupported)
 
     def test_truncated(self):
         data = mx.dumps(self.model)
@@ -784,15 +784,15 @@ class TestCorruptFrame(Base):
         with self.assertRaises(MoxiError):
             mx.loads(data + b"\0")
         cut = data[:200] + data[208:]
-        self.bad(cut, "4", "file_size")
+        self.bad(cut, "D4", "file_size")
 
     def test_crc(self):
         off, _ = self.p.block(0)
         self.p.buf[off + 1] ^= 1
-        self.bad(self.p.done(crcs=False), "5.1", "block 0: CRC")
+        self.bad(self.p.done(crcs=False), "D5.1", "block 0: CRC")
         q = Patch(self.model)
         q.set(AXIS, 0, 0, "B", 2)
-        self.bad(q.done(dir_crc=False), "5.1", "directory block: CRC")
+        self.bad(q.done(dir_crc=False), "D5.1", "directory block: CRC")
 
     def test_every_byte_of_a_compressed_file(self):
         """Any single corrupted byte is found, reserved bytes included."""
@@ -807,13 +807,13 @@ class TestCorruptFrame(Base):
 
     def test_descriptor(self):
         cases = [
-            (0, "Q", 17, "5.1", "multiple of 8"),
-            (0, "Q", 0, "5.1", "between the header"),
-            (0, "Q", 1 << 60, "5.1", "between the header"),
-            (8, "Q", 1 << 60, "5.1", "between the header"),
-            (16, "Q", 9, "5.2", "stored_size"),
-            (30, "B", 4, "5.1", "item_size"),
-            (30, "B", 3, "5.1", "item_size"),
+            (0, "Q", 17, "D5.1", "multiple of 8"),
+            (0, "Q", 0, "D5.1", "between the header"),
+            (0, "Q", 1 << 60, "D5.1", "between the header"),
+            (8, "Q", 1 << 60, "D5.1", "between the header"),
+            (16, "Q", 9, "D5.2", "stored_size"),
+            (30, "B", 4, "D5.1", "item_size"),
+            (30, "B", 3, "D5.1", "item_size"),
         ]
         for at, fmt, v, section, text in cases:
             q = Patch(self.model)
@@ -823,11 +823,11 @@ class TestCorruptFrame(Base):
         for at in (28, 29):
             q = Patch(self.model)
             q.set(BLOCK, 0, at, "B", 3)
-            self.bad(q.done(), "17", "unknown", MoxiUnsupported)
+            self.bad(q.done(), "D1", "unknown", MoxiUnsupported)
         q = Patch(self.model)
         q.set(BLOCK, 1, 29, "B", 1).set(BLOCK, 1, 30, "B", 8)
         self.assertNotEqual(q.block(1)[1] % 8, 0)
-        self.bad(q.done(), "5.1", "multiple of item_size")
+        self.bad(q.done(), "D5.1", "multiple of item_size")
 
     def test_empty_block(self):
         p = Patch(base(1, fields=[field("a", array("string", [""]))]))
@@ -835,18 +835,18 @@ class TestCorruptFrame(Base):
         self.assertEqual(p.block(i)[1], 0)
         q = copy.deepcopy(p)
         q.set(BLOCK, i, 28, "B", 1)
-        self.bad(q.done(), "5.1", "empty block")
+        self.bad(q.done(), "D5.1", "empty block")
         q = copy.deepcopy(p).set(BLOCK, i, 24, "I", 1)
-        self.bad(q.done(crcs=False), "5.1", "crc32 0")
+        self.bad(q.done(crcs=False), "D5.1", "crc32 0")
         q = copy.deepcopy(p).set(BLOCK, i, 30, "B", 8)
-        self.bad(q.done(), "5.1", "item_size")
+        self.bad(q.done(), "D5.1", "item_size")
         # Any aligned offset up to the directory will do.
         for at in range(16, p.dir + 1, 8):
             mx.loads(copy.deepcopy(p).set(BLOCK, i, 0, "Q", at).done())
         for at, text in ((8, "between the header"), (p.dir + 8, "after the "
                                                      "start")):
             q = copy.deepcopy(p).set(BLOCK, i, 0, "Q", at)
-            self.bad(q.done(), "5.1", text)
+            self.bad(q.done(), "D5.1", text)
 
     def test_trailer_padding(self):
         data = mx.dumps(base(1), codec="none")
@@ -855,27 +855,27 @@ class TestCorruptFrame(Base):
             return stamped(data[:t] + bytes(n) + data[t:t + 32] + struct.pack(
                 "<Q", len(data) + n) + data[t + 40:])
         self.assertEqual(longer(0), data)
-        self.bad(longer(4), "4", "multiple of 8")
-        self.bad(longer(8), "4", "8 bytes between")
+        self.bad(longer(4), "D4", "multiple of 8")
+        self.bad(longer(8), "D4", "8 bytes between")
 
     def test_overlap(self):
         self.p.set(BLOCK, 1, 0, "Q", self.p.block(0)[0])
-        self.bad(self.p.done(), "5.1", "overlaps")
+        self.bad(self.p.done(), "D5.1", "overlaps")
 
     def test_block_over_the_directory(self):
         self.p.set(BLOCK, -1, 0, "Q", self.p.dir + 8)
-        self.bad(self.p.done(), "6", "after the directory")
+        self.bad(self.p.done(), "D6", "after the directory")
 
     def test_gaps(self):
         off, size = self.p.block(1)
         self.assertNotEqual(size % 8, 0)
         self.p.buf[off + size] = 1
-        self.bad(self.p.done(), "5.1", "is not zero")
+        self.bad(self.p.done(), "D5.1", "is not zero")
         p = Patch(base(4, fields=[field("x", array("int32", [1, 2, 3, 4]))]))
         i = p.get(ARRAY, 1, 8, "I")
         p.set(BLOCK, i, 0, "Q", p.block(i)[0] + 8)
         p.set(BLOCK, i, 8, "Q", 8).set(BLOCK, i, 16, "Q", 8)
-        self.bad(p.done(), "5.1", "is 8 bytes")
+        self.bad(p.done(), "D5.1", "is 8 bytes")
 
     def test_verification(self):
         """Damage that no other rule finds, and the option to ignore it."""
@@ -888,7 +888,7 @@ class TestCorruptFrame(Base):
                 b = bytearray(data)
                 b[at] ^= bit
                 with self.subTest(at=at, bit=bit):
-                    self.bad(bytes(b), "4.1", "changed or damaged")
+                    self.bad(bytes(b), "D4.1", "changed or damaged")
                     got = mx.loads(bytes(b), verify=False)
                     if at < t + 48:
                         self.assertEqual(got["sha256"], mx.file_sha256(data))
@@ -900,12 +900,12 @@ class TestCorruptFrame(Base):
         # In padding, the rule on zeros speaks first.
         b = bytearray(data)
         b[off + size] ^= 1
-        self.bad(bytes(b), "5.1", "is not zero")
+        self.bad(bytes(b), "D5.1", "is not zero")
         # A reserved byte in a record, with the CRC of the directory made good
         self.p.buf[reserved] ^= 1
         good = self.p.done()
         self.assertEqual(self.load(good), self.model)
-        self.bad(good[:-32] + data[-32:], "4.1", "changed or damaged")
+        self.bad(good[:-32] + data[-32:], "D4.1", "changed or damaged")
         # The same content in other bytes is another file.
         self.assertNotEqual(mx.file_sha256(good), mx.file_sha256(data))
         self.assertNotEqual(mx.file_sha256(mx.dumps(self.model)),
@@ -915,7 +915,7 @@ class TestCorruptFrame(Base):
         data = mx.dumps(self.model)
         with self.assertRaises(MoxiLimit) as e:
             mx.loads(data, max_decoded_size=100)
-        self.assertEqual(e.exception.section, "5.3")
+        self.assertEqual(e.exception.section, "D17.2")
         # The directory counts too.
         p = self.p
         total = p.dir_size + sum(p.get(BLOCK, i, 16, "Q")
@@ -923,7 +923,7 @@ class TestCorruptFrame(Base):
         mx.loads(data, max_total_size=total)
         with self.assertRaises(MoxiLimit) as e:
             mx.loads(data, max_total_size=total - 1)
-        self.assertEqual(e.exception.section, "5.3")
+        self.assertEqual(e.exception.section, "D17.2")
         # By default, a small file may decode to 2^31 bytes at most.
         p.set(BLOCK, 0, 16, "Q", 1 << 31).set(BLOCK, 0, 28, "B", 1)
         with self.assertRaises(MoxiLimit) as e:
@@ -957,16 +957,16 @@ class TestCorruptFrame(Base):
         good = mx._zstd_compress(bytes(4000), 3)
         self.assertEqual(self.load(self.frame(good, 4000))["attributes"][-1]
                          ["value"]["data"], [0] * 4000)
-        self.bad(self.frame(good + good, 4000), "5.2", "bytes follow")
-        self.bad(self.frame(good + b"\0", 4000), "5.2", "bytes follow")
-        self.bad(self.frame(good[:-1], 4000), "5.2", "cut short")
-        self.bad(self.frame(good, 3999), "5.2", "content size")
-        self.bad(self.frame(b"\0" * 20, 4000), "5.2", "not a Zstandard")
+        self.bad(self.frame(good + good, 4000), "D5.2", "bytes follow")
+        self.bad(self.frame(good + b"\0", 4000), "D5.2", "bytes follow")
+        self.bad(self.frame(good[:-1], 4000), "D5.2", "cut short")
+        self.bad(self.frame(good, 3999), "D5.2", "content size")
+        self.bad(self.frame(b"\0" * 20, 4000), "D5.2", "not a Zstandard")
         # A content checksum is not written, but accepted when it is right.
         self.assertEqual(good[4] & 4, 0)
         summed = bytearray(good + bytes.fromhex("00000000"))
         summed[4] |= 4
-        self.bad(self.frame(bytes(summed), 4000), "5.2", "zstd:")
+        self.bad(self.frame(bytes(summed), 4000), "D5.2", "zstd:")
 
     def test_zstd_handmade_frames(self):
         magic = bytes.fromhex("28b52ffd")
@@ -976,34 +976,34 @@ class TestCorruptFrame(Base):
         mx.loads(self.frame(magic + b"\x00\x18" + rle, 4000),
                  warnings=warnings)
         self.assertEqual(len(warnings), 1, warnings)
-        self.bad(self.frame(magic + b"\x00\x18" + rle, 4001), "5.2",
+        self.bad(self.frame(magic + b"\x00\x18" + rle, 4001), "D5.2",
                  "does not decode")
-        self.bad(self.frame(magic + b"\x00\x18" + rle, 3999), "5.2",
+        self.bad(self.frame(magic + b"\x00\x18" + rle, 3999), "D5.2",
                  "does not decode")
         # Window descriptor 2^28; dictionary id 5
-        self.bad(self.frame(magic + b"\x00\x90" + rle, 4000), "5.2", "window")
-        self.bad(self.frame(magic + b"\x01\x18\x05" + rle, 4000), "5.2",
+        self.bad(self.frame(magic + b"\x00\x90" + rle, 4000), "D5.2", "window")
+        self.bad(self.frame(magic + b"\x01\x18\x05" + rle, 4000), "D5.2",
                  "dictionary")
 
 
 class TestCorruptDirectory(Base):
-    """Sections 6 and 7: tables and arrays."""
+    """Sections D6 and D7: tables and arrays."""
 
     def setUp(self):
         self.p = Patch(full_model())
 
     def test_entries(self):
         cases = [
-            (ARRAY, 0, "H", BLOCK, "6.1", "sorted"),
-            (ATTR, 0, "H", 12, "17", "unknown critical"),
-            (ARRAY, 2, "H", 0, "6.2", "not marked critical"),
-            (ARRAY, 4, "I", 39, "6.1", "not a multiple of 8"),
-            (ARRAY, 4, "I", 32, "6.1", "smaller than 40"),
-            (LEVEL, 4, "I", 0, "6.1", "smaller than 8"),
-            (ARRAY, 8, "Q", 1 << 60, "6.1", "inside the directory"),
-            (ARRAY, 16, "Q", 1 << 60, "6.1", "inside the directory"),
-            (ARRAY, 16, "Q", 0, "6.1", "overlaps the table entries"),
-            (NAMES, 4, "I", 2, "6.1", ""),
+            (ARRAY, 0, "H", BLOCK, "D6.1", "sorted"),
+            (ATTR, 0, "H", 12, "D1", "unknown critical"),
+            (ARRAY, 2, "H", 0, "D6.2", "not marked critical"),
+            (ARRAY, 4, "I", 39, "D6.1", "not a multiple of 8"),
+            (ARRAY, 4, "I", 32, "D6.1", "smaller than 40"),
+            (LEVEL, 4, "I", 0, "D6.1", "smaller than 8"),
+            (ARRAY, 8, "Q", 1 << 60, "D6.1", "inside the directory"),
+            (ARRAY, 16, "Q", 1 << 60, "D6.1", "inside the directory"),
+            (ARRAY, 16, "Q", 0, "D6.1", "overlaps the table entries"),
+            (NAMES, 4, "I", 2, "D6.1", ""),
         ]
         for table, at, fmt, v, section, text in cases:
             q = Patch(full_model())
@@ -1015,35 +1015,35 @@ class TestCorruptDirectory(Base):
                 self.assertIn(text, str(e.exception))
         q = Patch(full_model())
         q.entry(ARRAY, 16, "Q", q.tables[BLOCK][3] - q.dir)
-        self.bad(q.done(), "6.1", "overlaps")
+        self.bad(q.done(), "D6.1", "overlaps")
         q = Patch(full_model())
         q.entry(ARRAY, 16, "Q", q.tables[ARRAY][3] - q.dir + 4)
-        self.bad(q.done(), "6.1", "multiple of 8")
+        self.bad(q.done(), "D6.1", "multiple of 8")
         # A table goes missing: the last entry gets an unknown, optional id
         q = Patch(full_model())
         q.entry(ATTR, 0, "H", 12).entry(ATTR, 2, "H", 0)
-        self.bad(q.done(), "6.2", "ATTR is absent")
+        self.bad(q.done(), "D6.2", "ATTR is absent")
         q = Patch(full_model())
         struct.pack_into("<I", q.buf, q.dir, 1 << 30)
-        self.bad(q.done(), "6.1", "do not fit")
+        self.bad(q.done(), "D6.1", "do not fit")
 
     def test_names(self):
         n = self.p.tables[NAMES][2]
         for count in (n - 1, n - 2):    # the last zero byte is not there
             self.p.entry(NAMES, 8, "Q", count)
-            self.bad(self.p.done(), "6.3", "no zero byte")
+            self.bad(self.p.done(), "D6.3", "no zero byte")
         q = Patch(full_model())
         q.buf[q.tables[NAMES][3] + 2] = 0           # one name becomes two
-        self.bad(q.done(), "6.3", "names for")
+        self.bad(q.done(), "D6.3", "names for")
         q = Patch(full_model())
         q.entry(AXIS, 8, "Q", 2)                    # one record fewer
-        self.bad(q.done(), "6.3", "names for")
+        self.bad(q.done(), "D6.3", "names for")
         q = Patch(full_model())
         q.buf[q.tables[NAMES][3]] = 0xFF
-        self.bad(q.done(), "2", "UTF-8")
+        self.bad(q.done(), "D2", "UTF-8")
 
     def test_names_in_order(self):
-        """Section 6.3: the names of the records of six tables, in order."""
+        """Section D6.3: the names of the records of six tables, in order."""
         m = full_model()
         _, _, count, off = self.p.tables[NAMES]
         self.assertEqual(bytes(self.p.buf[off:off + count]), b"".join(
@@ -1065,31 +1065,31 @@ class TestCorruptDirectory(Base):
         enum = array("uint8", [0, 0, 1, 1], "enum", levels=["a", "b"])
         listy = array("list", [1, 1, 1, 1], child=full)
         cases = [
-            (i8, "17", "type: unknown code", (0, "B", 14)),
-            (i8, "17", "never valid", (0, "B", 0)),
-            (i8, "17", "logical type: unknown", (1, "B", 5)),
-            (i8, "17", "unknown flag bits 0x2", (2, "H", 2)),
-            (enum, "17", "unknown flag bits 0x8000", (2, "H", 0x8001)),
-            (i8, "7.1", "ordered flag", (2, "H", 1)),
-            (i8, "7.1", "logical_param", (20, "I", 1)),
-            (i8, "7.4", "physical type", (1, "B", 2)),
-            (text, "7.4", "physical type", (1, "B", 1)),
-            (i8, "7.3", "null_count is 2", (32, "Q", 2)),
-            (full, "7.3", "no validity block", (32, "Q", 1)),
-            (i8, "7.1", "no BLOCK record", (4, "I", 1000)),
-            (i8, "7.1", "no BLOCK record", (8, "I", 1000)),
-            (i8, "7.1", "is NONE", (8, "I", NONE)),
-            (text, "7.2", "without an extra_block", (12, "I", NONE)),
-            (full, "7.2", "extra_block on type", (12, "I", 7)),
-            (full, "7.2", "child_array on type", (16, "I", 4)),
-            (enum, "7.2", "is NONE", (16, "I", NONE)),
-            (listy, "7.2", "is NONE", (16, "I", NONE)),
-            (listy, "7.2", "no ARRAY record", (16, "I", 99)),
-            (full, "7.2", "data block", (24, "Q", 5)),
-            (i8, "7.3", "validity block", (24, "Q", 9)),
-            (text, "7.2", "data block", (24, "Q", 3)),
-            (enum, "7.1", "logical_param", (20, "I", 1)),
-            (full, "7.2", "data block", (24, "Q", 1 << 62)),
+            (i8, "D1", "type: unknown code", (0, "B", 14)),
+            (i8, "D1", "never valid", (0, "B", 0)),
+            (i8, "D1", "logical type: unknown", (1, "B", 5)),
+            (i8, "D1", "unknown flag bits 0x2", (2, "H", 2)),
+            (enum, "D1", "unknown flag bits 0x8000", (2, "H", 0x8001)),
+            (i8, "D7.1", "ordered flag", (2, "H", 1)),
+            (i8, "D7.1", "logical_param", (20, "I", 1)),
+            (i8, "D7.4", "physical type", (1, "B", 2)),
+            (text, "D7.4", "physical type", (1, "B", 1)),
+            (i8, "D7.3", "null_count is 2", (32, "Q", 2)),
+            (full, "D7.3", "no validity block", (32, "Q", 1)),
+            (i8, "D7.1", "no BLOCK record", (4, "I", 1000)),
+            (i8, "D7.1", "no BLOCK record", (8, "I", 1000)),
+            (i8, "D7.1", "is NONE", (8, "I", NONE)),
+            (text, "D7.2", "without an extra_block", (12, "I", NONE)),
+            (full, "D7.2", "extra_block on type", (12, "I", 7)),
+            (full, "D7.2", "child_array on type", (16, "I", 4)),
+            (enum, "D7.2", "is NONE", (16, "I", NONE)),
+            (listy, "D7.2", "is NONE", (16, "I", NONE)),
+            (listy, "D7.2", "no ARRAY record", (16, "I", 99)),
+            (full, "D7.2", "data block", (24, "Q", 5)),
+            (i8, "D7.3", "validity block", (24, "Q", 9)),
+            (text, "D7.2", "data block", (24, "Q", 3)),
+            (enum, "D7.1", "logical_param", (20, "I", 1)),
+            (full, "D7.2", "data block", (24, "Q", 1 << 62)),
         ]
         for values, section, message, *sets in cases:
             with self.subTest(message=message, sets=sets):
@@ -1103,7 +1103,7 @@ class TestCorruptDirectory(Base):
                          [13, 2, 13, 2])
         p.set(ARRAY, 1, 16, "I", 3)     # the list of b in that of a
         p.set(FIELD, 1, 8, "I", 2)
-        self.bad(p.done(), "7.2", "list of lists")
+        self.bad(p.done(), "D7.2", "list of lists")
 
     def test_enum_levels_must_be_strings(self):
         p = Patch(base(2, fields=[
@@ -1111,7 +1111,7 @@ class TestCorruptDirectory(Base):
             field("b", array("uint8", [0, 0], "enum", levels=["x"]))]))
         p.set(FIELD, 0, 8, "I", 3)      # the two arrays change places
         p.set(ARRAY, 2, 16, "I", 1)
-        self.bad(p.done(), "7.4", "not a string array")
+        self.bad(p.done(), "D7.4", "not a string array")
 
     def test_bitmap_padding(self):
         p = Patch(base(3, fields=[field("a", array("bool", [True, None,
@@ -1120,7 +1120,7 @@ class TestCorruptDirectory(Base):
             q = copy.deepcopy(p)
             off, _ = q.array_block(1, which)
             q.buf[off] |= 0x80
-            self.bad(q.done(), "2", "unused bits")
+            self.bad(q.done(), "D2", "unused bits")
 
     def test_data_under_missing(self):
         for t, v in (("int8", b"\1"), ("float32", b"\0\0\0\x80"),
@@ -1129,7 +1129,7 @@ class TestCorruptDirectory(Base):
                                                            None]))]))
             p.poke(p.array_block(1), 0, v)
             with self.subTest(type=t):
-                self.bad(p.done(), "7.3", "is not zero")
+                self.bad(p.done(), "D7.3", "is not zero")
         for a in (array("string", ["a", "b", "c"]),
                   array("list", [1, 1, 1], child=array("int8", [1, 2, 3]))):
             m = base(3, fields=[field("a", a), field("b", array(
@@ -1139,7 +1139,7 @@ class TestCorruptDirectory(Base):
             p.set(ARRAY, 1, 4, "I", p.get(ARRAY, j, 4, "I"))
             p.set(ARRAY, 1, 32, "Q", 1)
             p.set(ARRAY, j, 4, "I", NONE).set(ARRAY, j, 32, "Q", 0)
-            self.bad(p.done(), "7.3", "is not zero")
+            self.bad(p.done(), "D7.3", "is not zero")
 
     def test_offsets(self):
         for a in (array("string", ["a", "b", "c"]),
@@ -1150,14 +1150,14 @@ class TestCorruptDirectory(Base):
                 p = Patch(base(3, fields=[field("a", a)]))
                 p.poke(p.array_block(1), 8 * at, struct.pack("<Q", v))
                 with self.subTest(a=a["type"], at=at, v=v):
-                    self.bad(p.done(), "7.2", text)
+                    self.bad(p.done(), "D7.2", text)
 
     def test_utf8_split_across_elements(self):
         """Valid as one run of bytes, but not element by element."""
         p = Patch(base(2, fields=[field("a", array("string", [E_ACUTE,
                                                               "b"]))]))
         p.poke(p.array_block(1), 8, struct.pack("<Q", 1))
-        self.bad(p.done(), "2", "UTF-8")
+        self.bad(p.done(), "D2", "UTF-8")
 
 
 class TestInvalidModels(Base):
@@ -1170,22 +1170,22 @@ class TestInvalidModels(Base):
 
     def test_values(self):
         cases = [
-            (array("uint8", [0, 2, 0], "enum", levels=["a", "b"]), "7.4",
+            (array("uint8", [0, 2, 0], "enum", levels=["a", "b"]), "D7.4",
              "code out of range"),
-            (array("uint8", [0, 1, 0], "enum", levels=["a", "a"]), "7.4",
+            (array("uint8", [0, 1, 0], "enum", levels=["a", "a"]), "D7.4",
              "repeated"),
-            (array("uint8", [0, 1, 0], "enum", levels=["a", None]), "7.4",
+            (array("uint8", [0, 1, 0], "enum", levels=["a", None]), "D7.4",
              "missing"),
-            (array("int8", [0, 1, 0], "enum", levels=["a", "b"]), "7.4",
+            (array("int8", [0, 1, 0], "enum", levels=["a", "b"]), "D7.4",
              "physical type"),
-            (array("uint32", [0, 3, 0], "ref", axis=0), "7.4", "ref value"),
-            (array("uint32", [0, 1, 0], "ref", axis=9), "7.4", "no AXIS"),
-            (array("uint8", [0, 1, 0], "ref", axis=0), "7.4", "physical type"),
-            (array("int64", [0, 1, 0], "date"), "7.4", "physical type"),
-            (array("list", [1, 1, 0], child=array("int8", [1])), "7.2",
+            (array("uint32", [0, 3, 0], "ref", axis=0), "D7.4", "ref value"),
+            (array("uint32", [0, 1, 0], "ref", axis=9), "D7.4", "no AXIS"),
+            (array("uint8", [0, 1, 0], "ref", axis=0), "D7.4", "physical type"),
+            (array("int64", [0, 1, 0], "date"), "D7.4", "physical type"),
+            (array("list", [1, 1, 0], child=array("int8", [1])), "D7.2",
              "last offset"),
-            (array("string", ["a", "\0", ""]), "2", "zero byte"),
-            (array("int8", [1, 2]), "9.3", "2 elements, not 3"),
+            (array("string", ["a", "\0", ""]), "D2", "zero byte"),
+            (array("int8", [1, 2]), "D9.3", "2 elements, not 3"),
         ]
         for values, section, text in cases:
             with self.subTest(values=values):
@@ -1194,15 +1194,15 @@ class TestInvalidModels(Base):
 
     def test_unserialisable(self):
         cases = [
-            (array("int8", [128, 0, 0]), "7.2", "fit"),
-            (array("uint8", [-1, 0, 0]), "7.2", "fit"),
-            (array("float32", [1e300, 0, 0]), "7.2", "fit"),
-            (array("float32", [0.1, 0, 0]), "7.5", "representable"),
+            (array("int8", [128, 0, 0]), "D7.2", "fit"),
+            (array("uint8", [-1, 0, 0]), "D7.2", "fit"),
+            (array("float32", [1e300, 0, 0]), "D7.2", "fit"),
+            (array("float32", [0.1, 0, 0]), "D16.3", "representable"),
             (array("int8", [1.5, 0, 0]), "model", ""),
             (array("int8", [True, 0, 0]), "model", ""),
             (array("bool", [1, 0, 0]), "model", ""),
             (array("string", [b"a", "", ""]), "model", ""),
-            (array("string", [chr(0xD800), "", ""]), "2", "Unicode"),
+            (array("string", [chr(0xD800), "", ""]), "D2", "Unicode"),
             (array("list", [-1, 1, 0], child=array("int8", [])), "model", ""),
             (array("float16", [0, 0, 0]), "model", ""),
             (array("int8", [0, 0, 0], "decimal"), "model", ""),
@@ -1215,31 +1215,31 @@ class TestInvalidModels(Base):
                 self.refuse_build(base(3, fields=[field("x", values)]),
                                   section, text)
         self.refuse_build(base(3, extra=1), "model", "unknown key")
-        self.refuse_build(base(3, version=[1, 0]), "17")
+        self.refuse_build(base(3, version=[1, 0]), "D1")
 
     def test_axes(self):
         m = base(2)
         m["axes"] = []
-        self.refuse(m, "8.1", "no sample axis")
-        for ids, section, text in ((["a", "a"], "8.1", "repeated"),
-                                   (["a", ""], "8.1", "empty"),
-                                   (["a", None], "8.1", "missing")):
+        self.refuse(m, "D8.1", "no sample axis")
+        for ids, section, text in ((["a", "a"], "D8.1", "repeated"),
+                                   (["a", ""], "D8.1", "empty"),
+                                   (["a", None], "D8.1", "missing")):
             m = base(2)
             m["axes"][0]["ids"] = ids
             self.refuse(m, section, text)
         m = base(2)
         m["axes"][0]["feature"] = True
-        self.refuse(m, "8.1", "sample axis")
+        self.refuse(m, "D8.1", "sample axis")
         m = base(2)
         m["axes"].append(axis("f", 1, "yes"))
         self.refuse_build(m, "model", "'yes'")
         m["axes"][1] = axis("samples", 1)
-        self.refuse(m, "8.1", "repeated")
+        self.refuse(m, "D8.1", "repeated")
         m["axes"][1] = axis("", 1)
-        self.refuse(m, "8.1", "empty")
+        self.refuse(m, "D8.1", "empty")
         p = Patch(base(2))
         p.set(AXIS, 0, 8, "Q", 3)
-        self.bad(p.done(), "8.1", "2 elements, not 3")
+        self.bad(p.done(), "D8.1", "2 elements, not 3")
         m = base(2)
         m["axes"] += [axis("f", 1), axis("g", 1, False)]
         self.assertEqual([a["feature"] for a in self.rt(m)["axes"]],
@@ -1247,7 +1247,7 @@ class TestInvalidModels(Base):
         for flags in (2, 3, 128):
             p = Patch(m)
             p.set(AXIS, 1, 0, "B", flags)
-            self.bad(p.done(), "8.1", "bits 1 to 7")
+            self.bad(p.done(), "D8.1", "bits 1 to 7")
 
     def test_structural_keys(self):
         def model(*attributes, feature=False, **values):
@@ -1297,7 +1297,7 @@ class TestInvalidModels(Base):
             self.assertEqual(mx.axis_key(m, 2, "subject_key"), 0)
 
         def bad(text, *attributes, **values):
-            self.refuse(model(*attributes, **values), "15.1", text)
+            self.refuse(model(*attributes, **values), "D15.3", text)
         bad("no axis has", key("subject", "x"), s=who)
         bad("does not have", subject, key("time", "x", *a), s=who)
         for s in (array("int8", [1, 2]), array("bool", [True, None]), day):
@@ -1322,35 +1322,35 @@ class TestInvalidModels(Base):
         """Known from the record alone, before anything is decoded."""
         p = Patch(base(2))
         p.set(AXIS, 0, 8, "Q", 2**32 - 2)
-        self.bad(p.done(), "8.1", "2 elements, not 4294967294")
+        self.bad(p.done(), "D8.1", "2 elements, not 4294967294")
         p.set(AXIS, 0, 8, "Q", 2**32 - 1)
-        self.bad(p.done(), "8.1", "more than a file can number")
+        self.bad(p.done(), "D8.1", "more than a file can number")
         p = Patch(base(1, trees=[tree([1, 2])]))
         p.set(TREE, 0, 8, "Q", 2**32 - 1)
-        self.bad(p.done(), "11.2", "more than a file can number")
+        self.bad(p.done(), "D11.2", "more than a file can number")
 
     def test_fields(self):
         i8 = array("int8", [1, 2, 3])
         a, b = field("a", i8), field("b", i8)
-        self.refuse(base(3, fields=[a, a]), "9.3", "repeated")
-        self.refuse(base(3, fields=[field("", i8)]), "9.3", "empty")
+        self.refuse(base(3, fields=[a, a]), "D9.3", "repeated")
+        self.refuse(base(3, fields=[field("", i8)]), "D9.3", "empty")
         m = self.with_axis(3)
         m["fields"] = [field("a", i8, owner=1), b]
-        self.refuse(m, "9.3", "sorted")
-        self.refuse(base(3, fields=[field("a", i8, "history"), b]), "9.3",
+        self.refuse(m, "D9.3", "sorted")
+        self.refuse(base(3, fields=[field("a", i8, "history"), b]), "D9.3",
                     "sorted")
-        self.refuse(base(3, fields=[field("a", i8, owner=1)]), "9.2",
+        self.refuse(base(3, fields=[field("a", i8, owner=1)]), "D9.2",
                     "no AXIS")
-        self.refuse(base(3, fields=[field("a", i8, "matrix_rows")]), "9.2",
+        self.refuse(base(3, fields=[field("a", i8, "matrix_rows")]), "D9.2",
                     "no MATRIX")
-        self.refuse(base(3, fields=[field("a", i8, "file")]), "9.2", "owned")
-        self.refuse(base(3, fields=[field("a", i8, "history", 1)]), "9.2",
+        self.refuse(base(3, fields=[field("a", i8, "file")]), "D9.2", "owned")
+        self.refuse(base(3, fields=[field("a", i8, "history", 1)]), "D9.2",
                     "not 0")
         self.refuse(base(3, fields=[field("a", i8, "history"), field(
-            "b", array("int8", [1]), "history")]), "9.3", "elements")
+            "b", array("int8", [1]), "history")]), "D9.3", "elements")
         p = Patch(base(3, fields=[a]))
         p.set(FIELD, 0, 0, "B", 9)
-        self.bad(p.done(), "17", "owner_type: unknown", MoxiUnsupported)
+        self.bad(p.done(), "D1", "owner_type: unknown", MoxiUnsupported)
 
     def test_reasons(self):
         v = array("int8", [1, None, None])
@@ -1359,7 +1359,7 @@ class TestInvalidModels(Base):
                  "is present"),
                 (array("uint8", [None, 0], "enum", levels=["r"]), "elements"),
                 (array("string", [None, "r", None]), "logical type")):
-            self.refuse(base(3, fields=[field("a", v, reason=reason)]), "9.4",
+            self.refuse(base(3, fields=[field("a", v, reason=reason)]), "D9.4",
                         text)
 
     def matrix(self, section, text, cells=((1, 0, 0, 2), (0, 0, 0, 0),
@@ -1377,40 +1377,40 @@ class TestInvalidModels(Base):
     def test_matrices(self):
         # indices 0 3 | | 1 3, offsets 0 2 2 4, values 1 2 3 4
         go = self.matrix
-        go("10.1", "dense, but", kw={"layout": "dense"}, implicit_missing=True)
-        go("10.3", "do not increase", chunk={"indices": [3, 0, 1, 3]})
-        go("10.3", "do not increase", chunk={"indices": [0, 0, 1, 3]})
-        go("10.3", "out of range", chunk={"indices": [0, 4, 1, 3]})
-        go("10.3", "decrease", chunk={"offsets": [0, 3, 2, 4]})
-        go("10.3", "offsets[0]", chunk={"offsets": [1, 2, 2, 4]})
-        go("10.3", "elements", chunk={"offsets": [0, 2, 2, 3]})
-        go("10.3", "elements", chunk={"offsets": [0, 2, 4]})
-        go("10.3", "missing", chunk={"indices": [0, None, 1, 3]})
-        go("10.3", "values_array is NONE", chunk={"values": None})
-        go("10.3", "indices_array is NONE", chunk={"indices": None})
-        go("10.3", "offsets_array is NONE", chunk={"offsets": None})
-        go("10.3", "past the last row", chunk={"row_count": 4})
-        go("10.3", "cover 0 of 3", chunks=[])
-        go("10.1", "the name is empty", name="")
-        go("10.1", "no AXIS", row_axis=7)
-        go("10.1", "4 entries and the axis 3", col_axis=0)
-        go("10.1", "two different axes", symmetric=True)
-        go("10.1", "2 elements, not 3", row_map=array("uint32", [0, 1]))
-        go("10.1", "repeated", row_map=array("uint32", [0, 1, 1]))
-        go("10.1", "out of range", row_map=array("uint32", [0, 1, 3]))
-        go("10.1", "missing", row_map=array("uint32", [0, 1, None]))
-        go("10.1", "has type", row_map=array("int32", [0, 1, 2]))
-        go("10.1", "logical type", row_map=array("uint32", [0, 1, 2], "ref",
+        go("D10.1", "dense, but", kw={"layout": "dense"}, implicit_missing=True)
+        go("D10.3", "do not increase", chunk={"indices": [3, 0, 1, 3]})
+        go("D10.3", "do not increase", chunk={"indices": [0, 0, 1, 3]})
+        go("D10.3", "out of range", chunk={"indices": [0, 4, 1, 3]})
+        go("D10.3", "decrease", chunk={"offsets": [0, 3, 2, 4]})
+        go("D10.3", "offsets[0]", chunk={"offsets": [1, 2, 2, 4]})
+        go("D10.3", "elements", chunk={"offsets": [0, 2, 2, 3]})
+        go("D10.3", "elements", chunk={"offsets": [0, 2, 4]})
+        go("D10.3", "missing", chunk={"indices": [0, None, 1, 3]})
+        go("D10.3", "values_array is NONE", chunk={"values": None})
+        go("D10.3", "indices_array is NONE", chunk={"indices": None})
+        go("D10.3", "offsets_array is NONE", chunk={"offsets": None})
+        go("D10.3", "past the last row", chunk={"row_count": 4})
+        go("D10.3", "cover 0 of 3", chunks=[])
+        go("D10.1", "the name is empty", name="")
+        go("D10.1", "no AXIS", row_axis=7)
+        go("D10.1", "4 entries and the axis 3", col_axis=0)
+        go("D10.1", "two different axes", symmetric=True)
+        go("D10.1", "2 elements, not 3", row_map=array("uint32", [0, 1]))
+        go("D10.1", "repeated", row_map=array("uint32", [0, 1, 1]))
+        go("D10.1", "out of range", row_map=array("uint32", [0, 1, 3]))
+        go("D10.1", "missing", row_map=array("uint32", [0, 1, None]))
+        go("D10.1", "has type", row_map=array("int32", [0, 1, 2]))
+        go("D10.1", "logical type", row_map=array("uint32", [0, 1, 2], "ref",
                                                  axis=0))
         dense = {"layout": "dense"}
-        go("10.3", "elements, not 12", kw=dense, chunk={"values": [1] * 11})
-        go("10.3", "indices or offsets", kw=dense, chunk={"indices": []})
-        go("10.3", "has no rows", kw={"max_entries": 1},
+        go("D10.3", "elements, not 12", kw=dense, chunk={"values": [1] * 11})
+        go("D10.3", "indices or offsets", kw=dense, chunk={"indices": []})
+        go("D10.3", "has no rows", kw={"max_entries": 1},
            chunk={"row_count": 0})
         m = self.with_axis()
         x = mx.make_matrix("m", 0, 1, [[1] * 4] * 3, "int8")
         m["matrices"] = [x, x]
-        self.refuse(m, "10.1", "repeated")
+        self.refuse(m, "D10.1", "repeated")
 
     def test_sparse_zero_kinds(self):
         """A stored zero is a missing cell; so a writer does not store any."""
@@ -1448,7 +1448,7 @@ class TestInvalidModels(Base):
                            "int8", layout="sparse", symmetric=True)
         x["chunks"][0]["indices"] = [1, 1, 2]
         m["matrices"] = [x]
-        self.refuse(m, "10.2", "above the diagonal")
+        self.refuse(m, "D10.2", "above the diagonal")
         m = base(3)
         for rm, cm in ((None, [0, 1, 2]), ([0, 1, 2], None),
                        ([0, 1, 2], [0, 2, 1])):
@@ -1457,7 +1457,7 @@ class TestInvalidModels(Base):
                                row_map=rm and array("uint32", rm),
                                col_map=cm and array("uint32", cm))
             m["matrices"] = [x]
-            self.refuse(m, "10.1", "different maps")
+            self.refuse(m, "D10.1", "different maps")
 
     def test_matrix_records(self):
         cells = [[1, 0, 0, 2], [0] * 4, [0, 3, 0, 4]]
@@ -1465,21 +1465,21 @@ class TestInvalidModels(Base):
         m["matrices"] = [mx.make_matrix("m", 0, 1, cells, "int8",
                                         layout="sparse", max_entries=2)]
         cases = [
-            (MATRIX, 0, 32, "Q", 5, "10.1", "n_stored"),
-            (MATRIX, 0, 40, "I", 1, "10.1", "first_chunk is 1, not 0"),
-            (MATRIX, 0, 44, "I", 3, "10.3", "outside the CHUNK"),
-            (MATRIX, 0, 44, "I", 1, "10.3", "cover 2 of 3"),
-            (MATRIX, 0, 48, "B", 3, "10.3", "has type int8"),
-            (MATRIX, 0, 48, "B", 12, "10.1", "elem_type"),
-            (MATRIX, 0, 48, "B", 20, "17", "elem_type: unknown code"),
-            (MATRIX, 0, 48, "B", 0, "17", "never valid"),
-            (MATRIX, 0, 49, "B", 0, "10.3", "a dense chunk has"),
-            (MATRIX, 0, 49, "B", 2, "10.1", "dense, but"),
-            (MATRIX, 0, 49, "B", 1 | 8, "10.1", "must be zero"),
-            (MATRIX, 0, 49, "B", 1 | 128, "10.1", "must be zero"),
-            (CHUNK, 0, 0, "Q", 1, "10.3", "row_start"),
-            (CHUNK, 1, 0, "Q", 1, "10.3", "row_start"),
-            (CHUNK, 0, 16, "I", 99, "10.3", "no ARRAY"),
+            (MATRIX, 0, 32, "Q", 5, "D10.1", "n_stored"),
+            (MATRIX, 0, 40, "I", 1, "D10.1", "first_chunk is 1, not 0"),
+            (MATRIX, 0, 44, "I", 3, "D10.3", "outside the CHUNK"),
+            (MATRIX, 0, 44, "I", 1, "D10.3", "cover 2 of 3"),
+            (MATRIX, 0, 48, "B", 3, "D10.3", "has type int8"),
+            (MATRIX, 0, 48, "B", 12, "D10.1", "elem_type"),
+            (MATRIX, 0, 48, "B", 20, "D1", "elem_type: unknown code"),
+            (MATRIX, 0, 48, "B", 0, "D1", "never valid"),
+            (MATRIX, 0, 49, "B", 0, "D10.3", "a dense chunk has"),
+            (MATRIX, 0, 49, "B", 2, "D10.1", "dense, but"),
+            (MATRIX, 0, 49, "B", 1 | 8, "D10.1", "must be zero"),
+            (MATRIX, 0, 49, "B", 1 | 128, "D10.1", "must be zero"),
+            (CHUNK, 0, 0, "Q", 1, "D10.3", "row_start"),
+            (CHUNK, 1, 0, "Q", 1, "D10.3", "row_start"),
+            (CHUNK, 0, 16, "I", 99, "D10.3", "no ARRAY"),
         ]
         for table, i, at, fmt, v, section, text in cases:
             p = Patch(m)
@@ -1494,7 +1494,7 @@ class TestInvalidModels(Base):
                                         layout="sparse")]
         p = Patch(m)
         p.set(ARRAY, p.get(CHUNK, 0, 20, "I"), 0, "B", 4)
-        self.bad(p.done(), "10.3", "has type int32")
+        self.bad(p.done(), "D10.3", "has type int32")
 
     def test_trees(self):
         def go(section, text, parent, n=3, **kw):
@@ -1502,30 +1502,30 @@ class TestInvalidModels(Base):
             m["trees"] = [tree(parent, **kw)]
             self.refuse(m, section, text)
         f64 = "float64"
-        go("11.2", "node 1 has parent 2", [3, 2, 3, 4])       # parent is a tip
-        go("11.2", "has parent 9", [3, 3, 9, 4])              # out of range
-        go("11.2", "node 3 has parent 3", [3, 3, 3, 3])       # self
-        go("11.2", "node 4 has parent 3", [3, 3, 4, 4, 3])    # backwards
-        go("11.2", "not the last", [3, 3, 4, 5, 5])           # two roots
-        go("11.2", "no children", [4, 4, 4, 4, 5])
-        go("11.2", "less than the axis", [2, 2])
-        go("11.1", "empty", [3, 3, 3, 4], name="")
-        go("11.1", "no AXIS", [3, 3, 3, 4], ax=5)
-        go("11.3", "branch length", [3, 3, 4, 4],
+        go("D11.2", "node 1 has parent 2", [3, 2, 3, 4])       # parent is a tip
+        go("D11.2", "has parent 9", [3, 3, 9, 4])              # out of range
+        go("D11.2", "node 3 has parent 3", [3, 3, 3, 3])       # self
+        go("D11.2", "node 4 has parent 3", [3, 3, 4, 4, 3])    # backwards
+        go("D11.2", "not the last", [3, 3, 4, 5, 5])           # two roots
+        go("D11.2", "no children", [4, 4, 4, 4, 5])
+        go("D11.2", "less than the axis", [2, 2])
+        go("D11.1", "empty", [3, 3, 3, 4], name="")
+        go("D11.1", "no AXIS", [3, 3, 3, 4], ax=5)
+        go("D11.3", "branch length", [3, 3, 4, 4],
            length=array(f64, [1, 1, 1, 0]))
-        go("11.3", "elements", [3, 3, 3, 4], length=array(f64, [1, 1, 1]))
-        go("11.3", "has type", [3, 3, 3, 4], length=array("float32", [1] * 4))
-        go("11.3", "has type", [3, 3, 3, 4], support=array("float32", [1]))
-        go("11.3", "has type", [3, 3, 3, 4], length=array("int8", [1] * 4))
-        go("11.3", "elements", [3, 3, 3, 4], label=array("string", []))
-        go("11.3", "has type", [3, 3, 3, 4], support=array("string", ["1"]))
+        go("D11.3", "elements", [3, 3, 3, 4], length=array(f64, [1, 1, 1]))
+        go("D11.3", "has type", [3, 3, 3, 4], length=array("float32", [1] * 4))
+        go("D11.3", "has type", [3, 3, 3, 4], support=array("float32", [1]))
+        go("D11.3", "has type", [3, 3, 3, 4], length=array("int8", [1] * 4))
+        go("D11.3", "elements", [3, 3, 3, 4], label=array("string", []))
+        go("D11.3", "has type", [3, 3, 3, 4], support=array("string", ["1"]))
         m = base(3)
         m["trees"] = [tree([3, 3, 3, 4])] * 2
-        self.refuse(m, "11.1", "repeated")
+        self.refuse(m, "D11.1", "repeated")
         m["trees"] = [tree([3, 3, None, 4])]
-        self.refuse(m, "11.2", "missing")
+        self.refuse(m, "D11.2", "missing")
         m["trees"][0]["parent"] = array("uint64", [3, 3, 3, NONE])
-        self.refuse(m, "11.2", "has type uint64")
+        self.refuse(m, "D11.2", "has type uint64")
 
     def test_hierarchies(self):
         def go(text, levels, name="h", ax=0):
@@ -1539,7 +1539,7 @@ class TestInvalidModels(Base):
                 field("o", array("string", ["x", "y", "z"]), owner=1)]
             m["hierarchies"] = [{"name": name, "axis": ax, "levels": [
                 {"field": f, "confidence": c} for f, c in levels]}]
-            self.refuse(m, "12", text)
+            self.refuse(m, "D12", text)
         go("no levels", [])
         go("empty", [(0, None)], name="")
         go("no AXIS", [(0, None)], ax=9)
@@ -1555,23 +1555,23 @@ class TestInvalidModels(Base):
         h = {"name": "h", "axis": 0, "levels": [{"field": 0,
                                                  "confidence": None}]}
         m["hierarchies"] = [h, h]
-        self.refuse(m, "12", "repeated")
+        self.refuse(m, "D12", "repeated")
         m["hierarchies"] = [h]
         p = Patch(m)
         p.set(HIERARCHY, 0, 8, "I", 2)
-        self.bad(p.done(), "12", "outside the LEVEL")
+        self.bad(p.done(), "D12", "outside the LEVEL")
 
     def test_attributes(self):
         one = array("int8", [1])
         a, b = attr("x:a", one), attr("x:b", one)
-        self.refuse(base(1, attributes=[a, a]), "13", "repeated")
-        self.refuse(base(1, attributes=[b, a]), "13", "sorted")
-        self.refuse(base(1, attributes=[attr("x:a", one, "axis"), a]), "13",
+        self.refuse(base(1, attributes=[a, a]), "D13", "repeated")
+        self.refuse(base(1, attributes=[b, a]), "D13", "sorted")
+        self.refuse(base(1, attributes=[attr("x:a", one, "axis"), a]), "D13",
                     "sorted")
         for key, why in (("", "empty"), ("x:a\n", "control"),
                          ("\t", "control"), ("a\x7fb", "control")):
             with self.subTest(key=key):
-                self.refuse(base(1, attributes=[attr(key, one)]), "13", why)
+                self.refuse(base(1, attributes=[attr(key, one)]), "D13", why)
         free = sorted(("X:a", "x:", ":a", "x:a:b", "x a", "1x", "x", "X", " ",
                        "x:" + E_ACUTE, "Title", "a/b=c (d) [e]"),
                       key=str.encode)
@@ -1579,12 +1579,12 @@ class TestInvalidModels(Base):
             attr(key, array("int8", [1])) for key in free])))
         self.assertTrue(set(free) < {t["key"] for t in m["attributes"]})
         self.refuse(base(1, attributes=[attr("x:a", array("int8", []))]),
-                    "13", "scalar")
-        self.refuse(base(1, attributes=[attr("x:a", one, "tree")]), "13",
+                    "D13", "scalar")
+        self.refuse(base(1, attributes=[attr("x:a", one, "tree")]), "D13",
                     "no TREE")
-        self.refuse(base(1, attributes=[attr("x:a", one, "file", 1)]), "13",
+        self.refuse(base(1, attributes=[attr("x:a", one, "file", 1)]), "D13",
                     "not 0")
-        self.refuse(base(1, attributes=[attr("x:a", one, "history")]), "9.2",
+        self.refuse(base(1, attributes=[attr("x:a", one, "history")]), "D9.2",
                     "owned")
 
     def test_registered_keys(self):
@@ -1593,13 +1593,13 @@ class TestInvalidModels(Base):
         two = array("string", ["a", "b"])
         when = array("int64", [0], "datetime")
         for t, section in (
-                (attr("identifier", num), "15"),
-                (attr("identifier", text, scalar=False), "15"),
-                (attr("title", num), "15"),
-                (attr("title", two, scalar=False), "15"),
+                (attr("identifier", num), "D16.6"),
+                (attr("identifier", text, scalar=False), "D16.6"),
+                (attr("title", num), "D16.6"),
+                (attr("title", two, scalar=False), "D16.6"),
                 (attr("title", array("uint8", [0], "enum", levels=["a"])),
-                 "15"),
-                (attr("data_owner", text), "15")):
+                 "D16.6"),
+                (attr("data_owner", text), "D16.6")):
             m = identified(base(1, attributes=[t]))
             m["matrices"] = [mx.make_matrix("a", 0, 0, [[1]], "int8")]
             with self.subTest(key=t["key"]):
@@ -1622,7 +1622,7 @@ class TestInvalidModels(Base):
         for v, scalar in ((text, True), (when, False),
                           (array("int64", [0]), True)):
             m["attributes"][-4] = attr("run_date", v, "matrix", scalar=scalar)
-            self.refuse_build(m, "15", "date or datetime")
+            self.refuse_build(m, "D16.6", "date or datetime")
             warnings = []
             mx.loads(mx._build(m), warnings=warnings)
             self.assertEqual(len(warnings), 1, warnings)
@@ -1640,15 +1640,15 @@ class TestInvalidModels(Base):
             m["fields"][0]["values"] = when
             self.rt(m)
             m["attributes"][-1]["owner"] = 1
-            self.refuse(m, "15.4", "both")
+            self.refuse(m, "D15.4", "both")
             # Whatever its value and type
             m["attributes"][-1]["value"] = array("int32", [None], "date")
-            self.refuse(m, "15.4", "both")
+            self.refuse(m, "D15.4", "both")
             m["attributes"][-1]["value"] = array("int8", [1])
-            self.bad(mx._build(m), "15.4", "both")
+            self.bad(mx._build(m), "D15.4", "both")
             m["attributes"].pop()
             m["fields"][0]["values"] = array("string", ["2026-12-01", None])
-            self.refuse(m, "15.4", "date or datetime")
+            self.refuse(m, "D15.4", "date or datetime")
         # On an axis the name has no special meaning.
         self.rt(base(1, fields=[field("run_date", array("int8", [1]))]))
 
@@ -1659,7 +1659,7 @@ class TestInvalidModels(Base):
                                                             [text])))
             self.rt(m)
         m["attributes"][-1]["value"]["data"] = [""]
-        self.refuse(m, "15.1", "'identifier' is empty")
+        self.refuse(m, "D15.5", "'identifier' is empty")
         # It is never generated.
         self.assertNotIn("identifier", [
             a["key"] for a in mx.loads(mx.dumps(base(1)))["attributes"]])
@@ -1675,7 +1675,7 @@ class TestInvalidModels(Base):
             m = base(1)
             m["attributes"].insert(0, attr("derived_from", array(
                 "string", bad), scalar=False))
-            self.refuse_build(m, "15.1", "derived_from")
+            self.refuse_build(m, "D16.6", "derived_from")
             warnings = []
             mx.loads(mx._build(m), warnings=warnings)
             self.assertEqual(len(warnings), 1, warnings)
@@ -1693,14 +1693,14 @@ class TestInvalidModels(Base):
         for names in ("", "ab"):
             with self.assertRaises(MoxiError) as e:
                 mx.default_matrix(model(names))
-            self.assertEqual(e.exception.section, "15.1")
-        self.refuse(model("a", attr("default", text)), "15.1", "no matrix")
-        self.refuse(model("", attr("default", text)), "15.1", "no matrix")
+            self.assertEqual(e.exception.section, "D17.4")
+        self.refuse(model("a", attr("default", text)), "D15.2", "no matrix")
+        self.refuse(model("", attr("default", text)), "D15.2", "no matrix")
         for a, scalar in ((array("string", [None]), True), (text, False),
                           (array("int8", [1]), True),
                           (array("uint8", [0], "enum", levels=["b"]), True)):
             self.refuse(model("ab", attr("default", a, scalar=scalar)),
-                        "15.1")
+                        "D15.2")
         # The key means nothing special on another object.
         mx.loads(mx._build(model("ab", attr("default", array("int8", [1]),
                                             "axis"))))
@@ -1755,7 +1755,7 @@ class TestInvalidModels(Base):
         # The same key on another object does not count.
         m = base(1, attributes=[identity()[0], attr("file_written", array(
             "int64", [1], "datetime"), "axis")])
-        self.bad(mx._build(m), "15.1", "no attribute 'file_written'")
+        self.bad(mx._build(m), "D15.1", "no attribute 'file_written'")
 
     def test_derive(self):
         def found(model):
@@ -1805,9 +1805,9 @@ class TestInvalidModels(Base):
         self.assertEqual(found(merged)["derived_from"],
                          [second["sha256"], parent["sha256"]])
         mx.dumps(merged)
-        for bad, section in (([], "15.1"), (base(1), "4.1"),
-                             ([parent, base(1)], "4.1"),
-                             ({**parent, "sha256": "x"}, "4.1")):
+        for bad, section in (([], "U4.5"), (base(1), "F4.1"),
+                             ([parent, base(1)], "F4.1"),
+                             ({**parent, "sha256": "x"}, "F4.1")):
             with self.assertRaises(MoxiError) as e:
                 mx.derive(bad, child)
             self.assertEqual(e.exception.section, section)
@@ -1816,9 +1816,9 @@ class TestInvalidModels(Base):
         for i, a in enumerate(identity()):
             left = identity()
             del left[i]
-            self.bad(mx._build(base(1, attributes=left)), "15.1",
+            self.bad(mx._build(base(1, attributes=left)), "D15.1",
                      "no attribute %r" % a["key"])
-        self.bad(mx._build(base(1, attributes=[])), "15.1")
+        self.bad(mx._build(base(1, attributes=[])), "D15.1")
 
         def go(key, value, scalar=True):
             m = base(1)
@@ -1826,7 +1826,7 @@ class TestInvalidModels(Base):
                 if a["key"] == key:
                     a.update(value=value, scalar=scalar)
             with self.subTest(key=key, value=value, scalar=scalar):
-                self.refuse(m, "15.1", repr(key))
+                self.refuse(m, "D15.1", repr(key))
         for text in ("", None):
             go("file_writer", array("string", [text]))
         go("file_writer", array("string", ["a"]), scalar=False)
@@ -1843,10 +1843,10 @@ class TestInvalidModels(Base):
             for bit in (1, 8 * struct.calcsize(fmt) - 1):
                 p = Patch(full_model())
                 p.set(table, 0, at, fmt, p.get(table, 0, at, fmt) | 1 << bit)
-                self.bad(p.done(), "17", "unknown flag", MoxiUnsupported)
+                self.bad(p.done(), "D1", "unknown flag", MoxiUnsupported)
         p = Patch(full_model())
         p.entry(ATTR, 2, "H", 3)
-        self.bad(p.done(), "17", "unknown flag", MoxiUnsupported)
+        self.bad(p.done(), "D1", "unknown flag", MoxiUnsupported)
 
     def fewer(self, p, table, n):
         """Keep the first n records of a table, and their names in NAMES."""
@@ -1874,22 +1874,22 @@ class TestInvalidModels(Base):
             for v in (0, NONE):
                 p = Patch(m)
                 p.set(MATRIX, i, 40, "I", v)
-                self.bad(p.done(), "10.1", "first_chunk")
+                self.bad(p.done(), "D10.1", "first_chunk")
         # chunks that no matrix owns: the last two matrices are cut off
         p = Patch(m)
         self.fewer(p, MATRIX, 2)
-        self.bad(p.done(), "10.1", "the CHUNK table has 4 records")
+        self.bad(p.done(), "D10.1", "the CHUNK table has 4 records")
         m = base(1, fields=[field("a", array("string", ["x"]))])
         lv = [{"field": 0, "confidence": None}]
         m["hierarchies"] = [{"name": n, "axis": 0, "levels": lv} for n in "ab"]
         self.rt(m)
         p = Patch(m)
         p.set(HIERARCHY, 1, 4, "I", 0)
-        self.bad(p.done(), "12", "first_level")
+        self.bad(p.done(), "D12", "first_level")
         p = Patch(m)
         self.fewer(p, HIERARCHY, 1)
         p.set(LEVEL, 1, 0, "I", 0x7FFFFFF0)
-        self.bad(p.done(), "12", "the LEVEL table has 2 records")
+        self.bad(p.done(), "D12", "the LEVEL table has 2 records")
 
     def test_random_directory_damage(self):
         """No input makes the reader raise anything but MoxiError."""
@@ -1921,7 +1921,7 @@ class TestCanonical(Base):
         mx.loads(data)
         with self.assertRaises(MoxiError) as e:
             mx.loads(data, canonical=True)
-        self.assertEqual(e.exception.section, "16")
+        self.assertEqual(e.exception.section, "D16.1")
 
     def test_unused_records(self):
         """Allowed, but no writer leaves arrays and blocks that nothing refers
@@ -1941,7 +1941,7 @@ class TestCanonical(Base):
 
 
 class TestCorpus(Base):
-    """The files of section 19."""
+    """The files of section D20."""
 
     def test_files_are_up_to_date(self):
         """build() has also checked the results and sections."""
@@ -2012,7 +2012,7 @@ class TestCommandLine(Base):
             for command in ("check", "dump"):
                 r = self.run_cli(command, path)
                 self.assertEqual((r.returncode, r.stdout), (1, b""))
-                self.assertIn(b"section 4.1", r.stderr)
+                self.assertIn(b"section D4.1", r.stderr)
                 r = self.run_cli(command, "--no-verify", path)
                 self.assertEqual(r.returncode, 0)
             with open(path, "r+b") as f:
@@ -2020,7 +2020,7 @@ class TestCommandLine(Base):
             for command in ("check", "dump"):
                 r = self.run_cli(command, path)
                 self.assertEqual((r.returncode, r.stdout), (1, b""))
-                self.assertIn(b"section 3", r.stderr)
+                self.assertIn(b"section D3", r.stderr)
             self.assertEqual(self.run_cli("check", path + "?").returncode, 1)
 
     def test_json_layout(self):

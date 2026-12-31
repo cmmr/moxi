@@ -40,7 +40,7 @@
  *   - :0.1:95, the second field of Rich Newick (length:bootstrap:probability).
  * So 0.98:g__X:0.3 without quotes is an error, and 0.98:12:95 has length 12.
  * When such a value differs from a number in the label, the label is a name.
- * A support value belongs to the branch above its node (spec 11.4), so one at
+ * A support value belongs to the branch above its node (spec F11.4), so one at
  * the root is dropped, and so are those of tips, for which the format has no
  * place.
  *

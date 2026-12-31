@@ -50,7 +50,7 @@ moxi create -o derived.moxi --axis component:other \
     --matrix bray:sample,sample=bray.tsv --matrix pcoa:sample,component=pcoa.tsv \
     --derived-from study.moxi
 
-# subjects, and what is known of them: the column `subject` of every table refers to them
+# subjects, and what is known of them: `sample.subject` and `medication.subject` refer to them
 moxi create -o study.moxi table.tsv --samples metadata.tsv --subjects patients.tsv \
     --table medication=medication.tsv --table drug=drugs.tsv \
     --type 'field/medication/drug=ref(drug)' --subject-key subject --time-key date
@@ -109,7 +109,7 @@ In short:
   order of first appearance. A matrix that lacks some of them says so with a
   map; missing samples are not zeros. `--strict` refuses files that differ.
 - `--subject-key`, `--time-key` and `--batch-key` set the structural keys of the format
-  (specification, section 15.1), for every table with a column of that name, or with
+  (specification, section D15.3), for every table with a column of that name, or with
   `AXIS=` for one. The column of the subject becomes a reference to the axis of the
   subjects, and must name entries of it. That axis is the one that such a column of another
   table refers to, or the one called `subject`, which `--subjects` makes; without either, it is

@@ -1,6 +1,6 @@
 source("helper.R")
 
-# The test files that come with the specification (section 19) are not in the
+# The test files that come with the specification (section D20) are not in the
 # package. MOXI_TESTDATA is the path of the folder testdata of the repository.
 folder <- Sys.getenv("MOXI_TESTDATA")
 if (folder == "") exit_file("MOXI_TESTDATA is not set")

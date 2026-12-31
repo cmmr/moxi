@@ -11,7 +11,7 @@
  * and is left out for the file. In a name, \/ stands for a slash, \= for an
  * equals sign and \\ for a backslash; in a key also \( and \[ for brackets.
  *
- * A key that the format registers for this kind of owner (spec 15) has a value
+ * A key that the format registers for this kind of owner (spec U2) has a value
  * of the type listed there. Any other key is the user's own, and is text unless
  * a type is given. An attribute with [] after its type is a sequence of values,
  * even when there is only one.
@@ -126,7 +126,7 @@ void put_owner(strbuf *b, moxi_file *m, uint8_t owner_type, uint32_t no)
     }
 }
 
-/* ---- registered keys (spec 15) ------------------------------------------------ */
+/* ---- registered keys (spec U2) ------------------------------------------------ */
 
 /* What the format says about a key, or NULL when it does not register it. The
  * kinds of owner have the codes of the library, but for the three more kinds of

@@ -1,7 +1,7 @@
 # How `moxi` reads trees from Newick text
 
 `moxi create --tree` follows the rules on this page. They are not part of the
-[file format](../../../spec/moxi-format.md), which says how a tree is stored and
+[file format](../../../spec/file-format.md), which says how a tree is stored and
 not where it comes from. Other programs that read Newick are advised to follow
 them too, so that the same text gives the same tree whichever program reads it.
 

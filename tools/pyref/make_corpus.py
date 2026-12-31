@@ -1,4 +1,4 @@
-"""Write the test files of section 19 of the specification.
+"""Write the test files of section D20 of the specification.
 
     python tools/pyref/make_corpus.py            write testdata/{valid,invalid}
     python tools/pyref/make_corpus.py --check    compare with what is there
@@ -138,7 +138,7 @@ def small():
 # ---------------------------------------------------------------------------
 
 def stamped(data):
-    """The file with the right hash (section 4.1)."""
+    """The file with the right hash (section D4.1)."""
     data = bytes(data)[:-32]
     return data + hashlib.sha256(data).digest()
 
@@ -317,9 +317,9 @@ def valid(name, section, what, data):
 
 
 def make_valid():
-    valid("minimal", "8.1", "a sample axis with one entry, and the two "
+    valid("minimal", "D8.1", "a sample axis with one entry, and the two "
           "attributes that every file has", base(1))
-    valid("no_samples", "8.1", "an axis without entries", base(0))
+    valid("no_samples", "D8.1", "an axis without entries", base(0))
 
     top = [("int8", -2**7, 2**7 - 1), ("int16", -2**15, 2**15 - 1),
            ("int32", -2**31, 2**31 - 1), ("int64", -2**63, 2**63 - 1),
@@ -339,7 +339,7 @@ def make_valid():
             0.1, 3.0])),
         field("bool", array("bool", [True, False, None, True, True, False,
                                      False, True, None, True]))]
-    valid("numbers", "7.2", "every numeric type and bool, with the smallest "
+    valid("numbers", "F7.2", "every numeric type and bool, with the smallest "
           "and largest values, missing values, NaN, infinities and negative "
           "zeros", m)
 
@@ -351,7 +351,7 @@ def make_valid():
         field("all empty", text(*[""] * 8)),
         field(chr(0x6F22) + " " + chr(0xE9), text(*"abcdefgh"))])
     m["axes"][0]["ids"][3] = chr(0x1F9EC)
-    valid("strings", "7.2", "text: empty, missing, long, control characters, "
+    valid("strings", "F7.2", "text: empty, missing, long, control characters, "
           "and characters of one to four bytes, also in a name and an "
           "identifier", m)
 
@@ -369,7 +369,7 @@ def make_valid():
                                           -2**62], "datetime")),
         field("same axis", ref([4, 3, None, 1, 0], 0)),
         field("other axis", ref([2, 2, None, 0, 1], 1))]
-    valid("logical_types", "7.4", "enums with codes of each width, ordered, "
+    valid("logical_types", "F7.4", "enums with codes of each width, ordered, "
           "with unused and with no levels; dates and times before 1970; refs "
           "to the same and to another axis", m)
 
@@ -384,7 +384,7 @@ def make_valid():
         ("ref", ref([3, None, 0], 0)))]
     m["fields"].append(field("no items", array(
         "list", [None, 0, 0, None], child=array("float32", []))))
-    valid("lists", "7.2", "lists of numbers, strings, bools, enums, dates and "
+    valid("lists", "F7.2", "lists of numbers, strings, bools, enums, dates and "
           "refs; empty and missing lists, and missing items", m)
 
     m = base(9, fields=[
@@ -393,10 +393,10 @@ def make_valid():
         field("none", array("uint8", [0, 1, 2, 3, 4, 5, 6, 7, None]))])
     p = Patch(m)
     p.data(3, 0, b"\xff\x01", 4).set(ARRAY, 3, 32, "Q", 0)
-    valid("missing", "7.3", "all elements missing, only the last one, and a "
+    valid("missing", "F7.3", "all elements missing, only the last one, and a "
           "validity bitmap although nothing is missing", p.done())
 
-    valid("reasons", "9.4", "reasons for missing values, and a value that is "
+    valid("reasons", "F9.4", "reasons for missing values, and a value that is "
           "missing for no given reason", base(4, fields=[
               field("age", ints(34, None, None, None), reason=enum(
                   [None, 0, 1, None], ["not_collected", "restricted_access"]))
@@ -410,7 +410,7 @@ def make_valid():
     m["fields"] = [field("of", ref([1, None, 0], 5), owner=7)]
     m["attributes"].append(attr("subject_key", text("of"), "axis", 7))
     m["matrices"] = [mx.make_matrix("gene", 0, 1, [[1, 2], [3, 4]], "uint8")]
-    valid("axes", "8.1", "axes of features and axes of other things, some "
+    valid("axes", "F8.1", "axes of features and axes of other things, some "
           "without entries, names that differ only in case, and a matrix with "
           "the name of an axis", m)
 
@@ -432,7 +432,7 @@ def make_valid():
                     ("bool, values left out", True):
                 m["matrices"].append(mx.make_matrix(
                     name, 0, 1, yes, "bool", layout=layout, omit_values=omit))
-        valid(layout, "10.2", "%s matrices of every element type, with "
+        valid(layout, "F10.2", "%s matrices of every element type, with "
               "missing cells, a NaN and a row of zeros" % layout, m)
 
     m = base()
@@ -443,7 +443,7 @@ def make_valid():
         ("dense, a chunk per row", "dense", 1), ("dense, two", "dense", 8),
         ("sparse, a chunk per row", "sparse", 1), ("sparse, two", "sparse",
                                                    3))]
-    valid("chunks", "10.3", "matrices in one chunk per row and in chunks of "
+    valid("chunks", "F10.3", "matrices in one chunk per row and in chunks of "
           "different length", m)
 
     m = base(4)
@@ -459,7 +459,7 @@ def make_valid():
                        col_map=array("uint32", [3, 1])),
         mx.make_matrix("not symmetric", 0, 0, [[0, 1, 2, 3]] * 4, "uint8",
                        layout="dense")]
-    valid("symmetric", "10.2", "symmetric matrices, dense and sparse, with a "
+    valid("symmetric", "F10.2", "symmetric matrices, dense and sparse, with a "
           "missing cell and in chunks; one over some of the samples, whose two "
           "maps are one array; and a matrix that is not symmetric over the "
           "same axis twice", m)
@@ -495,7 +495,7 @@ def make_valid():
                        implicit_missing=True),
         mx.make_matrix("implicit zero", 0, 1, some, "uint8",
                        layout="sparse")]
-    valid("implicit_missing", "10.2", "sparse matrices that leave out what is "
+    valid("implicit_missing", "F10.2", "sparse matrices that leave out what is "
           "missing and store their zeros: of every element type, symmetric "
           "with a diagonal that is missing in part, in chunks, over some "
           "samples, and with nothing in it", m)
@@ -512,7 +512,7 @@ def make_valid():
                 "%s, %s%s" % (name, layout, ", implicit missing" * missing), 0,
                 ax, cells, t, layout=layout, implicit_missing=missing,
                 symmetric=name == "symmetric"))
-    valid("three_ways", "10.2", "two matrices, one of them symmetric, each "
+    valid("three_ways", "F10.2", "two matrices, one of them symmetric, each "
           "stored in three ways: dense, sparse without its zeros, and sparse "
           "without its missing cells; all three have the same cells, zeros, "
           "missing ones and a negative zero among them", m)
@@ -532,7 +532,7 @@ def make_valid():
                                            "date"), "matrix_rows"),
                    field("drift", array("float32", [0.5, None]),
                          "matrix_cols")]
-    valid("maps", "10.1", "matrices over some entries of their axes, in "
+    valid("maps", "F10.1", "matrices over some entries of their axes, in "
           "another order; a map that says nothing and an empty one; fields of "
           "the rows and columns of a matrix", m)
 
@@ -545,7 +545,7 @@ def make_valid():
         for suffix, r, c, n, k in ((", no rows", 0, 1, 0, 3),
                                    (", no columns", 1, 2, 3, 0),
                                    (", nothing", 0, 2, 0, 0))]
-    valid("empty_matrices", "10.3", "matrices without rows, which have no "
+    valid("empty_matrices", "D10.3", "matrices without rows, which have no "
           "chunks, without columns, which have some, and without both", m)
 
     # trees
@@ -559,7 +559,7 @@ def make_valid():
         tree("one child", 1, [None, 5, None, None, None, 6, None]),
         tree("no nodes", 1, [None] * 5, length=[None, 0, None, 0, 0]),
         tree("full", 0, [4, 4, 5, 5, 6, 6, None])]
-    valid("trees", "11.2", "trees with several children, with one child, "
+    valid("trees", "F11.2", "trees with several children, with one child, "
           "unrooted, without internal nodes, and with tips left out; lengths, "
           "labels and support values, also missing; one name on two axes", m)
 
@@ -574,7 +574,7 @@ def make_valid():
     m["hierarchies"] = [
         hierarchy("taxonomy", 1, (0, 3), (1, None), (2, 4)),
         hierarchy("short", 1, (0, None))]
-    valid("hierarchies", "12", "levels that are strings and enums, with and "
+    valid("hierarchies", "D12", "levels that are strings and enums, with and "
           "without confidence; an entry with a genus but no family; a field "
           "in two hierarchies", m)
 
@@ -601,14 +601,14 @@ def make_valid():
         attr("depth", array("float64", [0.5]), "matrix", 1),
         attr("source", text("x"), "tree", 0),
         attr("version", text("1"), "hierarchy", 0)]
-    valid("attributes", "13", "attributes of every kind of owner; single "
+    valid("attributes", "F13", "attributes of every kind of owner; single "
           "values, sequences of none, one and several, lists, and missing "
           "values; the attribute `default`", m)
 
     m = base(1)
     m["attributes"] += [attr("from_the_future", ints(1)),
                         attr("title", ints(1))]
-    valid("unknown_keys", "13", "a key that is not registered, and a "
+    valid("unknown_keys", "D13", "a key that is not registered, and a "
           "registered one with another type: a reader accepts both", m)
 
     m = base(1)
@@ -616,7 +616,7 @@ def make_valid():
         "Title", " ", "1x", ":", "lab:X", "lab:x:y", "pH (water)",
         "a/b=[c]\\", "\u6e29\u5ea6")]
     m["attributes"].sort(key=lambda t: t["key"].encode("utf-8"))
-    valid("any_key", "13", "keys of the user: with capitals, blanks, digits, "
+    valid("any_key", "D13", "keys of the user: with capitals, blanks, digits, "
           "colons and other characters, and one that differs from a "
           "registered key by case", m)
 
@@ -626,7 +626,7 @@ def make_valid():
               "history"),
         field("tool", text("a", None), "history"),
         field("lab step", ints(1, 2), "history")]
-    valid("history", "14", "a history of two steps", m)
+    valid("history", "F14", "a history of two steps", m)
 
     m = {**base(2), "axes": [
         {"name": "sample", "feature": False, "ids": ["S1", "S2"]},
@@ -637,7 +637,7 @@ def make_valid():
         mx.make_matrix("intensity", 1, 2, [[1.5, 2], [1.25, 2.5], [0, 3]],
                        "float64"),
         mx.make_matrix("mean", 0, 2, [[1.375, 2.25], [0, 3]], "float64")]
-    valid("replicates", "10.1", "technical replicates: an axis of runs with a "
+    valid("replicates", "U8.1", "technical replicates: an axis of runs with a "
           "ref to the samples, and a matrix of means over the samples", m)
 
     m = base(4)
@@ -680,7 +680,7 @@ def make_valid():
         attr("value_type", text("coordinate"), "matrix", 2),
         attr("computed_from", text("bray"), "tree", 0, scalar=False),
         attr("method", text("average"), "tree", 0)]
-    valid("results", "15.6", "distances, an ordination, a table of tests and "
+    valid("results", "U6", "distances, an ordination, a table of tests and "
           "a dendrogram, with what they were computed from; one of the "
           "matrices named there is not in the file", m)
 
@@ -695,7 +695,7 @@ def make_valid():
     b = [data_block(m, i) for i in range(1, 5)]
     how = {b[0]: filtered(1, 2), b[1]: filtered(2, 4), b[2]: filtered(1, 8),
            b[3]: filtered(2, 1), 0: filtered(2, 8)}
-    valid("filters", "5.2", "filters without a codec: shuffled items of 2 and "
+    valid("filters", "F5.2", "filters without a codec: shuffled items of 2 and "
           "8 bytes, and differences of items of 1, 4 and 8", coded(m, how))
 
     m = base(5, fields=[
@@ -713,7 +713,7 @@ def make_valid():
            b[4]: filtered(0, 1, 1, header=b"\x00\x88"),
            b[5]: filtered(0, 1, 1, header=b"\x03\x18" + bytes(4)),
            "dir": filtered(0, 1, 1)}
-    valid("zstd", "5.2", "zstd frames made by hand, also for the directory: "
+    valid("zstd", "D5.2", "zstd frames made by hand, also for the directory: "
           "with and without a content size, a content checksum, one segment, "
           "the largest window that is allowed, and dictionary 0", coded(m,
                                                                        how))
@@ -742,7 +742,7 @@ def make_valid():
     out += struct.pack("<QQQIBBBB", good.dir, len(d), len(d), zlib.crc32(d),
                        0, 0, 1, 0)
     out += struct.pack("<Q", len(out) + 48) + mx.END_MAGIC + bytes(32)
-    valid("later_minor_version", "6.1", "what a later minor version may add, "
+    valid("later_minor_version", "D6.1", "what a later minor version may add, "
           "and a reader skips: an unknown table without the critical bit, and "
           "fields at the end of records. The tables are in another order than "
           "their entries", stamped(out))
@@ -753,24 +753,24 @@ def make_valid():
                       (HIERARCHY, 12), (ATTR, 2), (ATTR, 12), (BLOCK, 31)):
         p.set(table, 0, at, "B", 1)
     p.raw(p.dir + 4, b"\1")
-    valid("reserved_bytes", "2", "reserved bytes that are not zero, in the "
+    valid("reserved_bytes", "D2", "reserved bytes that are not zero, in the "
           "header and in records: a reader ignores them", p.done())
 
     m = base(2, fields=[field("a", ints(1, None), reason=enum([None, 0],
                                                               ["r"]))])
     p = Patch(m).set(FIELD, 0, 12, "I", NONE)
-    valid("unused_arrays", "7.1", "arrays that nothing refers to",
+    valid("unused_arrays", "D7.1", "arrays that nothing refers to",
           p.done())
 
     m = base(1, fields=[field("a", text(""))])
     p = Patch(m)
     p.set(BLOCK, p.get(ARRAY, 1, 12), 0, "Q", 16)
-    valid("empty_block", "5.1", "an empty block that points into another one, "
+    valid("empty_block", "D5.1", "an empty block that points into another one, "
           "which is not an overlap", p.done())
 
 
 def related():
-    """The example of section 15.7."""
+    """The example of section U7.2."""
     def ids(name, n):
         return ["%s:%d" % (name, i + 1) for i in range(n)]
 
@@ -803,7 +803,7 @@ def related():
 
 
 def make_related():
-    valid("related", "15.7", "the example of the specification: subjects, "
+    valid("related", "U7.2", "the example of the specification: subjects, "
           "their medications and the drugs, tied together by refs and by "
           "keys; no matrix", related())
 
@@ -824,7 +824,7 @@ def make_related():
     m["attributes"] += [
         attr("subject_key", text("subject")), attr("time_key", text("day")),
         *(attr("unit", text("days"), "field", i) for i in (2, 4, 6))]
-    valid("related-sites", "15.1", "two axes of subjects, people and sites: "
+    valid("related-sites", "D15.3", "two axes of subjects, people and sites: "
           "the ref of a table says which it means", m)
 
     m = base(3)
@@ -846,7 +846,7 @@ def make_related():
         attr("time_key", text(None), "axis", 2),
         attr("subject_key", text("patient"), "axis", 3),
         attr("time_key", text("from"), "axis", 3)]
-    valid("keys", "15.1", "keys on the file, and on an axis that differs from "
+    valid("keys", "D15.3", "keys on the file, and on an axis that differs from "
           "it; a table that belongs to samples, by a ref; a time that is an "
           "enum; a key whose value is missing", m)
 
@@ -856,7 +856,7 @@ def make_related():
     m["fields"].sort(key=lambda f: (f["owner_type"] != "axis", f["owner"]))
     m["attributes"] += [attr("subject_key", text(None), "axis", 3),
                         attr("time_key", text(None), "axis", 3)]
-    valid("no_key", "15.1", "an axis says with missing values that it has "
+    valid("no_key", "D15.3", "an axis says with missing values that it has "
           "none of the keys of the file, although it has fields of these "
           "names, which are text", m)
 
@@ -871,7 +871,7 @@ def make_related():
         field("kit", enum([1, 0], ["a", "b"]), owner=3)]
     m["attributes"] = [attr("batch_key", text("batch")), *m["attributes"],
                         attr("batch_key", text("kit"), "axis", 3)]
-    valid("batches", "15.1", "`batch_key` names a ref to a table of the "
+    valid("batches", "D15.3", "`batch_key` names a ref to a table of the "
           "batches, a string whose values look like numbers, and on another "
           "axis an enum", m)
 
@@ -883,7 +883,7 @@ def make_related():
     m["attributes"] = [attr("batch_key", text("first")), *m["attributes"],
                        attr("subject_key", text("strain")),
                        attr("subject_key", text("parent"), "axis", 1)]
-    valid("keys_to_any_axis", "15.1", "`subject_key` names a ref to an axis of "
+    valid("keys_to_any_axis", "D15.3", "`subject_key` names a ref to an axis of "
           "features, and on that axis a ref to itself; `batch_key` names a ref "
           "to the samples", m)
 
@@ -893,7 +893,7 @@ def make_related():
         m = base(3)
         m["fields"] = [field("subject", values)]
         m["attributes"] = [*m["attributes"], attr("subject_key", text("subject"))]
-        valid(name, "15.1", "`subject_key` names a field that is " + what +
+        valid(name, "D15.3", "`subject_key` names a field that is " + what +
               ": subjects with no table of their own", m)
 
 
@@ -910,28 +910,28 @@ def invalid(name, section, what, data, result="invalid"):
 
 
 def unsupported(name, what, data):
-    invalid(name, "17", what, data, "unsupported")
+    invalid(name, "D1", what, data, "unsupported")
 
 
 def make_frame_errors():
-    """Sections 3 to 6."""
+    """Sections D3 to D6."""
     good = bytes(Patch(small()).buf)
-    invalid("magic", "3", "the first bytes are wrong", stamped(
+    invalid("magic", "D3", "the first bytes are wrong", stamped(
         b"\x09" + good[1:]))
-    invalid("line_ends", "3", "a transfer turned CR LF into LF",
+    invalid("line_ends", "D3", "a transfer turned CR LF into LF",
             stamped(good[:5] + b"\n\x1a\n\0" + good[9:]))
-    invalid("end_magic", "4", "the end magic is wrong", stamped(
+    invalid("end_magic", "D4", "the end magic is wrong", stamped(
         good[:-40] + b"\x89MOXIENE" + good[-32:]))
-    invalid("cut_short", "4", "the last 8 bytes are lost", good[:-8])
-    invalid("only_a_header", "4", "nothing follows the header", good[:16])
-    invalid("trailing_bytes", "4", "8 bytes follow the file",
+    invalid("cut_short", "D4", "the last 8 bytes are lost", good[:-8])
+    invalid("only_a_header", "D4", "nothing follows the header", good[:16])
+    invalid("trailing_bytes", "D4", "8 bytes follow the file",
             good + bytes(8))
-    invalid("file_size", "4", "file_size is 8 less than the length",
+    invalid("file_size", "D4", "file_size is 8 less than the length",
             stamped(good[:-48] + struct.pack("<Q", len(good) - 8) +
                     good[-40:]))
-    invalid("hash", "4.1", "one bit of the hash is wrong",
+    invalid("hash", "D4.1", "one bit of the hash is wrong",
             good[:-1] + bytes([good[-1] ^ 1]))
-    invalid("changed_byte", "4.1", "a reserved byte of the header was changed "
+    invalid("changed_byte", "D4.1", "a reserved byte of the header was changed "
             "after the hash was computed", good[:12] + b"\1" + good[13:])
 
     p = Patch(base(4, fields=[field("a", array("int32", [1, 2, 3, 4])),
@@ -944,35 +944,35 @@ def make_frame_errors():
             q.set(BLOCK, no, at, fmt, v)
         invalid(name, section, what, q.done(**options))
     at = p.get(BLOCK, a, 0, "Q")
-    block("block_not_aligned", "5.1", "the offset of a block is not a multiple "
+    block("block_not_aligned", "D5.1", "the offset of a block is not a multiple "
           "of 8", (0, "Q", at + 4))
-    block("block_in_the_header", "5.1", "a block begins in the header",
+    block("block_in_the_header", "D5.1", "a block begins in the header",
           (0, "Q", 8))
-    block("block_outside", "5.1", "a block ends after the end of the file",
+    block("block_outside", "D5.1", "a block ends after the end of the file",
           (0, "Q", 1 << 40))
-    block("block_size_overflow", "5.1", "the end of a block does not fit in 64 "
+    block("block_size_overflow", "D5.1", "the end of a block does not fit in 64 "
           "bits", (0, "Q", 2**64 - 8))
-    block("blocks_overlap", "5.1", "two blocks overlap",
+    block("blocks_overlap", "D5.1", "two blocks overlap",
           (0, "Q", p.get(BLOCK, a - 1, 0, "Q")))
-    block("block_checksum", "5.1", "the CRC-32 of a block is wrong",
+    block("block_checksum", "D5.1", "the CRC-32 of a block is wrong",
           (24, "I", 1), crcs=False)
-    block("item_size", "5.1", "item_size is 3", (29, "B", 1), (30, "B", 3))
-    block("item_size_without_filter", "5.1", "item_size is 4 without a filter",
+    block("item_size", "D5.1", "item_size is 3", (29, "B", 1), (30, "B", 3))
+    block("item_size_without_filter", "D5.1", "item_size is 4 without a filter",
           (30, "B", 4))
     q = Patch(base(3, fields=[field("a", array("uint8", [1, 2, 3]))]))
     q.set(BLOCK, q.get(ARRAY, 1, 8), 29, "B", 1)
     q.set(BLOCK, q.get(ARRAY, 1, 8), 30, "B", 2)
-    invalid("items_do_not_fit", "5.1", "decoded_size is not a multiple of "
+    invalid("items_do_not_fit", "D5.1", "decoded_size is not a multiple of "
             "item_size", q)
     m = base(3, fields=[field("a", array("uint8", [1, 2, 3]))])
     q = Patch(m)
     b = q.get(ARRAY, 1, 8)
     q.set(BLOCK, b, 16, "Q", 4)
-    invalid("sizes_differ_without_codec", "5.2", "stored_size and decoded_size "
+    invalid("sizes_differ_without_codec", "D5.2", "stored_size and decoded_size "
             "differ without a codec", q)
     q = Patch(base(1, fields=[field("a", text(""))]))
     q.set(BLOCK, q.get(ARRAY, 1, 12), 28, "B", 1)
-    invalid("empty_block_with_codec", "5.1", "a block with decoded_size 0 has "
+    invalid("empty_block_with_codec", "D5.1", "a block with decoded_size 0 has "
             "a codec", q)
     # Two numbers of 8 bytes become the last two of four numbers of 4 bytes.
     q = Patch(base(2, fields=[field("a", array("int64", [1, 2]))]))
@@ -980,7 +980,7 @@ def make_frame_errors():
     q.set(BLOCK, b, 0, "Q", q.get(BLOCK, b, 0, "Q") + 8)
     q.set(BLOCK, b, 8, "Q", 8).set(BLOCK, b, 16, "Q", 8)
     q.set(ARRAY, 1, 0, "B", 4)
-    invalid("gap_between_blocks", "5.1", "there are 8 bytes between two blocks",
+    invalid("gap_between_blocks", "D5.1", "there are 8 bytes between two blocks",
             q)
 
     m = base(4, fields=[field("a", array("uint8", [0] * 4))])
@@ -1001,7 +1001,7 @@ def make_frame_errors():
              "decoded_size", frame(zeros, b"\x80\x18\5\0\0\0")),
             ("zstd_length", "a zstd frame decodes to fewer bytes than "
              "decoded_size", frame(zeros[:3], b"\x00\x18"))):
-        invalid(name, "5.2", what, coded(m, {data_block(m, 1): one_block(
+        invalid(name, "D5.2", what, coded(m, {data_block(m, 1): one_block(
             stored, 4)}))
 
     # -- the directory
@@ -1011,37 +1011,37 @@ def make_frame_errors():
             q.entry(table, at, fmt, v)
         invalid(name, section, what, q)
     q = Patch(small())
-    entry("table_repeated", "6.1", "two table entries have the same id",
+    entry("table_repeated", "D6.1", "two table entries have the same id",
           (ARRAY, 0, "H", BLOCK))
-    entry("table_not_aligned", "6.1", "a table does not begin at a multiple of "
+    entry("table_not_aligned", "D6.1", "a table does not begin at a multiple of "
           "8", (LEVEL, 16, "Q", q.tables[LEVEL][3] - q.dir + 4),
           (LEVEL, 8, "Q", 1))
-    entry("table_outside", "6.1", "a table ends after the end of the "
+    entry("table_outside", "D6.1", "a table ends after the end of the "
           "directory", (LEVEL, 16, "Q", 1 << 40))
-    entry("table_size_overflow", "6.1", "the size of a table does not fit in "
+    entry("table_size_overflow", "D6.1", "the size of a table does not fit in "
           "64 bits", (LEVEL, 8, "Q", 1 << 61))
-    entry("tables_overlap", "6.1", "two tables overlap",
+    entry("tables_overlap", "D6.1", "two tables overlap",
           (LEVEL, 16, "Q", q.tables[HIERARCHY][3] - q.dir))
-    entry("record_too_small", "6.1", "the records of a table are too short, "
+    entry("record_too_small", "D6.1", "the records of a table are too short, "
           "although there are none", (LEVEL, 4, "I", 0), model=base())
-    entry("record_size_odd", "6.1", "the record size of a table is not a "
+    entry("record_size_odd", "D6.1", "the record size of a table is not a "
           "multiple of 8", (LEVEL, 4, "I", 12), model=base())
     q = Patch(base())
     q.entry(ATTR, 2, "H", 0)
-    invalid("table_not_critical", "6.2", "a known table does not have the "
+    invalid("table_not_critical", "D6.2", "a known table does not have the "
             "critical bit", q)
     q = Patch(base(attributes=[]))
     q.entry(ATTR, 0, "H", 12).entry(ATTR, 2, "H", 0)
-    invalid("table_absent", "6.2", "there is no table ATTR", q)
+    invalid("table_absent", "D6.2", "there is no table ATTR", q)
     q = Patch(small())
-    invalid("too_few_names", "6.3", "NAMES has one name less than there are "
+    invalid("too_few_names", "D6.3", "NAMES has one name less than there are "
             "records", q.entry(NAMES, 8, "Q", q.tables[NAMES][2] - 7))
     q = Patch(small())
     q.raw(q.tables[NAMES][3] + 2, b"\0")
-    invalid("too_many_names", "6.3", "NAMES has one name more than there are "
+    invalid("too_many_names", "D6.3", "NAMES has one name more than there are "
             "records", q)
     q = Patch(small())
-    invalid("last_name_not_ended", "6.3", "the last name has no zero byte "
+    invalid("last_name_not_ended", "D6.3", "the last name has no zero byte "
             "after it", q.entry(NAMES, 8, "Q", q.tables[NAMES][2] - 1))
 
 
@@ -1088,12 +1088,12 @@ def make_unsupported():
                 stamped(out))
     for name, table, i, at in (("array_type_0", ARRAY, 2, 0),
                                ("elem_type_0", MATRIX, 0, 48)):
-        invalid(name, "17", "code 0, which is never valid here",
+        invalid(name, "D1", "code 0, which is never valid here",
                 Patch(small()).set(table, i, at, "B", 0))
 
 
 def make_array_errors():
-    """Sections 2 and 7. Array 1 belongs to the first field."""
+    """Sections D2 and D7. Array 1 belongs to the first field."""
     def go(name, section, what, values, *sets, n=3):
         p = Patch(base(n, fields=[field("a", values)]))
         for at, fmt, v in sets:
@@ -1110,69 +1110,69 @@ def make_array_errors():
     lst = array("list", [1, 1, 1], child=ints(1, 2, 3))
     q = Patch(small())
     q.raw(q.tables[NAMES][3], b"\xff")
-    invalid("name_not_utf8", "2", "a name is not valid UTF-8", q)
-    bytes_("string_not_utf8", "2", "an element of a string array is not valid "
+    invalid("name_not_utf8", "D2", "a name is not valid UTF-8", q)
+    bytes_("string_not_utf8", "D2", "an element of a string array is not valid "
            "UTF-8", abc, 0, b"\xff", 12)
-    bytes_("string_with_zero_byte", "2", "an element of a string array has a "
+    bytes_("string_with_zero_byte", "D2", "an element of a string array has a "
            "zero byte", abc, 1, b"\0", 12)
-    bytes_("character_across_elements", "2", "the two bytes of a character "
+    bytes_("character_across_elements", "D2", "the two bytes of a character "
            "are in two elements", text(chr(0xE9), "", ""), 8,
            struct.pack("<Q", 1))
-    bytes_("bitmap_padding", "2", "an unused bit of a validity bitmap is set",
+    bytes_("bitmap_padding", "D2", "an unused bit of a validity bitmap is set",
            i8, 0, b"\x85", 4)
-    bytes_("bool_padding", "2", "an unused bit of a bool array is set",
+    bytes_("bool_padding", "D2", "an unused bit of a bool array is set",
            array("bool", [True, False, True]), 0, b"\x85")
 
     p = Patch(base(2, fields=[field("a", ints(1, 2)), field("b", ints(1, 2))]))
     r = copy.deepcopy(p).set(ARRAY, 2, 8, "I", p.get(ARRAY, 1, 8))
-    invalid("block_used_twice", "7.1", "two arrays use one block. Many arrays "
+    invalid("block_used_twice", "D7.1", "two arrays use one block. Many arrays "
             "that do would make a small file decode to a very large one", r)
     r = copy.deepcopy(p).set(FIELD, 1, 8, "I", p.get(FIELD, 0, 8))
-    invalid("array_used_twice", "7.1", "two fields use one array", r)
-    go("no_such_block", "7.1", "data_block is not the number of a block", full,
+    invalid("array_used_twice", "D7.1", "two fields use one array", r)
+    go("no_such_block", "D7.1", "data_block is not the number of a block", full,
        (8, "I", 1000))
-    go("no_data_block", "7.1", "data_block is NONE", full, (8, "I", NONE))
-    go("ordered_without_enum", "7.1", "the ordered flag on an array of numbers",
+    go("no_data_block", "D7.1", "data_block is NONE", full, (8, "I", NONE))
+    go("ordered_without_enum", "D7.1", "the ordered flag on an array of numbers",
        full, (2, "H", 1))
-    go("logical_param", "7.1", "logical_param is 1 for an array of numbers",
+    go("logical_param", "D7.1", "logical_param is 1 for an array of numbers",
        full, (20, "I", 1))
 
-    go("string_without_text", "7.2", "a string array has no extra_block", abc,
+    go("string_without_text", "D7.2", "a string array has no extra_block", abc,
        (12, "I", NONE))
     p = Patch(base(3, fields=[field("a", array("int8", [1, None, 3]))]))
     p.set(ARRAY, 1, 12, "I", p.get(ARRAY, 1, 4)).set(ARRAY, 1, 4, "I", NONE)
     p.set(ARRAY, 1, 32, "Q", 0)
-    invalid("extra_block_on_numbers", "7.2", "an array of numbers has an "
+    invalid("extra_block_on_numbers", "D7.2", "an array of numbers has an "
             "extra_block", p)
     p = Patch(base(3, fields=[field("a", e)]))
     p.set(ARRAY, 1, 1, "B", 0)
-    invalid("child_on_numbers", "7.2", "an array of numbers has a child", p)
-    go("list_without_child", "7.2", "a list array has no child", lst,
+    invalid("child_on_numbers", "D7.2", "an array of numbers has a child", p)
+    go("list_without_child", "D7.2", "a list array has no child", lst,
        (16, "I", NONE))
-    go("no_such_child", "7.2", "child_array is not the number of an array", lst,
+    go("no_such_child", "D7.2", "child_array is not the number of an array", lst,
        (16, "I", 1000))
     p = Patch(base(3, fields=[field("a", lst), field("b", copy.deepcopy(
         lst))]))
     p.set(ARRAY, 1, 16, "I", 3).set(FIELD, 1, 8, "I", 2)
-    invalid("list_of_lists", "7.2", "the child of a list is a list", p)
-    go("data_size", "7.2", "the data block is too short for the length", full,
+    invalid("list_of_lists", "D7.2", "the child of a list is a list", p)
+    go("data_size", "D7.2", "the data block is too short for the length", full,
        (24, "Q", 4))
-    go("data_size_overflow", "7.2", "the size of the data does not fit in 64 "
+    go("data_size_overflow", "D7.2", "the size of the data does not fit in 64 "
        "bits", array("float64", [1, 2, 3]), (24, "Q", (1 << 61) + 3))
-    bytes_("first_offset", "7.2", "the first offset of a string array is not "
+    bytes_("first_offset", "D7.2", "the first offset of a string array is not "
            "0", abc, 0, struct.pack("<Q", 1))
-    bytes_("offsets_decrease", "7.2", "the offsets of a string array decrease",
+    bytes_("offsets_decrease", "D7.2", "the offsets of a string array decrease",
            text("aa", "b", "c"), 16, struct.pack("<Q", 1))
-    bytes_("last_offset", "7.2", "the last offset is less than the length of "
+    bytes_("last_offset", "D7.2", "the last offset is less than the length of "
            "the text", abc, 24, struct.pack("<Q", 2))
-    bytes_("offset_past_the_text", "7.2", "an offset is greater than the "
+    bytes_("offset_past_the_text", "D7.2", "an offset is greater than the "
            "length of the text", abc, 24, struct.pack("<Q", 1 << 40))
-    bytes_("list_past_its_child", "7.2", "the last offset of a list array is "
+    bytes_("list_past_its_child", "D7.2", "the last offset of a list array is "
            "not the length of the child", lst, 24, struct.pack("<Q", 4))
 
-    go("null_count", "7.3", "null_count is not the number of clear bits", i8,
+    go("null_count", "D7.3", "null_count is not the number of clear bits", i8,
        (32, "Q", 2))
-    go("null_count_without_bitmap", "7.3", "null_count is 1 without a "
+    go("null_count_without_bitmap", "D7.3", "null_count is 1 without a "
        "validity block", full, (32, "Q", 1))
     # The second field, which goes away, lends its data as the bitmap.
     p = Patch(base(3, fields=[field("a", array("int16", [1, None, 3])),
@@ -1181,41 +1181,41 @@ def make_array_errors():
     p.set(ARRAY, 1, 4, "I", p.get(ARRAY, 2, 8)).fewer(FIELD, 1)
     p.set(ARRAY, 2, 8, "I", bitmap)
     p.set(ARRAY, 2, 0, "B", 2).set(ARRAY, 2, 24, "Q", 1)
-    invalid("bitmap_size", "7.3", "a validity block has 6 bytes for 3 "
+    invalid("bitmap_size", "D7.3", "a validity block has 6 bytes for 3 "
             "elements", p)
-    bytes_("number_under_missing", "7.3", "the number under a missing element "
+    bytes_("number_under_missing", "D7.3", "the number under a missing element "
            "is not zero", i8, 1, b"\1")
-    bytes_("nan_under_missing", "7.3", "a NaN under a missing element",
+    bytes_("nan_under_missing", "D7.3", "a NaN under a missing element",
            array("float64", [1, None, 3]), 8, struct.pack("<d", math.nan))
     p = Patch(base(3, fields=[field("a", text("a", None, "c"))]))
     p.data(1, 8, struct.pack("<2Q", 1, 2))
     p.data(1, 0, struct.pack("<4Q", 0, 1, 2, 2))
-    invalid("text_under_missing", "7.3", "a missing string is not empty", p)
+    invalid("text_under_missing", "D7.3", "a missing string is not empty", p)
 
-    bytes_("enum_code", "7.4", "an enum code has no level", e, 0, b"\2")
-    go("enum_on_int8", "7.4", "enum codes of type int8", e, (0, "B", 2))
-    invalid("enum_level_repeated", "7.4", "two levels of an enum are the same",
+    bytes_("enum_code", "D7.4", "an enum code has no level", e, 0, b"\2")
+    go("enum_on_int8", "D7.4", "enum codes of type int8", e, (0, "B", 2))
+    invalid("enum_level_repeated", "D7.4", "two levels of an enum are the same",
             base(fields=[field("a", enum([0, 1, 0], ["x", "x"]))]))
-    invalid("enum_level_missing", "7.4", "a level of an enum is missing",
+    invalid("enum_level_missing", "D7.4", "a level of an enum is missing",
             base(fields=[field("a", enum([0, 0, 0], ["x", None]))]))
     p = Patch(base(3, fields=[field("a", e), field("b", full)]))
     p.set(ARRAY, 1, 16, "I", 3).fewer(FIELD, 1)
-    invalid("enum_levels_are_numbers", "7.4", "the levels of an enum are not "
+    invalid("enum_levels_are_numbers", "D7.4", "the levels of an enum are not "
             "strings", p)
-    invalid("date_on_int64", "7.4", "a date of type int64", base(fields=[
+    invalid("date_on_int64", "D7.4", "a date of type int64", base(fields=[
         field("a", array("int64", [1, 2, 3], "date"))]))
-    invalid("datetime_on_int32", "7.4", "a datetime of type int32",
+    invalid("datetime_on_int32", "D7.4", "a datetime of type int32",
             base(fields=[field("a", array("int32", [1, 2, 3], "datetime"))]))
-    invalid("ref_on_uint64", "7.4", "a ref of type uint64", base(fields=[
+    invalid("ref_on_uint64", "D7.4", "a ref of type uint64", base(fields=[
         field("a", array("uint64", [0, 1, 2], "ref", axis=0))]))
-    invalid("ref_value", "7.4", "a ref is not less than the length of the "
+    invalid("ref_value", "D7.4", "a ref is not less than the length of the "
             "axis", base(fields=[field("a", ref([0, 1, 3], 0))]))
-    invalid("ref_axis", "7.4", "a ref points into an axis that does not exist",
+    invalid("ref_axis", "D7.4", "a ref points into an axis that does not exist",
             base(fields=[field("a", ref([0, 1, 2], 1))]))
 
 
 def make_object_errors():
-    """Sections 8 to 15."""
+    """Sections D8 to D15."""
     def go(name, section, what, change):
         m = small()
         change(m)
@@ -1232,16 +1232,16 @@ def make_object_errors():
 
     # -- axes
     p = Patch(base())
-    invalid("no_axis", "8.1", "there is no axis", p.fewer(AXIS, 0))
-    invalid("samples_are_features", "8.1", "the feature flag of axis 0, the "
+    invalid("no_axis", "D8.1", "there is no axis", p.fewer(AXIS, 0))
+    invalid("samples_are_features", "D8.1", "the feature flag of axis 0, the "
             "sample axis, is set", {**base(), "axes": [axis("asv", 2)]})
-    rec("axis_flag", "8.1", "bit 1 of the flags of an axis",
+    rec("axis_flag", "D8.1", "bit 1 of the flags of an axis",
         (AXIS, 1, 0, "B", 1 | 2))
-    rec("axis_flag_7", "8.1", "bit 7 of the flags of an axis",
+    rec("axis_flag_7", "D8.1", "bit 7 of the flags of an axis",
         (AXIS, 1, 0, "B", 1 << 7))
-    go("axis_name_empty", "8.1", "the name of an axis is empty",
+    go("axis_name_empty", "D8.1", "the name of an axis is empty",
        put("axes", 1, "name", ""))
-    go("axis_name_repeated", "8.1", "two axes have the same name",
+    go("axis_name_repeated", "D8.1", "two axes have the same name",
        put("axes", 1, "name", "sample"))
     for name, what, ids in (("id_repeated", "two identifiers are the same",
                              ["a", "b", "a"]),
@@ -1251,48 +1251,48 @@ def make_object_errors():
                              ["a", None, "c"])):
         m = base()
         m["axes"][0]["ids"] = ids
-        invalid(name, "8.1", what, m)
-    rec("axis_length", "8.1", "the length of an axis is not the number of its "
+        invalid(name, "D8.1", what, m)
+    rec("axis_length", "D8.1", "the length of an axis is not the number of its "
         "identifiers", (AXIS, 0, 8, "Q", 4), model=base())
     p = Patch(base())
     p.set(AXIS, 0, 8, "Q", 2**32 - 1).set(ARRAY, 0, 24, "Q", 2**32 - 1)
     b = p.get(ARRAY, 0, 8)
     p.set(BLOCK, b, 16, "Q", 8 << 32).set(BLOCK, b, 28, "B", 1)
-    invalid("axis_too_long", "8.1", "an axis with 2^32 - 1 entries, one more "
+    invalid("axis_too_long", "D8.1", "an axis with 2^32 - 1 entries, one more "
             "than there are numbers for", p)
 
     # -- fields
     i3 = ints(1, 2, 3)
-    invalid("field_of_the_file", "9.2", "a field that belongs to the file",
+    invalid("field_of_the_file", "D9.2", "a field that belongs to the file",
             base(fields=[field("a", i3, "file")]))
-    rec("field_owner_range", "9.2", "a field of an axis that does not exist",
+    rec("field_owner_range", "D9.2", "a field of an axis that does not exist",
         (FIELD, 0, 4, "I", 1), model=base(fields=[field("a", i3)]))
-    rec("history_owner", "9.2", "a field of the history whose owner is not 0",
+    rec("history_owner", "D9.2", "a field of the history whose owner is not 0",
         (FIELD, 0, 4, "I", 1),
         model=base(fields=[field("a", i3, "history")]))
-    invalid("fields_not_sorted", "9.3", "a field of the history comes before "
+    invalid("fields_not_sorted", "D9.3", "a field of the history comes before "
             "one of an axis", base(fields=[field("a", i3, "history"),
                                            field("b", ints(1, 2, 3))]))
-    invalid("field_name_empty", "9.3", "the name of a field is empty",
+    invalid("field_name_empty", "D9.3", "the name of a field is empty",
             base(fields=[field("", i3)]))
-    invalid("field_name_repeated", "9.3", "two fields of one axis have the "
+    invalid("field_name_repeated", "D9.3", "two fields of one axis have the "
             "same name", base(fields=[field("a", i3), field("a", ints(
                 1, 2, 3))]))
-    invalid("field_length", "9.3", "a field has 2 values for 3 entries",
+    invalid("field_length", "D9.3", "a field has 2 values for 3 entries",
             base(fields=[field("a", ints(1, 2))]))
-    invalid("history_lengths", "9.3", "two fields of the history have "
+    invalid("history_lengths", "D9.3", "two fields of the history have "
             "different lengths", base(fields=[
                 field("a", i3, "history"), field("b", ints(1), "history")]))
-    rec("no_such_array", "9.1", "a field refers to an array that does not "
+    rec("no_such_array", "D9.1", "a field refers to an array that does not "
         "exist", (FIELD, 0, 8, "I", 1000), model=base(fields=[field("a",
                                                                     i3)]))
     hole = ints(1, None, None)
-    invalid("reason_not_enum", "9.4", "the reasons for missing values are "
+    invalid("reason_not_enum", "D9.4", "the reasons for missing values are "
             "strings", base(fields=[field("a", hole, reason=text(
                 None, "r", None))]))
-    invalid("reason_length", "9.4", "there are 2 reasons for 3 values",
+    invalid("reason_length", "D9.4", "there are 2 reasons for 3 values",
             base(fields=[field("a", hole, reason=enum([None, 0], ["r"]))]))
-    invalid("reason_for_a_value", "9.4", "there is a reason for a value that "
+    invalid("reason_for_a_value", "D9.4", "there is a reason for a value that "
             "is not missing", base(fields=[field("a", hole, reason=enum(
                 [0, 0, None], ["r"]))]))
 
@@ -1315,39 +1315,39 @@ def make_object_errors():
 
     def u32(*v):
         return array("uint32", v)
-    matrix("matrix_name_empty", "10.1", "the name of a matrix is empty",
+    matrix("matrix_name_empty", "D10.1", "the name of a matrix is empty",
            {"name": ""})
-    go("matrix_name_repeated", "10.1", "two matrices have the same name",
+    go("matrix_name_repeated", "D10.1", "two matrices have the same name",
        put("matrices", 1, "name", "counts"))
-    matrix("matrix_axis_range", "10.1", "row_axis is not the number of an "
+    matrix("matrix_axis_range", "D10.1", "row_axis is not the number of an "
            "axis", {"row_axis": 7})
-    matrix("matrix_shape", "10.1", "a matrix without a map has fewer rows than "
+    matrix("matrix_shape", "D10.1", "a matrix without a map has fewer rows than "
            "the axis has entries", cells=[[1, 0, 0, 2]])
-    matrix("map_length", "10.1", "a map has 2 values for 3 rows",
+    matrix("map_length", "D10.1", "a map has 2 values for 3 rows",
            {"row_map": u32(0, 1)})
-    matrix("map_repeated", "10.1", "a map names an entry twice",
+    matrix("map_repeated", "D10.1", "a map names an entry twice",
            {"row_map": u32(0, 1, 1)})
-    matrix("map_range", "10.1", "a map names an entry that the axis does not "
+    matrix("map_range", "D10.1", "a map names an entry that the axis does not "
            "have", {"row_map": u32(0, 1, 3)})
-    matrix("map_missing", "10.1", "a value of a map is missing",
+    matrix("map_missing", "D10.1", "a value of a map is missing",
            {"row_map": u32(0, 1, None)})
-    matrix("map_on_uint64", "10.1", "a map of type uint64",
+    matrix("map_on_uint64", "D10.1", "a map of type uint64",
            {"row_map": array("uint64", [0, 1, 2])})
-    rec("elem_type_string", "10.1", "the element type of a matrix is string",
+    rec("elem_type_string", "D10.1", "the element type of a matrix is string",
         (MATRIX, 0, 48, "B", 12))
-    rec("matrix_flag", "10.1", "bit 3 of the flags of a matrix",
+    rec("matrix_flag", "D10.1", "bit 3 of the flags of a matrix",
         (MATRIX, 0, 49, "B", 1 | 8))
-    rec("matrix_flag_7", "10.1", "bit 7 of the flags of a matrix",
+    rec("matrix_flag_7", "D10.1", "bit 7 of the flags of a matrix",
         (MATRIX, 0, 49, "B", 1 | 1 << 7))
-    matrix("dense_implicit_missing", "10.1", "a dense matrix with the flag for "
+    matrix("dense_implicit_missing", "D10.1", "a dense matrix with the flag for "
            "implicit missing", {"implicit_missing": True}, layout="dense")
-    rec("n_stored", "10.1", "n_stored is not the number of stored entries",
+    rec("n_stored", "D10.1", "n_stored is not the number of stored entries",
         (MATRIX, 0, 32, "Q", 5))
-    rec("first_chunk", "10.1", "first_chunk does not follow the chunks of the "
+    rec("first_chunk", "D10.1", "first_chunk does not follow the chunks of the "
         "matrix before", (MATRIX, 1, 40, "I", 0))
     m = base()
     m["axes"].append(axis("asv", 3))
-    matrix("symmetric_over_two_axes", "10.1", "a symmetric matrix over two "
+    matrix("symmetric_over_two_axes", "D10.1", "a symmetric matrix over two "
            "axes", cells=[[1, 0, 0], [0, 1, 0], [0, 0, 1]], symmetric=True,
            model=m)
     # The writer makes the two maps one array when it knows of the flag.
@@ -1355,13 +1355,13 @@ def make_object_errors():
     m["matrices"] = [mx.make_matrix(
         "m", 0, 0, [[1, 0], [0, 1]], "int8", layout="sparse",
         row_map=u32(0, 1), col_map=u32(0, 1))]
-    invalid("symmetric_maps", "10.1", "the two maps of a symmetric matrix are "
+    invalid("symmetric_maps", "D10.1", "the two maps of a symmetric matrix are "
             "not the same array, though they are equal",
             Patch(m).set(MATRIX, 0, 49, "B", 1 | 4))
     m = base()
     x = mx.make_matrix("m", 0, 0, [[1] * 3] * 3, "int8")
     m["matrices"] = [x, {**x, "name": "n"}]
-    invalid("chunk_without_matrix", "10.1", "the last CHUNK record belongs to "
+    invalid("chunk_without_matrix", "D10.1", "the last CHUNK record belongs to "
             "no matrix", Patch(m).fewer(MATRIX, 1))
 
     # Neither this writer nor any model has a sparse matrix with a bitmap. It
@@ -1381,7 +1381,7 @@ def make_object_errors():
         p.set(CHUNK, 0, 16, "I", a).set(FIELD, 0, 8, "I", v)
         if nothing_missing:
             p.data(a, 0, b"\x0f", which=4).set(ARRAY, a, 32, "Q", 0)
-        invalid(name, "10.2", what, p)
+        invalid(name, "D10.2", what, p)
     bitmap("sparse_bitmap", "the values of a sparse matrix have a validity "
            "bitmap", False)
     bitmap("sparse_bitmap_full", "the values of a sparse matrix have a "
@@ -1393,26 +1393,26 @@ def make_object_errors():
                        layout="sparse", symmetric=True)
     x["chunks"][0]["indices"] = [1, 1, 2]
     m["matrices"] = [x]
-    invalid("above_the_diagonal", "10.2", "a symmetric matrix stores a cell "
+    invalid("above_the_diagonal", "D10.2", "a symmetric matrix stores a cell "
             "above the diagonal", m)
 
-    rec("chunk_row_start", "10.3", "the first chunk does not begin at row 0",
+    rec("chunk_row_start", "D10.3", "the first chunk does not begin at row 0",
         (CHUNK, 0, 0, "Q", 1))
-    matrix("chunks_do_not_cover", "10.3", "a matrix with rows has no chunks",
+    matrix("chunks_do_not_cover", "D10.3", "a matrix with rows has no chunks",
            {"chunks": []})
-    matrix("chunk_without_rows", "10.3", "a chunk has no rows",
+    matrix("chunk_without_rows", "D10.3", "a chunk has no rows",
            chunk={"row_count": 0}, max_entries=1)
-    matrix("chunk_past_the_end", "10.3", "a chunk has more rows than the "
+    matrix("chunk_past_the_end", "D10.3", "a chunk has more rows than the "
            "matrix", chunk={"row_count": 4, "offsets": [0, 2, 2, 4, 4]})
-    rec("values_type", "10.3", "the values are not of the type of the matrix",
+    rec("values_type", "D10.3", "the values are not of the type of the matrix",
         (MATRIX, 0, 48, "B", 2))
-    matrix("sparse_without_values", "10.3", "a sparse matrix of numbers has no "
+    matrix("sparse_without_values", "D10.3", "a sparse matrix of numbers has no "
            "values", chunk={"values": None})
-    matrix("sparse_without_indices", "10.3", "a sparse matrix has no column "
+    matrix("sparse_without_indices", "D10.3", "a sparse matrix has no column "
            "numbers", chunk={"indices": None})
-    matrix("dense_with_offsets", "10.3", "a chunk of a dense matrix has "
+    matrix("dense_with_offsets", "D10.3", "a chunk of a dense matrix has "
            "offsets", layout="dense", chunk={"offsets": [0, 1]})
-    matrix("dense_length", "10.3", "a dense matrix has one value too few",
+    matrix("dense_length", "D10.3", "a dense matrix has one value too few",
            layout="dense", chunk={"values": [1] * 11})
     m = base()
     m["axes"].append(axis("asv", 4))
@@ -1424,24 +1424,24 @@ def make_object_errors():
     b = p.get(ARRAY, v, 8)
     p.set(ARRAY, v, 24, "Q", 3).set(BLOCK, b, 8, "Q", 3)
     p.set(BLOCK, b, 16, "Q", 3).raw(p.get(BLOCK, b, 0, "Q") + 3, b"\0")
-    invalid("values_length", "10.3", "there are more column numbers than "
+    invalid("values_length", "D10.3", "there are more column numbers than "
             "values", p)
-    matrix("offsets_length", "10.3", "offsets_array has not one element more "
+    matrix("offsets_length", "D10.3", "offsets_array has not one element more "
            "than there are rows", chunk={"offsets": [0, 2, 4]})
-    matrix("offsets_first", "10.3", "the first offset of a chunk is not 0",
+    matrix("offsets_first", "D10.3", "the first offset of a chunk is not 0",
            chunk={"offsets": [1, 2, 2, 4]})
-    matrix("offsets_fall", "10.3", "the offsets of a chunk decrease",
+    matrix("offsets_fall", "D10.3", "the offsets of a chunk decrease",
            chunk={"offsets": [0, 3, 2, 4]})
-    matrix("offsets_last", "10.3", "the last offset of a chunk is not the "
+    matrix("offsets_last", "D10.3", "the last offset of a chunk is not the "
            "number of its entries", chunk={"offsets": [0, 2, 2, 3]})
     p = Patch(m)
     p.set(ARRAY, p.get(CHUNK, 0, 20), 0, "B", 4)
-    invalid("indices_type", "10.3", "column numbers of type int32", p)
-    matrix("columns_not_increasing", "10.3", "the column numbers of a row "
+    invalid("indices_type", "D10.3", "column numbers of type int32", p)
+    matrix("columns_not_increasing", "D10.3", "the column numbers of a row "
            "decrease", chunk={"indices": [3, 0, 1, 3]})
-    matrix("column_repeated", "10.3", "a row stores a cell twice",
+    matrix("column_repeated", "D10.3", "a row stores a cell twice",
            chunk={"indices": [0, 0, 1, 3]})
-    matrix("column_range", "10.3", "a column number is not less than n_cols",
+    matrix("column_range", "D10.3", "a column number is not less than n_cols",
            chunk={"indices": [0, 4, 1, 3]})
 
     # -- trees
@@ -1453,41 +1453,41 @@ def make_object_errors():
         invalid(name, section, what, m)
     good = [3, 3, 3, None]
     f64 = "float64"
-    treed("tree_name_empty", "11.1", "the name of a tree is empty", good,
+    treed("tree_name_empty", "D11.1", "the name of a tree is empty", good,
           title="")
     m = base(trees=[tree("t", 0, good), tree("t", 0, good)])
-    invalid("tree_name_repeated", "11.1", "two trees over one axis have the "
+    invalid("tree_name_repeated", "D11.1", "two trees over one axis have the "
             "same name", m)
-    treed("tree_axis_range", "11.1", "a tree over an axis that does not exist",
+    treed("tree_axis_range", "D11.1", "a tree over an axis that does not exist",
           good, ax=5)
-    treed("tree_too_few_nodes", "11.2", "a tree has fewer nodes than the axis "
+    treed("tree_too_few_nodes", "D11.2", "a tree has fewer nodes than the axis "
           "has entries", [None, None])
-    treed("parent_is_a_tip", "11.2", "the parent of a node is a tip",
+    treed("parent_is_a_tip", "D11.2", "the parent of a node is a tip",
           [3, 2, 3, None])
-    treed("parent_range", "11.2", "a parent is not the number of a node",
+    treed("parent_range", "D11.2", "a parent is not the number of a node",
           [3, 3, 9, None])
-    treed("parent_is_itself", "11.2", "a node is its own parent",
+    treed("parent_is_itself", "D11.2", "a node is its own parent",
           [3, 3, 3, 3, None])
-    treed("parent_comes_first", "11.2", "a parent has a smaller number than "
+    treed("parent_comes_first", "D11.2", "a parent has a smaller number than "
           "its child", [3, 3, 4, 4, 3, None])
-    treed("two_roots", "11.2", "two internal nodes have no parent",
+    treed("two_roots", "D11.2", "two internal nodes have no parent",
           [3, 3, 4, None, None])
-    treed("node_without_children", "11.2", "an internal node has no children",
+    treed("node_without_children", "D11.2", "an internal node has no children",
           [4, 4, 4, 4, None])
-    treed("parent_missing", "11.2", "an element of parent_array is missing",
+    treed("parent_missing", "D11.2", "an element of parent_array is missing",
           good, parent=u32(3, 3, None, NONE))
-    treed("parent_on_uint64", "11.2", "parents of type uint64", good,
+    treed("parent_on_uint64", "D11.2", "parents of type uint64", good,
           parent=array("uint64", [3, 3, 3, NONE]))
-    treed("length_on_float32", "11.3", "branch lengths of type float32", good,
+    treed("length_on_float32", "D11.3", "branch lengths of type float32", good,
           length=array("float32", [1, 1, 1, None]))
-    treed("length_length", "11.3", "there is one branch length too few", good,
+    treed("length_length", "D11.3", "there is one branch length too few", good,
           length=array(f64, [1, 1, 1]))
-    treed("length_of_absent_tip", "11.3", "a tip that is not in the tree has a "
+    treed("length_of_absent_tip", "D11.3", "a tip that is not in the tree has a "
           "branch length", [3, 3, None, None], length=array(
               f64, [1, 1, 1, None]))
-    treed("label_length", "11.3", "there are more labels than internal nodes",
+    treed("label_length", "D11.3", "there are more labels than internal nodes",
           good, label=text("a", "b"))
-    treed("support_on_float32", "11.3", "support values of type float32", good,
+    treed("support_on_float32", "D11.3", "support values of type float32", good,
           support=array("float32", [1]))
 
     # -- hierarchies
@@ -1499,7 +1499,7 @@ def make_object_errors():
             field("o", text("x", "y"), owner=1)])
         m["axes"].append(axis("asv", 2))
         m["hierarchies"] = [hierarchy(title, ax, *levels)]
-        invalid(name, "12", what, m)
+        invalid(name, "D12", what, m)
     ranked("hierarchy_name_empty", "the name of a hierarchy is empty",
            (0, None), title="")
     ranked("hierarchy_axis_range", "a hierarchy over an axis that does not "
@@ -1518,13 +1518,13 @@ def make_object_errors():
            (0, 3))
     m = base(1, fields=[field("a", text("x"))])
     m["hierarchies"] = [hierarchy(n, 0, (0, None)) for n in ("h", "i")]
-    invalid("level_without_hierarchy", "12", "the last LEVEL record belongs to "
+    invalid("level_without_hierarchy", "D12", "the last LEVEL record belongs to "
             "no hierarchy, and refers to no field", Patch(m).fewer(
                 HIERARCHY, 1).set(LEVEL, 1, 0, "I", 0x7FFFFFF0))
-    invalid("first_level", "12", "first_level does not follow the levels of "
+    invalid("first_level", "D12", "first_level does not follow the levels of "
             "the hierarchy before", Patch(m).set(HIERARCHY, 1, 4, "I", 0))
     m["hierarchies"][1]["name"] = "h"
-    invalid("hierarchy_name_repeated", "12", "two hierarchies over one axis "
+    invalid("hierarchy_name_repeated", "D12", "two hierarchies over one axis "
             "have the same name", m)
 
     # -- attributes
@@ -1532,27 +1532,27 @@ def make_object_errors():
         invalid(name, section, what, base(attributes=[
             *first, *identity(), *more]))
     one = ints(1)
-    attributed("key_empty", "13", "the key of an attribute is empty",
+    attributed("key_empty", "D13", "the key of an attribute is empty",
                first=[attr("", one)])
-    attributed("key_control", "13", "the key of an attribute has a tab",
+    attributed("key_control", "D13", "the key of an attribute has a tab",
                attr("lab\tx", one))
-    attributed("key_delete", "13", "the key of an attribute has the control "
+    attributed("key_delete", "D13", "the key of an attribute has the control "
                "character U+007F", attr("lab\x7f", one))
     p = Patch(base(1, attributes=[*identity(), attr("lab:x", one)]))
     p.raw(p.tables[NAMES][3] + p.tables[NAMES][2] - 2, b"\xff")
-    invalid("key_not_utf8", "2", "the key of an attribute is not valid UTF-8",
+    invalid("key_not_utf8", "D2", "the key of an attribute is not valid UTF-8",
             p)
-    attributed("key_repeated", "13", "an owner has two attributes with one "
+    attributed("key_repeated", "D13", "an owner has two attributes with one "
                "key", attr("lab:x", one), attr("lab:x", ints(1)))
-    attributed("attributes_not_sorted", "13", "the attributes are not sorted "
+    attributed("attributes_not_sorted", "D13", "the attributes are not sorted "
                "by key", attr("lab:y", one), attr("lab:x", ints(1)))
-    attributed("scalar_length", "13", "a single value has two elements",
+    attributed("scalar_length", "D13", "a single value has two elements",
                attr("lab:x", ints(1, 2)))
-    attributed("attribute_owner_range", "13", "an attribute of a tree that "
+    attributed("attribute_owner_range", "D13", "an attribute of a tree that "
                "does not exist", attr("lab:x", one, "tree"))
-    attributed("attribute_file_owner", "13", "an attribute of the file whose "
+    attributed("attribute_file_owner", "D13", "an attribute of the file whose "
                "owner is not 0", attr("lab:x", one, "file", 1))
-    attributed("attribute_of_history", "9.2", "an attribute that belongs to "
+    attributed("attribute_of_history", "D9.2", "an attribute that belongs to "
                "the history", attr("lab:x", one, "history"))
 
     writer, written = identity()
@@ -1574,15 +1574,17 @@ def make_object_errors():
              [attr("default", text("x")), writer, written]),
             ("default_is_a_number", "`default` is not a string",
              [attr("default", one), writer, written])):
-        invalid(name, "15.1", what, base(attributes=attributes))
+        section = "D15.5" if name.startswith("identifier") else \
+            "D15.2" if name.startswith("default") else "D15.1"
+        invalid(name, section, what, base(attributes=attributes))
     m = base(2, fields=[field("run_date", ints(1, 2), "matrix_rows")])
     m["matrices"] = [mx.make_matrix("m", 0, 0, [[1, 2], [3, 4]], "int8")]
-    invalid("run_date_is_a_number", "15.4", "the field `run_date` of the rows "
+    invalid("run_date_is_a_number", "D15.4", "the field `run_date` of the rows "
             "of a matrix is neither a date nor a datetime", copy.deepcopy(m))
     m["fields"][0]["values"] = array("int32", [1, 2], "date")
     m["attributes"].append(attr("run_date", array("int32", [None], "date"),
                                 "matrix"))
-    invalid("run_date_twice", "15.4", "a matrix has `run_date` as a field and "
+    invalid("run_date_twice", "D15.4", "a matrix has `run_date` as a field and "
             "as an attribute, whose value is missing", m)
 
 
@@ -1591,14 +1593,14 @@ def make_object_errors():
 # ---------------------------------------------------------------------------
 
 def make_key_errors():
-    """The rules of section 15.1 for structural keys."""
+    """The rules of section D15.3 for structural keys."""
     def go(name, what, change):
         """subject_key and time_key come after the two attributes that every
         file has."""
         m = related()
         change(m, m["attributes"], {(f["owner"], f["name"]): f
                                     for f in m["fields"]})
-        invalid(name, "15.1", what, m)
+        invalid(name, "D15.3", what, m)
 
     def holds(owner, name, values):
         def change(m, attributes, fields):

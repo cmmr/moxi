@@ -29,7 +29,7 @@ FILE_KEY = {"id": "title", "comment": "comment"}
 
 
 def expected_hash(path):
-    """Section 4.1 of the specification."""
+    """Section F4.1 of the specification."""
     with open(path, "rb") as f:
         data = f.read()
     return hashlib.sha256(data[:-32]).hexdigest()

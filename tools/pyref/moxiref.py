@@ -1,6 +1,8 @@
 """Independent pure-Python reader and writer for the moxi file format, 0.3.
 
-Written from spec/moxi-format.md alone, as a cross-check of the C library.
+Written from the specification in spec/ alone, as a cross-check of the C library.
+Its sections are F of file-format.md, D of development.md and U of
+standard-usage.md.
 See README.md for the model schema and the JSON layout printed by "dump".
 
     python moxiref.py check [--canonical] [--no-verify] FILE
@@ -32,13 +34,13 @@ HEADER_SIZE = 16
 TRAILER_SIZE = 80
 MAGIC_AT = 40                  # the end magic in the trailer
 HASH_SIZE = 32                 # the hash is the end of the file
-MAX_ENTRIES = (1 << 32) - 2    # of an axis, or nodes of a tree (8.1, 11.2)
+MAX_ENTRIES = (1 << 32) - 2    # of an axis, or nodes of a tree (D8.1, D11.2)
 MAX_WINDOW = 1 << 27
-DEFAULT_LIMIT = 1 << 31        # default for max_decoded_size (section 5.3)
+DEFAULT_LIMIT = 1 << 31        # default for max_decoded_size (section D17.2)
 DEFAULT_RATIO = 1024           # and for max_total_size, per byte of the file
 CHUNK_ENTRIES = 1 << 22
 
-# name: (code, struct letter, width in bytes); section 7.2
+# name: (code, struct letter, width in bytes); section F7.2
 _NUMERIC = {
     "int8": (2, "b", 1), "int16": (3, "h", 2),
     "int32": (4, "i", 4), "int64": (5, "q", 8),
@@ -76,7 +78,7 @@ T_NAMES, T_BLOCK, T_ARRAY, T_AXIS, T_FIELD, T_MATRIX, T_CHUNK, T_TREE, \
 TABLE_NAMES = {1: "NAMES", 2: "BLOCK", 3: "ARRAY", 4: "AXIS", 5: "FIELD",
                6: "MATRIX", 7: "CHUNK", 8: "TREE", 9: "HIERARCHY",
                10: "LEVEL", 11: "ATTR"}
-NAMED = (T_AXIS, T_FIELD, T_MATRIX, T_TREE, T_HIERARCHY, T_ATTR)  # section 6.3
+NAMED = (T_AXIS, T_FIELD, T_MATRIX, T_TREE, T_HIERARCHY, T_ATTR)  # section F6.3
 
 # Record layouts. Reserved bytes are read too, so that check can report them.
 S_BLOCK = struct.Struct("<QQQIBBBB")
@@ -94,7 +96,7 @@ S_RECORD = {
 }
 S_TABLE = struct.Struct("<HHIQQ")
 
-# Section 15. "string*" means "string, sequence".
+# Section U2. "string*" means "string, sequence".
 REQUIRED = ("file_written", "file_writer")
 STRUCTURAL = ("subject_key", "time_key", "batch_key")
 REGISTERED = {
@@ -129,7 +131,7 @@ REGISTERED = {
 }
 HISTORY_TYPES = {"time": "datetime", "tool": "string", "version": "string",
                  "action": "string", "parameters": "string"}
-_HASH = re.compile(r"[0-9a-f]{64}")          # text form, section 4.1
+_HASH = re.compile(r"[0-9a-f]{64}")          # text form, section F4.1
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
@@ -143,17 +145,17 @@ class MoxiError(Exception):
 
 class MoxiUnsupported(MoxiError):
     """A version, code, flag bit or critical table that this implementation
-    does not know (section 17). A newer reader may read the file."""
+    does not know (section D1). A newer reader may read the file."""
 
     def __init__(self, message):
-        super().__init__("17", message)
+        super().__init__("D1", message)
 
 
 class MoxiLimit(MoxiError):
-    """The file decodes to more bytes than the caller allows (section 5.3)."""
+    """The file decodes to more bytes than the caller allows (section D17.2)."""
 
     def __init__(self, message):
-        super().__init__("5.3", message)
+        super().__init__("D17.2", message)
 
 
 def _need(ok, section, message, *args):
@@ -162,28 +164,28 @@ def _need(ok, section, message, *args):
 
 
 def _flags(value, known, what):
-    """Section 17: every flag bit is critical."""
+    """Section D1: every flag bit is critical."""
     if value & ~known:
         raise MoxiUnsupported("%s: unknown flag bits 0x%x"
                               % (what, value & ~known))
 
 
 def _known(code, table, what, zero_ok=False):
-    """Section 17: an unknown code is unsupported, but 0 is invalid where it
+    """Section D1: an unknown code is unsupported, but 0 is invalid where it
     has no meaning."""
-    _need(code != 0 or zero_ok, "17", "%s: code 0 is never valid", what)
+    _need(code != 0 or zero_ok, "D1", "%s: code 0 is never valid", what)
     if code not in table:
         raise MoxiUnsupported("%s: unknown code %d" % (what, code))
     return table[code]
 
 
 def is_zero(v):
-    """Section 10.2: are all bytes of a number zero? Not those of -0.0."""
+    """Section F10.2: are all bytes of a number zero? Not those of -0.0."""
     return v == 0 and not (type(v) is float and math.copysign(1, v) < 0)
 
 
 def _wrong_type(want, a, scalar):
-    """Section 15: does an attribute array differ from its registered type?"""
+    """Section U2: does an attribute array differ from its registered type?"""
     base = want.rstrip("*")
     if base == "number":
         ok = a["type"] in _NUMERIC and a["logical"] == "none"
@@ -195,7 +197,7 @@ def _wrong_type(want, a, scalar):
 
 
 def _compute_hash(buf):
-    """Section 4.1: the digest that belongs at the end of this complete file.
+    """Section F4.1: the digest that belongs at the end of this complete file.
     What is there now does not matter."""
     return hashlib.sha256(memoryview(buf)[:-HASH_SIZE]).digest()
 
@@ -342,11 +344,11 @@ _BYTE_BITS = [tuple(bool(b >> i & 1) for i in range(8)) for b in range(256)]
 
 
 def _bits_from_bytes(raw, n, what):
-    """Section 2: a list of n booleans. The caller has checked len(raw)."""
+    """Section F2: a list of n booleans. The caller has checked len(raw)."""
     out = []
     for b in raw:
         out.extend(_BYTE_BITS[b])
-    _need(not any(out[n:]), "2", "%s: unused bits of a bitmap are not zero",
+    _need(not any(out[n:]), "D2", "%s: unused bits of a bitmap are not zero",
           what)
     del out[n:]
     return out
@@ -361,12 +363,12 @@ def _bits_to_bytes(bits):
 
 
 def _text(raw, what):
-    """Section 2: decode text and check it."""
+    """Section D2: decode text and check it."""
     try:
         s = bytes(raw).decode("utf-8", "strict")
     except UnicodeDecodeError:
-        raise MoxiError("2", "%s is not valid UTF-8" % what) from None
-    _need("\0" not in s, "2", "%s contains a zero byte", what)
+        raise MoxiError("D2", "%s is not valid UTF-8" % what) from None
+    _need("\0" not in s, "D2", "%s contains a zero byte", what)
     return s
 
 
@@ -397,29 +399,29 @@ class _Reader:
     def text(self, raw, what):
         s = _text(raw, what)
         if not s.isascii() and not unicodedata.is_normalized("NFC", s):
-            self.warn("2", "%s is not in Normalization Form C" % what)
+            self.warn("U1", "%s is not in Normalization Form C" % what)
         return s
 
     # -- layer 1: header, trailer, blocks ------------------------------------
 
     def read_frame(self):
         buf, size = self.buf, len(self.buf)
-        _need(buf[:9] == MAGIC, "3", "bad magic: this is not a moxi file")
-        _need(size >= HEADER_SIZE + TRAILER_SIZE, "4",
+        _need(buf[:9] == MAGIC, "D3", "bad magic: this is not a moxi file")
+        _need(size >= HEADER_SIZE + TRAILER_SIZE, "D4",
               "the file is truncated (%d bytes)", size)
         major, minor = buf[9], buf[10]
         if (major, minor) != VERSION:
             raise MoxiUnsupported("format version %d.%d is not supported"
                                   % (major, minor))
         if any(buf[11:16]):
-            self.warn("3", "reserved header bytes are not zero")
+            self.warn("D3", "reserved header bytes are not zero")
         t = size - TRAILER_SIZE
-        _need(buf[t + MAGIC_AT:t + MAGIC_AT + 8] == END_MAGIC, "4", "bad end magic: the file is "
+        _need(buf[t + MAGIC_AT:t + MAGIC_AT + 8] == END_MAGIC, "D4", "bad end magic: the file is "
               "truncated or has trailing data")
         file_size, = struct.unpack_from("<Q", buf, t + 32)
-        _need(file_size == size, "4", "file_size is %d but the file has %d "
+        _need(file_size == size, "D4", "file_size is %d but the file has %d "
               "bytes", file_size, size)
-        _need(size % 8 == 0, "4", "the length of the file, %d, is not a "
+        _need(size % 8 == 0, "D4", "the length of the file, %d, is not a "
               "multiple of 8", size)
         self.trailer = t
         self.sha256 = buf[size - HASH_SIZE:]
@@ -428,10 +430,10 @@ class _Reader:
         self.directory = self.decode_block(self.dir_desc, "directory block")
 
     def verify(self):
-        """Section 4.1. This runs last, so that a damaged file is reported by
+        """Section D4.1. This runs last, so that a damaged file is reported by
         the most telling rule that it breaks."""
         want = _compute_hash(self.buf)
-        _need(self.sha256 == want, "4.1", "sha256 is %s, but the bytes of the "
+        _need(self.sha256 == want, "D4.1", "sha256 is %s, but the bytes of the "
               "file give %s: the file was changed or damaged",
               self.sha256.hex(), want.hex())
 
@@ -440,33 +442,33 @@ class _Reader:
         _known(codec, {0: "none", 1: "zstd"}, what + ": codec", zero_ok=True)
         _known(filt, {0: "none", 1: "shuffle", 2: "delta"}, what + ": filter",
                zero_ok=True)
-        _need(item in (1, 2, 4, 8), "5.1", "%s: item_size %d is not 1, 2, 4 "
+        _need(item in (1, 2, 4, 8), "D5.1", "%s: item_size %d is not 1, 2, 4 "
               "or 8", what, item)
-        _need(offset % 8 == 0, "5.1", "%s: offset %d is not a multiple of 8",
+        _need(offset % 8 == 0, "D5.1", "%s: offset %d is not a multiple of 8",
               what, offset)
         _need(offset >= HEADER_SIZE and offset + stored <= self.trailer,
-              "5.1", "%s does not lie between the header and the trailer", what)
+              "D5.1", "%s does not lie between the header and the trailer", what)
         if decoded == 0:
-            _need(stored == 0 and codec == 0 and filt == 0, "5.1",
+            _need(stored == 0 and codec == 0 and filt == 0, "D5.1",
                   "%s: an empty block needs stored_size, codec and filter 0",
                   what)
-            _need(d[3] == 0, "5.1", "%s: an empty block needs crc32 0", what)
+            _need(d[3] == 0, "D5.1", "%s: an empty block needs crc32 0", what)
         if filt == 0:
-            _need(item == 1, "5.1", "%s: item_size is %d without a filter",
+            _need(item == 1, "D5.1", "%s: item_size is %d without a filter",
                   what, item)
         else:
-            _need(decoded % item == 0, "5.1", "%s: decoded_size %d is not a "
+            _need(decoded % item == 0, "D5.1", "%s: decoded_size %d is not a "
                   "multiple of item_size %d", what, decoded, item)
         if codec == 0:
-            _need(stored == decoded, "5.2", "%s: stored_size differs from "
+            _need(stored == decoded, "D5.2", "%s: stored_size differs from "
                   "decoded_size without a codec", what)
         if reserved:
-            self.warn("5.1", "%s: reserved byte is not zero" % what)
+            self.warn("D5.1", "%s: reserved byte is not zero" % what)
 
     def decode_block(self, d, what):
         offset, stored, decoded, crc, codec, filt, item, _ = d
         raw = self.view[offset:offset + stored]
-        _need(zlib.crc32(raw) == crc, "5.1", "%s: CRC mismatch", what)
+        _need(zlib.crc32(raw) == crc, "D5.1", "%s: CRC mismatch", what)
         if decoded > self.limit:
             raise MoxiLimit("%s: decoded_size %d exceeds the limit of %d"
                             % (what, decoded, self.limit))
@@ -474,23 +476,23 @@ class _Reader:
             try:
                 end, window, dict_id, content = _zstd_frame(raw)
             except ValueError as e:
-                raise MoxiError("5.2", "%s: %s" % (what, e)) from None
-            _need(end == stored, "5.2", "%s: bytes follow the Zstandard frame",
+                raise MoxiError("D5.2", "%s: %s" % (what, e)) from None
+            _need(end == stored, "D5.2", "%s: bytes follow the Zstandard frame",
                   what)
-            _need(dict_id == 0, "5.2", "%s: the frame uses a dictionary", what)
-            _need(window <= MAX_WINDOW, "5.2", "%s: the frame needs a window "
+            _need(dict_id == 0, "D5.2", "%s: the frame uses a dictionary", what)
+            _need(window <= MAX_WINDOW, "D5.2", "%s: the frame needs a window "
                   "of %d bytes", what, window)
-            _need(content is None or content == decoded, "5.2", "%s: the "
+            _need(content is None or content == decoded, "D5.2", "%s: the "
                   "frame's content size differs from decoded_size", what)
             if content is None:
-                self.warn("5.2", "%s: the frame has no content size" % what)
+                self.warn("D16.5", "%s: the frame has no content size" % what)
             try:
                 out = _zstd_decompress(bytes(raw), decoded)
             except RuntimeError:
                 raise
             except Exception as e:
-                raise MoxiError("5.2", "%s: zstd: %s" % (what, e)) from None
-            _need(len(out) == decoded, "5.2", "%s: the frame does not decode "
+                raise MoxiError("D5.2", "%s: zstd: %s" % (what, e)) from None
+            _need(len(out) == decoded, "D5.2", "%s: the frame does not decode "
                   "to decoded_size bytes", what)
         else:
             out = bytes(raw)
@@ -501,95 +503,95 @@ class _Reader:
         return out
 
     def check_block_layout(self):
-        """Section 5.1: no overlaps, and gaps are short and zero."""
+        """Section D5.1: no overlaps, and gaps are short and zero."""
         spans = []
         for i, d in enumerate(self.tables[T_BLOCK]):
             if d[2]:
                 spans.append((d[0], d[1], 0, "block %d" % i))
             else:
                 # An empty block has no bytes, so it overlaps nothing.
-                _need(d[0] <= self.dir_desc[0], "5.1", "empty block %d lies "
+                _need(d[0] <= self.dir_desc[0], "D5.1", "empty block %d lies "
                       "after the start of the directory", i)
         spans.append((self.dir_desc[0], self.dir_desc[1], 1, "directory"))
         spans.sort()
-        _need(spans[-1][2] == 1, "6", "%s lies after the directory",
+        _need(spans[-1][2] == 1, "D6", "%s lies after the directory",
               spans[-1][3])
         end, before = HEADER_SIZE, "the header"
         for offset, stored, _, name in spans:
-            _need(offset >= end, "5.1", "%s overlaps %s", name, before)
-            _need(offset - end < 8, "5.1", "the gap between %s and %s is %d "
+            _need(offset >= end, "D5.1", "%s overlaps %s", name, before)
+            _need(offset - end < 8, "D5.1", "the gap between %s and %s is %d "
                   "bytes", before, name, offset - end)
-            _need(not any(self.buf[end:offset]), "5.1", "the gap between %s "
+            _need(not any(self.buf[end:offset]), "D5.1", "the gap between %s "
                   "and %s is not zero", before, name)
             end, before = offset + stored, name
-        _need(self.trailer - end < 8, "4", "there are %d bytes between the "
+        _need(self.trailer - end < 8, "D4", "there are %d bytes between the "
               "directory and the trailer", self.trailer - end)
-        _need(not any(self.buf[end:self.trailer]), "4", "the padding before "
+        _need(not any(self.buf[end:self.trailer]), "D4", "the padding before "
               "the trailer is not zero")
 
     # -- layer 2: directory --------------------------------------------------
 
     def read_directory(self):
         d = self.directory
-        _need(len(d) >= 8, "6.1", "the directory is shorter than its header")
+        _need(len(d) >= 8, "D6.1", "the directory is shorter than its header")
         n, reserved = struct.unpack_from("<II", d, 0)
         head = 8 + 24 * n
-        _need(head <= len(d), "6.1", "the table entries do not fit in the "
+        _need(head <= len(d), "D6.1", "the table entries do not fit in the "
               "directory")
         if reserved:
-            self.warn("6.1", "reserved directory header bytes are not zero")
+            self.warn("D6.1", "reserved directory header bytes are not zero")
         self.tables, spans, last = {}, [], -1
         for i in range(n):
             tid, flags, rsize, count, offset = S_TABLE.unpack_from(d, 8 + 24 * i)
             name = "table %s" % TABLE_NAMES.get(tid, tid)
-            _need(tid > last, "6.1", "table entries are not sorted by id, or "
+            _need(tid > last, "D6.1", "table entries are not sorted by id, or "
                   "an id is repeated")
             last = tid
             _flags(flags, 1, name)
-            _need(offset % 8 == 0, "6.1", "%s does not start at a multiple "
+            _need(offset % 8 == 0, "D6.1", "%s does not start at a multiple "
                   "of 8", name)
-            _need(offset + rsize * count <= len(d), "6.1", "%s does not lie "
+            _need(offset + rsize * count <= len(d), "D6.1", "%s does not lie "
                   "inside the directory", name)
             if rsize * count:
-                _need(offset >= head, "6.1", "%s overlaps the table entries",
+                _need(offset >= head, "D6.1", "%s overlaps the table entries",
                       name)
                 spans.append((offset, offset + rsize * count, name))
-            _need(rsize % 8 == 0 or tid == T_NAMES, "6.1", "%s: record_size "
+            _need(rsize % 8 == 0 or tid == T_NAMES, "D6.1", "%s: record_size "
                   "%d is not a multiple of 8", name, rsize)
-            _need(count < NONE or tid == T_NAMES, "6.1", "%s has too many "
+            _need(count < NONE or tid == T_NAMES, "D6.1", "%s has too many "
                   "records", name)
             if tid not in TABLE_NAMES:
                 if flags & 1:
                     raise MoxiUnsupported("unknown critical %s" % name)
                 continue
-            _need(flags & 1, "6.2", "%s is not marked critical", name)
+            _need(flags & 1, "D6.2", "%s is not marked critical", name)
             if tid == T_NAMES:
-                _need(rsize == 1, "6.1", "NAMES has record_size %d", rsize)
-                _need(count < 1 << 32, "6.1", "NAMES is too long")
+                _need(rsize == 1, "D6.1", "NAMES has record_size %d", rsize)
+                _need(count < 1 << 32, "D6.1", "NAMES is too long")
                 self.tables[tid] = d[offset:offset + count]
                 continue
             rec = S_RECORD[tid]
-            _need(rsize >= rec.size, "6.1", "%s: record_size %d is smaller "
+            _need(rsize >= rec.size, "D6.1", "%s: record_size %d is smaller "
                   "than %d", name, rsize, rec.size)
             self.tables[tid] = [rec.unpack_from(d, offset + k * rsize)
                                 for k in range(count)]
         spans.sort()
         for a, b in zip(spans, spans[1:]):
-            _need(b[0] >= a[1], "6.1", "%s overlaps %s", b[2], a[2])
+            _need(b[0] >= a[1], "D6.1", "%s overlaps %s", b[2], a[2])
         for tid, name in TABLE_NAMES.items():
-            _need(tid in self.tables, "6.2", "table %s is absent", name)
+            _need(tid in self.tables, "D6.2", "table %s is absent", name)
         self.read_names()
         self.check_lengths()
 
     def read_names(self):
-        """Section 6.3: one name for each record of six tables, in order, and
+        """Section F6.3: one name for each record of six tables, in order, and
         a zero byte after each."""
         raw = self.tables[T_NAMES]
         want = sum(len(self.tables[t]) for t in NAMED)
-        _need(not raw or raw[-1] == 0, "6.3", "the last name in NAMES has no "
+        _need(not raw or raw[-1] == 0, "D6.3", "the last name in NAMES has no "
               "zero byte after it")
         names = raw.split(b"\0")[:-1]
-        _need(len(names) == want, "6.3", "NAMES has %d names for %d records",
+        _need(len(names) == want, "D6.3", "NAMES has %d names for %d records",
               len(names), want)
         self.names = {}
         for t in NAMED:
@@ -600,10 +602,10 @@ class _Reader:
         """Entries and nodes have numbers below NONE. This is known before any
         array is decoded."""
         for i, r in enumerate(self.tables[T_AXIS]):
-            _need(r[3] <= MAX_ENTRIES, "8.1", "axis %d has %d entries, which "
+            _need(r[3] <= MAX_ENTRIES, "D8.1", "axis %d has %d entries, which "
                   "is more than a file can number", i, r[3])
         for i, r in enumerate(self.tables[T_TREE]):
-            _need(r[2] <= MAX_ENTRIES, "11.2", "tree %d has %d nodes, which "
+            _need(r[2] <= MAX_ENTRIES, "D11.2", "tree %d has %d nodes, which "
                   "is more than a file can number", i, r[2])
 
     def name(self, tid, number, what):
@@ -637,7 +639,7 @@ class _Reader:
         self.check_children()
 
     def check_used_once(self):
-        """Section 7.1: a block has one place in one array, and an array one
+        """Section D7.1: a block has one place in one array, and an array one
         place in the file, but for the two maps of a symmetric matrix."""
         blocks = [b for r in self.tables[T_ARRAY] for b in r[3:6]]
         arrays = [r[6] for r in self.tables[T_ARRAY]]
@@ -651,12 +653,12 @@ class _Reader:
         for name, used in (("block", blocks), ("array", arrays)):
             seen = set()
             for k in used:
-                _need(k == NONE or k not in seen, "7.1", "%s %d is used "
+                _need(k == NONE or k not in seen, "D7.1", "%s %d is used "
                       "twice", name, k)
                 seen.add(k)
 
     def block(self, number, what):
-        self.record(T_BLOCK, number, "7.1", what)
+        self.record(T_BLOCK, number, "D7.1", what)
         return self.blocks[number]
 
     def decode_array(self, i, r):
@@ -670,45 +672,45 @@ class _Reader:
         a.type, a.logical = TYPE_NAMES[tcode], LOGICAL_NAMES[lcode]
         a.length, a.null_count, a.param = length, null_count, param
         a.ordered = bool(flags & 1)
-        _need(a.type in LOGICAL_PHYSICAL[a.logical], "7.4", "%s: logical type "
+        _need(a.type in LOGICAL_PHYSICAL[a.logical], "D7.4", "%s: logical type "
               "%s on physical type %s", what, a.logical, a.type)
-        _need(a.logical == "enum" or not a.ordered, "7.1", "%s: ordered flag "
+        _need(a.logical == "enum" or not a.ordered, "D7.1", "%s: ordered flag "
               "on an array that is not an enum", what)
         if a.logical == "ref":
-            self.record(T_AXIS, param, "7.4", "%s: logical_param" % what)
+            self.record(T_AXIS, param, "D7.4", "%s: logical_param" % what)
         else:
-            _need(param == 0, "7.1", "%s: logical_param is not zero", what)
+            _need(param == 0, "D7.1", "%s: logical_param is not zero", what)
 
         if a.type != "string":
-            _need(extra == NONE, "7.2", "%s: extra_block on type %s", what,
+            _need(extra == NONE, "D7.2", "%s: extra_block on type %s", what,
                   a.type)
         else:
-            _need(extra != NONE, "7.2", "%s: a string array without an "
+            _need(extra != NONE, "D7.2", "%s: a string array without an "
                   "extra_block", what)
         a.child = None
         if a.type == "list" or a.logical == "enum":
-            a.child = self.record(T_ARRAY, child, "7.2",
+            a.child = self.record(T_ARRAY, child, "D7.2",
                                   "%s: child_array" % what)
         else:
-            _need(child == NONE, "7.2", "%s: child_array on type %s, logical "
+            _need(child == NONE, "D7.2", "%s: child_array on type %s, logical "
                   "type %s", what, a.type, a.logical)
 
         # Missing elements
         present = None
         if validity == NONE:
-            _need(null_count == 0, "7.3", "%s: null_count is %d but there is "
+            _need(null_count == 0, "D7.3", "%s: null_count is %d but there is "
                   "no validity block", what, null_count)
         else:
             raw = self.block(validity, "%s: validity_block" % what)
-            _need(len(raw) == (length + 7) // 8, "7.3", "%s: the validity "
+            _need(len(raw) == (length + 7) // 8, "D7.3", "%s: the validity "
                   "block has %d bytes for %d elements", what, len(raw), length)
             present = _bits_from_bytes(raw, length, what)
             clear = present.count(False)
-            _need(clear == null_count, "7.3", "%s: null_count is %d but %d "
+            _need(clear == null_count, "D7.3", "%s: null_count is %d but %d "
                   "bits are clear", what, null_count, clear)
             if not clear:
                 present = None
-                self.warn("7.3", "%s has a validity block but no missing "
+                self.warn("D16.3", "%s has a validity block but no missing "
                           "elements" % what)
 
         # Values
@@ -719,7 +721,7 @@ class _Reader:
             want = 8 * (length + 1)
         else:
             want = length * _NUMERIC[a.type][2]
-        _need(len(raw) == want, "7.2", "%s: the data block has %d bytes, but "
+        _need(len(raw) == want, "D7.2", "%s: the data block has %d bytes, but "
               "%d %s elements need %d", what, len(raw), length, a.type, want)
         if a.type == "bool":
             a.data = _bits_from_bytes(raw, length, what)
@@ -727,13 +729,13 @@ class _Reader:
                 if present else True
         elif a.type in ("string", "list"):
             offsets = struct.unpack("<%dQ" % (length + 1), raw)
-            _need(offsets[0] == 0, "7.2", "%s: offsets[0] is not 0", what)
+            _need(offsets[0] == 0, "D7.2", "%s: offsets[0] is not 0", what)
             sizes = [b - c for b, c in zip(offsets[1:], offsets)]
-            _need(not sizes or min(sizes) >= 0, "7.2", "%s: offsets decrease",
+            _need(not sizes or min(sizes) >= 0, "D7.2", "%s: offsets decrease",
                   what)
             if a.type == "string":
                 text = self.block(extra, "%s: extra_block" % what)
-                _need(offsets[-1] == len(text), "7.2", "%s: the last offset is "
+                _need(offsets[-1] == len(text), "D7.2", "%s: the last offset is "
                       "%d but extra_block has %d bytes", what, offsets[-1],
                       len(text))
                 a.data = [self.text(text[offsets[k]:offsets[k + 1]],
@@ -741,7 +743,7 @@ class _Reader:
                           for k in range(length)]
             else:
                 total = self.tables[T_ARRAY][child][8]
-                _need(offsets[-1] == total, "7.2", "%s: the last offset is %d "
+                _need(offsets[-1] == total, "D7.2", "%s: the last offset is %d "
                       "but the child has %d elements", what, offsets[-1], total)
                 a.data = sizes
             zero = present is None or not any(
@@ -758,7 +760,7 @@ class _Reader:
                 empty = bytes(width)
                 zero = all(p or raw[k * width:(k + 1) * width] == empty
                            for k, p in enumerate(present))
-        _need(zero, "7.3", "%s: the data under a missing element is not zero",
+        _need(zero, "D7.3", "%s: the data under a missing element is not zero",
               what)
         if present:
             a.data = [v if p else None for v, p in zip(a.data, present)]
@@ -768,20 +770,20 @@ class _Reader:
         for i, a in enumerate(self.arrays):
             what = "array %d" % i
             _need(a.type != "list" or self.arrays[a.child].type != "list",
-                  "7.2", "%s: a list of lists", what)
+                  "D7.2", "%s: a list of lists", what)
             if a.logical == "enum":
                 lv = self.arrays[a.child]
-                _need(lv.type == "string" and lv.logical == "none", "7.4",
+                _need(lv.type == "string" and lv.logical == "none", "D7.4",
                       "%s: the enum levels are not a string array", what)
-                _need(lv.null_count == 0, "7.4", "%s: an enum level is missing",
+                _need(lv.null_count == 0, "D7.4", "%s: an enum level is missing",
                       what)
-                _need(len(set(lv.data)) == lv.length, "7.4", "%s: enum levels "
+                _need(len(set(lv.data)) == lv.length, "D7.4", "%s: enum levels "
                       "are repeated", what)
-                _need(all(v is None or v < lv.length for v in a.data), "7.4",
+                _need(all(v is None or v < lv.length for v in a.data), "D7.4",
                       "%s: enum code out of range", what)
             elif a.logical == "ref":
                 n = self.tables[T_AXIS][a.param][3]
-                _need(all(v is None or v < n for v in a.data), "7.4",
+                _need(all(v is None or v < n for v in a.data), "D7.4",
                       "%s: ref value out of range", what)
 
     def array(self, number, section, what, optional=False, types=None,
@@ -826,22 +828,22 @@ class _Reader:
 
     def read_axes(self):
         out, names = [], set()
-        _need(self.tables[T_AXIS], "8.1", "there is no sample axis")
+        _need(self.tables[T_AXIS], "D8.1", "there is no sample axis")
         for i, r in enumerate(self.tables[T_AXIS]):
             flags, reserved, ids, length = r
             what = "axis %d" % i
             name = self.name(T_AXIS, i, what + ": name")
-            _need(name, "8.1", "%s: the name is empty", what)
-            self.unique(names, name, "8.1", what + ": name %r" % name)
-            _need(flags <= 1, "8.1", "%s: bits 1 to 7 of the flags must be "
+            _need(name, "D8.1", "%s: the name is empty", what)
+            self.unique(names, name, "D8.1", what + ": name %r" % name)
+            _need(flags <= 1, "D8.1", "%s: bits 1 to 7 of the flags must be "
                   "zero, and the flags are 0x%02x", what, flags)
-            _need(i > 0 or not flags, "8.1", "axis 0 is the sample axis, and "
+            _need(i > 0 or not flags, "D8.1", "axis 0 is the sample axis, and "
                   "its feature flag is set")
-            self.reserved("8.1", what, reserved)
-            a = self.array(ids, "8.1", what + ": ids_array", types=("string",),
+            self.reserved("D8.1", what, reserved)
+            a = self.array(ids, "D8.1", what + ": ids_array", types=("string",),
                            length=length, no_missing=True)
-            _need("" not in a.data, "8.1", "%s: an identifier is empty", what)
-            _need(len(set(a.data)) == length, "8.1", "%s: identifiers are "
+            _need("" not in a.data, "D8.1", "%s: an identifier is empty", what)
+            _need(len(set(a.data)) == length, "D8.1", "%s: identifiers are "
                   "repeated", what)
             out.append({"name": name, "feature": flags == 1,
                         "ids": list(a.data)})
@@ -853,41 +855,41 @@ class _Reader:
             otype, reserved, owner, values, reason = r
             what = "field %d" % i
             name = self.name(T_FIELD, i, what + ": name")
-            _need(name, "9.3", "%s: the name is empty", what)
+            _need(name, "D9.3", "%s: the name is empty", what)
             kind = _known(otype, OWNER_NAMES, what + ": owner_type",
                           zero_ok=True)
-            _need(kind in FIELD_OWNERS, "9.2", "%s: a field cannot be owned by "
+            _need(kind in FIELD_OWNERS, "D9.2", "%s: a field cannot be owned by "
                   "a %s", what, kind)
-            _need((otype, owner) >= last, "9.3", "the FIELD table is not "
+            _need((otype, owner) >= last, "D9.3", "the FIELD table is not "
                   "sorted by owner")
             last = (otype, owner)
-            self.reserved("9.1", what, reserved)
-            self.unique(names, (otype, owner, name), "9.3",
+            self.reserved("D9.1", what, reserved)
+            self.unique(names, (otype, owner, name), "D9.3",
                         "%s: name %r" % (what, name))
             if kind == "axis":
-                self.record(T_AXIS, owner, "9.2", what + ": owner")
+                self.record(T_AXIS, owner, "D9.2", what + ": owner")
                 length = self.tables[T_AXIS][owner][3]
             elif kind == "history":
-                _need(owner == 0, "9.2", "%s: owner is not 0", what)
+                _need(owner == 0, "D9.2", "%s: owner is not 0", what)
                 length = history
             else:
-                self.record(T_MATRIX, owner, "9.2", what + ": owner")
+                self.record(T_MATRIX, owner, "D9.2", what + ": owner")
                 length = self.tables[T_MATRIX][owner][
                     4 if kind == "matrix_rows" else 5]
-            self.record(T_ARRAY, values, "9.1", what + ": array")
-            a = self.array(values, "9.3", what + ": array", logical=None,
+            self.record(T_ARRAY, values, "D9.1", what + ": array")
+            a = self.array(values, "D9.3", what + ": array", logical=None,
                            length=length)
             if kind == "history":
                 history = a.length
                 want = HISTORY_TYPES.get(name)
                 if want and want not in (a.type, a.logical):
-                    self.warn("14", "history field %r is not a %s"
+                    self.warn("U3.6", "history field %r is not a %s"
                               % (name, want))
-            b = self.array(reason, "9.4", what + ": reason_array",
+            b = self.array(reason, "D9.4", what + ": reason_array",
                            optional=True, logical=("enum",), length=a.length)
             if b:
                 _need(all(v is None or w is None
-                          for v, w in zip(a.data, b.data)), "9.4",
+                          for v, w in zip(a.data, b.data)), "D9.4",
                       "%s: a reason is given for a value that is present", what)
             out.append({"name": name, "owner_type": kind, "owner": owner,
                         "values": self.model_array(a),
@@ -895,16 +897,16 @@ class _Reader:
         return out
 
     def read_map(self, number, axis, n, what):
-        a = self.array(number, "10.1", what, optional=True,
+        a = self.array(number, "D10.1", what, optional=True,
                        types=("uint32",), length=n, no_missing=True)
         size = self.tables[T_AXIS][axis][3]
         if a is None:
-            _need(n == size, "10.1", "%s is NONE, but the matrix has %d "
+            _need(n == size, "D10.1", "%s is NONE, but the matrix has %d "
                   "entries and the axis %d", what, n, size)
         else:
-            _need(all(v < size for v in a.data), "10.1", "%s: value out of "
+            _need(all(v < size for v in a.data), "D10.1", "%s: value out of "
                   "range", what)
-            _need(len(set(a.data)) == n, "10.1", "%s: values are repeated",
+            _need(len(set(a.data)) == n, "D10.1", "%s: values are repeated",
                   what)
         return a
 
@@ -915,27 +917,27 @@ class _Reader:
                 n_stored, first, n_chunks, elem, flags, reserved = r
             what = "matrix %d" % i
             name = self.name(T_MATRIX, i, what + ": name")
-            _need(name, "10.1", "%s: the name is empty", what)
-            self.unique(names, name, "10.1", what + ": name %r" % name)
-            self.record(T_AXIS, row_axis, "10.1", what + ": row_axis")
-            self.record(T_AXIS, col_axis, "10.1", what + ": col_axis")
+            _need(name, "D10.1", "%s: the name is empty", what)
+            self.unique(names, name, "D10.1", what + ": name %r" % name)
+            self.record(T_AXIS, row_axis, "D10.1", what + ": row_axis")
+            self.record(T_AXIS, col_axis, "D10.1", what + ": col_axis")
             _known(elem, TYPE_NAMES, what + ": elem_type")
-            _need(elem <= 11, "10.1", "%s: elem_type %d", what, elem)
-            _need(not flags & ~(SPARSE | IMPLICIT_MISSING | SYMMETRIC), "10.1",
+            _need(elem <= 11, "D10.1", "%s: elem_type %d", what, elem)
+            _need(not flags & ~(SPARSE | IMPLICIT_MISSING | SYMMETRIC), "D10.1",
                   "%s: a flag bit is set that must be zero", what)
-            self.reserved("10.1", what, reserved)
+            self.reserved("D10.1", what, reserved)
             sym, layout = bool(flags & SYMMETRIC), LAYOUTS[flags & SPARSE]
             implicit = bool(flags & IMPLICIT_MISSING)
-            _need(layout == "sparse" or not implicit, "10.1", "%s: dense, but "
+            _need(layout == "sparse" or not implicit, "D10.1", "%s: dense, but "
                   "with implicit missing", what)
             rm = self.read_map(row_map, row_axis, n_rows, what + ": row_map")
             cm = self.read_map(col_map, col_axis, n_cols, what + ": col_map")
             if sym:
-                _need(row_axis == col_axis, "10.1", "%s: symmetric over two "
+                _need(row_axis == col_axis, "D10.1", "%s: symmetric over two "
                       "different axes", what)
-                _need(row_map == col_map, "10.1", "%s: symmetric with "
+                _need(row_map == col_map, "D10.1", "%s: symmetric with "
                       "different maps", what)
-                _need(n_rows == n_cols, "10.1", "%s: symmetric but not square",
+                _need(n_rows == n_cols, "D10.1", "%s: symmetric but not square",
                       what)
             m = {"name": name, "row_axis": row_axis, "col_axis": col_axis,
                  "row_map": self.model_array(rm),
@@ -943,10 +945,10 @@ class _Reader:
                  "n_rows": n_rows, "n_cols": n_cols,
                  "elem_type": TYPE_NAMES[elem], "layout": layout,
                  "implicit_missing": implicit, "symmetric": sym, "chunks": []}
-            _need(first == next_chunk, "10.1", "%s: first_chunk is %d, not %d",
+            _need(first == next_chunk, "D10.1", "%s: first_chunk is %d, not %d",
                   what, first, next_chunk)
             next_chunk += n_chunks
-            _need(next_chunk <= len(self.tables[T_CHUNK]), "10.3", "%s: chunks "
+            _need(next_chunk <= len(self.tables[T_CHUNK]), "D10.3", "%s: chunks "
                   "lie outside the CHUNK table", what)
             row = total = 0
             for c in range(n_chunks):
@@ -954,16 +956,16 @@ class _Reader:
                 m["chunks"].append(chunk)
                 row += chunk["row_count"]
                 total += stored
-            _need(row == n_rows, "10.3", "%s: the chunks cover %d of %d rows",
+            _need(row == n_rows, "D10.3", "%s: the chunks cover %d of %d rows",
                   what, row, n_rows)
             if layout == "dense":
                 want = n_rows * (n_rows + 1) // 2 if sym else n_rows * n_cols
-                _need(n_stored == want, "10.1", "%s: n_stored is %d, not %d",
+                _need(n_stored == want, "D10.1", "%s: n_stored is %d, not %d",
                       what, n_stored, want)
-            _need(n_stored == total, "10.1", "%s: n_stored is %d but the "
+            _need(n_stored == total, "D10.1", "%s: n_stored is %d but the "
                   "chunks hold %d entries", what, n_stored, total)
             out.append(m)
-        _need(next_chunk == len(self.tables[T_CHUNK]), "10.1", "the CHUNK "
+        _need(next_chunk == len(self.tables[T_CHUNK]), "D10.1", "the CHUNK "
               "table has %d records, but the matrices have %d chunks",
               len(self.tables[T_CHUNK]), next_chunk)
         return out
@@ -972,49 +974,49 @@ class _Reader:
         start, count, values, indices, offsets, reserved = \
             self.tables[T_CHUNK][number]
         what = "chunk %d (matrix %r)" % (number, m["name"])
-        self.reserved("10.3", what, reserved)
-        _need(start == row, "10.3", "%s: row_start is %d, not %d", what, start,
+        self.reserved("D10.3", what, reserved)
+        _need(start == row, "D10.3", "%s: row_start is %d, not %d", what, start,
               row)
-        _need(count >= 1, "10.3", "%s has no rows", what)
-        _need(start + count <= m["n_rows"], "10.3", "%s runs past the last "
+        _need(count >= 1, "D10.3", "%s has no rows", what)
+        _need(start + count <= m["n_rows"], "D10.3", "%s runs past the last "
               "row", what)
         sym, types = m["symmetric"], (m["elem_type"],)
         if m["layout"] == "dense":
-            _need(indices == NONE and offsets == NONE, "10.3", "%s: a dense "
+            _need(indices == NONE and offsets == NONE, "D10.3", "%s: a dense "
                   "chunk has indices or offsets", what)
             if sym:
                 stored = count * start + count * (count + 1) // 2
             else:
                 stored = count * m["n_cols"]
-            v = self.array(values, "10.3", what + ": values_array",
+            v = self.array(values, "D10.3", what + ": values_array",
                            types=types, length=stored)
             return {"row_count": count, "offsets": None, "indices": None,
                     "values": list(v.data)}, stored
-        o = self.array(offsets, "10.3", what + ": offsets_array",
+        o = self.array(offsets, "D10.3", what + ": offsets_array",
                        types=("uint64",), length=count + 1, no_missing=True)
         off = o.data
-        _need(off[0] == 0, "10.3", "%s: offsets[0] is not 0", what)
-        _need(all(a <= b for a, b in zip(off, off[1:])), "10.3",
+        _need(off[0] == 0, "D10.3", "%s: offsets[0] is not 0", what)
+        _need(all(a <= b for a, b in zip(off, off[1:])), "D10.3",
               "%s: offsets decrease", what)
         stored = off[-1]
-        x = self.array(indices, "10.3", what + ": indices_array",
+        x = self.array(indices, "D10.3", what + ": indices_array",
                        types=("uint32",), length=stored, no_missing=True)
-        v = self.array(values, "10.3", what + ": values_array",
+        v = self.array(values, "D10.3", what + ": values_array",
                        optional=m["elem_type"] == "bool", types=types,
                        length=stored)
         for k in range(count):
             cols = x.data[off[k]:off[k + 1]]
             if not cols:
                 continue
-            _need(all(a < b for a, b in zip(cols, cols[1:])), "10.3",
+            _need(all(a < b for a, b in zip(cols, cols[1:])), "D10.3",
                   "%s: column numbers of row %d do not increase", what,
                   start + k)
-            _need(cols[-1] < m["n_cols"], "10.3", "%s: column number out of "
+            _need(cols[-1] < m["n_cols"], "D10.3", "%s: column number out of "
                   "range in row %d", what, start + k)
-            _need(not sym or cols[-1] <= start + k, "10.2", "%s: row %d stores "
+            _need(not sym or cols[-1] <= start + k, "D10.2", "%s: row %d stores "
                   "a cell above the diagonal of a symmetric matrix", what,
                   start + k)
-        _need(v is None or self.tables[T_ARRAY][values][3] == NONE, "10.2",
+        _need(v is None or self.tables[T_ARRAY][values][3] == NONE, "D10.2",
               "%s: the values_array of a sparse matrix has a validity bitmap",
               what)
         cells = None if v is None else list(v.data)
@@ -1030,38 +1032,38 @@ class _Reader:
             axis, flags, n_nodes, parent, length, label, support = r
             what = "tree %d" % i
             name = self.name(T_TREE, i, what + ": name")
-            _need(name, "11.1", "%s: the name is empty", what)
-            self.record(T_AXIS, axis, "11.1", what + ": axis")
+            _need(name, "D11.1", "%s: the name is empty", what)
+            self.record(T_AXIS, axis, "D11.1", what + ": axis")
             _flags(flags, 1, what)
-            self.unique(names, (axis, name), "11.1", what + ": name %r" % name)
+            self.unique(names, (axis, name), "D11.1", what + ": name %r" % name)
             n = self.tables[T_AXIS][axis][3]
-            _need(n_nodes >= n, "11.2", "%s: n_nodes is less than the axis "
+            _need(n_nodes >= n, "D11.2", "%s: n_nodes is less than the axis "
                   "length", what)
-            p = self.array(parent, "11.2", what + ": parent_array",
+            p = self.array(parent, "D11.2", what + ": parent_array",
                            types=("uint32",), length=n_nodes, no_missing=True)
             has_child = set()
             for k, q in enumerate(p.data):
                 if q == NONE:
-                    _need(k < n or k == n_nodes - 1, "11.2", "%s: internal "
+                    _need(k < n or k == n_nodes - 1, "D11.2", "%s: internal "
                           "node %d is not the last node but has no parent",
                           what, k)
                 else:
-                    _need(n <= q < n_nodes and k < q, "11.2", "%s: node %d has "
+                    _need(n <= q < n_nodes and k < q, "D11.2", "%s: node %d has "
                           "parent %d", what, k, q)
                     has_child.add(q)
-            _need(len(has_child) == n_nodes - n, "11.2", "%s: an internal node "
+            _need(len(has_child) == n_nodes - n, "D11.2", "%s: an internal node "
                   "has no children", what)
-            ln = self.array(length, "11.3", what + ": length_array",
+            ln = self.array(length, "D11.3", what + ": length_array",
                             optional=True, types=("float64",),
                             length=n_nodes)
             if ln:
                 _need(all(v is None or v == 0 or p.data[k] != NONE
-                          for k, v in enumerate(ln.data[:n])), "11.3",
+                          for k, v in enumerate(ln.data[:n])), "D11.3",
                       "%s: a tip with no parent has a branch length", what)
-            lb = self.array(label, "11.3", what + ": label_array",
+            lb = self.array(label, "D11.3", what + ": label_array",
                             optional=True, types=("string",),
                             length=n_nodes - n)
-            sp = self.array(support, "11.3", what + ": support_array",
+            sp = self.array(support, "D11.3", what + ": support_array",
                             optional=True, types=("float64",),
                             length=n_nodes - n)
             out.append({"name": name, "axis": axis, "rooted": bool(flags & 1),
@@ -1072,10 +1074,10 @@ class _Reader:
         return out
 
     def level_field(self, number, axis, what, optional=False):
-        if self.record(T_FIELD, number, "12", what, optional) is None:
+        if self.record(T_FIELD, number, "D12", what, optional) is None:
             return None
         r = self.tables[T_FIELD][number]
-        _need(r[0] == 1 and r[2] == axis, "12", "%s: field %d does not belong "
+        _need(r[0] == 1 and r[2] == axis, "D12", "%s: field %d does not belong "
               "to the hierarchy's axis", what, number)
         return self.arrays[r[3]]
 
@@ -1085,39 +1087,39 @@ class _Reader:
             axis, first, n_levels, reserved = r
             what = "hierarchy %d" % i
             name = self.name(T_HIERARCHY, i, what + ": name")
-            _need(name, "12", "%s: the name is empty", what)
-            self.record(T_AXIS, axis, "12", what + ": axis")
-            self.unique(names, (axis, name), "12", what + ": name %r" % name)
-            self.reserved("12", what, reserved)
-            _need(n_levels >= 1, "12", "%s has no levels", what)
-            _need(first == next_level, "12", "%s: first_level is %d, not %d",
+            _need(name, "D12", "%s: the name is empty", what)
+            self.record(T_AXIS, axis, "D12", what + ": axis")
+            self.unique(names, (axis, name), "D12", what + ": name %r" % name)
+            self.reserved("D12", what, reserved)
+            _need(n_levels >= 1, "D12", "%s has no levels", what)
+            _need(first == next_level, "D12", "%s: first_level is %d, not %d",
                   what, first, next_level)
             next_level += n_levels
-            _need(next_level <= len(self.tables[T_LEVEL]), "12",
+            _need(next_level <= len(self.tables[T_LEVEL]), "D12",
                   "%s: levels lie outside the LEVEL table", what)
             levels, seen = [], set()
             for k in range(n_levels):
                 field, conf = self.tables[T_LEVEL][first + k]
                 w = "%s, level %d" % (what, k)
                 a = self.level_field(field, axis, w)
-                self.unique(seen, field, "12", "%s: field %d" % (w, field))
-                _need(a.type == "string" or a.logical == "enum", "12",
+                self.unique(seen, field, "D12", "%s: field %d" % (w, field))
+                _need(a.type == "string" or a.logical == "enum", "D12",
                       "%s: the field is neither a string nor an enum", w)
                 values = a.data
                 if a.logical == "enum":
                     lv = self.arrays[a.child].data
                     values = [None if v is None else lv[v] for v in values]
-                _need("" not in values, "12", "%s: an empty string stands for "
+                _need("" not in values, "D12", "%s: an empty string stands for "
                       "an unassigned level", w)
                 b = self.level_field(conf, axis, w + ": confidence_field",
                                      optional=True)
                 _need(b is None or (b.type in _NUMERIC and
-                                    b.logical == "none"), "12",
+                                    b.logical == "none"), "D12",
                       "%s: the confidence field is not numeric", w)
                 levels.append({"field": field,
                                "confidence": None if b is None else conf})
             out.append({"name": name, "axis": axis, "levels": levels})
-        _need(next_level == len(self.tables[T_LEVEL]), "12", "the LEVEL table "
+        _need(next_level == len(self.tables[T_LEVEL]), "D12", "the LEVEL table "
               "has %d records, but the hierarchies have %d levels",
               len(self.tables[T_LEVEL]), next_level)
         return out
@@ -1132,107 +1134,107 @@ class _Reader:
             key = self.name(T_ATTR, i, what + ": key")
             kind = _known(otype, OWNER_NAMES, what + ": owner_type",
                           zero_ok=True)
-            _need(kind in ATTR_OWNERS, "9.2", "%s: an attribute cannot be "
+            _need(kind in ATTR_OWNERS, "D9.2", "%s: an attribute cannot be "
                   "owned by %s", what, kind)
             if kind == "file":
-                _need(owner == 0, "13", "%s: owner is not 0", what)
+                _need(owner == 0, "D13", "%s: owner is not 0", what)
             else:
-                self.record(table[kind], owner, "13", what + ": owner")
+                self.record(table[kind], owner, "D13", what + ": owner")
             _flags(flags, 1, what)
-            self.reserved("13", what, res1)
-            self.reserved("13", what, res2)
+            self.reserved("D13", what, res1)
+            self.reserved("D13", what, res2)
             this = (otype, owner, key.encode("utf-8"))
-            _need(this != last, "13", "%s: key %r is repeated", what, key)
-            _need(last is None or this > last, "13", "the ATTR table is not "
+            _need(this != last, "D13", "%s: key %r is repeated", what, key)
+            _need(last is None or this > last, "D13", "the ATTR table is not "
                   "sorted by owner and key")
             last = this
-            _need(key != "", "13", "%s: the key is empty", what)
-            _need(not _CONTROL.search(key), "13", "%s: the key %r has a "
+            _need(key != "", "D13", "%s: the key is empty", what)
+            _need(not _CONTROL.search(key), "D13", "%s: the key %r has a "
                   "control character", what, key)
             want = REGISTERED[kind].get(key)
             if want is None and key.lower() in REGISTERED[kind]:
-                self.warn("13", "%s: %r differs from a registered key of a %s "
+                self.warn("U2.1", "%s: %r differs from a registered key of a %s "
                           "only by case" % (what, key, kind))
-            a = self.array(number, "13", what + ": array", logical=None)
+            a = self.array(number, "D13", what + ": array", logical=None)
             scalar = bool(flags & 1)
-            _need(not scalar or a.length == 1, "13", "%s: a scalar has %d "
+            _need(not scalar or a.length == 1, "D13", "%s: a scalar has %d "
                   "elements", what, a.length)
             value = self.model_array(a)
             if kind == "file" and key == "default":
-                _need(scalar and a.type == "string", "15.1",
+                _need(scalar and a.type == "string", "D15.2",
                       "the attribute 'default' is not a scalar string")
-                _need(any(m["name"] == a.data[0] for m in matrices), "15.1",
+                _need(any(m["name"] == a.data[0] for m in matrices), "D15.2",
                       "the attribute 'default' names no matrix of the file")
             elif kind == "file" and key in REQUIRED:
                 required.add(key)
-                _need(not _wrong_type(want, value, scalar), "15.1",
+                _need(not _wrong_type(want, value, scalar), "D15.1",
                       "the attribute %r is not a scalar %s", key, want)
-                _need(a.data[0] is not None, "15.1", "the attribute %r is "
+                _need(a.data[0] is not None, "D15.1", "the attribute %r is "
                       "missing its value", key)
-                _need(a.data[0] != "", "15.1", "the attribute %r is empty",
+                _need(a.data[0] != "", "D15.1", "the attribute %r is empty",
                       key)
             elif want and key in STRUCTURAL:
-                _need(not _wrong_type(want, value, scalar), "15.1",
+                _need(not _wrong_type(want, value, scalar), "D15.3",
                       "%s: %r is not a scalar string", what, key)
             elif want and _wrong_type(want, value, scalar):
-                self.warn("15", "%s: %r is not a %s" % (
+                self.warn("U2", "%s: %r is not a %s" % (
                     what, key, want.replace("*", ", sequence")))
             elif want and key == "derived_from" and \
                     not _all_hashes(a.data):
-                self.warn("15.1", "'derived_from' holds something other than "
+                self.warn("D16.6", "'derived_from' holds something other than "
                           "hashes in text form")
             elif want and key == "identifier":
-                _need(a.data[0] != "", "15.1", "the attribute 'identifier' is "
+                _need(a.data[0] != "", "D15.5", "the attribute 'identifier' is "
                       "empty")
             out.append({"key": key, "owner_type": kind, "owner": owner,
                         "scalar": scalar, "value": value})
         for key in REQUIRED:
-            _need(key in required, "15.1", "the file has no attribute %r", key)
+            _need(key in required, "D15.1", "the file has no attribute %r", key)
         return out
 
     def check_run_dates(self, fields, attributes):
-        """Section 15.4: `run_date` is a field or an attribute, not both."""
+        """Section D15.4: `run_date` is a field or an attribute, not both."""
         found = set()
         for i, f in enumerate(fields):
             if f["name"] == "run_date" and f["owner_type"] != "axis" and \
                     f["owner_type"] != "history":
-                _need(f["values"]["logical"] in ("date", "datetime"), "15.4",
+                _need(f["values"]["logical"] in ("date", "datetime"), "D15.4",
                       "field %d: 'run_date' is not a date or datetime", i)
                 found.add(f["owner"])
         for t in attributes:
             if t["owner_type"] == "matrix" and t["key"] == "run_date":
-                _need(t["owner"] not in found, "15.4", "matrix %d has "
+                _need(t["owner"] not in found, "D15.4", "matrix %d has "
                       "'run_date' both as an attribute and as a field",
                       t["owner"])
 
     def check_keys(self, axes, fields, attributes):
-        """Section 15.1: what the structural keys name."""
+        """Section D15.3: what the structural keys name."""
         columns = [{} for _ in axes]        # of each axis, by name
         for f in fields:
             if f["owner_type"] == "axis":
                 columns[f["owner"]][f["name"]] = f["values"]
         of_file, of_axis = structural_keys(attributes, len(axes))
         for key, name in of_file.items():
-            _need(any(name in c for c in columns), "15.1", "%r of the file "
+            _need(any(name in c for c in columns), "D15.3", "%r of the file "
                   "names the field %r, which no axis has", key, name)
         for i, (own, has) in enumerate(zip(of_axis, columns)):
             for key, name in own.items():
-                _need(name is None or name in has, "15.1", "axis %d: %r names the field %r, "
+                _need(name is None or name in has, "D15.3", "axis %d: %r names the field %r, "
                       "which the axis does not have", i, key, name)
             at = {k: has[n] for k, n in {**of_file, **own}.items()
                   if n in has}
             a = at.get("subject_key")
             _need(a is None or a["logical"] in ("ref", "enum") or
-                  a["logical"] == "none" and a["type"] == "string", "15.1",
+                  a["logical"] == "none" and a["type"] == "string", "D15.3",
                   "axis %d: the field of 'subject_key' is not an enum, a "
                   "string or a ref", i)
             a = at.get("time_key")
             _need(a is None or a["logical"] in ("date", "datetime", "enum") or
-                  a["logical"] == "none" and a["type"] in _NUMERIC, "15.1",
+                  a["logical"] == "none" and a["type"] in _NUMERIC, "D15.3",
                   "axis %d: the field of 'time_key' is no time", i)
             a = at.get("batch_key")
             _need(a is None or a["logical"] in ("enum", "ref") or
-                  a["logical"] == "none" and a["type"] == "string", "15.1",
+                  a["logical"] == "none" and a["type"] == "string", "D15.3",
                   "axis %d: the field of 'batch_key' names no batch", i)
 
     def read_model(self):
@@ -1253,13 +1255,13 @@ class _Reader:
                 "attributes": attributes}
 
     def check_canonical(self):
-        """The parts of section 16 that show in the file. Not following them
+        """The parts of section D16 that show in the file. Not following them
         does not make a file invalid."""
         end = HEADER_SIZE
         blocks = [("block %d" % i, d)
                   for i, d in enumerate(self.tables[T_BLOCK])]
         for name, d in blocks + [("the directory", self.dir_desc)]:
-            _need(d[0] == _align8(end), "16", "%s is at offset %d, not %d",
+            _need(d[0] == _align8(end), "D16.1", "%s is at offset %d, not %d",
                   name, d[0], _align8(end))
             end = d[0] + d[1]
         t = self.tables
@@ -1269,10 +1271,10 @@ class _Reader:
                              (T_TREE, (3, 4, 5, 6)), (T_ATTR, (4,))):
             used.update(r[c] for r in t[tid] for c in columns)
         for i in range(len(t[T_ARRAY])):
-            _need(i in used, "16", "nothing refers to array %d", i)
+            _need(i in used, "D16.2", "nothing refers to array %d", i)
         used = {b for r in t[T_ARRAY] for b in r[3:6]}
         for i in range(len(t[T_BLOCK])):
-            _need(i in used, "16", "nothing refers to block %d", i)
+            _need(i in used, "D16.2", "nothing refers to block %d", i)
 
 
 def structural_keys(attributes, n_axes):
@@ -1292,7 +1294,7 @@ def structural_keys(attributes, n_axes):
 
 def axis_key(model, axis, key):
     """The number of the field that a structural key names for an axis of a
-    valid model, or None (section 15.1)."""
+    valid model, or None (section D15.3)."""
     of_file, of_axis = structural_keys(model["attributes"],
                                        len(model["axes"]))
     name = of_axis[axis].get(key, of_file.get(key))
@@ -1305,8 +1307,8 @@ def axis_key(model, axis, key):
 
 def file_sha256(data):
     """The hash, in text form, that the bytes of a complete file ought to have
-    in their trailer (section 4.1)."""
-    _need(len(data) >= HEADER_SIZE + TRAILER_SIZE, "4", "the file is truncated")
+    in their trailer (section F4.1)."""
+    _need(len(data) >= HEADER_SIZE + TRAILER_SIZE, "D4", "the file is truncated")
     return _compute_hash(data).hex()
 
 
@@ -1327,13 +1329,13 @@ def read(path, *, verify=True, max_decoded_size=DEFAULT_LIMIT,
     """Read and validate a file and return its model.
 
     verify            recompute the hash and compare it with the one in the
-                      trailer (4.1); without this, the model has the stored
+                      trailer (D4.1); without this, the model has the stored
                       hash unchecked
-    max_decoded_size  largest block, in bytes, that will be decoded (5.3)
-    max_total_size    most bytes that all blocks together may decode to (5.3);
+    max_decoded_size  largest block, in bytes, that will be decoded (D17.2)
+    max_total_size    most bytes that all blocks together may decode to (D17.2);
                       None is the larger of max_decoded_size and 1024 times
                       the length of the file
-    canonical         also check the parts of section 16 that a reader can
+    canonical         also check the parts of section D16 that a reader can
                       see; a file may be valid without following them
     warnings          a list to which departures from a SHOULD, non-zero
                       reserved bytes and similar oddities are appended
@@ -1429,9 +1431,9 @@ class _Writer:
         try:
             raw = name.encode("utf-8")
         except UnicodeEncodeError:
-            raise MoxiError("2", "%s: %r is not valid Unicode text"
+            raise MoxiError("D2", "%s: %r is not valid Unicode text"
                             % (what, name)) from None
-        _need(b"\0" not in raw, "2", "%s: %r contains a zero byte", what, name)
+        _need(b"\0" not in raw, "D2", "%s: %r contains a zero byte", what, name)
         self.names[tid].append(raw)
         self.records[tid].append(record)
 
@@ -1465,7 +1467,7 @@ class _Writer:
                     try:
                         raw.append((v or "").encode("utf-8"))
                     except UnicodeEncodeError:
-                        raise MoxiError("2", "%s: %r is not valid Unicode text"
+                        raise MoxiError("D2", "%s: %r is not valid Unicode text"
                                         % (what, v)) from None
                 sizes = map(len, raw)
             else:
@@ -1490,11 +1492,11 @@ class _Writer:
             try:
                 raw = struct.pack(fmt, *(0 if v is None else v for v in data))
             except (struct.error, OverflowError):
-                raise MoxiError("7.2", "%s: a value does not fit in %s"
+                raise MoxiError("D7.2", "%s: a value does not fit in %s"
                                 % (what, type_)) from None
             if is_float and any(v is not None and v == v and v != w for v, w
                                 in zip(data, struct.unpack(fmt, raw))):
-                raise MoxiError("7.5", "%s: a value is not exactly "
+                raise MoxiError("D16.3", "%s: a value is not exactly "
                                 "representable as %s" % (what, type_))
             if width == 1:
                 block = self.add_block(raw)
@@ -1529,10 +1531,10 @@ class _Writer:
             param = _int(a["axis"], what)
         if a["type"] == "list":
             if a["child"] is None:
-                raise MoxiError("7.2", "%s: a list needs a child" % what)
+                raise MoxiError("D7.2", "%s: a list needs a child" % what)
             if isinstance(a["child"], dict) and a["child"].get("type") == \
                     "list":
-                raise MoxiError("7.2", "%s: a list of lists" % what)
+                raise MoxiError("D7.2", "%s: a list of lists" % what)
 
             def child():
                 return self.model_array(a["child"], what + ": child")
@@ -1545,7 +1547,7 @@ class _Writer:
             raise MoxiUnsupported("cannot write version %r"
                                   % (model["version"],))
         # Arrays are numbered in the order in which the object tables refer to
-        # them, and a child directly after its parent (section 16 leaves
+        # them, and a child directly after its parent (section D16.2 leaves
         # the numbering to the writer).
         for i, x in enumerate(_list(model["axes"], "axes")):
             what = "axis %d" % i
@@ -1559,7 +1561,7 @@ class _Writer:
             _shape(f, ("name", "owner_type", "owner", "values", "reason"),
                    what)
             if f["values"] is None:
-                raise MoxiError("9.1", "%s has no values" % what)
+                raise MoxiError("D9.1", "%s has no values" % what)
             self.add_record(
                 T_FIELD, f["name"], what,
                 _code(OWNER_CODES, f["owner_type"], what), b"",
@@ -1573,7 +1575,7 @@ class _Writer:
             _shape(t, ("name", "axis", "rooted", "parent", "length", "label",
                        "support"), what)
             if t["parent"] is None:
-                raise MoxiError("11.1", "%s has no parent array" % what)
+                raise MoxiError("D11.1", "%s has no parent array" % what)
             parent = self.model_array(t["parent"], what + ": parent", True)
             self.add_record(
                 T_TREE, t["name"], what, _int(t["axis"], what),
@@ -1597,7 +1599,7 @@ class _Writer:
             what = "attribute %d" % i
             _shape(t, ("key", "owner_type", "owner", "scalar", "value"), what)
             if t["value"] is None:
-                raise MoxiError("13", "%s has no value" % what)
+                raise MoxiError("D13", "%s has no value" % what)
             self.add_record(
                 T_ATTR, t["key"], what,
                 _code(OWNER_CODES, t["owner_type"], what),
@@ -1611,12 +1613,12 @@ class _Writer:
                    "implicit_missing", "symmetric", "chunks"), what)
         elem = _code(TYPE_CODES, m["elem_type"], what)
         if elem > 11:
-            raise MoxiError("10.1", "%s: elem_type %s" % (what,
+            raise MoxiError("D10.1", "%s: elem_type %s" % (what,
                                                           m["elem_type"]))
         row_map = self.model_array(m["row_map"], what + ": row_map", True)
         if _flag(m["symmetric"], what) and row_map != NONE and \
                 m["col_map"] == m["row_map"]:
-            col_map = row_map       # section 10.1: one array serves both sides
+            col_map = row_map       # section D10.1: one array serves both sides
         else:
             col_map = self.model_array(m["col_map"], what + ": col_map", True)
         if m["layout"] not in LAYOUTS:
@@ -1637,10 +1639,10 @@ class _Writer:
                 if m["layout"] == "sparse":
                     if m["implicit_missing"]:
                         if None in cells:
-                            raise MoxiError("10.2", "%s: a missing cell cannot "
+                            raise MoxiError("F10.2", "%s: a missing cell cannot "
                                             "be stored" % w)
                     elif any(v is not None and is_zero(v) for v in cells):
-                        raise MoxiError("10.2", "%s: a zero cell cannot be "
+                        raise MoxiError("F10.2", "%s: a zero cell cannot be "
                                         "stored: it would be missing" % w)
                     none = False if m["elem_type"] == "bool" else 0
                     cells = [none if v is None else v for v in cells]
@@ -1716,18 +1718,18 @@ def _same(a, b):
 
 
 def _check_keys(model):
-    """Sections 13 and 15: rules on attributes that bind only writers."""
+    """Section D16.6: rules on attributes that bind only writers."""
     for i, t in enumerate(model["attributes"]):
         what = "attribute %d" % i
-        _need((t["owner_type"], t["key"]) != ("file", "sha256"), "15.1",
+        _need((t["owner_type"], t["key"]) != ("file", "sha256"), "D4.1",
               "%s: the hash of a file is not an attribute", what)
         want = REGISTERED[t["owner_type"]].get(t["key"])
         if want:
-            _need(not _wrong_type(want, t["value"], t["scalar"]), "15",
+            _need(not _wrong_type(want, t["value"], t["scalar"]), "D16.6",
                   "%s: %r is not a %s", what, t["key"],
                   want.replace("*", ", sequence"))
             _need(t["key"] != "derived_from" or
-                  _all_hashes(t["value"]["data"]), "15.1", "%s: 'derived_from' "
+                  _all_hashes(t["value"]["data"]), "D16.6", "%s: 'derived_from' "
                   "holds something other than hashes in text form", what)
 
 
@@ -1765,7 +1767,7 @@ def _open_model(model):
 
 
 def complete(model):
-    """Return the model with what a writer has to supply (section 15.1): the
+    """Return the model with what a writer has to supply (section D16.6): the
     version, the current time as `file_written`, and the name of this program
     as `file_writer`. The result has no `sha256`, because that follows from the
     bytes of the file.
@@ -1786,7 +1788,7 @@ def complete(model):
 
 def derive(parents, model):
     """Prepare a model that was made from existing files for writing as a new
-    file (section 15.1). `parents` is the model that read() returned for the
+    file (section U4.5). `parents` is the model that read() returned for the
     old file, or a list of them when several were merged. `model` is the new
     content, often a changed copy of a parent.
 
@@ -1800,14 +1802,14 @@ def derive(parents, model):
     """
     if isinstance(parents, dict):
         parents = [parents]
-    _need(parents, "15.1", "no parent is given")
+    _need(parents, "U4.5", "no parent is given")
     line, authors = [], []
     for parent in parents:
         old = _file_attribute(_open_model(parent), "file_author")
         if old:
             authors.append(old)
         v = parent.get("sha256")
-        _need(isinstance(v, str) and _HASH.fullmatch(v), "4.1", "a parent has "
+        _need(isinstance(v, str) and _HASH.fullmatch(v), "F4.1", "a parent has "
               "no hash: it is not a model that read() or write() returned")
         if v not in line:
             line.append(v)
@@ -1843,7 +1845,7 @@ def write(model, path, *, codec="zstd", level=9):
     """Write a model to a file and return the model as it was written.
 
     That is complete(model) with the hash of the new file as `sha256`. One
-    in the argument is ignored: it cannot be chosen (section 4.1). The
+    in the argument is ignored: it cannot be chosen (section D4.1). The
     argument is not modified. read(path) == write(model, path) holds for every
     valid model.
 
@@ -1884,11 +1886,11 @@ def make_matrix(name, row_axis, col_axis, cells, elem_type, *, n_cols=None,
                 omit_values=False, max_entries=CHUNK_ENTRIES,
                 implicit_missing=None):
     """Build the model of a matrix from `cells`, a list of rows of values in
-    which None is missing. layout None applies the rule of section 10.2, which
+    which None is missing. layout None applies the rule of section D16.4, which
     also chooses what a sparse matrix leaves out: its missing cells with
     implicit_missing, and otherwise its zeros. Either can be given; a layout
     without it, or with None, leaves out the zeros.
-    Chunks close as section 10.3 recommends, at max_entries. omit_values
+    Chunks close as section D16.5 recommends, at max_entries. omit_values
     leaves out the values of sparse bool chunks in which all are true."""
     if n_cols is None:
         n_cols = len(cells[0]) if cells else 0
@@ -1935,14 +1937,14 @@ def make_matrix(name, row_axis, col_axis, cells, elem_type, *, n_cols=None,
 
 
 def default_matrix(model):
-    """The matrix to use when the caller names none (section 15.1)."""
+    """The matrix to use when the caller names none (section D17.4)."""
     for t in model["attributes"]:
         if t["owner_type"] == "file" and t["key"] == "default":
             name = t["value"]["data"][0]
             return next(m for m in model["matrices"] if m["name"] == name)
     if len(model["matrices"]) == 1:
         return model["matrices"][0]
-    raise MoxiError("15.1", "the file has %d matrices and names no default; "
+    raise MoxiError("D17.4", "the file has %d matrices and names no default; "
                     "say which one you want" % len(model["matrices"]))
 
 
@@ -2060,7 +2062,7 @@ def main(argv=None):
     sub = p.add_subparsers(dest="command", required=True)
     c = sub.add_parser("check", help="validate a file")
     c.add_argument("--canonical", action="store_true",
-                   help="also check the determinism rules of section 16")
+                   help="also check the determinism rules of section D16")
     d = sub.add_parser("dump", help="print the content as canonical JSON")
     for s in (c, d):
         s.add_argument("--max-decoded-size", type=int, default=DEFAULT_LIMIT,

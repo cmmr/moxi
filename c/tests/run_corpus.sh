@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the `moxi` program on the test files in ../../testdata (section 19 of the
+# Runs the `moxi` program on the test files in ../../testdata (section D20 of the
 # specification): it must accept the valid ones and print the expected content,
 # and say of the others whether they are invalid or unsupported, and why.
 #
@@ -24,7 +24,7 @@ while IFS=$'\t' read -r file result section shows; do
         "$MOXI" dump "$file" > "$out"
         if cmp -s "$out" "${file%.moxi}.json"; then good; else bad "$file ($shows): another content"; fi
     else
-        case "$status $said" in # sections stand in parentheses, as in (7.1) or (8.1, 9.3)
+        case "$status $said" in # sections stand in parentheses, as in (D7.1) or (D8.1, D9.3)
             "1 "*": $result: "*[\(\ ]"$section"[,\)]*) good ;;
             *) bad "$file ($shows): not '$result' for section $section: $said" ;;
         esac

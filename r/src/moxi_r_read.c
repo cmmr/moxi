@@ -51,7 +51,7 @@
  *     sha256          string: the hash of the file, 64 hexadecimal digits
  *     file_size       count, in bytes
  *     default_matrix  integer: number of the matrix to use when none is
- *                     named (spec 15.1), or NA when the caller must name one
+ *                     named (spec D17.4), or NA when the caller must name one
  *     axes            list, one element per axis:
  *       name          string
  *       feature       TRUE when the entries are features, else FALSE
@@ -152,7 +152,7 @@
  *   NULL when the file is valid (moxi_validate), otherwise one string that
  *   says what is wrong. Its attribute "result" is the class of the error without
  *   "moxi_": "invalid" when the file breaks a rule, "unsupported" when it needs a
- *   newer reader (spec 17), and "limit", "memory" or "io" when nothing can be said
+ *   newer reader (spec D1), and "limit", "memory" or "io" when nothing can be said
  *   about the file. Raises no error for a bad or absent file.
  *
  * Types
@@ -196,12 +196,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The largest block this reader decodes (spec 5.3), 16 GiB. */
+/* The largest block this reader decodes (spec D17.2), 16 GiB. */
 #ifndef MOXI_R_MAX_BLOCK
 #define MOXI_R_MAX_BLOCK ((uint64_t)1 << 34)
 #endif
 
-#define MXR_MAX_HELD 4         /* a list, its elements, and their levels (spec 7.4) */
+#define MXR_MAX_HELD 4         /* a list, its elements, and their levels (spec F7.4) */
 #define MXR_2_53 9007199254740992.0
 
 SEXP moxi_r_directory(SEXP path, SEXP verify, SEXP arrays);
@@ -602,7 +602,7 @@ static SEXP mxr_index(mxr_ctx *x, uint32_t number, uint64_t limit)
     out = PROTECT(Rf_allocVector(limit <= (uint64_t)INT_MAX ? INTSXP : REALSXP, n));
     for (i = 0; i < n; i++) {
         uint32_t v = ((const uint32_t *)a->data)[i];
-        if (v >= limit) mxr_stop(x, MOXI_E_FORMAT, "a map points past the end of its axis (10.1)");
+        if (v >= limit) mxr_stop(x, MOXI_E_FORMAT, "a map points past the end of its axis (D10.1)");
         if (TYPEOF(out) == INTSXP) INTEGER(out)[i] = (int)v + 1;
         else REAL(out)[i] = (double)v + 1.0;
     }
@@ -681,7 +681,7 @@ static SEXP mxr_matrix_record(mxr_ctx *x, uint32_t i, int arrays)
 }
 
 /* Parents of the nodes, from 1, NA for "no parent". Checks what a program
- * that walks the tree relies on (spec 11.2). */
+ * that walks the tree relies on (spec D11.2). */
 static SEXP mxr_parents(mxr_ctx *x, const moxi_tree *t, uint64_t n_tips)
 {
     moxi_array *a = mxr_hold(x, t->parent_array);

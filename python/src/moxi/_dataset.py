@@ -655,7 +655,7 @@ def entry_map(ids: np.ndarray, axis_ids: np.ndarray, what: str) -> Optional[np.n
 
 
 def pick_matrix(names: List[str], name: Optional[str], default: Optional[str]) -> str:
-    """The name of the matrix to use, by the rule of spec 15.1."""
+    """The name of the matrix to use, by the rule of spec D17.4."""
     if name is None:
         name = default
     if name is None:

@@ -1,4 +1,4 @@
-"""The test files that come with the specification (section 19)."""
+"""The test files that come with the specification (section D20)."""
 
 import json
 
@@ -23,7 +23,7 @@ def test_file(name, result, section, shows, tmp_path):
                 f(path)
             assert e.type is (moxi.UnsupportedError if result == "unsupported" else moxi.InvalidError), str(e.value)
         # what a matrix or a tree is made of is checked also when the file is not
-        if section in ("10.1", "10.2", "10.3", "11.2") and name != "invalid/map_repeated.moxi":
+        if section in ("D10.1", "D10.2", "D10.3", "D11.2") and name != "invalid/map_repeated.moxi":
             for sparse in (False, True):
                 with pytest.raises(moxi.InvalidError):
                     moxi.read(path, verify=False, sparse=sparse)

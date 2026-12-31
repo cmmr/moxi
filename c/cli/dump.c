@@ -113,7 +113,7 @@ static void put_plain(uint32_t no)
 }
 
 /* The values of a chunk. In a sparse matrix that leaves out its zeros, a zero is a missing
- * cell (10.2). */
+ * cell (F10.2). */
 static void put_cells(uint32_t no, int zero_is_missing)
 {
     static const unsigned width[12] = {0, 0, 1, 2, 4, 8, 1, 2, 4, 8, 4, 8};

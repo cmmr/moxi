@@ -59,7 +59,7 @@ check_name_arg <- function (name) {
   if (!is.null(name) && !(is.character(name) && length(name) == 1L && !is.na(name))) fail("`name` must be one string")
 }
 
-# The position of a matrix, by the rule of spec 15.1.
+# The position of a matrix, by the rule of spec D17.4.
 pick_matrix <- function (names, name, default) {
   listing <- paste0("'", names, "'", collapse = ", ")
   if (is.null(name)) name <- default

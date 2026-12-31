@@ -4,7 +4,7 @@ A dataset can be written as a folder of text files and read back without
 loss. `moxi export --all` writes the folder and `moxi create --from` reads it.
 The text form is for people and for programs that cannot read the binary file.
 It is not a second storage format and not part of the
-[specification](../../../spec/moxi-format.md) of the binary one. This page
+[specification](../../../spec/README.md) of the binary one. This page
 describes version 1 of the text form, which is a draft like the format.
 
 ## Tables

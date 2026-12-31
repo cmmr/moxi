@@ -296,7 +296,7 @@ static const struct {
 } COMMANDS[] = {{"create", HELP_CREATE, HELP_CREATE_TABLES, HELP_CREATE_2}, {"add", HELP_ADD, "", ""}, {"export", HELP_EXPORT, "", ""}, {"info", HELP_INFO, "", ""},
                 {"validate", HELP_VALIDATE, "", ""}, {"dump", HELP_DUMP, "", ""}, {"types", HELP_TYPES, "", ""}};
 
-/* The registered keys (spec 15), as the library has them. */
+/* The registered keys (spec U2), as the library has them. */
 static void print_keys(void)
 {
     static const char *const owners[6] = {"the file", "an axis", "a field", "a matrix", "a tree", "a hierarchy"};
@@ -331,7 +331,7 @@ static int print_help(const char *command)
     die_usage(NULL, "there is no command '%s'", show(command));
 }
 
-/* What a status of the library says about a file (spec 17). */
+/* What a status of the library says about a file (spec D1). */
 static const char *verdict(int rc)
 {
     const char *what = moxi_status_class(rc);
