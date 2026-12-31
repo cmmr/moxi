@@ -608,7 +608,7 @@ own, and a field of type ref says which sample each belongs to:
 |---|---|
 | axis `sample`, role sample | `S1`, `S2` |
 | axis `run`, role other | `S1_a`, `S1_b`, `S2_a` |
-| field `sample` of axis `run` | ref to axis `sample`: 0, 0, 1 |
+| field `derived_from` of axis `run` | ref to axis `sample`: 0, 0, 1 |
 | axis `metabolite`, role feature | the features |
 | matrix `intensity` | rows: axis `run`; columns: axis `metabolite` |
 
@@ -1250,10 +1250,13 @@ standards keeps that standard's identifiers in fields.
   is one to one with the samples is fields of the samples, not an axis.
 - **A run axis for each assay with repeated runs.** An assay without them has
   its matrix over the sample axis. A file may have both kinds.
-- **A ref to the level above,** in a field that SHOULD have the name of the
-  axis it refers to: the field `sample` of a run axis, the field `specimen` of
-  the sample axis. A reader finds the sample of a run by the ref, whatever the
-  field is called.
+- **A ref to the level above,** in a field that SHOULD be called
+  `derived_from`: that of a run axis refers to the sample axis, that of the
+  sample axis to the specimen axis. The name is that of BioSample (DDBJ,
+  EBI) and of Phenopackets (`derived_from_id`) for the same link. MIxS has no
+  term for it. A reader finds the sample of a run by the ref, whatever the
+  field is called. (The file attribute `derived_from` of section 15.1 is of
+  files, and another thing.)
 - **A matrix of one row for each sample** SHOULD go with each matrix over a
   run axis, so that a reader that compares samples need not choose how to
   combine the runs. Its name SHOULD say what it is of and how it was made, as
@@ -1268,10 +1271,10 @@ once and goes through proteomics three times:
 |---|---|
 | axis `specimen`, role other | `B1`, `B2` |
 | axis `sample`, role sample | `B1_plasma`, `B1_cells`, `B2_plasma`, `B2_cells` |
-| field `specimen` of axis `sample` | ref to axis `specimen`: 0, 0, 1, 1 |
+| field `derived_from` of axis `sample` | ref to axis `specimen`: 0, 0, 1, 1 |
 | field `fraction` of axis `sample` | plasma, cells, plasma, cells |
 | axis `proteomics_run`, role other | `B1_plasma_1`, `B1_plasma_2`, `B1_plasma_3`, ... (12 entries) |
-| field `sample` of axis `proteomics_run` | ref to axis `sample`: 0, 0, 0, 1, ... |
+| field `derived_from` of axis `proteomics_run` | ref to axis `sample`: 0, 0, 0, 1, ... |
 | axes `taxon` and `protein`, role feature | the features |
 | matrix `counts` | rows: axis `sample`; columns: axis `taxon` |
 | matrix `intensity` | rows: axis `proteomics_run`; columns: axis `protein` |

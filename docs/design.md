@@ -172,7 +172,8 @@ A file stores any number of numeric matrices, each over two axes.
 - **Specimens, samples and runs.** The documentation has four words for a study that splits what
   it collects and measures the parts more than once: the subject; the specimen, as collected; the
   sample, which is the unit that is compared; and the run, one measurement of a sample. Each
-  level that a study really has is an axis with a ref to the level above. Only an assay with
+  level that a study really has is an axis with a ref to the level above, in a field that should be
+  called `derived_from`, the name that BioSample has for this link. Only an assay with
   repeated runs has a run axis, and a matrix of one row for each sample should go with its matrix
   of runs, so that the tables of several assays have their samples in common. In a simple study
   the three are one thing and the file has the sample axis alone. No one existing vocabulary is

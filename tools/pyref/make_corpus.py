@@ -623,7 +623,7 @@ def make_valid():
         {"name": "sample", "role": "sample", "ids": ["S1", "S2"]},
         {"name": "run", "role": "other", "ids": ["S1_a", "S1_b", "S2_a"]},
         axis("metabolite", 2, stem="M")]}
-    m["fields"] = [field("sample", ref([0, 0, 1], 0), owner=1)]
+    m["fields"] = [field("derived_from", ref([0, 0, 1], 0), owner=1)]
     m["matrices"] = [
         mx.make_matrix("intensity", 1, 2, [[1.5, 2], [1.25, 2.5], [0, 3]],
                        "float64"),
