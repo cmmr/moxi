@@ -613,7 +613,8 @@ own, and a field of type ref says which sample each belongs to:
 | matrix `intensity` | rows: axis `run`; columns: axis `metabolite` |
 
 Another matrix of the same file can hold one row per sample, for example the
-means of the replicates.
+means of the replicates. Section 15.8 has the words for this and a longer
+example.
 
 ### 10.2 Layouts
 
@@ -1210,6 +1211,71 @@ the role of an axis.
   empty one (section 7.3).
 - No entries for a subject in such a table does not by itself say whether
   there were none or whether nothing is known (section 20).
+
+### 15.8 Specimens, samples and runs
+
+A study may split what it collects and measure the parts more than once. This
+section gives the words that this document uses for that, and the layout that
+a writer SHOULD follow. It adds nothing to the format: all of it is axes, refs
+(section 7.4) and matrices.
+
+| Word | Meaning | In a file |
+|---|---|---|
+| subject | whom or what the material came from | the axis of role subject, or a field of the samples |
+| specimen | the material as it was collected from a subject | an axis of role other, when a specimen gives more than one sample |
+| sample | the unit that is compared: one row of the sample metadata | the axis of role sample |
+| run | one measurement of a sample by one assay | an axis of role other, when an assay has more than one run for a sample |
+
+A part of a specimen that is treated on its own, such as the plasma of a blood
+draw, is an aliquot. Technical replicates are several runs of one sample. In a
+study that splits nothing and measures once, the specimen, the sample and the
+run are one thing, and the file has the sample axis alone.
+
+moxi takes no one existing vocabulary whole, since the standards do not agree:
+
+| Word | Used as in | Used otherwise in |
+|---|---|---|
+| subject | moxi's own role (section 8.1); HL7 FHIR | ISA, where it is the `Source`; GDC, the `case` |
+| specimen | HL7 FHIR `Specimen`; OBI `specimen` | INSDC, the `BioSample`; GDC, the `sample` |
+| sample | moxi's own definition | ISA, GDC and SDRF-Proteomics, each differently |
+| run | INSDC (SRA, ENA) `run`; the `assay name` of SDRF-Proteomics | ISA, the `Assay` |
+| aliquot | GDC and biobanking, a part of a specimen | |
+
+No standard's `sample` is taken, because none is the same as another's. Here
+the sample is the unit of comparison, so that the tables of several assays
+have their samples in common. A writer that converts from one of these
+standards keeps that standard's identifiers in fields.
+
+- **An axis for each level that the study has, and no other.** A level that
+  is one to one with the samples is fields of the samples, not an axis.
+- **A run axis for each assay with repeated runs.** An assay without them has
+  its matrix over the sample axis. A file may have both kinds.
+- **A ref to the level above,** in a field that SHOULD have the name of the
+  axis it refers to: the field `sample` of a run axis, the field `specimen` of
+  the sample axis. A reader finds the sample of a run by the ref, whatever the
+  field is called.
+- **A matrix of one row for each sample** SHOULD go with each matrix over a
+  run axis, so that a reader that compares samples need not choose how to
+  combine the runs. Its name SHOULD say what it is of and how it was made, as
+  `intensity_mean` for `intensity`. Nothing in the format ties the two.
+- A reader that finds a matrix over a run axis alone combines the runs of a
+  sample itself, and SHOULD say how.
+
+Two blood draws, each split into plasma and cells. Every sample is sequenced
+once and goes through proteomics three times:
+
+| Object | Content |
+|---|---|
+| axis `specimen`, role other | `B1`, `B2` |
+| axis `sample`, role sample | `B1_plasma`, `B1_cells`, `B2_plasma`, `B2_cells` |
+| field `specimen` of axis `sample` | ref to axis `specimen`: 0, 0, 1, 1 |
+| field `fraction` of axis `sample` | plasma, cells, plasma, cells |
+| axis `proteomics_run`, role other | `B1_plasma_1`, `B1_plasma_2`, `B1_plasma_3`, ... (12 entries) |
+| field `sample` of axis `proteomics_run` | ref to axis `sample`: 0, 0, 0, 1, ... |
+| axes `taxon` and `protein`, role feature | the features |
+| matrix `counts` | rows: axis `sample`; columns: axis `taxon` |
+| matrix `intensity` | rows: axis `proteomics_run`; columns: axis `protein` |
+| matrix `intensity_mean` | rows: axis `sample`; columns: axis `protein` |
 
 ## 16. Determinism
 

@@ -169,6 +169,16 @@ A file stores any number of numeric matrices, each over two axes.
 - **Replicates.** A matrix has at most one row for each entry of its row axis. Technical
   replicates are an axis of their own, with a ref that says which sample each belongs to
   (specification, section 10.1).
+- **Specimens, samples and runs.** The documentation has four words for a study that splits what
+  it collects and measures the parts more than once: the subject; the specimen, as collected; the
+  sample, which is the unit that is compared; and the run, one measurement of a sample. Each
+  level that a study really has is an axis with a ref to the level above. Only an assay with
+  repeated runs has a run axis, and a matrix of one row for each sample should go with its matrix
+  of runs, so that the tables of several assays have their samples in common. In a simple study
+  the three are one thing and the file has the sample axis alone. No one existing vocabulary is
+  adopted whole, since ISA, INSDC, GDC, FHIR, OBI and SDRF-Proteomics disagree, on `sample` above
+  all: `specimen` is that of FHIR and OBI, `run` that of INSDC and SDRF-Proteomics, and `sample` is
+  moxi's own, the unit of comparison. Specification, section 15.8.
 
 Attributes with fixed vocabularies say what the numbers are: `value_type`, `unit`, `transform`,
 `normalization`. Other formats do not say whether a table holds raw counts. `companion_of` and
@@ -777,6 +787,12 @@ These are decisions. *Deferred* marks what may come in a later version, by the r
   `p_value` say as much.
 - **Several rows of one matrix for one sample.** Technical replicates are an axis of their own (section
   2.5).
+- **Roles `specimen`, `aliquot` and `replicate`** for an axis, and a key that names the column of an
+  axis that refers to its samples. A ref already says which axis it points to, so a reader walks from
+  a run to its sample without being told a name, and studies differ in how many levels they have. The
+  levels are axes of role other, by the layout of the specification's section 15.8.
+- **A tie between a matrix of runs and the matrix of its samples** (*deferred*), such as the mean of the
+  replicates. Its name says it, until a tool needs to find the one from the other.
 - **Linking an axis entry to an internal tree node** (*deferred*), as TreeSummarizedExperiment's
   `rowLinks` allows.
 - **Trees as Newick strings.** The axis already names its entries in order, so arrays are enough.
