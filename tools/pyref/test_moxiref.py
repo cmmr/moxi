@@ -692,6 +692,72 @@ class TestRoundTrip(Base):
             mx.loads(mx._build(m), warnings=warnings)
             self.assertEqual(len(warnings), 1, warnings)
 
+    def test_add_step(self):
+        """One more row, in new columns and in those that are there."""
+        def rows(m):
+            return {f["name"]: f["values"]["data"] for f in m["fields"]
+                    if f["owner_type"] == "history"}
+
+        a = base(1, fields=[field("age", array("int8", [1]))])
+        before = copy.deepcopy(a)
+        b = mx.add_step(a, tool="x", citations=["10.1/a", E_ACUTE], inputs=[])
+        self.assertEqual(a, before)
+        self.assertEqual(rows(b), {"tool": ["x"], "citations": [2],
+                                   "inputs": [0]})
+        self.rt(b)
+        b["fields"].append(field("cost", array("uint8", [3]), "history",
+                                 reason=array("uint8", [None], "enum",
+                                              levels=["free"])))
+        c = mx.add_step(b, time=5, inputs=[HASH], environment="{}",
+                        duration=0)
+        c = mx.add_step(c, version="1", action="y", parameters="{}")
+        self.rt(c)
+        self.assertEqual(rows(c), {
+            "tool": ["x", None, None], "citations": [2, None, None],
+            "inputs": [0, 1, None], "cost": [3, None, None],
+            "time": [None, 5, None], "version": [None, None, "1"],
+            "action": [None, None, "y"], "parameters": [None, None, "{}"],
+            "environment": [None, "{}", None], "duration": [None, 0, None]})
+        children = {f["name"]: f["values"]["child"]["data"]
+                    for f in c["fields"] if f["values"]["type"] == "list"}
+        self.assertEqual(children, {"citations": ["10.1/a", E_ACUTE],
+                                    "inputs": [HASH]})
+        for step, section in (({}, "model"), ({"tool": None}, "model"),
+                              ({"Tool": "x"}, "model"),
+                              ({"inputs": ["x"]}, "D16.6"),
+                              ({"inputs": [None]}, "D16.6")):
+            with self.assertRaises(MoxiError) as e:
+                mx.add_step(a, **step)
+            self.assertEqual(e.exception.section, section)
+
+    def test_add_step_duration(self):
+        """The type of the column stays when it can hold the number."""
+        for type, old, new, want in (
+                ("uint8", 60, 255, "uint8"), ("uint8", 60, 256, "float64"),
+                ("uint8", 60, -1, "float64"), ("int8", 60, -128, "int8"),
+                ("int64", 60, 0.5, "float64"), ("float32", 0.5, 2.5, "float32"),
+                ("float32", 0.5, 0.1, "float64"),
+                ("float64", 0.1, 7, "float64"),
+                ("uint8", 60, math.nan, "float64"),
+                ("int64", 2**63 - 1, 1, "int64"),
+                ("int64", 2**63 - 1, 0.5, None)):
+            m = base(1, fields=[field("duration", array(type, [old]),
+                                      "history")])
+            with self.subTest(type=type, new=new):
+                if want is None:
+                    with self.assertRaises(MoxiError):
+                        mx.add_step(m, duration=new)
+                    continue
+                m = mx.add_step(m, duration=new)
+                self.rt(m)
+                self.assertEqual(m["fields"][0]["values"]["type"], want)
+                self.assertEqual(m["fields"][0]["values"]["data"][0], old)
+        m = base(1, fields=[field("duration", array("string", ["1"]),
+                                  "history")])
+        with self.assertRaises(MoxiError) as e:
+            mx.add_step(m, duration=1)
+        self.assertEqual(e.exception.section, "D14")
+
     def test_larger_blocks_and_speed(self):
         rnd = random.Random(2)
         n = 40000

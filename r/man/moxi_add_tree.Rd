@@ -11,7 +11,8 @@ moxi_add_tree(
   name = "phylogeny",
   axis = NULL,
   rooted = NULL,
-  attributes = list()
+  attributes = list(),
+  step = NULL
 )
 
 moxi_phylo(x, name = NULL, axis = NULL)
@@ -39,6 +40,10 @@ root has at most two children.}
 
 \item{attributes}{A named list of attributes, such as
 \code{list(method = "FastTree 2.1")}.}
+
+\item{step}{When adding to a file: what else to say about it in its history, as a list
+with any of \code{citations}, \code{inputs}, \code{environment} and \code{duration}; see
+\emph{Adding to a file} in \code{\link[=moxi_add_matrix]{moxi_add_matrix()}}.}
 }
 \value{
 \code{moxi_add_tree()} returns \code{x} with the tree added, or for a file its
@@ -68,6 +73,20 @@ the new one is complete and has been checked, and stays as it is when anything f
 Others who write the same file wait. The new file names the older one in the attribute
 \code{derived_from}, and a row of its history says what was added. The entries and fields
 that the file has stay as they are.
+
+That row has the time, this package and its version, the function and the name of what was
+added. The argument \code{step} says more, in these columns:
+
+\describe{
+\item{\code{citations}}{what to cite for the step, as DOIs or full references}
+\item{\code{inputs}}{the hashes of the moxi files that went into it, as in
+\code{moxi_info(file)$sha256}. To list the older file itself, include its hash}
+\item{\code{environment}}{the platform and the versions of packages, one string, preferably JSON}
+\item{\code{duration}}{how long it took, in seconds}
+}
+
+What is left out is a missing value. \code{character()} says that there are no citations or
+inputs, which is something else than not to know.
 }
 
 \examples{

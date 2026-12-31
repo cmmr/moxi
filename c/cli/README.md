@@ -83,7 +83,16 @@ complete.
 `moxi add` takes the options of `moxi create` for tables, metadata, trees and attributes. What
 the file has is copied without being compressed again. Its axes get no new entries, so an
 identifier that is not there is an error; its structural keys hold for new tables. The new
-file names the older one in `derived_from`, and a row of its history says what was added.
+file names the older one in `derived_from`, and a row of its history says what was added. To
+say more in that row, there are `--step-citation`, `--step-input`, `--step-environment` and
+`--step-duration`:
+
+```sh
+moxi add study.moxi --matrix its=its.tsv --step-input study.moxi \
+  --step-citation 10.1038/nmeth.3869 --step-duration 840
+```
+
+For `moxi create`, the table of `--history` has a column for each of these.
 
 ## How text is read
 

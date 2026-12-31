@@ -725,9 +725,17 @@ everything over the axis has to follow, and there is one right way for most of i
   measured along the branches changes.
 
 **The history** has one array for each column, so a program would have to take all of them apart to
-add a row. `moxi_add_step` does it, for datasets in memory only. It fills the first five of the
-registered columns; the others, and those of a user, get a missing value in the new row. It takes no time by itself, since
-only the caller can say whether output has to be repeatable.
+add a row. `moxi_add_step` does it, for datasets in memory only. A step has a member for each of the
+registered columns, and each is a pointer, so that NULL can say that nothing is known: an empty list
+of `inputs` and a `duration` of 0 are statements. What a step leaves out, and the columns of a user,
+get a missing value in the new row, and a column that is new gets them in the rows before. The library
+takes no time by itself, since only the caller can say whether output has to be repeatable.
+
+`inputs` and `derived_from` list hashes, and the writer refuses anything else from its caller (section
+D16.6 of the specification). It looks at each string array when it is added, up to the first element
+that is no hash, because an array that has gone into a file cannot be read again. What
+`moxi_add_dataset` carries over is not looked at: a reader accepts a malformed entry, and one that
+another program has written should not keep anybody from adding to the file.
 
 ## 9. BIOM tables
 

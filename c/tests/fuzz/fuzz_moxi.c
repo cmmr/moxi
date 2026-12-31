@@ -402,13 +402,22 @@ static void use_as_dataset(moxi_file *f, const heap *h, uint32_t way, int valid)
         rc = pass == 0 ? moxi_writer_open_dataset(&o, &w) : moxi_writer_open(&sink, &o, &w);
         if (rc == MOXI_OK) rc = moxi_add_dataset(w, f, &ch);
         if (rc == MOXI_OK && pass == 0 && (way >> 6 & 1)) {
+            static const char *const cite[2] = {"10.1/x", ""},
+                              *const hash[1] = {"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"};
             const int64_t when = 0;
+            const double seconds = way >> 8 & 1 ? 0.5 : 60;
             moxi_step step;
             memset(&step, 0, sizeof step);
             step.time = way >> 7 & 1 ? &when : NULL;
             step.tool = "fuzz";
+            if (way >> 9 & 1) {
+                step.citations = cite, step.n_citations = way >> 10 & 1 ? 2 : 0;
+                step.inputs = hash, step.n_inputs = 1;
+                step.environment = "{}";
+                step.duration = &seconds;
+            }
             rc = moxi_add_step(w, &step);
-            if (rc == MOXI_E_ARG) rc = MOXI_OK; /* a column has another type; nothing has changed */
+            if (rc == MOXI_E_ARG || rc == MOXI_E_RANGE) rc = MOXI_OK; /* it does not go with a column; nothing has changed */
         }
         if (rc == MOXI_OK) rc = pass == 0 ? moxi_writer_finish_dataset(w, &g) : moxi_writer_finish(w);
         if (rc != MOXI_OK && w != NULL && moxi_writer_errmsg(w)[0] == '\0') DIE("no message");

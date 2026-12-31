@@ -17,7 +17,8 @@ moxi_add_matrix(
   col_fields = NULL,
   row_field_info = list(),
   col_field_info = list(),
-  implicit = NULL
+  implicit = NULL,
+  step = NULL
 )
 }
 \arguments{
@@ -62,6 +63,10 @@ sequencing run. One row per row or column, in the same order.}
 \item{implicit}{When \code{values} is a sparse matrix: what the cells are that have no
 entry, \code{"zero"} or \code{"missing"}; see \emph{Sparse matrices}. The default is
 what its attribute \code{moxi_implicit} says, or else \code{"zero"}.}
+
+\item{step}{When adding to a file: what else to say about it in its history, as a list
+with any of \code{citations}, \code{inputs}, \code{environment} and \code{duration}; see
+\emph{Adding to a file}.}
 }
 \value{
 \code{x} with the matrix added, or for a file its new hash, invisibly.
@@ -97,6 +102,20 @@ the new one is complete and has been checked, and stays as it is when anything f
 Others who write the same file wait. The new file names the older one in the attribute
 \code{derived_from}, and a row of its history says what was added. The entries and fields
 that the file has stay as they are.
+
+That row has the time, this package and its version, the function and the name of what was
+added. The argument \code{step} says more, in these columns:
+
+\describe{
+\item{\code{citations}}{what to cite for the step, as DOIs or full references}
+\item{\code{inputs}}{the hashes of the moxi files that went into it, as in
+\code{moxi_info(file)$sha256}. To list the older file itself, include its hash}
+\item{\code{environment}}{the platform and the versions of packages, one string, preferably JSON}
+\item{\code{duration}}{how long it took, in seconds}
+}
+
+What is left out is a missing value. \code{character()} says that there are no citations or
+inputs, which is something else than not to know.
 }
 
 \examples{
@@ -112,7 +131,10 @@ x
 # to a file, without reading it first
 file <- tempfile(fileext = ".moxi")
 moxi_write(x, file)
-moxi_add_matrix(file, "manhattan", dist(counts, "manhattan"))
+moxi_add_matrix(
+  file, "manhattan", dist(counts, "manhattan"),
+  step = list(citations = "10.18637/jss.v022.i07", inputs = moxi_info(file)$sha256))
+moxi_read(file)$history$citations
 moxi_info(file)
 unlink(file)
 }

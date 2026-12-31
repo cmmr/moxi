@@ -18,6 +18,10 @@
   `duration`. These and the five that it had (`time`, `tool`, `version`, `action`, `parameters`)
   have a fixed type each, and `moxi_write()` and `moxi_read()` refuse another. A factor is no text:
   use `as.character()`.
+- `moxi_add_matrix()`, `moxi_add_axis()`, `moxi_add_tree()` and `moxi_add_hierarchy()` have an
+  argument `step` when they add to a file. It says what to cite for the step, which files it read,
+  its environment and how long it took, for the row that the file gets in its history:
+  `step = list(citations = "10.1038/nmeth.3869", duration = 840)`.
 
 # moxi 0.6.0
 

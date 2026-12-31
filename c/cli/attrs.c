@@ -176,7 +176,7 @@ void apply_history(builder *b)
         else if (has_type(k, "strings") ? of->kind != T_LIST || !fits_type(k, of->child) : !fits_type(k, of))
             die("%s: the column '%s' of the history must have the type %s", c->path, show(c->name), names[j][1]);
         c->declared = 1;
-        for (r = 0; r < c->n && strcmp(k->key, "inputs") == 0 && !b->reencode; r++) {
+        for (r = 0; r < c->n && strcmp(k->key, "inputs") == 0; r++) {
             cell *part;
             if (c->cells[r].text == NULL || (is_na(c->cells[r].text) && !c->cells[r].quoted)) continue;
             split_list(&c->cells[r], 0, c->path, c->name, &part, &n);
@@ -505,7 +505,7 @@ void write_attrs(builder *b)
             if (strcmp(a->key, "default") == 0 &&
                 (a->value[0].text == NULL || find_matrix(b, a->value[0].text, strlen(a->value[0].text)) == b->n_mats))
                 bad_input(a->path, a->line, "there is no matrix '%s'", a->value[0].text != NULL ? show(a->value[0].text) : "");
-            for (k = 0; k < a->n && strcmp(a->key, "derived_from") == 0 && !b->reencode; k++)
+            for (k = 0; k < a->n && strcmp(a->key, "derived_from") == 0; k++)
                 if (a->value[k].text == NULL || !is_hash(a->value[k].text))
                     bad_input(a->path, a->line, "`derived_from` lists the SHA-256 of files, each as 64 digits from 0 to f; see --derived-from");
         }

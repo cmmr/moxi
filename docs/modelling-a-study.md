@@ -444,13 +444,23 @@ The history is a table with a row for each step, oldest first:
 
 ```sh
 moxi create -o history.moxi counts.tsv --history steps.tsv
-moxi add history.moxi -m metabolite=metabolites.tsv
+moxi add history.moxi -m metabolite=metabolites.tsv \
+    --step-input history.moxi --step-citation 10.1021/ac051437y --step-duration 95
 moxi export history.moxi --history
 ```
 
-The second command added a row of its own, with `moxi-cli` as the tool. The new file also
-lists the hash of the older one in the attribute `derived_from`. The columns that the
-format defines are in [U3.6](../spec/standard-usage.md#u36-columns-of-the-history), and you
+The table that `moxi export` prints, without the column `parameters`:
+
+| step | time | tool | version | action | citations | duration | inputs |
+|---|---|---|---|---|---|---|---|
+| 1 | 2026-01-20T09:30:00Z | dada2 | 1.30.0 | denoise | [10.1038/nmeth.3869] | 840 | |
+| 2 | 2026-12-31T23:23:42Z | moxi-cli | 0.7.0 | add | [10.1021/ac051437y] | 95 | [66d7ba01…] |
+
+`moxi add` writes the time, the tool, the version and the action. The options `--step-...`
+fill `citations`, `inputs`, `environment` and `duration`, and a column without one gets a
+missing value. `inputs` holds the hash of each moxi file that the step read, here that of
+`history.moxi` before the change. The new file also lists this hash in the attribute
+`derived_from`. The columns that the format defines are in [U3.6](../spec/standard-usage.md#u36-columns-of-the-history), and you
 can add your own.
 
 ## The same in R and Python

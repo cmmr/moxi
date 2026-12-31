@@ -2547,11 +2547,16 @@ static void test_keys(void)
 /* What a value can be. A sequence of the first is what "strings" asks for. */
 enum { V_STRING, V_ENUM, V_REF, V_BOOL, V_INT8, V_UINT64, V_FLOAT32, V_FLOAT64, V_DATE, V_DATETIME, V_LIST, V_LIST_OF_INT8, V_LIST_OF_ENUM, N_VALUES };
 
+/* What every string says. The hashes of files are the only text whose content is checked. */
+static const char A_HASH[] = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+static const char *a_text = "m";
+
 static uint32_t add_one_value(moxi_writer *w, int v, int missing)
 {
     static const uint8_t types[N_VALUES] = {MOXI_STRING, MOXI_UINT8, MOXI_UINT32, MOXI_BOOL, MOXI_INT8, MOXI_UINT64, MOXI_FLOAT32, MOXI_FLOAT64, MOXI_INT32, MOXI_INT64, MOXI_LIST, MOXI_LIST, MOXI_LIST};
     static const uint8_t logicals[N_VALUES] = {0, MOXI_L_ENUM, MOXI_L_REF, 0, 0, 0, 0, 0, MOXI_L_DATE, MOXI_L_DATETIME, 0, 0, 0};
-    static const char *const text[1] = {"m"}, *const none[1] = {NULL};
+    static const char *const none[1] = {NULL};
+    const char *const text[1] = {a_text};
     static const uint64_t zero[2] = {0, 0}, one[2] = {0, 1};
     static const uint8_t no = 0;
     moxi_array_spec s;
@@ -2623,6 +2628,7 @@ static void test_key_types(void)
                         /* a value that every file has, or that names the default matrix, is never missing */
                         const int value = !missing || owner != MOXI_OWNER_FILE ||
                                           (strcmp(k->key, "file_written") != 0 && strcmp(k->key, "file_writer") != 0 && strcmp(k->key, "default") != 0);
+                        const int hashes = strcmp(k->key, "derived_from") == 0;
                         for (memory = 0; memory < 2; memory++) {
                             membuf m;
                             moxi_file *f = NULL;
@@ -2631,7 +2637,16 @@ static void test_key_types(void)
                             if (memory) CHECK_OK(moxi_writer_open_dataset(NULL, &w));
                             else w = open_writer(&m, MOXI_CODEC_NONE, 0);
                             add_all_kinds(w);
-                            CHECK_OK(moxi_add_attr(w, owner, owner == MOXI_OWNER_FIELD ? i : 0, k->key, strlen(k->key), add_one_value(w, v, missing), scalar));
+                            a_text = hashes ? A_HASH : "m";
+                            rc = moxi_add_attr(w, owner, owner == MOXI_OWNER_FIELD ? i : 0, k->key, strlen(k->key), add_one_value(w, v, missing), scalar);
+                            a_text = "m";
+                            if (hashes && fits && missing) { /* a missing one is no hash */
+                                CHECK(rc == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), "(D16.6)") != NULL);
+                                moxi_writer_close(w);
+                                if (!memory) free(m.p);
+                                continue;
+                            }
+                            CHECK_OK(rc);
                             rc = memory ? moxi_writer_finish_dataset(w, &f) : moxi_writer_finish(w);
                             /* a dataset in memory need not say when it was written */
                             if (fits && (value || (memory && strcmp(k->key, "default") != 0 && strcmp(k->key, "file_writer") != 0))) {
@@ -2674,7 +2689,9 @@ static void test_column_types(void)
                     if (memory) CHECK_OK(moxi_writer_open_dataset(NULL, &w));
                     else w = open_writer(&m, MOXI_CODEC_NONE, 0);
                     add_all_kinds(w);
+                    a_text = strcmp(name, "inputs") == 0 ? A_HASH : "m";
                     CHECK_OK(moxi_add_field(w, MOXI_OWNER_HISTORY, 0, name, strlen(name), add_one_value(w, v, missing), MOXI_NONE, NULL));
+                    a_text = "m";
                     rc = memory ? moxi_writer_finish_dataset(w, &f) : moxi_writer_finish(w);
                     if (fits) {
                         CHECK_OK(rc);
@@ -2690,6 +2707,63 @@ static void test_column_types(void)
                     if (!memory) free(m.p);
                 }
     CHECK(n_good == 4 * (1 + 5 + 4 + N_VALUES) + 2 * 2 * (1 + 1 + 1 + 1));
+}
+
+/* What lists the hashes of files has nothing else in it (spec D16.6): in `derived_from`, and in
+ * the lists of the column `inputs`. Any other key and column can say what it likes. */
+static void test_hashes(void)
+{
+    static const char UPPER[] = "0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef";
+    static const char LONG[] = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0";
+    static const struct { const char *text[3]; uint64_t n; int good; } lists[] = {
+        {{A_HASH, A_HASH, A_HASH}, 3, 1}, {{NULL}, 0, 1}, {{A_HASH, "x.moxi", A_HASH}, 3, 0}, {{A_HASH, A_HASH, ""}, 3, 0},
+        {{NULL, A_HASH}, 2, 0}, {{A_HASH, UPPER}, 2, 0}, {{LONG}, 1, 0}, {{LONG + 2}, 1, 0}};
+    size_t i;
+    int memory, column, named;
+    for (i = 0; i < sizeof lists / sizeof lists[0]; i++)
+        for (memory = 0; memory < 2; memory++)
+            for (column = 0; column < 2; column++)
+                for (named = 0; named < 2; named++) {
+                    membuf m;
+                    moxi_file *f = NULL;
+                    moxi_writer *w;
+                    const char *const name = !named ? "others" : column ? "inputs" : "derived_from";
+                    uint32_t no, k;
+                    int rc;
+                    if (memory) CHECK_OK(moxi_writer_open_dataset(NULL, &w));
+                    else w = open_writer(&m, -1, 0);
+                    CHECK_OK(moxi_add_axis(w, "m", 1, 0, add_strs(w, (const char *const[1]){"m"}, 1), NULL));
+                    for (k = 0; k < 2; k++) { /* it says so at once, and goes on after a mistake */
+                        const int good = lists[i].good || !named || k == 1;
+                        no = add_strs(w, lists[k == 0 ? i : 0].text, k == 0 ? lists[i].n : 3);
+                        if (column) {
+                            const uint64_t all[2] = {0, k == 0 ? lists[i].n : 3};
+                            moxi_array_spec s;
+                            memset(&s, 0, sizeof s);
+                            s.type = MOXI_LIST;
+                            s.child_array = no;
+                            s.length = 1;
+                            s.data = all;
+                            CHECK_OK(moxi_add_array(w, &s, &no));
+                            rc = moxi_add_field(w, MOXI_OWNER_HISTORY, 0, name, strlen(name), no, MOXI_NONE, NULL);
+                        } else rc = moxi_add_attr(w, MOXI_OWNER_FILE, 0, name, strlen(name), no, 0);
+                        CHECK(good ? rc == MOXI_OK : rc == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), name) != NULL && strstr(moxi_writer_errmsg(w), "(D16.6)") != NULL);
+                        if (rc == MOXI_OK) break;
+                    }
+                    rc = memory ? moxi_writer_finish_dataset(w, &f) : moxi_writer_finish(w);
+                    CHECK_OK(rc);
+                    if (memory) CHECK_OK(moxi_validate(f));
+                    moxi_close(f);
+                    moxi_writer_close(w);
+                    if (!memory) free(m.p);
+                }
+    { /* an array that comes later could say anything */
+        moxi_writer *w;
+        CHECK_OK(moxi_writer_open_dataset(NULL, &w));
+        CHECK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "derived_from", 12, 0, 0) == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), "does not exist yet") != NULL);
+        CHECK(moxi_add_field(w, MOXI_OWNER_HISTORY, 0, "inputs", 6, MOXI_NONE, MOXI_NONE, NULL) == MOXI_E_ARG);
+        moxi_writer_close(w);
+    }
 }
 
 /* A key means nothing on an owner of another kind, and neither does one that is not
@@ -3092,6 +3166,7 @@ int main(void)
     test_keys();
     test_key_types();
     test_column_types();
+    test_hashes();
     test_keys_of_the_user();
     test_keys_of_invalid_files();
 #ifndef MOXI_NO_ZSTD

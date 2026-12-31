@@ -111,6 +111,15 @@ With the name of a file in place of an object, `moxi_add_matrix()`, `moxi_add_ax
 moxi_add_matrix("example.moxi", "metabolites", m)
 ```
 
+The file gets a row in its history that says what was added. `step` says more in that row: what
+to cite, which files were read, the environment and how long it took.
+
+```r
+moxi_add_matrix(
+  "example.moxi", "bray", vegan::vegdist(counts),
+  step = list(citations = "10.2307/1942268", inputs = moxi_info("example.moxi")$sha256, duration = 0.2))
+```
+
 Integers stay integers and doubles stay doubles, also when all of them are whole
 numbers. Counts that are in a matrix of doubles, as in every sparse matrix of the
 Matrix package, are stored as integers with

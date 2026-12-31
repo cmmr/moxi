@@ -1164,6 +1164,7 @@ static void test_no_key(void)
 }
 
 static const char *history(moxi_file *f, const char *name, uint64_t row);
+static const char *history_list(moxi_file *f, const char *name, uint64_t row);
 
 /* ---- adding to a file ------------------------------------------------------------ */
 
@@ -1188,6 +1189,7 @@ static void test_add_file(void)
     moxi_writer_close(w);
     memset(&step, 0, sizeof step);
     step.action = "add";
+    step.citations = ids, step.n_citations = 2;
     memset(&ms, 0, sizeof ms);
     ms.name_len = 2;
     ms.row_map = ms.col_map = MOXI_NONE;
@@ -1220,8 +1222,8 @@ static void test_add_file(void)
     CHECK_OK(moxi_open_path(path, NULL, &g));
     CHECK_OK(moxi_validate(g));
     moxi_get_info(g, &m);
-    CHECK(m.n_axes == n.n_axes + 2 && m.n_matrices == 2 && m.n_fields == n.n_fields + 1);
-    CHECK(strcmp(history(g, "action", 0), "add") == 0);
+    CHECK(m.n_axes == n.n_axes + 2 && m.n_matrices == 2 && m.n_fields == n.n_fields + 2);
+    CHECK(strcmp(history(g, "action", 0), "add") == 0 && strcmp(history_list(g, "citations", 0), "|m1;m2;") == 0);
     for (k = 0; k < (int)n.n_axes; k++) {
         moxi_axis a, b;
         moxi_get_axis(f, (uint32_t)k, &a);
@@ -1409,7 +1411,8 @@ static void test_steps(void)
     /* the registered columns that a step does not set, of which two hold lists */
     w = dataset_writer();
     {
-        static const char *const id = "s", *const text[3] = {"10.1/a", "10.1/b", "{}"};
+        static const char *const id = "s", *const text[3] = {"10.1/a", "10.1/b", "{}"},
+                          *const hash[2] = {"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "ab23456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"};
         static const uint64_t two[2] = {0, 2};
         static const double seconds = 7;
         static const char *const lists[2] = {"citations", "inputs"};
@@ -1421,7 +1424,7 @@ static void test_steps(void)
             s.type = MOXI_LIST;
             s.length = 1;
             s.data = two;
-            s.child_array = strings(w, text, 2);
+            s.child_array = strings(w, i == 0 ? text : hash, 2);
             CHECK_OK(moxi_add_array(w, &s, &no));
             CHECK_OK(moxi_add_field(w, MOXI_OWNER_HISTORY, 0, lists[i], strlen(lists[i]), no, MOXI_NONE, NULL));
         }
@@ -1458,6 +1461,232 @@ static void test_steps(void)
     CHECK(moxi_add_step(w, &a) == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), "in memory") != NULL);
     moxi_writer_close(w);
     free(m.p);
+}
+
+/* A list of the history as text: the elements between | and ;, "NA" for a missing list, "-"
+ * without the column. */
+static const char *history_list(moxi_file *f, const char *name, uint64_t row)
+{
+    static char out[4][512];
+    static int k = 0;
+    char *to = out[k++ % 4];
+    moxi_field x;
+    moxi_array a, child;
+    moxi_array_info info;
+    moxi_str s;
+    uint64_t i;
+    if (moxi_get_field(f, moxi_find_field(f, MOXI_OWNER_HISTORY, 0, name, strlen(name)), &x) != MOXI_OK) return "-";
+    CHECK_OK(moxi_get_array(f, x.array, &info));
+    CHECK_OK(moxi_read_array(f, x.array, &a));
+    CHECK_OK(moxi_read_array(f, info.child_array, &child));
+    CHECK(a.type == MOXI_LIST && child.type == MOXI_STRING);
+    if (row >= a.length) strcpy(to, "no such row");
+    else if (!MOXI_IS_VALID(&a, row)) strcpy(to, "NA");
+    else {
+        strcpy(to, "|");
+        for (i = ((const uint64_t *)a.data)[row]; i < ((const uint64_t *)a.data)[row + 1]; i++) {
+            CHECK_OK(moxi_array_string(&child, i, &s));
+            sprintf(to + strlen(to), "%.*s;", (int)s.len, s.ptr);
+        }
+    }
+    moxi_free_array(f, &child);
+    moxi_free_array(f, &a);
+    return to;
+}
+#define ROW2(f, row, a, b, c, d)                                                                                            \
+    (strcmp(history_list(f, "citations", row), a) == 0 && strcmp(history_list(f, "inputs", row), b) == 0 &&                 \
+     strcmp(history(f, "environment", row), c) == 0 && strcmp(history(f, "duration", row), d) == 0)
+
+/* A dataset with one step before, whose `duration` is a number of that type. */
+static moxi_file *with_duration(const void *seconds, uint8_t type)
+{
+    static const char *const id = "s";
+    moxi_writer *w = dataset_writer();
+    moxi_file *f = NULL;
+    moxi_values v;
+    uint32_t no;
+    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, strings(w, &id, 1), NULL));
+    memset(&v, 0, sizeof v);
+    v.data = seconds, v.type = v.store = type;
+    CHECK_OK(moxi_add_values(w, &v, 1, MOXI_L_NONE, 0, &no));
+    CHECK_OK(moxi_add_field(w, MOXI_OWNER_HISTORY, 0, "duration", 8, no, MOXI_NONE, NULL));
+    CHECK_OK(moxi_writer_finish_dataset(w, &f));
+    moxi_writer_close(w);
+    return f;
+}
+
+static uint8_t type_of_duration(moxi_file *f)
+{
+    moxi_field x;
+    moxi_array_info info;
+    CHECK_OK(moxi_get_field(f, moxi_find_field(f, MOXI_OWNER_HISTORY, 0, "duration", 8), &x));
+    CHECK_OK(moxi_get_array(f, x.array, &info));
+    return info.type;
+}
+
+/* The four columns that say what a step needed. */
+static void test_step_details(void)
+{
+#define H1 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+#define H2 "aa23456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    static const char *const cite[2] = {"10.1/a", "A. Person (2025) \xC3\xA9; U"}, *const hash[2] = {H1, H2};
+    static const double zero = 0, half = 0.5, minute = 60;
+    static const uint8_t before = 60;
+    static const int64_t huge = INT64_MAX;
+    moxi_step a, b, c, d;
+    moxi_file *f, *g, *h;
+    moxi_writer *w;
+    membuf m;
+    long at;
+    int rc, k;
+    memset(&a, 0, sizeof a);
+    b = c = d = a;
+    a.tool = "x";
+    b.citations = cite, b.n_citations = 2, b.inputs = hash, b.n_inputs = 1, b.environment = "{}", b.duration = &zero;
+    c.citations = cite, c.inputs = hash; /* none of them, which is known */
+    d.citations = cite + 1, d.n_citations = 1, d.inputs = hash, d.n_inputs = 2, d.duration = &half;
+
+    /* a step that says none of these makes no column, and one that does makes it for all before */
+    f = with_step(NULL, &a, NULL);
+    CHECK(ROW2(f, 0, "-", "-", "-", "-"));
+    g = with_step(f, &b, &c);
+    CHECK(ROW2(g, 0, "NA", "NA", "NA", "NA") && ROW2(g, 1, "|10.1/a;A. Person (2025) \xC3\xA9; U;", "|" H1 ";", "{}", "0") && ROW2(g, 2, "|", "|", "NA", "NA"));
+    CHECK(strcmp(history(g, "tool", 0), "x") == 0 && strcmp(history(g, "tool", 1), "NA") == 0);
+    moxi_close(f);
+    /* and through a file; after it, one that leaves all out, and more elements */
+    write_file(g, NULL, -1, &m);
+    f = open_bytes(m.p, m.n);
+    CHECK(same_dataset(f, g, 0));
+    moxi_close(g);
+    g = with_step(f, &a, &d);
+    CHECK(ROW2(g, 1, "|10.1/a;A. Person (2025) \xC3\xA9; U;", "|" H1 ";", "{}", "0") && ROW2(g, 2, "|", "|", "NA", "NA") && ROW2(g, 3, "NA", "NA", "NA", "NA"));
+    CHECK(strcmp(history_list(g, "citations", 4), "|A. Person (2025) \xC3\xA9; U;") == 0 && strcmp(history_list(g, "inputs", 4), "|" H1 ";" H2 ";") == 0);
+    CHECK(type_of_duration(g) == MOXI_FLOAT64);
+    {
+        membuf again;
+        moxi_info n;
+        write_file(g, NULL, -1, &again);
+        h = open_bytes(again.p, again.n);
+        CHECK_OK(moxi_validate(h));
+        CHECK(same_dataset(h, g, 0));
+        moxi_get_info(h, &n);
+        CHECK(n.n_fields == 5 && n.n_arrays == 1 + 5 + 2 + n.n_attrs); /* the axis, the columns, and what is in the lists */
+        moxi_close(h);
+        free(again.p);
+    }
+    moxi_close(g);
+
+    /* what is wrong is found before anything changes */
+    w = dataset_writer();
+    CHECK_OK(moxi_add_dataset(w, f, NULL));
+    for (k = 0; k < 9; k++) {
+        static const char *const no_text[2] = {H1, NULL}, *const no_utf8[1] = {"\xFF"}, *const no_hash[2] = {H1, "study.moxi"};
+        static const char *const why[9] = {"`citations` of a step are NULL", "`inputs` of a step are NULL", "element 1 of the `citations`", "element 1 of the `inputs`",
+                                           "`citations` of a step is not valid UTF-8", "here is 'study.moxi'", "here is '\xC3\xA9'", "`environment` of a step is not valid UTF-8",
+                                           "`inputs` of a step is not valid UTF-8"};
+        static const char *const e_acute[1] = {"\xC3\xA9"};
+        moxi_step x = a;
+        if (k == 0) x.n_citations = 1;
+        if (k == 1) x.n_inputs = 1;
+        if (k == 2) x.citations = no_text, x.n_citations = 2;
+        if (k == 3) x.inputs = no_text, x.n_inputs = 2;
+        if (k == 4) x.citations = no_utf8, x.n_citations = 1;
+        if (k == 5) x.inputs = no_hash, x.n_inputs = 2;
+        if (k == 6) x.inputs = e_acute, x.n_inputs = 1;
+        if (k == 7) x.environment = no_utf8[0];
+        if (k == 8) x.inputs = no_utf8, x.n_inputs = 1;
+        CHECK(moxi_add_step(w, &x) == MOXI_E_ARG);
+        CHECK(strstr(moxi_writer_errmsg(w), why[k]) != NULL);
+    }
+    CHECK_OK(moxi_add_step(w, &c)); /* a list of none says something */
+    CHECK_OK(moxi_writer_finish_dataset(w, &g));
+    moxi_writer_close(w);
+    CHECK(ROW2(g, 3, "|", "|", "NA", "NA") && strcmp(history(g, "duration", 4), "no such row") == 0);
+    moxi_close(g);
+
+    /* every allocation fails once */
+    for (at = 0, rc = MOXI_E_NOMEM; rc != MOXI_OK && at < 1000; at++) {
+        const long live = heap_live;
+        w = dataset_writer();
+        CHECK_OK(moxi_add_dataset(w, f, NULL));
+        heap_count = 0;
+        heap_fail_at = at;
+        rc = moxi_add_step(w, &d);
+        heap_fail_at = -1;
+        CHECK(rc == MOXI_OK || (rc == MOXI_E_NOMEM && moxi_writer_finish_dataset(w, &g) == MOXI_E_ARG));
+        moxi_writer_close(w);
+        CHECK(heap_live == live);
+    }
+    CHECK(rc == MOXI_OK);
+    moxi_close(f);
+    free(m.p);
+
+    /* a duration of the type that the column has, and one that needs another */
+    f = with_duration(&before, MOXI_UINT8);
+    memset(&a, 0, sizeof a);
+    a.duration = &minute;
+    g = with_step(f, &a, NULL);
+    CHECK(type_of_duration(g) == MOXI_UINT8 && strcmp(history(g, "duration", 0), "60") == 0 && strcmp(history(g, "duration", 1), "60") == 0);
+    moxi_close(g);
+    for (at = 0, rc = MOXI_E_NOMEM; rc != MOXI_OK && at < 1000; at++) {
+        const long live = heap_live;
+        w = dataset_writer();
+        CHECK_OK(moxi_add_dataset(w, f, NULL));
+        heap_count = 0;
+        heap_fail_at = at;
+        rc = moxi_add_step(w, &d);
+        heap_fail_at = -1;
+        CHECK(rc == MOXI_OK || rc == MOXI_E_NOMEM);
+        moxi_writer_close(w);
+        CHECK(heap_live == live);
+    }
+    a.duration = &half;
+    g = with_step(f, &a, NULL);
+    {
+        moxi_field x;
+        moxi_array r;
+        CHECK(type_of_duration(g) == MOXI_FLOAT64);
+        CHECK_OK(moxi_get_field(g, moxi_find_field(g, MOXI_OWNER_HISTORY, 0, "duration", 8), &x));
+        CHECK_OK(moxi_read_array(g, x.array, &r));
+        CHECK(((const double *)r.data)[0] == 60 && ((const double *)r.data)[1] == 0.5);
+        moxi_free_array(g, &r);
+    }
+    moxi_close(g);
+    moxi_close(f);
+    /* an integer that float64 cannot hold beside a fraction */
+    f = with_duration(&huge, MOXI_INT64);
+    w = dataset_writer();
+    CHECK_OK(moxi_add_dataset(w, f, NULL));
+    a.environment = "{}";
+    CHECK(moxi_add_step(w, &a) == MOXI_E_RANGE && strstr(moxi_writer_errmsg(w), "`duration`") != NULL);
+    a.duration = &minute;
+    CHECK_OK(moxi_add_step(w, &a));
+    CHECK_OK(moxi_writer_finish_dataset(w, &g));
+    moxi_writer_close(w);
+    CHECK(type_of_duration(g) == MOXI_INT64 && strcmp(history(g, "environment", 0), "NA") == 0 && strcmp(history(g, "environment", 1), "{}") == 0);
+    moxi_close(g);
+    moxi_close(f);
+
+    /* a column of lists of something else */
+    w = dataset_writer();
+    {
+        static const uint64_t none[2] = {0, 0};
+        moxi_array_spec s;
+        uint32_t no;
+        memset(&s, 0, sizeof s);
+        s.type = MOXI_INT8;
+        s.child_array = MOXI_NONE;
+        s.data = none;
+        CHECK_OK(moxi_add_array(w, &s, &s.child_array));
+        s.type = MOXI_LIST;
+        s.length = 1;
+        CHECK_OK(moxi_add_array(w, &s, &no));
+        CHECK_OK(moxi_add_field(w, MOXI_OWNER_HISTORY, 0, "citations", 9, no, MOXI_NONE, NULL));
+    }
+    CHECK(moxi_add_step(w, &d) == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), "must have the type list of string (D14)") != NULL);
+    moxi_writer_close(w);
+#undef H1
+#undef H2
 }
 
 /* Every allocation fails once. */
@@ -1723,6 +1952,7 @@ int main(int argc, char **argv)
     test_derived();
     test_no_copies();
     test_steps();
+    test_step_details();
     test_keys();
     test_no_key();
     test_add_file();

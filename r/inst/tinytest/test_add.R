@@ -39,6 +39,35 @@ expect_identical(y$history[1:2, ], old$history)
 keep <- setdiff(names(old$attributes), c("file_written", "file_writer"))
 expect_identical(y$attributes[keep], old$attributes[keep])
 
+# what else there is to say about a step; the rows before have none of it
+expect_false(any(c("citations", "inputs", "environment", "duration") %in% names(y$history)))
+before <- y$sha256
+moxi_add_axis(file, "aa", "1", feature = FALSE, step = list(
+  duration = 2L, inputs = c(before, strrep("0a", 32L)), citations = c("10.1/a", "Pers\u00f6n (2025) T; U")))
+moxi_add_tree(file, small_tree(), name = "third", axis = "asv", step = list(citations = character(), environment = "{\"R\":\"4.5\"}"))
+moxi_add_hierarchy(file, "Phylum", name = "again", axis = "asv", step = list())
+z <- moxi_read(file)
+n <- nrow(z$history)
+expect_equal(n, nrow(y$history) + 3L)
+expect_equal(tail(z$history$action, 3), c("moxi_add_axis", "moxi_add_tree", "moxi_add_hierarchy"))
+expect_identical(unclass(z$history$citations)[n - 3:0], list(NULL, c("10.1/a", "Pers\u00f6n (2025) T; U"), character(), NULL))
+expect_identical(unclass(z$history$inputs)[n - 3:0], list(NULL, c(before, strrep("0a", 32L)), NULL, NULL))
+expect_identical(z$history$environment[n - 3:0], c(NA, NA, "{\"R\":\"4.5\"}", NA))
+expect_equal(z$history$duration[n - 3:0], c(NA, 2, NA, NA))
+bad <- function (step, pattern) expect_error(moxi_add_axis(file, "bb", "1", feature = FALSE, step = step), pattern)
+bad(list(tool = "x"), "`step` must be a list")
+bad(list("x"), "`step` must be a list")
+bad(c(citations = "x"), "`step` must be a list")
+bad(list(citations = 1), "step.citations")
+bad(list(citations = NA_character_), "step.citations")
+bad(list(inputs = "x.moxi"), "sha256 of a file")
+bad(list(environment = c("a", "b")), "one string")
+bad(list(duration = "1"), "one number")
+bad(list(duration = NA_real_), "one number")
+expect_error(moxi_add_axis(z, "bb", "1", feature = FALSE, step = list(duration = 1)), "for adding to a file")
+expect_equal(moxi_info(file)$sha256, z$sha256)
+y <- z
+
 # nothing changes when it fails
 sha <- y$sha256
 expect_error(moxi_add_matrix(file, "counts", more), "already")

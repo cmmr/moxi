@@ -139,19 +139,39 @@ SEXP moxi_r_writer_finish(SEXP ptr, SEXP written, SEXP program)
     return Rf_mkString(text);
 }
 
+/* The strings of a vector, for the duration of the call. */
+static const char *const *mxw_texts(SEXP x, uint32_t *n)
+{
+    const char **out;
+    R_xlen_t i;
+    if (x == R_NilValue) return NULL;
+    if (TYPEOF(x) != STRSXP || XLENGTH(x) > INT_MAX) mxw_stop("this must be text");
+    *n = (uint32_t)XLENGTH(x);
+    out = (const char **)R_alloc((size_t)*n + 1, sizeof *out); /* not NULL, also for none */
+    for (i = 0; i < XLENGTH(x); i++) out[i] = Rf_translateCharUTF8(STRING_ELT(x, i));
+    return out;
+}
+
 /* Puts all of a file into a writer that has nothing yet, with one more row in its history:
- * the time in microseconds, and the program, its version, what was done and the settings. */
-SEXP moxi_r_add_file(SEXP ptr, SEXP path, SEXP when, SEXP texts)
+ * the time in microseconds; the program, its version, what was done and the settings; and in
+ * `details` the citations, the inputs, the environment and the duration, or NULL for each. */
+SEXP moxi_r_add_file(SEXP ptr, SEXP path, SEXP when, SEXP texts, SEXP details)
 {
     moxi_writer *w = mxw_get(ptr);
     const int64_t time = (int64_t)Rf_asReal(when);
     moxi_step step;
     if (TYPEOF(texts) != STRSXP || XLENGTH(texts) != 4) mxw_stop("a step has four texts");
+    if (TYPEOF(details) != VECSXP || XLENGTH(details) != 4) mxw_stop("a step has four details");
+    memset(&step, 0, sizeof step);
     step.time = &time;
     step.tool = Rf_translateCharUTF8(STRING_ELT(texts, 0));
     step.version = Rf_translateCharUTF8(STRING_ELT(texts, 1));
     step.action = Rf_translateCharUTF8(STRING_ELT(texts, 2));
     step.parameters = Rf_translateCharUTF8(STRING_ELT(texts, 3));
+    step.citations = mxw_texts(VECTOR_ELT(details, 0), &step.n_citations);
+    step.inputs = mxw_texts(VECTOR_ELT(details, 1), &step.n_inputs);
+    if (VECTOR_ELT(details, 2) != R_NilValue) step.environment = mxw_text(VECTOR_ELT(details, 2));
+    if (VECTOR_ELT(details, 3) != R_NilValue) step.duration = REAL(VECTOR_ELT(details, 3));
     mxw_check(w, moxi_add_file(w, mxw_path(path), &step));
     return R_NilValue;
 }

@@ -778,8 +778,7 @@ static const moxi_key MX_HIERARCHY_KEYS[] = {
     {"version", "string", "version of that database"},
     {"classifier", "string", "software that made the assignments"},
     {NULL, NULL, NULL}};
-/* The columns of the history: the type is that of the value of one step. The first five are
- * those of a moxi_step, in its order. */
+/* The columns of the history: the type is that of the value of one step. */
 static const moxi_key MX_HISTORY_COLUMNS[] = {
     {"time", "datetime", "when the step ran"},
     {"tool", "string", "software that ran it"},
@@ -3982,6 +3981,8 @@ struct moxi_writer {
     /* a file: what its arrays of one string say, which attributes may name objects with */
     mx_text *texts;
     uint64_t n_texts, c_texts;
+    uint8_t *no_hashes; /* for each array: is it text of which an element is known to be no hash? */
+    uint64_t c_no_hashes;
 
     uint32_t open_matrix; /* the matrix that may still receive chunks */
     uint64_t open_rows;
@@ -4677,6 +4678,7 @@ int moxi_writer_close(moxi_writer *w)
     mx_free(&al, w->held);
     mx_free(&al, w->parents);
     mx_free(&al, w->texts);
+    mx_free(&al, w->no_hashes);
     mx_free(&al, w->no_keys);
     mx_free(&al, w->names);
     mx_free(&al, w->blocks);
@@ -4736,7 +4738,31 @@ static int mx_w_array_room(moxi_writer *w)
 {
     int rc = MX_PUSH(w, arrays, n_arrays, c_arrays);
     if (rc == MOXI_OK && w->memory && mx_reserve(&w->al, &w->held, &w->c_held, w->n_arrays, w->n_arrays + 1, sizeof *w->held) != MOXI_OK) rc = mx_w_nomem(w);
+    if (rc == MOXI_OK && mx_reserve(&w->al, &w->no_hashes, &w->c_no_hashes, w->n_arrays, w->n_arrays + 1, 1) != MOXI_OK) rc = mx_w_nomem(w);
+    if (rc == MOXI_OK) w->no_hashes[w->n_arrays] = 0;
     return rc;
+}
+
+/* Is it a hash in text form (spec F4.1)? */
+static int mx_hash_ok(const uint8_t *s, uint64_t n)
+{
+    uint64_t i;
+    if (n != 64) return 0;
+    for (i = 0; i < n; i++)
+        if (!((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f'))) return 0;
+    return 1;
+}
+
+/* Is every element of a string array there, and the hash of a file? The first that is not ends
+ * the search, so that this costs nothing for other text. */
+static int mx_all_hashes(const moxi_array_info *a, const mx_buffers *b)
+{
+    const uint64_t *off = (const uint64_t *)b->data;
+    uint64_t i;
+    if (a->null_count > 0) return 0;
+    for (i = 0; i < a->length; i++)
+        if (!mx_hash_ok(b->extra + off[i], off[i + 1] - off[i])) return 0;
+    return 1;
 }
 
 static mx_held *mx_new_held(const moxi_allocator *al)
@@ -4813,6 +4839,7 @@ static int mx_w_put(moxi_writer *w, moxi_array_info *a, mx_buffers *b, mx_lent *
     const unsigned item = a->type == MOXI_BOOL ? 1 : mx_elem_size(a->type);
     int rc = mx_w_array_room(w), try_delta;
     a->validity_block = a->data_block = a->extra_block = MOXI_NONE;
+    if (rc == MOXI_OK) w->no_hashes[w->n_arrays] = a->type == MOXI_STRING && !mx_all_hashes(a, b);
     if (rc == MOXI_OK && w->memory) {
         w->arrays[w->n_arrays] = *a;
         rc = mx_w_hold(w, b, lent);
@@ -5220,8 +5247,19 @@ int moxi_add_axis(moxi_writer *w, const char *name, size_t name_len, int is_feat
     return MOXI_OK;
 }
 
-int moxi_add_field(moxi_writer *w, uint8_t owner_type, uint32_t owner, const char *name, size_t name_len,
-                   uint32_t array, uint32_t reason_array, uint32_t *field_no)
+/* `derived_from` and the column `inputs` of the history list hashes (spec D16.6). Those that come
+ * from a file or a dataset stay as they are: a reader does not reject them, and a bad one is no
+ * reason to refuse to add something to the file. */
+static int mx_w_check_hashes(moxi_writer *w, const char *key, uint32_t array)
+{
+    if (array >= w->n_arrays) return mx_w_fail(w, MOXI_E_ARG, "the array of `%s` does not exist yet", key);
+    if (w->arrays[array].type == MOXI_LIST) array = w->arrays[array].child_array;
+    if (!mx_has_type(&w->arrays[array], "string") || !w->no_hashes[array]) return MOXI_OK; /* another type is refused in the end */
+    return mx_w_fail(w, MOXI_E_ARG, "`%s` lists the hashes of files, each as 64 digits from 0 to f, and has another element (D16.6)", key);
+}
+
+static int mx_w_field(moxi_writer *w, uint8_t owner_type, uint32_t owner, const char *name, size_t name_len,
+                      uint32_t array, uint32_t reason_array, uint32_t *field_no)
 {
     moxi_field x;
     int rc;
@@ -5238,8 +5276,17 @@ int moxi_add_field(moxi_writer *w, uint8_t owner_type, uint32_t owner, const cha
     return MOXI_OK;
 }
 
-int moxi_add_attr(moxi_writer *w, uint8_t owner_type, uint32_t owner, const char *key, size_t key_len,
-                  uint32_t array, int scalar)
+int moxi_add_field(moxi_writer *w, uint8_t owner_type, uint32_t owner, const char *name, size_t name_len,
+                   uint32_t array, uint32_t reason_array, uint32_t *field_no)
+{
+    int rc = mx_w_ready(w);
+    if (rc == MOXI_OK && owner_type == MOXI_OWNER_HISTORY && name != NULL && name_len == 6 && memcmp(name, "inputs", 6) == 0 &&
+        (array >= w->n_arrays || w->arrays[array].type == MOXI_LIST))
+        rc = mx_w_check_hashes(w, "inputs", array);
+    return rc != MOXI_OK ? rc : mx_w_field(w, owner_type, owner, name, name_len, array, reason_array, field_no);
+}
+
+static int mx_w_attr(moxi_writer *w, uint8_t owner_type, uint32_t owner, const char *key, size_t key_len, uint32_t array, int scalar)
 {
     moxi_attr x;
     int rc;
@@ -5253,6 +5300,15 @@ int moxi_add_attr(moxi_writer *w, uint8_t owner_type, uint32_t owner, const char
     x.array = array;
     w->attrs[w->n_attrs++] = x;
     return MOXI_OK;
+}
+
+int moxi_add_attr(moxi_writer *w, uint8_t owner_type, uint32_t owner, const char *key, size_t key_len,
+                  uint32_t array, int scalar)
+{
+    int rc = mx_w_ready(w);
+    if (rc == MOXI_OK && owner_type == MOXI_OWNER_FILE && !scalar && key != NULL && key_len == 12 && memcmp(key, "derived_from", 12) == 0)
+        rc = mx_w_check_hashes(w, "derived_from", array);
+    return rc != MOXI_OK ? rc : mx_w_attr(w, owner_type, owner, key, key_len, array, scalar);
 }
 
 int moxi_add_tree(moxi_writer *w, const moxi_tree_spec *spec, uint32_t *tree_no)
@@ -6279,40 +6335,68 @@ static int mx_w_read_held(moxi_writer *w, mx_call *call, uint32_t no, moxi_array
     return MOXI_OK;
 }
 
-/* Adds an array that is array `no` and one more element: a text, a time, or with neither of
- * them a missing one. */
-static int mx_w_one_more(moxi_writer *w, mx_call *call, uint32_t no, const char *text, const int64_t *when, uint32_t *out)
+/* The columns that a step can set, by their places in MX_HISTORY_COLUMNS. */
+enum { MX_H_TIME, MX_H_TOOL, MX_H_VERSION, MX_H_ACTION, MX_H_PARAMETERS, MX_H_CITATIONS, MX_H_INPUTS, MX_H_ENVIRONMENT, MX_H_DURATION, MX_H_COLUMNS };
+
+/* What a step adds to an array. All zero: one missing element. */
+typedef struct mx_more {
+    const char *const *text; /* n_text strings */
+    uint32_t n_text;
+    const int64_t *when;
+    const double *number;    /* one that the type of the array can hold */
+    const uint32_t *n_items; /* a list: that many elements at the end of array `child` */
+    uint32_t child;
+} mx_more;
+
+/* Adds an array that is array `no` and one more element, or n_text of them. */
+static int mx_w_more(moxi_writer *w, mx_call *call, uint32_t no, const mx_more *add, uint32_t *out)
 {
     const moxi_array_info info = w->arrays[no];
-    const uint64_t n = info.length;
-    const uint64_t more = text != NULL ? (uint64_t)strlen(text) : 0;
+    const uint64_t n = info.length, n_new = add->text != NULL ? add->n_text : 1;
+    const int missing = add->text == NULL && add->when == NULL && add->number == NULL && add->n_items == NULL;
     moxi_array_spec s;
     moxi_array a;
     uint8_t *validity, *data = NULL, *extra = NULL;
-    uint64_t size = 0, i;
+    uint64_t size = 0, more = 0, i;
     int rc = mx_w_read_held(w, call, no, &a);
     if (rc != MOXI_OK) return rc;
-    validity = (uint8_t *)mx_alloc(&w->al, mx_bitmap_bytes(n + 1));
-    if (mx_data_size(info.type, n + 1, &size)) data = (uint8_t *)mx_calloc(&w->al, size, 1);
+    for (i = 0; i < n_new && add->text != NULL; i++) more += (uint64_t)strlen(add->text[i]);
+    validity = (uint8_t *)mx_alloc(&w->al, mx_bitmap_bytes(n + n_new));
+    if (mx_data_size(info.type, n + n_new, &size)) data = (uint8_t *)mx_calloc(&w->al, size, 1);
     if (info.type == MOXI_STRING) extra = (uint8_t *)mx_alloc(&w->al, a.extra_size + more);
     if (validity == NULL || data == NULL || (info.type == MOXI_STRING && extra == NULL)) rc = mx_w_nomem(w);
     if (rc == MOXI_OK) {
-        memset(validity, 0xFF, (size_t)mx_bitmap_bytes(n + 1));
+        memset(validity, 0xFF, (size_t)mx_bitmap_bytes(n + n_new));
         for (i = 0; i < n && a.validity != NULL; i++)
             if (!MOXI_BIT(a.validity, i)) validity[i >> 3] &= (uint8_t)~(1u << (i & 7));
-        if (text == NULL && when == NULL) validity[n >> 3] &= (uint8_t)~(1u << (n & 7));
+        if (missing) validity[n >> 3] &= (uint8_t)~(1u << (n & 7));
         if (a.data_size > 0) memcpy(data, a.data, (size_t)a.data_size);
-        if (info.type == MOXI_STRING || info.type == MOXI_LIST) ((uint64_t *)(void *)data)[n + 1] = ((const uint64_t *)a.data)[n] + more;
         if (info.type == MOXI_STRING && a.extra_size > 0) memcpy(extra, a.extra, (size_t)a.extra_size);
-        if (more > 0) memcpy(extra + a.extra_size, text, (size_t)more);
-        if (when != NULL) ((int64_t *)(void *)data)[n] = *when;
+        if (info.type == MOXI_STRING || info.type == MOXI_LIST) {
+            uint64_t *off = (uint64_t *)(void *)data;
+            for (i = n; i < n + n_new; i++) {
+                const size_t len = add->text != NULL ? strlen(add->text[i - n]) : 0;
+                if (len > 0) memcpy(extra + off[i], add->text[i - n], len);
+                off[i + 1] = off[i] + (add->n_items != NULL ? *add->n_items : len);
+            }
+        }
+        if (add->when != NULL) ((int64_t *)(void *)data)[n] = *add->when;
+        if (add->number != NULL) {
+            moxi_values v;
+            mx_run r;
+            memset(&v, 0, sizeof v);
+            v.data = add->number;
+            v.type = MOXI_FLOAT64;
+            mx_load(&v, mx_from(0, 1), 1, &r);
+            mx_store(&r, 1, info.type, data, mx_from(n, 1), NULL, 0);
+        }
         memset(&s, 0, sizeof s);
         s.type = info.type;
         s.logical = info.logical;
         s.flags = info.flags;
-        s.child_array = info.child_array;
+        s.child_array = add->n_items != NULL ? add->child : info.child_array;
         s.logical_param = info.logical_param;
-        s.length = n + 1;
+        s.length = n + n_new;
         s.validity = validity;
         s.data = data;
         s.extra = extra;
@@ -6328,48 +6412,100 @@ static int mx_w_one_more(moxi_writer *w, mx_call *call, uint32_t no, const char 
 /* Adds a column of n missing elements, for a step that is the first to say this. */
 static int mx_w_new_column(moxi_writer *w, int k, uint64_t n, uint64_t *field)
 {
+    const moxi_key *const c = &MX_HISTORY_COLUMNS[k];
     uint64_t *data = (uint64_t *)mx_calloc(&w->al, n + 1, sizeof *data);
     uint8_t *validity = (uint8_t *)mx_calloc(&w->al, mx_bitmap_bytes(n), 1);
     moxi_array_spec s;
     uint32_t no;
     int rc = data != NULL && validity != NULL ? MOXI_OK : mx_w_nomem(w);
     memset(&s, 0, sizeof s);
-    s.type = k == 0 ? MOXI_INT64 : MOXI_STRING;
-    s.logical = k == 0 ? MOXI_L_DATETIME : MOXI_L_NONE;
+    s.type = k == MX_H_TIME ? MOXI_INT64 : k == MX_H_DURATION ? MOXI_FLOAT64 : MOXI_STRING;
+    s.logical = k == MX_H_TIME ? MOXI_L_DATETIME : MOXI_L_NONE;
     s.child_array = MOXI_NONE;
+    if (k == MX_H_CITATIONS || k == MX_H_INPUTS) {
+        s.type = MOXI_LIST;
+        if (rc == MOXI_OK) rc = moxi_add_strings(w, NULL, NULL, 0, &s.child_array);
+    }
     s.length = n;
     s.validity = validity;
     s.data = data;
     if (rc == MOXI_OK) rc = mx_w_add(w, &s, NULL, &no);
     *field = w->n_fields;
-    if (rc == MOXI_OK) rc = moxi_add_field(w, MOXI_OWNER_HISTORY, 0, MX_HISTORY_COLUMNS[k].key, strlen(MX_HISTORY_COLUMNS[k].key), no, MOXI_NONE, NULL);
+    if (rc == MOXI_OK) rc = mx_w_field(w, MOXI_OWNER_HISTORY, 0, c->key, strlen(c->key), no, MOXI_NONE, NULL);
     mx_free(&w->al, data);
     mx_free(&w->al, validity);
     return rc;
 }
 
+/* A column of numbers that cannot hold the next one, such as 0.5 among integers, becomes one of
+ * float64. MOXI_E_RANGE when that cannot hold those before it; nothing has changed then. */
+static int mx_w_make_room(moxi_writer *w, mx_call *call, moxi_field *f, const double *number)
+{
+    moxi_values v;
+    moxi_array a;
+    uint8_t type;
+    uint32_t no;
+    int rc;
+    memset(&v, 0, sizeof v);
+    v.data = number;
+    v.type = MOXI_FLOAT64;
+    v.store = w->arrays[f->array].type;
+    if (moxi_stored_type(&v, 1, &type) == MOXI_OK) return MOXI_OK;
+    if ((rc = mx_w_read_held(w, call, f->array, &a)) != MOXI_OK) return rc;
+    v = mx_array_values(&a);
+    v.store = MOXI_FLOAT64;
+    rc = moxi_add_values(w, &v, a.length, MOXI_L_NONE, 0, &no);
+    mx_free_array(&w->al, &a);
+    if (rc == MOXI_E_RANGE) return mx_w_fail(w, rc, "no type holds both the `duration` of the step and those before it");
+    if (rc == MOXI_OK) f->array = no;
+    return rc;
+}
+
+static int mx_w_check_step_text(moxi_writer *w, int k, const char *text)
+{
+    const size_t len = strlen(text);
+    if (!mx_utf8_ok((const uint8_t *)text, len)) return mx_w_fail(w, MOXI_E_ARG, "the `%s` of a step is not valid UTF-8", MX_HISTORY_COLUMNS[k].key);
+    if (k == MX_H_INPUTS && !mx_hash_ok((const uint8_t *)text, len))
+        return mx_w_fail(w, MOXI_E_ARG, "the `inputs` of a step are the hashes of files, each as 64 digits from 0 to f, and here is '%.*s' (D16.6)", mx_cut(text, 80), text);
+    return MOXI_OK;
+}
+
 int moxi_add_step(moxi_writer *w, const moxi_step *step)
 {
-    const char *text[5];
-    uint64_t i, n = 0, fields, at[5];
+    /* what the step says, by column */
+    const char *text[MX_H_COLUMNS] = {NULL};
+    const char *const *list[MX_H_COLUMNS] = {NULL};
+    uint32_t n_items[MX_H_COLUMNS] = {0}, j;
+    int says[MX_H_COLUMNS];
+    uint64_t i, n = 0, fields, at[MX_H_COLUMNS];
     int k, any = 0, rc = mx_w_ready(w);
     mx_call call;
     if (rc != MOXI_OK) return rc;
     if (step == NULL) return mx_w_fail(w, MOXI_E_ARG, "NULL argument");
     if (!w->memory) return mx_w_fail(w, MOXI_E_ARG, "steps are added to a dataset in memory, which is then written; see moxi_writer_open_dataset");
-    text[0] = NULL;
-    text[1] = step->tool;
-    text[2] = step->version;
-    text[3] = step->action;
-    text[4] = step->parameters;
-    for (k = 1; k < 5; k++) {
-        any = any || text[k] != NULL;
-        if (text[k] != NULL && !mx_utf8_ok((const uint8_t *)text[k], strlen(text[k])))
-            return mx_w_fail(w, MOXI_E_ARG, "the `%s` of a step is not valid UTF-8", MX_HISTORY_COLUMNS[k].key);
+    text[MX_H_TOOL] = step->tool;
+    text[MX_H_VERSION] = step->version;
+    text[MX_H_ACTION] = step->action;
+    text[MX_H_PARAMETERS] = step->parameters;
+    text[MX_H_ENVIRONMENT] = step->environment;
+    list[MX_H_CITATIONS] = step->citations;
+    list[MX_H_INPUTS] = step->inputs;
+    n_items[MX_H_CITATIONS] = step->n_citations;
+    n_items[MX_H_INPUTS] = step->n_inputs;
+    for (k = 0; k < MX_H_COLUMNS; k++) {
+        const char *const key = MX_HISTORY_COLUMNS[k].key;
+        says[k] = k == MX_H_TIME ? step->time != NULL : k == MX_H_DURATION ? step->duration != NULL : text[k] != NULL || list[k] != NULL;
+        any = any || says[k];
+        if (text[k] != NULL && (rc = mx_w_check_step_text(w, k, text[k])) != MOXI_OK) return rc;
+        if (list[k] == NULL && n_items[k] > 0) return mx_w_fail(w, MOXI_E_ARG, "the `%s` of a step are NULL, and their number is %u", key, n_items[k]);
+        for (j = 0; j < n_items[k]; j++) {
+            if (list[k][j] == NULL) return mx_w_fail(w, MOXI_E_ARG, "element %u of the `%s` of a step is NULL", j, key);
+            if ((rc = mx_w_check_step_text(w, k, list[k][j])) != MOXI_OK) return rc;
+        }
     }
-    if (!any && step->time == NULL) return mx_w_fail(w, MOXI_E_ARG, "a step that says nothing");
+    if (!any) return mx_w_fail(w, MOXI_E_ARG, "a step that says nothing");
     /* everything that can be wrong is found before anything changes */
-    for (k = 0; k < 5; k++) at[k] = UINT64_MAX;
+    for (k = 0; k < MX_H_COLUMNS; k++) at[k] = UINT64_MAX;
     for (i = 0; i < w->n_fields; i++) {
         const moxi_field *f = &w->fields[i];
         const moxi_array_info *a;
@@ -6377,33 +6513,50 @@ int moxi_add_step(moxi_writer *w, const moxi_step *step)
         if (f->array >= w->n_arrays) return mx_w_fail(w, MOXI_E_ARG, "a column of the history has no array");
         a = &w->arrays[f->array];
         n = a->length;
-        for (k = 0; k < 5; k++) {
+        for (k = 0; k < MX_H_COLUMNS; k++) {
             const moxi_key *const c = &MX_HISTORY_COLUMNS[k];
             if (!mx_str_eq(f->name, c->key, strlen(c->key))) continue;
             at[k] = i;
-            if (!mx_has_type(a, c->type)) return mx_w_fail(w, MOXI_E_ARG, "the column `%s` of the history must have the type %s (D14)", c->key, c->type);
+            if (!mx_column_fits(w->arrays, a, c->type))
+                return mx_w_fail(w, MOXI_E_ARG, "the column `%s` of the history must have the type %s (D14)", c->key, strcmp(c->type, "strings") == 0 ? "list of string" : c->type);
         }
     }
-    for (k = 0; k < 5 && rc == MOXI_OK; k++)
-        if (at[k] == UINT64_MAX && (k == 0 ? step->time != NULL : text[k] != NULL)) rc = mx_w_new_column(w, k, n, &at[k]);
     memset(&call, 0, sizeof call);
     call.al = &w->al;
-    fields = w->n_fields;
-    for (i = 0; i < fields && rc == MOXI_OK; i++) {
-        moxi_field *f = &w->fields[i];
-        uint32_t array = MOXI_NONE, reasons = MOXI_NONE;
-        if (f->owner_type != MOXI_OWNER_HISTORY) continue;
-        for (k = 0; k < 5 && at[k] != i; k++) {}
-        rc = mx_w_one_more(w, &call, f->array, k < 5 ? text[k] : NULL, k == 0 ? step->time : NULL, &array);
-        if (rc == MOXI_OK && f->reason_array != MOXI_NONE) rc = mx_w_one_more(w, &call, f->reason_array, NULL, NULL, &reasons);
-        if (rc != MOXI_OK) break;
-        f->array = array; /* nothing refers to the old one any more */
-        f->reason_array = reasons;
+    if (says[MX_H_DURATION] && at[MX_H_DURATION] != UINT64_MAX) rc = mx_w_make_room(w, &call, &w->fields[at[MX_H_DURATION]], step->duration);
+    if (rc != MOXI_E_RANGE) { /* from here on, a failure leaves half a step */
+        for (k = 0; k < MX_H_COLUMNS && rc == MOXI_OK; k++)
+            if (at[k] == UINT64_MAX && says[k]) rc = mx_w_new_column(w, k, n, &at[k]);
+        fields = w->n_fields;
+        for (i = 0; i < fields && rc == MOXI_OK; i++) {
+            moxi_field *f = &w->fields[i];
+            uint32_t array = MOXI_NONE, reasons = MOXI_NONE;
+            mx_more add, items, none;
+            if (f->owner_type != MOXI_OWNER_HISTORY) continue;
+            memset(&none, 0, sizeof none);
+            add = items = none;
+            for (k = 0; k < MX_H_COLUMNS && at[k] != i; k++) {}
+            if (k == MX_H_TIME) add.when = step->time;
+            else if (k == MX_H_DURATION) add.number = step->duration;
+            else if (k < MX_H_COLUMNS && text[k] != NULL) add.text = &text[k], add.n_text = 1;
+            else if (k < MX_H_COLUMNS && list[k] != NULL) {
+                items.text = list[k];
+                items.n_text = n_items[k];
+                add.n_items = &n_items[k];
+                add.child = w->arrays[f->array].child_array;
+                if (n_items[k] > 0) rc = mx_w_more(w, &call, add.child, &items, &add.child);
+            }
+            if (rc == MOXI_OK) rc = mx_w_more(w, &call, f->array, &add, &array);
+            if (rc == MOXI_OK && f->reason_array != MOXI_NONE) rc = mx_w_more(w, &call, f->reason_array, &none, &reasons);
+            if (rc != MOXI_OK) break;
+            f->array = array; /* nothing refers to the old one any more */
+            f->reason_array = reasons;
+        }
+        if (rc != MOXI_OK && !w->broken) w->broken = 1, w->failed = rc;
     }
 #ifndef MOXI_NO_ZSTD
     if (call.dctx != NULL) ZSTD_freeDCtx((ZSTD_DCtx *)call.dctx);
 #endif
-    if (rc != MOXI_OK && !w->broken) w->broken = 1, w->failed = rc;
     return rc;
 }
 
@@ -7193,7 +7346,7 @@ static int mx_c_objects(mx_carry *c)
         const uint32_t *owners = f->owner_type == MOXI_OWNER_AXIS ? c->axis : f->owner_type == MOXI_OWNER_HISTORY ? NULL : c->matrix;
         if (c->field[i] == MOXI_NONE) continue;
         if ((rc = mx_c_values(c, f->array, moves, pick, n, &a)) == MOXI_OK) rc = mx_c_values(c, f->reason_array, moves, pick, n, &b);
-        if (rc == MOXI_OK) rc = moxi_add_field(w, f->owner_type, owners != NULL ? owners[f->owner] : 0, f->name.ptr, f->name.len, a, b, NULL);
+        if (rc == MOXI_OK) rc = mx_w_field(w, f->owner_type, owners != NULL ? owners[f->owner] : 0, f->name.ptr, f->name.len, a, b, NULL);
     }
     for (i = 0; i < m->n_trees && rc == MOXI_OK; i++) {
         const moxi_tree *t = &m->trees[i];
@@ -7240,7 +7393,7 @@ static int mx_c_objects(mx_carry *c)
             continue;
         }
         rc = mx_c_values(c, t->array, 0, NULL, 0, &a);
-        if (rc == MOXI_OK) rc = moxi_add_attr(w, t->owner_type, owners != NULL ? owners[t->owner] : 0, t->key.ptr, t->key.len, a, (t->flags & MOXI_ATTR_SCALAR) != 0);
+        if (rc == MOXI_OK) rc = mx_w_attr(w, t->owner_type, owners != NULL ? owners[t->owner] : 0, t->key.ptr, t->key.len, a, (t->flags & MOXI_ATTR_SCALAR) != 0);
     }
     return rc;
 }

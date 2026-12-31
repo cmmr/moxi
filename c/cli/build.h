@@ -165,6 +165,10 @@ typedef struct builder {
     int adding;
     idset old_mats;
     uint32_t n_old_trees, n_old_hiers;
+    const char **citations, **inputs; /* what the command line says about the step; NULL: nothing */
+    size_t n_citations, cap_citations, n_inputs, cap_inputs;
+    const char *environment;
+    double *duration;
 } builder;
 
 /* Runs a function of the writer. */

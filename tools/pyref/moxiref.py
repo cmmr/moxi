@@ -1848,6 +1848,73 @@ def derive(parents, model):
     return model
 
 
+def _holds(type, v):
+    """Can a number be stored exactly as this type?"""
+    if type.startswith("float"):
+        return type == "float64" or math.isnan(v) or math.isinf(v) or (
+            abs(v) < 2.0 ** 128 and struct.unpack("<f", struct.pack(
+                "<f", v))[0] == v)
+    bits = int(type.lstrip("uint"))
+    low, high = (0, 2 ** bits) if type[0] == "u" else (
+        -2 ** (bits - 1), 2 ** (bits - 1))
+    return v == v and low <= v < high and v == int(v)
+
+
+def add_step(model, **step):
+    """Return the model with one more row at the end of its history (section
+    U3.6). `step` has a value for any of the registered columns: strings; lists
+    of strings for `citations` and `inputs`; for `time` the microseconds since
+    1970; and for `duration` a number of seconds. What is left out or None is a
+    missing value, and an empty list is an empty list.
+
+    A column that is new comes after the others and has missing values in the
+    rows before. Columns that the step says nothing about, the user's own
+    included, get a missing value. A `duration` that does not fit the type of
+    its column turns that into float64. The argument is not modified."""
+    step = {k: v for k, v in step.items() if v is not None}
+    _need(step, "model", "a step that says nothing")
+    for k in step:
+        _need(k in HISTORY_TYPES, "model", "%r is not a registered column", k)
+    _need(_all_hashes(step.get("inputs", [])), "D16.6",
+          "the inputs of a step must be hashes in text form")
+    fields = [dict(f) for f in model["fields"]]
+    rows = [f for f in fields if f["owner_type"] == "history"]
+    n = len(rows[0]["values"]["data"]) if rows else 0
+    for name, want in HISTORY_TYPES.items():
+        if name in step and all(f["name"] != name for f in rows):
+            type, logical = {"datetime": ("int64", "datetime"), "string": (
+                "string", "none"), "number": ("float64", "none"), "string*": (
+                "list", "none")}[want]
+            rows.append({"name": name, "owner_type": "history", "owner": 0,
+                         "values": array(type, [None] * n, logical, child=(
+                             array("string", []) if type == "list" else None)),
+                         "reason": None})
+            fields.append(rows[-1])
+    for f in rows:
+        a, v = dict(f["values"]), step.get(f["name"])
+        _need(v is None or not _wrong_column(HISTORY_TYPES[f["name"]], a),
+              "D14", "the column %r has another type", f["name"])
+        if v is not None and a["type"] == "list":
+            a["child"] = {**a["child"], "data": a["child"]["data"] + list(v)}
+            v = len(v)
+        elif v is not None and f["name"] == "duration" and                 not _holds(a["type"], v):
+            _need(all(x is None or x != x or float(x) == x
+                      for x in a["data"]), "model",
+                  "float64 cannot hold the durations before")
+            a["type"] = "float64"
+            a["data"] = [None if x is None else float(x) for x in a["data"]]
+        if v is not None and a["type"] in _NUMERIC and f["name"] != "time":
+            v = math.nan if v != v else float(v) if a["type"].startswith(
+                "float") else int(v)
+        a["data"] = a["data"] + [v]
+        f["values"] = a
+        if f["reason"] is not None:
+            f["reason"] = {**f["reason"], "data": f["reason"]["data"] + [None]}
+    model = {**model, "fields": fields}
+    model.pop("sha256", None)
+    return model
+
+
 def _finish(model, codec, level):
     """Complete a model, write it, and read it back. Returns both."""
     model = complete(model)

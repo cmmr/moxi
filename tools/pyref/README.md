@@ -97,6 +97,9 @@ model = mx.loads(data)
   ...                                      # change `new`
   mx.write(mx.derive(old, new), "y.moxi")
   ```
+- `add_step(model, *, time, tool, version, action, parameters, citations, inputs,
+  environment, duration)` returns the model with one more row in its history. All are
+  optional, and what is left out is a missing value.
 - `MoxiError.section` is the section of the broken rule, or `"model"` when the
   model does not have the shape described below. It has two subclasses:
   `MoxiUnsupported`, for a version, code, flag bit or critical table that this

@@ -31,6 +31,9 @@
 #' The tips of the result are in the order of the axis. A `"phylo"` object has
 #' no mark for an unrooted tree whose root has two children, so `rooted` in
 #' `x$trees` is the only place that says so.
+#' @param step       When adding to a file: what else to say about it in its history, as a list
+#'                   with any of `citations`, `inputs`, `environment` and `duration`; see
+#'                   *Adding to a file* in [moxi_add_matrix()].
 #'
 #' @inheritSection moxi_add_matrix Adding to a file
 #' @return `moxi_add_tree()` returns `x` with the tree added, or for a file its
@@ -45,8 +48,9 @@
 #' y <- moxi_new(samples = "s1")
 #' y <- moxi_add_axis(y, "16s", moxi_fields(x, "16s"))
 #' y <- moxi_add_tree(y, tree, name = "phylogeny")
-moxi_add_tree <- function (x, tree, name = "phylogeny", axis = NULL, rooted = NULL, attributes = list()) {
+moxi_add_tree <- function (x, tree, name = "phylogeny", axis = NULL, rooted = NULL, attributes = list(), step = NULL) {
   if (is_path(x)) return(add_to_file(moxi_add_tree, "moxi_add_tree", match.call(), parent.frame()))
+  no_step(step)
   check_moxi(x)
   axis  <- feature_axis(x, axis)
   taken <- vapply(x$trees, `[[`, "", "axis") == axis

@@ -1003,11 +1003,18 @@ static void carry_over(builder *b, const char *path)
         }
     buf_put(&what, "]}", 2);
     if (b->written != NULL) parse_datetime(b->written, 1, &us);
+    memset(&step, 0, sizeof step);
     step.time = &us;
     step.tool = "moxi-cli";
     step.version = CLI_VERSION;
     step.action = "add";
     step.parameters = what.p;
+    step.citations = b->citations;
+    step.n_citations = (uint32_t)b->n_citations;
+    step.inputs = b->inputs;
+    step.n_inputs = (uint32_t)b->n_inputs;
+    step.environment = b->environment;
+    step.duration = b->duration;
     W(b, moxi_add_file(b->w, path, &step));
     free(what.p);
 }

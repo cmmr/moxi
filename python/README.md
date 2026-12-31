@@ -152,7 +152,13 @@ moxi.add_axis("example.moxi", "symptom", symptoms, feature=False)
 
 `add_matrix()`, `add_axis()`, `add_tree()` and `add_hierarchy()` take what the methods of
 `Dataset` take. The new file replaces the older one when it is complete, names it in
-`derived_from`, and has a row in its history that says what was added.
+`derived_from`, and has a row in its history that says what was added. `step` says more in
+that row: what to cite, which files were read, the environment and how long it took.
+
+```python
+moxi.add_matrix("example.moxi", "bray", distances, col_axis="sample",
+                step={"citations": ["10.2307/1942268"], "inputs": [moxi.info("example.moxi").sha256], "duration": 0.2})
+```
 
 ## The dataset
 

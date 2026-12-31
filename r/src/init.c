@@ -23,7 +23,7 @@ static const R_CallMethodDef call_methods[] = {
     ENTRY(moxi_r_writer_open, 5),
     ENTRY(moxi_r_writer_close, 1),
     ENTRY(moxi_r_writer_finish, 3),
-    ENTRY(moxi_r_add_file, 4),
+    ENTRY(moxi_r_add_file, 5),
     ENTRY(moxi_r_key_type, 2),
     ENTRY(moxi_r_can_store, 2),
     ENTRY(moxi_r_as_float32, 1),

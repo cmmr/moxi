@@ -191,6 +191,18 @@ static const char HELP_ADD[] =
     "  -t, --tree AXIS[:NAME]=FILE    a tree\n"
     "\n"
     "and all that say how to read these and what they are; see `moxi help create`.\n"
+    "\n"
+    "Every call adds a row to the history, with the time, this program and what was\n"
+    "added. These go into the same row, and a column without one has a missing value:\n"
+    "\n"
+    "      --step-citation TEXT       what to cite for the step: a DOI or a full\n"
+    "                                 reference. Repeatable\n"
+    "      --step-input FILE.moxi     a moxi file that the step read, stored as its\n"
+    "                                 hash; FILE.moxi itself can be one. Repeatable\n"
+    "      --step-environment TEXT    platform and versions of packages, preferably as\n"
+    "                                 a JSON object\n"
+    "      --step-duration SECONDS    how long the step took\n"
+    "\n"
     "The options -o, --from, --reencode, --default, --history and --derived-from are\n"
     "for `create` alone.\n"
     "\n"
@@ -198,7 +210,7 @@ static const char HELP_ADD[] =
     "entries, so every identifier of a table for such an axis must be there. The\n"
     "structural keys of the file hold for new tables, too. The older file is replaced\n"
     "when the new one is complete and has been checked. The new one names the older\n"
-    "one in `derived_from`, and a row of its history says what was added.\n";
+    "one in `derived_from`.\n";
 
 static const char HELP_EXPORT[] =
     "usage: moxi export FILE [what] [options]\n"

@@ -556,6 +556,67 @@ refuses 2 "there is no new matrix 'matrix'" add "$O" --table t=rel_drug.tsv --at
 refuses 2 "keeps its name" add "$O" --axis x:sample
 if "$MOXI" info "$O" | grep -q "$hash"; then good; else bad "add: a failure changed the file"; fi
 
+# what the command line says about the step
+cp "$T/grow.moxi" "$T/four.moxi"
+"$MOXI" add "$T/four.moxi" -m its:its=its.tsv --file-written 2026-01-03T00:00:00Z 2> "$T/err" || bad "add: a step without details: $(cat "$T/err")"
+same "add: no details, no columns" "step${TAB}time${TAB}tool${TAB}version${TAB}action${TAB}parameters" sh -c '"$1" export "$2" --history | sed -n 1p' sh "$MOXI" "$T/four.moxi"
+hash=$("$MOXI" info "$T/four.moxi" | awk '$1 == "sha256" { print $2 }')
+first=$("$MOXI" info "$T/grow.moxi" | awk '$1 == "sha256" { print $2 }')
+cp "$T/four.moxi" "$T/before.moxi"
+"$MOXI" add "$T/four.moxi" --table drug=rel_drug.tsv --step-citation 10.1/x --step-citation "A. Person; 2025" --step-input "$T/four.moxi" \
+    --step-input "$T/grow.moxi" --step-environment '{"os":"linux"}' --step-duration 0.5 2> "$T/err" || bad "add: details of a step: $(cat "$T/err")"
+# the reference implementation adds the same row
+if [ -n "$PY" ]; then
+    "$PY" - "$(dirname "$REF")" "$T/before.moxi" "$T/four.moxi" "$hash" "$first" <<'END' 2> "$T/err" && good || bad "add: the row of moxiref: $(cat "$T/err")"
+import sys
+sys.path.insert(0, sys.argv[1])
+import moxiref as mx
+old, new = mx.read(sys.argv[2]), mx.read(sys.argv[3])
+steps = lambda m: [f for f in m["fields"] if f["owner_type"] == "history"]
+same = {f["name"] for f in steps(old)}
+said = {f["name"]: f["values"]["data"][-1] for f in steps(new) if f["name"] in same}
+want = mx.add_step(old, **said, citations=["10.1/x", "A. Person; 2025"], inputs=sys.argv[4:], environment='{"os":"linux"}', duration=0.5)
+assert steps(want) == steps(new), (steps(want), steps(new))
+END
+fi
+"$MOXI" add "$T/four.moxi" --table more=rel_drug.tsv --step-duration=0 2> "$T/err" || bad "add: a duration of 0: $(cat "$T/err")"
+if [ -n "$PY" ]; then "$PY" "$REF" check --canonical "$T/four.moxi" > /dev/null 2> "$T/err" || bad "add: details of a step: moxiref check: $(cat "$T/err")"; fi
+same "add: details of a step" "citations${TAB}inputs${TAB}environment${TAB}duration
+${TAB}${TAB}${TAB}
+[10.1/x;A. Person\\; 2025]${TAB}[$hash;$first]${TAB}{\"os\":\"linux\"}${TAB}0.5
+${TAB}${TAB}${TAB}0" sh -c '"$1" export "$2" --history | cut -f 7-' sh "$MOXI" "$T/four.moxi"
+O=$T/four.moxi
+refuses 2 "--step-duration needs a number of seconds, not 'fast'" add "$O" -m x=its.tsv --step-duration fast
+refuses 2 "--step-duration needs a number of seconds, not '-1'" add "$O" -m x=its.tsv --step-duration -1
+refuses 2 "--step-duration is given twice" add "$O" -m x=its.tsv --step-duration 1 --step-duration 2
+refuses 2 "--step-environment is given twice" add "$O" -m x=its.tsv --step-environment a --step-environment b
+refuses 1 "cannot open" add "$O" -m x=its.tsv --step-input "$T/none.moxi"
+refuses 1 "biom.tsv" add "$O" -m x=its.tsv --step-input biom.tsv
+refuses 2 "nothing to add" add "$O" --step-duration 1
+refuses 2 "--step-citation is for \`moxi add\`" create $N biom.tsv --step-citation x
+# hashes that are none, which another program has left in a file, are no reason to refuse it
+if [ -n "$PY" ]; then
+    "$PY" - "$(dirname "$REF")" "$T/grow.moxi" "$T/odd.moxi" <<'END' 2> "$T/err" || bad "add: making a file with odd hashes: $(cat "$T/err")"
+import sys
+sys.path.insert(0, sys.argv[1])
+import moxiref as mx
+m = mx.read(sys.argv[2])
+del m["sha256"]
+mx._set_file_attribute(m["attributes"], "derived_from", mx.array("string", ["x.moxi"]), scalar=False)
+m["fields"].append({"name": "inputs", "owner_type": "history", "owner": 0, "values": mx.array("list", [0, 1], child=mx.array("string", ["y.moxi"])), "reason": None})
+open(sys.argv[3], "wb").write(mx._build(m, codec="zstd", level=9))
+END
+    "$MOXI" validate "$T/odd.moxi" > /dev/null 2> "$T/err" || bad "odd hashes: $(cat "$T/err")"
+    hash=$("$MOXI" info "$T/odd.moxi" | awk '$1 == "sha256" { print $2 }')
+    "$MOXI" add "$T/odd.moxi" -m its:its=its.tsv --step-input "$T/grow.moxi" 2> "$T/err" || bad "add: to a file with odd hashes: $(cat "$T/err")"
+    has "add: odd hashes stay" "[y.moxi]" <("$MOXI" export "$T/odd.moxi" --history)
+    has "add: and the new one is there" "[$first]" <("$MOXI" export "$T/odd.moxi" --history)
+    "$MOXI" export "$T/odd.moxi" --all "$T/odd" 2> "$T/err" || bad "odd hashes: export: $(cat "$T/err")"
+    refuses 1 "\`inputs\` lists the SHA-256 of files" create --from "$T/odd" $N # but who writes them anew is told
+    refuses 1 "\`inputs\` lists the SHA-256 of files" create --from "$T/odd" --reencode $N
+    rm -r "$T/odd.moxi" "$T/odd"
+fi
+
 # ---- metadata of a matrix, history, hierarchies --------------------------------------
 
 printf 'id,depth\ns3,9\ns1,7\n' > "$T/rows.csv"

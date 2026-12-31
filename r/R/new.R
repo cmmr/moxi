@@ -135,6 +135,9 @@ moxi_new <- function (matrices = list(), samples = NULL, features = NULL, trees 
 #'                   of the object, such as `c(time = "visit")`, or
 #'                   `c(subject = NA)` for a table that has a column of that name
 #'                   and does not mean a subject by it; see [moxi_keys()].
+#' @param step       When adding to a file: what else to say about it in its history, as a list
+#'                   with any of `citations`, `inputs`, `environment` and `duration`; see
+#'                   *Adding to a file* in [moxi_add_matrix()].
 #'
 #' @return `x` with the axis added, or for a file its new hash, invisibly.
 #' @inheritSection moxi_add_matrix Adding to a file
@@ -149,8 +152,9 @@ moxi_new <- function (matrices = list(), samples = NULL, features = NULL, trees 
 #'   field_info = list(mass = list(attributes = list(unit = "Da"))))
 #' moxi_fields(x, "metabolite")
 moxi_add_axis <- function (x, name, entries, feature = TRUE, attributes = list(),
-                           field_info = list(), keys = NULL) {
+                           field_info = list(), keys = NULL, step = NULL) {
   if (is_path(x)) return(add_to_file(moxi_add_axis, "moxi_add_axis", match.call(), parent.frame()))
+  no_step(step)
   check_moxi(x)
   if (!isTRUE(feature) && !isFALSE(feature)) fail("`feature` must be TRUE or FALSE")
   check_new_name(name, x$axes, "an axis")
@@ -206,6 +210,9 @@ check_new_name <- function (name, objects, what) {
 #'                   columns that belong to this matrix only, such as the
 #'                   sequencing run. One row per row or column, in the same order.
 #' @param row_field_info,col_field_info See *Fields* in [moxi-package].
+#' @param step       When adding to a file: what else to say about it in its history, as a list
+#'                   with any of `citations`, `inputs`, `environment` and `duration`; see
+#'                   *Adding to a file*.
 #'
 #' @return `x` with the matrix added, or for a file its new hash, invisibly.
 #' @section Sparse matrices:
@@ -232,6 +239,20 @@ check_new_name <- function (name, objects, what) {
 #' Others who write the same file wait. The new file names the older one in the attribute
 #' `derived_from`, and a row of its history says what was added. The entries and fields
 #' that the file has stay as they are.
+#'
+#' That row has the time, this package and its version, the function and the name of what was
+#' added. The argument `step` says more, in these columns:
+#'
+#' \describe{
+#'   \item{`citations`}{what to cite for the step, as DOIs or full references}
+#'   \item{`inputs`}{the hashes of the moxi files that went into it, as in
+#'     `moxi_info(file)$sha256`. To list the older file itself, include its hash}
+#'   \item{`environment`}{the platform and the versions of packages, one string, preferably JSON}
+#'   \item{`duration`}{how long it took, in seconds}
+#' }
+#'
+#' What is left out is a missing value. `character()` says that there are no citations or
+#' inputs, which is something else than not to know.
 #' @export
 #' @examples
 #' counts <- matrix(
@@ -246,13 +267,17 @@ check_new_name <- function (name, objects, what) {
 #' # to a file, without reading it first
 #' file <- tempfile(fileext = ".moxi")
 #' moxi_write(x, file)
-#' moxi_add_matrix(file, "manhattan", dist(counts, "manhattan"))
+#' moxi_add_matrix(
+#'   file, "manhattan", dist(counts, "manhattan"),
+#'   step = list(citations = "10.18637/jss.v022.i07", inputs = moxi_info(file)$sha256))
+#' moxi_read(file)$history$citations
 #' moxi_info(file)
 #' unlink(file)
 moxi_add_matrix <- function (x, name, values, col_axis = NULL, row_axis = names(x$axes)[[1L]], type = NULL,
                              symmetric = NULL, attributes = list(), row_fields = NULL, col_fields = NULL,
-                             row_field_info = list(), col_field_info = list(), implicit = NULL) {
+                             row_field_info = list(), col_field_info = list(), implicit = NULL, step = NULL) {
   if (is_path(x)) return(add_to_file(moxi_add_matrix, "moxi_add_matrix", match.call(), parent.frame()))
+  no_step(step)
   check_moxi(x)
   what <- paste0("matrix '", name, "'")
   check_new_name(name, x$matrices, "a matrix")
@@ -331,6 +356,9 @@ moxi_add_matrix <- function (x, name, values, col_axis = NULL, row_axis = names(
 #' @details
 #' Levels are character or factor columns. Use `NA` where an entry is not
 #' assigned, not text such as `"unclassified"`.
+#' @param step       When adding to a file: what else to say about it in its history, as a list
+#'                   with any of `citations`, `inputs`, `environment` and `duration`; see
+#'                   *Adding to a file* in [moxi_add_matrix()].
 #'
 #' @return `x` with the hierarchy added, or for a file its new hash, invisibly.
 #' @inheritSection moxi_add_matrix Adding to a file
@@ -343,8 +371,10 @@ moxi_add_matrix <- function (x, name, values, col_axis = NULL, row_axis = names(
 #'   Phylum = c("Bacillota", "Bacteroidota"), Genus = c("Blautia", NA),
 #'   row.names = c("asv1", "asv2")))
 #' moxi_hierarchy(x)
-moxi_add_hierarchy <- function (x, levels, name = "taxonomy", axis = NULL, confidence = NULL, attributes = list()) {
+moxi_add_hierarchy <- function (x, levels, name = "taxonomy", axis = NULL, confidence = NULL, attributes = list(),
+                                step = NULL) {
   if (is_path(x)) return(add_to_file(moxi_add_hierarchy, "moxi_add_hierarchy", match.call(), parent.frame()))
+  no_step(step)
   check_moxi(x)
   axis   <- feature_axis(x, axis)
   what   <- paste0("hierarchy '", name, "'")

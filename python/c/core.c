@@ -843,19 +843,70 @@ static PyObject *core_check_tree(PyObject *module, PyObject *args)
 
 static PyObject *writer_result(Writer *w, int rc, const uint32_t *no);
 
-/* add_file(path, time, tool, version, action, parameters): all of a file, with one more row
- * in its history */
+/* The strings of a list, as long as the list lives and does not change; NULL for None. On
+ * failure *ok is 0 and an exception is set. */
+static const char **core_texts(PyObject *list, uint32_t *n, int *ok)
+{
+    const char **out;
+    Py_ssize_t i;
+    if (list == Py_None) return NULL;
+    *ok = 0;
+    if (!PyList_Check(list) || (unsigned long long)PyList_Size(list) > UINT32_MAX) {
+        PyErr_SetString(PyExc_TypeError, "a list of str is needed");
+        return NULL;
+    }
+    *n = (uint32_t)PyList_Size(list);
+    out = PyMem_Malloc(((size_t)*n + 1) * sizeof *out); /* not NULL, also for none */
+    if (out == NULL) {
+        PyErr_NoMemory();
+        return NULL;
+    }
+    for (i = 0; i < PyList_Size(list); i++) {
+        Py_ssize_t len;
+        out[i] = PyUnicode_AsUTF8AndSize(PyList_GetItem(list, i), &len);
+        if (out[i] != NULL && strlen(out[i]) != (size_t)len) {
+            PyErr_SetString(PyExc_ValueError, "embedded null character");
+            out[i] = NULL;
+        }
+        if (out[i] == NULL) {
+            PyMem_Free((void *)out);
+            return NULL;
+        }
+    }
+    *ok = 1;
+    return out;
+}
+
+/* add_file(path, time, tool, version, action, parameters, citations, inputs, environment,
+ * duration): all of a file, with one more row in its history. The last four can be None. */
 static PyObject *writer_add_file(PyObject *self, PyObject *args)
 {
     Writer *w;
-    PyObject *path, *bytes;
-    const char *name;
+    PyObject *path, *bytes, *citations, *inputs, *duration;
+    const char *name, **cited, **read;
     long long time;
     int64_t when;
+    double seconds;
     moxi_step step;
-    int rc;
-    if (!PyArg_ParseTuple(args, "OLssss:add_file", &path, &time, &step.tool, &step.version, &step.action, &step.parameters)) return NULL;
-    if ((w = writer_ready(self)) == NULL || (name = core_path(path, &bytes)) == NULL) return NULL;
+    int rc, ok = 1;
+    memset(&step, 0, sizeof step);
+    if (!PyArg_ParseTuple(args, "OLssssOOzO:add_file", &path, &time, &step.tool, &step.version, &step.action, &step.parameters, &citations, &inputs,
+                          &step.environment, &duration)) return NULL;
+    if (duration != Py_None) {
+        seconds = PyFloat_AsDouble(duration);
+        if (seconds == -1.0 && PyErr_Occurred()) return NULL;
+        step.duration = &seconds;
+    }
+    if ((w = writer_ready(self)) == NULL) return NULL;
+    cited = core_texts(citations, &step.n_citations, &ok);
+    read = ok ? core_texts(inputs, &step.n_inputs, &ok) : NULL;
+    if (!ok || (name = core_path(path, &bytes)) == NULL) {
+        PyMem_Free((void *)cited);
+        PyMem_Free((void *)read);
+        return NULL;
+    }
+    step.citations = cited;
+    step.inputs = read;
     when = (int64_t)time;
     step.time = &when;
     w->busy = 1;
@@ -864,6 +915,8 @@ static PyObject *writer_add_file(PyObject *self, PyObject *args)
     Py_END_ALLOW_THREADS
     w->busy = 0;
     Py_DECREF(bytes);
+    PyMem_Free((void *)cited);
+    PyMem_Free((void *)read);
     if (rc != MOXI_OK) return writer_fail(w, rc);
     Py_RETURN_NONE;
 }

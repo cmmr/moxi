@@ -742,7 +742,11 @@ int moxi_add_axis(moxi_writer *writer, const char *name, size_t name_len, int is
 /* Fields may be added in any order; moxi_writer_finish sorts them by owner
  * and keeps the order of addition within one owner. The number returned
  * here is a handle that stays valid for moxi_add_attr and
- * moxi_add_hierarchy; it is replaced by the final record number on finish. */
+ * moxi_add_hierarchy; it is replaced by the final record number on finish.
+ *
+ * What lists hashes of files (the attribute `derived_from`, and the column `inputs` of the
+ * history) has to be made of them, each as moxi_sha256_text writes it: MOXI_E_ARG for
+ * another element, a missing one, or an array that does not exist yet. */
 int moxi_add_field(moxi_writer *writer, uint8_t owner_type, uint32_t owner,
                    const char *name, size_t name_len, uint32_t array,
                    uint32_t reason_array, uint32_t *field_no);
@@ -949,9 +953,15 @@ typedef struct moxi_change {
  * them. After a failure the writer can only be closed. */
 int moxi_add_dataset(moxi_writer *writer, moxi_file *from, const moxi_change *change);
 
-/* A processing step, for the history (spec U3.6). NULL is what is not known. The other
- * registered columns (`citations`, `inputs`, `environment`, `duration`) and columns of your
- * own are added as fields, with moxi_add_field and the owner MOXI_OWNER_HISTORY. */
+/* A processing step, for the history (spec U3.6): a member for each registered column. Set all
+ * to zero first (memset, or = {0}), and then what is known. NULL is what is not known, and
+ * leaves a missing value. That holds for every member that is a pointer, so an empty list
+ * and a duration of 0 can be told from none:
+ *
+ *   step.citations = dois;   step.n_citations = 2;      two
+ *   step.inputs = none;      step.n_inputs = 0;         none: `none` is any pointer but NULL
+ *   step.inputs = NULL;      step.n_inputs = 0;         not known
+ *   step.duration = &seconds;                           0 is a duration, too */
 typedef struct moxi_step {
     const int64_t *time;    /* when it ran: microseconds since 1970-01-01T00:00:00Z. The
                              * library never looks at the clock for it */
@@ -959,13 +969,27 @@ typedef struct moxi_step {
     const char *version;    /* the version of that */
     const char *action;     /* what was done, for example the function called */
     const char *parameters; /* the settings, preferably as a JSON object */
+    const char *const *citations; /* what to cite for it, each a DOI or a full reference */
+    uint32_t n_citations;
+    const char *const *inputs; /* the hash of each file that it read, as moxi_sha256_text
+                                * writes it */
+    uint32_t n_inputs;
+    const char *environment; /* platform and versions of packages, preferably as JSON */
+    const double *duration;  /* how long it took, in seconds */
 } moxi_step;
 
 /* Adds a row to the end of the history of a dataset in memory that is being made: after
  * moxi_add_dataset, one more than the dataset had. Columns that are new get missing values in
- * the rows before, and columns of other names a missing value in this one. MOXI_E_ARG when
- * a column has another type than its name is registered with, and for the writer of a file,
- * which has the history on disk already: make a dataset, and write that. */
+ * the rows before. A missing value in this one goes into those that the step says nothing
+ * about, and into columns of your own, which are added with moxi_add_field and the owner
+ * MOXI_OWNER_HISTORY. A `duration` that does not fit the type of its column, such as 0.5 among
+ * integers, makes that float64.
+ *
+ * MOXI_E_ARG for text that is not UTF-8, for an input that is not a hash (64 digits from 0 to
+ * f), when a column has another type than its name is registered with, and for the writer of a
+ * file, which has the history on disk already: make a dataset, and write that. MOXI_E_RANGE
+ * when float64 cannot hold the durations before. After these the writer goes on as if nothing
+ * was added. */
 int moxi_add_step(moxi_writer *writer, const moxi_step *step);
 
 #ifndef MOXI_NO_STDIO
@@ -980,8 +1004,9 @@ int moxi_add_step(moxi_writer *writer, const moxi_step *step);
  *   moxi_write_matrix(w, ...);                             of the file end
  *   moxi_writer_finish(w);
  *
- * The new file names the older one in derived_from. After a failure the writer can only be
- * closed. */
+ * The new file names the older one in derived_from. The library adds nothing to the `inputs`
+ * of the step: a caller that lists those puts the hash of the older file there, too (spec
+ * U3.6). After a failure the writer can only be closed. */
 int moxi_add_file(moxi_writer *writer, const char *path, const moxi_step *step);
 #endif
 

@@ -34,6 +34,42 @@ enum {
     R_KEY = 'k'
 };
 
+/* The hash of a moxi file that an option names, after checking it. */
+static const char *hash_of(builder *b, const char *option, const char *path)
+{
+    char hash[65];
+    moxi_info info;
+    moxi_file *f = open_moxi(path);
+    if (moxi_verify_sha256(f) != MOXI_OK) die("%s: %s", option, moxi_errmsg(f));
+    moxi_get_info(f, &info);
+    moxi_sha256_text(info.sha256, hash);
+    moxi_close(f);
+    return KEEP(b, hash);
+}
+
+/* The options of `moxi add` for its row in the history. */
+static void step_option(builder *b, const char *opt, const char *value)
+{
+    if (!utf8_ok(value, strlen(value))) die_usage(b->command, "%s: the text is not valid UTF-8", opt);
+    if (strcmp(opt, "--step-citation") == 0) {
+        GROW(b->citations, b->cap_citations, b->n_citations + 1);
+        b->citations[b->n_citations++] = value;
+    } else if (strcmp(opt, "--step-input") == 0) {
+        GROW(b->inputs, b->cap_inputs, b->n_inputs + 1);
+        b->inputs[b->n_inputs++] = hash_of(b, opt, value);
+    } else if (strcmp(opt, "--step-environment") == 0) {
+        if (b->environment != NULL) die_usage(b->command, "%s is given twice", opt);
+        b->environment = value;
+    } else {
+        double v;
+        const int kind = parse_number(value, &v);
+        if (b->duration != NULL) die_usage(b->command, "%s is given twice", opt);
+        if ((kind != NUM_INT && kind != NUM_REAL) || v < 0) die_usage(b->command, "%s needs a number of seconds, not '%s'", opt, show(value));
+        b->duration = (double *)cli_alloc(1, sizeof *b->duration);
+        *b->duration = v;
+    }
+}
+
 /* ---- names on the command line -------------------------------------------- */
 
 /* --axis NAME[:KIND][=FILE], where KIND is feature, other or, to rename the first axis, sample */
@@ -421,7 +457,8 @@ static int run_create(int argc, char **argv, int adding)
                     {"", "--matrix-cols", R_COLS}, {"", "--hierarchy", R_HIERARCHY}, {"", "--subjects", R_SUBJECTS},
                     {"", "--table", R_TABLE}, {"", "--subject-key", R_KEY}, {"", "--time-key", R_KEY}, {"", "--batch-key", R_KEY}};
     static const char *const NOT_TO_ADD[] = {"-o", "--output", "--from", "--reencode", "--default", "--history", "--derived-from"};
-    enum { N_TEXT = sizeof TEXT_OPTIONS / sizeof TEXT_OPTIONS[0], N_REQ = sizeof REQUESTS / sizeof REQUESTS[0] };
+    static const char *const STEP_OPTIONS[] = {"--step-citation", "--step-input", "--step-environment", "--step-duration"};
+    enum { N_STEP = sizeof STEP_OPTIONS / sizeof STEP_OPTIONS[0], N_TEXT = sizeof TEXT_OPTIONS / sizeof TEXT_OPTIONS[0], N_REQ = sizeof REQUESTS / sizeof REQUESTS[0] };
     args a = {adding ? "add" : "create", 0, 0, NULL, 0, NULL, {NULL, 0, 0}};
     builder b;
     const char *opt, *operand, *to = NULL, *table_path = NULL, *default_matrix = NULL, *folder = NULL, *history = NULL;
@@ -458,6 +495,12 @@ static int run_create(int argc, char **argv, int adding)
             reqs[n_reqs].option = REQUESTS[i].option;
             if (reqs[n_reqs].kind != R_KEY) input = REQUESTS[i].option;
             reqs[n_reqs++].text = arg_value(&a);
+            continue;
+        }
+        for (i = 0; i < N_STEP && strcmp(opt, STEP_OPTIONS[i]) != 0; i++) {}
+        if (i < N_STEP) {
+            if (!adding) die_usage(a.command, "%s is for `moxi add`; the steps of a new file are the table of --history", opt);
+            step_option(&b, STEP_OPTIONS[i], arg_value(&a));
             continue;
         }
         for (i = 0; i < N_TEXT && strcmp(opt, TEXT_OPTIONS[i].option) != 0; i++) {}
@@ -501,14 +544,7 @@ static int run_create(int argc, char **argv, int adding)
             GROW(tables, cap_tables, n_tables + 1);
             tables[n_tables++] = arg_value(&a);
         } else if (strcmp(opt, "--derived-from") == 0) {
-            char hash[65];
-            moxi_info info;
-            moxi_file *parent = open_moxi(arg_value(&a));
-            if (moxi_verify_sha256(parent) != MOXI_OK) die("--derived-from: %s", moxi_errmsg(parent));
-            moxi_get_info(parent, &info);
-            moxi_sha256_text(info.sha256, hash);
-            moxi_close(parent);
-            attr_text(&b, "--derived-from", "derived_from", hash);
+            attr_text(&b, "--derived-from", "derived_from", hash_of(&b, "--derived-from", arg_value(&a)));
         } else if (strcmp(opt, "--file-written") == 0) {
             b.written = arg_value(&a);
             if (!parse_datetime(b.written, 1, &us)) die_usage(a.command, "'%s' is not a time; use YYYY-MM-DDThh:mm:ssZ", show(b.written));
