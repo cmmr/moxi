@@ -21,6 +21,34 @@ def test_readme_example(tmp_path):
     assert x.hierarchy()["Genus"].tolist() == ["Blautia", None, None]
 
 
+def test_history_columns(tmp_path):
+    """Those that the format defines have their types, also when no value is known."""
+    ds = moxi.Dataset(samples=["a"])
+    when, a_hash = FIXED + np.arange(2), "0a" * 32
+    ds.history = {
+        "time": when, "tool": ["x", None], "version": [None, None], "citations": [["10.1/a", "Person (2025) T; U"], None],
+        "inputs": [[], [a_hash]], "environment": ["{}", None], "duration": [2, None], "Tool": [1, 2]}
+    x = round_trip(ds, tmp_path)
+    assert list(x.history) == list(ds.history)
+    assert x.history["time"].tolist() == when.tolist() and x.history["version"].tolist() == [None, None]
+    assert [None if v is None else v.tolist() for v in x.history["citations"]] == ds.history["citations"]
+    assert [v.tolist() for v in x.history["inputs"]] == ds.history["inputs"]
+    assert x.history["duration"].dtype.kind == "i" and x.history["Tool"].tolist() == [1, 2]
+    for n in (0, 2):  # nothing is known, or there are no steps
+        ds.history = {k: [None] * n for k in ("time", "tool", "citations", "inputs", "environment", "duration")}
+        x = round_trip(ds, tmp_path)
+        assert [len(v) for v in x.history.values()] == [n] * 6
+        assert round_trip(x, tmp_path).sha256 == x.sha256
+
+
+def test_number_attributes_keep_their_kind(tmp_path):
+    ds = moxi.Dataset(np.ones((1, 2)), samples=["a"], features=["x", "y"])
+    for value in (1000, 0.5):
+        ds.matrices["matrix"].attributes["depth"] = value
+        got = round_trip(ds, tmp_path).matrices["matrix"].attributes["depth"]
+        assert got == value and type(got) is type(value)
+
+
 def test_new_axis_from_a_matrix():
     ds = moxi.Dataset(samples=["a", "b"])
     m = ds.add_matrix("m", np.eye(2), col_ids=["x", "y"])

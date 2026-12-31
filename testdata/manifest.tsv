@@ -22,6 +22,8 @@ valid/attributes.moxi	valid	F13	attributes of every kind of owner; single values
 valid/unknown_keys.moxi	valid	D13.1	keys that are not registered, on the file or not for an axis: they are the user's own, of any type
 valid/any_key.moxi	valid	D13	keys of the user: with capitals, blanks, digits, colons and other characters, and one that differs from a registered key by case
 valid/history.moxi	valid	F14	a history of two steps
+valid/history_columns.moxi	valid	D14	all registered columns of the history: lists of citations and of inputs, also empty and missing ones, an environment and a duration; and a column of the user whose name differs by case
+valid/history_whole_seconds.moxi	valid	D14	a `duration` in integers, and `citations` of which none is known
 valid/replicates.moxi	valid	U8.1	technical replicates: an axis of runs with a ref to the samples, and a matrix of means over the samples
 valid/results.moxi	valid	U6	distances, an ordination, a table of tests and a dendrogram, with what they were computed from; one of the matrices named there is not in the file
 valid/related.moxi	valid	U7.2	the example of the specification: subjects, their medications and the drugs, tied together by refs and by keys; no matrix
@@ -249,6 +251,18 @@ invalid/file_written_sequence.moxi	invalid	D13.1	`file_written` is a sequence
 invalid/identifier_empty.moxi	invalid	D15.5	`identifier` is empty
 invalid/default_absent.moxi	invalid	D15.2	`default` names a matrix that does not exist
 invalid/default_is_a_number.moxi	invalid	D13.1	`default` is not a string
+invalid/history_time_is_a_date.moxi	invalid	D14	the column `time` of the history is a date
+invalid/history_time_is_a_number.moxi	invalid	D14	the column `time` of the history is an integer without a logical type
+invalid/history_tool_is_an_enum.moxi	invalid	D14	the column `tool` of the history is an enum
+invalid/history_version_is_a_number.moxi	invalid	D14	the column `version` of the history is a number
+invalid/history_action_is_a_list.moxi	invalid	D14	the column `action` of the history is a list of strings
+invalid/history_parameters_missing_are_bools.moxi	invalid	D14	the column `parameters` of the history is a bool, of which every value is missing
+invalid/history_citations_are_strings.moxi	invalid	D14	the column `citations` of the history is a string and not a list
+invalid/history_citations_are_enums.moxi	invalid	D14	the column `citations` of the history is a list of enums
+invalid/history_inputs_are_numbers.moxi	invalid	D14	the column `inputs` of the history is a list of integers
+invalid/history_environment_is_a_list.moxi	invalid	D14	the column `environment` of the history is a list of strings
+invalid/history_duration_is_text.moxi	invalid	D14	the column `duration` of the history is a string
+invalid/history_duration_is_a_datetime.moxi	invalid	D14	the column `duration` of the history is a datetime
 invalid/type_of_title_is_a_number.moxi	invalid	D13.1	`title` of the file is a number
 invalid/type_of_title_is_a_sequence.moxi	invalid	D13.1	`title` of the file is a sequence of one string
 invalid/type_of_title_is_an_enum.moxi	invalid	D13.1	`title` of the file is an enum

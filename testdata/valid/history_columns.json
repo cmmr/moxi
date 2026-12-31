@@ -1,0 +1,160 @@
+{
+  "version": [0,3],
+  "sha256": "16704fc23a025b64621af4bb4ee0336342ef0a7b62d283a8869b786ae4e44b6e",
+  "axes": [
+    {
+      "name": "sample",
+      "feature": false,
+      "ids": ["S1"]
+    }
+  ],
+  "fields": [
+    {
+      "name": "time",
+      "owner_type": "history",
+      "owner": 0,
+      "values": {
+        "type": "int64",
+        "logical": "datetime",
+        "data": [1766448000000000,1766448060000000,null]
+      },
+      "reason": null
+    },
+    {
+      "name": "tool",
+      "owner_type": "history",
+      "owner": 0,
+      "values": {
+        "type": "string",
+        "logical": "none",
+        "data": ["a","b","c"]
+      },
+      "reason": null
+    },
+    {
+      "name": "version",
+      "owner_type": "history",
+      "owner": 0,
+      "values": {
+        "type": "string",
+        "logical": "none",
+        "data": ["1.0",null,"2"]
+      },
+      "reason": null
+    },
+    {
+      "name": "action",
+      "owner_type": "history",
+      "owner": 0,
+      "values": {
+        "type": "string",
+        "logical": "none",
+        "data": ["import","distance",null]
+      },
+      "reason": null
+    },
+    {
+      "name": "parameters",
+      "owner_type": "history",
+      "owner": 0,
+      "values": {
+        "type": "string",
+        "logical": "none",
+        "data": ["{}","{\"metric\":\"bray\"}",null]
+      },
+      "reason": null
+    },
+    {
+      "name": "citations",
+      "owner_type": "history",
+      "owner": 0,
+      "values": {
+        "type": "list",
+        "logical": "none",
+        "data": [2,0,null],
+        "child": {
+          "type": "string",
+          "logical": "none",
+          "data": ["10.1000/1","@article{b, title={B}, year={2025}}"]
+        }
+      },
+      "reason": null
+    },
+    {
+      "name": "inputs",
+      "owner_type": "history",
+      "owner": 0,
+      "values": {
+        "type": "list",
+        "logical": "none",
+        "data": [0,2,null],
+        "child": {
+          "type": "string",
+          "logical": "none",
+          "data": ["0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"]
+        }
+      },
+      "reason": null
+    },
+    {
+      "name": "environment",
+      "owner_type": "history",
+      "owner": 0,
+      "values": {
+        "type": "string",
+        "logical": "none",
+        "data": ["{\"platform\":\"linux\"}",null,""]
+      },
+      "reason": null
+    },
+    {
+      "name": "duration",
+      "owner_type": "history",
+      "owner": 0,
+      "values": {
+        "type": "float64",
+        "logical": "none",
+        "data": [0.25,null,60]
+      },
+      "reason": null
+    },
+    {
+      "name": "Duration",
+      "owner_type": "history",
+      "owner": 0,
+      "values": {
+        "type": "string",
+        "logical": "none",
+        "data": ["short",null,null]
+      },
+      "reason": null
+    }
+  ],
+  "matrices": [],
+  "trees": [],
+  "hierarchies": [],
+  "attributes": [
+    {
+      "key": "file_writer",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["make_corpus 1"]
+      }
+    },
+    {
+      "key": "file_written",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int64",
+        "logical": "datetime",
+        "data": [1766448000000000]
+      }
+    }
+  ]
+}

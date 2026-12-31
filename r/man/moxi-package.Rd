@@ -119,6 +119,24 @@ For \code{unit}, UCUM spelling (such as \code{mg/dL} or \code{ug/L}) is preferre
 compare across files; moxi does not check it.
 }
 
+\section{History}{
+
+\code{history} has one row per processing step, oldest first. The format defines these
+columns and the type of each. All are optional, and a file in which one of them has
+another type is invalid. Other columns are your own, of any type.
+
+\describe{
+\item{\code{time}}{when the step ran, a \code{POSIXct}}
+\item{\code{tool}, \code{version}, \code{action}}{the software, its version, and what was done, as text}
+\item{\code{parameters}}{the settings, as text, preferably JSON}
+\item{\code{citations}}{what to cite for the step: a list with a character vector for each
+step, of DOIs or full references}
+\item{\code{inputs}}{the hashes of the files that the step read, a list like \code{citations}}
+\item{\code{environment}}{the platform and the versions of packages, as text, preferably JSON}
+\item{\code{duration}}{how long the step took, in seconds}
+}
+}
+
 \section{Types}{
 
 \tabular{ll}{

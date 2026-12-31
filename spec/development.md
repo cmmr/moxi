@@ -10,8 +10,10 @@ language, that reads or writes moxi files. It has two parts:
 - **The behaviour of programs** (sections D16 to D20): what a writer must do and may
   choose, what a reader must refuse and must accept, and what holds for later versions.
 
-Beside those two documents, an implementation needs the tables of registered keys in
-[U2](standard-usage.md#u2-attributes), with the type of each (section D13.1). The rest of
+Beside those two documents, an implementation needs two lists of registered names, with
+the type of each: the keys in [U2](standard-usage.md#u2-attributes) (section D13.1) and
+the columns of the history in [U3.6](standard-usage.md#u36-columns-of-the-history)
+(section D14). The rest of
 [standard-usage.md](standard-usage.md) recommends names, attributes and ways to arrange
 a study, and no reader refuses a file over it. An **axis** is a named, ordered list of
 identifiers; [F1](file-format.md#f1-overview) has the definition, and the notation
@@ -400,8 +402,27 @@ accept it and SHOULD pass it on to its caller.
 
 ## D14. History
 
-The fields of the history have owner code 8. They follow section D9, and nothing else is
-required of them.
+The fields of the history have owner code 8. They follow section D9.
+
+The format registers the names of some columns, as it registers the keys of attributes.
+The table of [U3.6](standard-usage.md#u36-columns-of-the-history) lists them, with their
+meanings and types. **A column of the history with a registered name MUST have its
+registered type.** A file in which it has another type is invalid. The words of the table
+mean:
+
+| Type in the table | The array of the column |
+|---|---|
+| string | physical type string, logical type none |
+| list of strings | physical type list; its child has physical type string, logical type none |
+| number | physical type from int8 to float64, logical type none |
+| datetime | logical type datetime |
+
+- All of these columns are optional, and an element of any of them MAY be missing. A
+  missing list says that nothing is known, and an empty one that there is nothing to list.
+- Only the type is enforced, and not what the text says.
+- Any other column is the user's own, with values of any type. That includes one whose
+  name differs from a registered one only by case.
+- The names belong to a version of the format, as the registered keys do (section D13.1).
 
 ## D15. Attributes with further rules
 
@@ -573,16 +594,17 @@ column-major matrix of features by samples, which is how R and Fortran hold it.
   offsets.
 - A zstd frame SHOULD record its content size.
 
-### D16.6 Attributes
+### D16.6 Attributes and the history
 
 - A writer uses the values of `file_written` and `file_writer` that its caller supplies.
   When the caller supplies no `file_written`, the writer MUST use the current time. When
   the caller supplies no `file_writer`, the writer MUST use its own name and version.
-- A writer MUST refuse a value of another type for a registered key (section D13.1), or
-  convert it to that type. It does not drop the attribute without a word.
-- Each entry of `derived_from` is a hash in text form
-  ([F4.1](file-format.md#f41-the-file-hash)), and none is missing. A reader does not
-  reject a file over a malformed entry.
+- A writer MUST refuse a value of another type for a registered key (section D13.1) or a
+  registered column of the history (section D14), or convert it to that type. It does not
+  drop the value without a word.
+- Each entry of `derived_from`, and of the lists in the column `inputs` of the history, is
+  a hash in text form ([F4.1](file-format.md#f41-the-file-hash)), and none is missing. A
+  reader does not reject a file over a malformed entry.
 - `identifier` and `file_author` are never generated: a writer records them only when
   its caller supplies them.
 - A program that only re-encodes a file, leaving its logical content as it was, MAY keep
@@ -649,9 +671,10 @@ chose:
   tables that it does not know and that are not critical (section D6.1);
 - blocks and arrays that nothing refers to;
 - reserved bytes that are not zero (section D2);
-- keys that it does not know, of any type (section D13.1);
+- keys and columns of the history that it does not know, of any type (sections D13.1 and
+  D14);
 - a file that follows no SHOULD, and nothing of standard-usage.md but the types of
-  registered keys.
+  registered keys and columns.
 
 ### D17.4 What a file leaves implicit
 
@@ -734,20 +757,21 @@ major version knows all its minor versions.
 
 New codes, new flags and new critical tables need a new major version, since a reader
 refuses those that it does not know (section D1). So does another type for a registered
-key, which would make files invalid that were valid. A minor version MAY add only what a
+key or column, which would make files invalid that were valid. A minor version MAY add only what a
 reader of an earlier one can ignore without misreading the rest:
 
 - tables without the critical bit, which a reader skips (section D6.1);
 - fields at the end of a record, which a reader steps over (section D6.1), and uses for
   reserved bytes, which it ignores (section D2);
-- registered keys (section D13), which a reader of an earlier version takes for the
-  user's own.
+- registered keys (section D13.1) and registered columns of the history (section D14),
+  which a reader of an earlier version takes for the user's own.
 
-A key without a namespace is registered only together with a new version number, also
-while the major version is 0, and a reader applies the registry of the version that the
-file declares. So a key that is the user's own in a file of this version stays so,
-whatever later versions register. Preferred names and recommended values bind nobody,
-and are added without a new version number.
+A key without a namespace, or a column of the history, is registered only together with a
+new version number, also while the major version is 0, and a reader applies the registry
+of the version that the file declares. So a name that is the user's own in a file of this
+version stays so, whatever later versions register. This holds from the release of a
+version on: version 0.3 is a draft, and its registry can still grow. Preferred names and
+recommended values bind nobody, and are added without a new version number.
 
 ## D20. Test files
 

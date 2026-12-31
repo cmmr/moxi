@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 
 from . import _core
-from ._attributes import attribute_column
+from ._attributes import attribute_column, history_column
 from ._cells import is_symmetric, to_cells, write_cells
 from ._columns import add_column, add_numbers, add_strings, pandas_or_none, table_columns, to_column, to_datetime64
 from ._core import MoxiError, UsageError
@@ -191,7 +191,7 @@ class _Writing:
             info = (infos or {}).get(name) or FieldInfo()
             if not isinstance(info, FieldInfo):
                 raise UsageError(f"{where}: its entry in the field info must be a FieldInfo")
-            c = to_column(v, where, info.type)
+            c = history_column(name, v, where, info.type) if owner_type == "history" else to_column(v, where, info.type)
             if info.ref is not None and c.logical == "none" and c.type in INTEGER_TYPES:
                 c = to_column(Ref(with_mask(c.data, c.missing), info.ref), where, info.type)
             elif info.ref is not None and c.type == "string":

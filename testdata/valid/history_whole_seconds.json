@@ -1,0 +1,67 @@
+{
+  "version": [0,3],
+  "sha256": "9a013243931165292c3e93d46f5ac60bbfc061ac70cb3cb0ffcb1ae6d435bc0d",
+  "axes": [
+    {
+      "name": "sample",
+      "feature": false,
+      "ids": ["S1"]
+    }
+  ],
+  "fields": [
+    {
+      "name": "duration",
+      "owner_type": "history",
+      "owner": 0,
+      "values": {
+        "type": "int8",
+        "logical": "none",
+        "data": [1,2]
+      },
+      "reason": null
+    },
+    {
+      "name": "citations",
+      "owner_type": "history",
+      "owner": 0,
+      "values": {
+        "type": "list",
+        "logical": "none",
+        "data": [null,null],
+        "child": {
+          "type": "string",
+          "logical": "none",
+          "data": []
+        }
+      },
+      "reason": null
+    }
+  ],
+  "matrices": [],
+  "trees": [],
+  "hierarchies": [],
+  "attributes": [
+    {
+      "key": "file_writer",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["make_corpus 1"]
+      }
+    },
+    {
+      "key": "file_written",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int64",
+        "logical": "datetime",
+        "data": [1766448000000000]
+      }
+    }
+  ]
+}

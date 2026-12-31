@@ -32,7 +32,8 @@ static const char HELP[] =
     "\n"
     "  moxi help COMMAND     more about a command\n"
     "  moxi help types       the types of columns and attributes\n"
-    "  moxi help keys        the attributes that the format defines\n"
+    "  moxi help keys        the attributes and the columns of the history that the\n"
+    "                        format defines\n"
     "  moxi --version        version of this program\n";
 
 static const char HELP_CREATE[] =
@@ -75,7 +76,8 @@ static const char HELP_CREATE[] =
     "                                 are its samples unless both axes were named\n"
     "      --matrix-cols [NAME=]FILE  the same for its columns\n"
     "      --history FILE             table of processing steps, oldest first. The\n"
-    "                                 first column numbers them\n"
+    "                                 first column numbers them. `moxi help keys` lists\n"
+    "                                 the columns that the format defines\n"
     "      --type [OWNER/]COLUMN=TYPE the type of a column; see `moxi help types`.\n"
     "                                 OWNER is field/AXIS, row-field/MATRIX,\n"
     "                                 col-field/MATRIX or history-field. Repeatable\n"
@@ -296,7 +298,14 @@ static const struct {
 } COMMANDS[] = {{"create", HELP_CREATE, HELP_CREATE_TABLES, HELP_CREATE_2}, {"add", HELP_ADD, "", ""}, {"export", HELP_EXPORT, "", ""}, {"info", HELP_INFO, "", ""},
                 {"validate", HELP_VALIDATE, "", ""}, {"dump", HELP_DUMP, "", ""}, {"types", HELP_TYPES, "", ""}};
 
-/* The registered keys (spec U2), as the library has them. */
+static void print_owner(uint8_t owner)
+{
+    const moxi_key *k;
+    uint32_t i;
+    for (i = 0; (k = moxi_key_at(owner, i)) != NULL; i++) printf("  %-19s %-9s %s\n", k->key, k->type, k->meaning);
+}
+
+/* The registered keys (spec U2, U3.6), as the library has them. */
 static void print_keys(void)
 {
     static const char *const owners[6] = {"the file", "an axis", "a field", "a matrix", "a tree", "a hierarchy"};
@@ -306,11 +315,13 @@ static void print_keys(void)
           "datetime. Any other key is your own, also one that is listed for another kind of\n"
           "owner, and is text unless a type is given.\n", stdout);
     for (owner = 0; owner < 6; owner++) {
-        const moxi_key *k;
-        uint32_t i;
         printf("\nof %s\n", owners[owner]);
-        for (i = 0; (k = moxi_key_at(owner, i)) != NULL; i++) printf("  %-19s %-9s %s\n", k->key, k->type, k->meaning);
+        print_owner(owner);
     }
+    fputs("\nColumns of the history (--history) that the format defines. The rule about types is\n"
+          "the same. `strings` is a list of text in every row, as list(string); in a table, a\n"
+          "semicolon that belongs to the text needs a backslash before it.\n\n", stdout);
+    print_owner(MOXI_OWNER_HISTORY);
 }
 
 static int print_help(const char *command)

@@ -101,6 +101,22 @@
 #' For `unit`, UCUM spelling (such as `mg/dL` or `ug/L`) is preferred, so that units
 #' compare across files; moxi does not check it.
 #'
+#' @section History:
+#' `history` has one row per processing step, oldest first. The format defines these
+#' columns and the type of each. All are optional, and a file in which one of them has
+#' another type is invalid. Other columns are your own, of any type.
+#'
+#' \describe{
+#'   \item{`time`}{when the step ran, a `POSIXct`}
+#'   \item{`tool`, `version`, `action`}{the software, its version, and what was done, as text}
+#'   \item{`parameters`}{the settings, as text, preferably JSON}
+#'   \item{`citations`}{what to cite for the step: a list with a character vector for each
+#'     step, of DOIs or full references}
+#'   \item{`inputs`}{the hashes of the files that the step read, a list like `citations`}
+#'   \item{`environment`}{the platform and the versions of packages, as text, preferably JSON}
+#'   \item{`duration`}{how long the step took, in seconds}
+#' }
+#'
 #' @section Types:
 #' \tabular{ll}{
 #'   **moxi** \tab **R** \cr

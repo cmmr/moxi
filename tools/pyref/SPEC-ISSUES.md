@@ -44,3 +44,5 @@ from it, and how each was settled. A new one is added at the end, with what
    enforced. A reader took the others, such as a `title` that was a number, for the
    user's own, and only some writers refused them. *Settled in D13.1* (the owner,
    2026-12-31): every registered key has its registered type, or the file is invalid.
+   The same holds for the registered columns of the history (D14), which only SHOULD have
+   had theirs.

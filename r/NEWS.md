@@ -14,6 +14,10 @@
   gone.
 - A file in which an attribute that the format defines has another type, such as a number as
   `title`, is invalid, and `moxi_read()` refuses it. `moxi_write()` has never written one.
+- The format defines four more columns of the history: `citations`, `inputs`, `environment` and
+  `duration`. These and the five that it had (`time`, `tool`, `version`, `action`, `parameters`)
+  have a fixed type each, and `moxi_write()` and `moxi_read()` refuse another. A factor is no text:
+  use `as.character()`.
 
 # moxi 0.6.0
 

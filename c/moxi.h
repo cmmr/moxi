@@ -168,14 +168,16 @@ typedef struct moxi_allocator {
     void *ctx;
 } moxi_allocator;
 
-/* ---- registered keys (spec U2, D13.1) ------------------------------------ */
+/* ---- registered names (spec U2, U3.6, D13.1, D14) ------------------------ */
 
 typedef struct moxi_key {
     const char *key;
     /* What the value must be:
      *   "string", "number", "datetime"
      *   "strings"  a sequence of strings; all others are scalars
-     *   "time"     a date or a datetime */
+     *   "time"     a date or a datetime
+     * For a column of the history, this is the value of each step, and "strings" is a
+     * list of strings. */
     const char *type;
     const char *meaning;
 } moxi_key;
@@ -187,7 +189,11 @@ typedef struct moxi_key {
  * user's own, and its value can be anything. */
 const moxi_key *moxi_key_info(uint8_t owner_type, const char *key, size_t key_len);
 /* The registered keys of a kind of owner, one by one from 0; NULL after the
- * last. */
+ * last.
+ *
+ * With MOXI_OWNER_HISTORY, which has no attributes, both functions are about the
+ * columns of the history: the same rule holds for the type of a field of the history
+ * with a registered name (spec D14). */
 const moxi_key *moxi_key_at(uint8_t owner_type, uint32_t index);
 
 /* ---- trees --------------------------------------------------------------- */
@@ -943,7 +949,9 @@ typedef struct moxi_change {
  * them. After a failure the writer can only be closed. */
 int moxi_add_dataset(moxi_writer *writer, moxi_file *from, const moxi_change *change);
 
-/* A processing step, for the history (spec U3.6). NULL is what is not known. */
+/* A processing step, for the history (spec U3.6). NULL is what is not known. The other
+ * registered columns (`citations`, `inputs`, `environment`, `duration`) and columns of your
+ * own are added as fields, with moxi_add_field and the owner MOXI_OWNER_HISTORY. */
 typedef struct moxi_step {
     const int64_t *time;    /* when it ran: microseconds since 1970-01-01T00:00:00Z. The
                              * library never looks at the clock for it */
@@ -956,9 +964,8 @@ typedef struct moxi_step {
 /* Adds a row to the end of the history of a dataset in memory that is being made: after
  * moxi_add_dataset, one more than the dataset had. Columns that are new get missing values in
  * the rows before, and columns of other names a missing value in this one. MOXI_E_ARG when
- * a column that would get a value has another type than the specification gives it, and for
- * the writer of a file, which has the history on disk already: make a dataset, and write
- * that. */
+ * a column has another type than its name is registered with, and for the writer of a file,
+ * which has the history on disk already: make a dataset, and write that. */
 int moxi_add_step(moxi_writer *writer, const moxi_step *step);
 
 #ifndef MOXI_NO_STDIO

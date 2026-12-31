@@ -240,6 +240,8 @@ size_t axis_of_subjects(builder *b, int with_columns, int *several);
 /* Gives the columns that the structural keys name their types, and makes an axis of
  * subjects when there is none. */
 void apply_keys(builder *b);
+/* The types of the columns of the history with registered names (attrs.c). */
+void apply_history(builder *b);
 
 /* ---- folder.c -------------------------------------------------------------- */
 

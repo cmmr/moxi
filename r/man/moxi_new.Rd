@@ -45,7 +45,7 @@ name in the file is \code{"taxonomy"}.}
 
 \item{history}{A data frame with one row per processing step, for example
 with columns \code{time}, \code{tool}, \code{version}, \code{action} and
-\code{parameters}.}
+\code{parameters}; see \emph{History} in \link{moxi-package}.}
 
 \item{subjects}{A data frame with what is known of the individuals or sites
 that the samples were taken from, and their identifiers as row

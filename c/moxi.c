@@ -712,7 +712,7 @@ static int mx_has_control(moxi_str s)
     return 0;
 }
 
-/* ---- registered keys, spec U2; that they have these types is spec D13.1 ---- */
+/* ---- registered names, spec U2 and U3.6; that they have these types is spec D13.1 and D14 */
 
 /* The same keys on the file and on an axis (D15.3). */
 #define MX_STRUCTURAL_KEYS                                                                 \
@@ -778,13 +778,26 @@ static const moxi_key MX_HIERARCHY_KEYS[] = {
     {"version", "string", "version of that database"},
     {"classifier", "string", "software that made the assignments"},
     {NULL, NULL, NULL}};
+/* The columns of the history: the type is that of the value of one step. The first five are
+ * those of a moxi_step, in its order. */
+static const moxi_key MX_HISTORY_COLUMNS[] = {
+    {"time", "datetime", "when the step ran"},
+    {"tool", "string", "software that ran it"},
+    {"version", "string", "version of that software"},
+    {"action", "string", "what was done, for example the function called"},
+    {"parameters", "string", "the settings used, preferably as a JSON object"},
+    {"citations", "strings", "what to cite for the step, each a DOI or a full reference"},
+    {"inputs", "strings", "hash of each file that the step read"},
+    {"environment", "string", "platform and versions of packages, preferably as a JSON object"},
+    {"duration", "number", "how long the step took, in seconds"},
+    {NULL, NULL, NULL}};
 
 const moxi_key *moxi_key_at(uint8_t owner_type, uint32_t index)
 {
     static const moxi_key *const tables[6] = {MX_FILE_KEYS, MX_AXIS_KEYS, MX_FIELD_KEYS, MX_MATRIX_KEYS, MX_TREE_KEYS, MX_HIERARCHY_KEYS};
     const moxi_key *k;
-    if (owner_type > MOXI_OWNER_HIERARCHY) return NULL;
-    for (k = tables[owner_type]; k->key != NULL && index > 0; k++) index--;
+    if (owner_type > MOXI_OWNER_HIERARCHY && owner_type != MOXI_OWNER_HISTORY) return NULL;
+    for (k = owner_type == MOXI_OWNER_HISTORY ? MX_HISTORY_COLUMNS : tables[owner_type]; k->key != NULL && index > 0; k++) index--;
     return k->key != NULL ? k : NULL;
 }
 
@@ -1402,6 +1415,30 @@ static int mx_check_key_types(const mx_model *m, mx_err *e)
     return MOXI_OK;
 }
 
+/* Is a column of the history of the type that its name is registered with? "strings" is a list
+ * of strings in every row. */
+static int mx_column_fits(const moxi_array_info *arrays, const moxi_array_info *a, const char *type)
+{
+    if (strcmp(type, "strings") != 0) return mx_has_type(a, type);
+    return a->type == MOXI_LIST && mx_has_type(&arrays[a->child_array], "string");
+}
+
+/* The columns of the history with registered names have their types (spec D14). */
+static int mx_check_history(const mx_model *m, mx_err *e)
+{
+    uint32_t i;
+    for (i = mx_first_field(m->fields, m->n_fields, MOXI_OWNER_HISTORY, 0); i < m->n_fields; i++) { /* the last code of all */
+        const moxi_field *f = &m->fields[i];
+        const moxi_array_info *a = &m->arrays[f->array];
+        const moxi_key *k = moxi_key_info(MOXI_OWNER_HISTORY, f->name.ptr, f->name.len);
+        if (k == NULL || mx_column_fits(m->arrays, a, k->type)) continue;
+        return mx_fail(e, MOXI_E_FORMAT, "the column `%s` of the history must have the type %s, and has the type %s%s (D14)", k->key,
+                       strcmp(k->type, "strings") == 0 ? "list of string" : k->type, a->type == MOXI_LIST ? "list of " : "",
+                       mx_type_in_words(a->type == MOXI_LIST ? &m->arrays[a->child_array] : a));
+    }
+    return MOXI_OK;
+}
+
 /* `run_date` as a field on one side of a matrix is a date or datetime, and
  * the matrix does not also have it as an attribute (spec D15.4). */
 static int mx_check_run_date(const mx_model *m, mx_err *e)
@@ -1635,6 +1672,7 @@ static int mx_check_model(const mx_model *m, const moxi_allocator *al, mx_err *e
         if (rc == MOXI_OK) rc = mx_check_hierarchies(m, keys, level_keys, e);
         if (rc == MOXI_OK) rc = mx_check_attrs(m, e);
         if (rc == MOXI_OK) rc = mx_check_key_types(m, e);
+        if (rc == MOXI_OK) rc = mx_check_history(m, e);
         if (rc == MOXI_OK && !m->memory) rc = mx_check_identity(m, e);
         if (rc == MOXI_OK) rc = mx_check_run_date(m, e);
         if (rc == MOXI_OK && !m->memory) rc = mx_check_used_once(m, al, e);
@@ -6221,9 +6259,6 @@ static int mx_w_finish_dataset(moxi_writer *w, moxi_file **out)
 
 /* ---- the history ----------------------------------------------------------- */
 
-/* The columns that the specification names (U3.6). The first holds times. */
-static const char *const MX_STEP[5] = {"time", "tool", "version", "action", "parameters"};
-
 /* Reads an array of a dataset that is being made. Its child has another number here. */
 static int mx_w_read_held(moxi_writer *w, mx_call *call, uint32_t no, moxi_array *a)
 {
@@ -6307,7 +6342,7 @@ static int mx_w_new_column(moxi_writer *w, int k, uint64_t n, uint64_t *field)
     s.data = data;
     if (rc == MOXI_OK) rc = mx_w_add(w, &s, NULL, &no);
     *field = w->n_fields;
-    if (rc == MOXI_OK) rc = moxi_add_field(w, MOXI_OWNER_HISTORY, 0, MX_STEP[k], strlen(MX_STEP[k]), no, MOXI_NONE, NULL);
+    if (rc == MOXI_OK) rc = moxi_add_field(w, MOXI_OWNER_HISTORY, 0, MX_HISTORY_COLUMNS[k].key, strlen(MX_HISTORY_COLUMNS[k].key), no, MOXI_NONE, NULL);
     mx_free(&w->al, data);
     mx_free(&w->al, validity);
     return rc;
@@ -6330,7 +6365,7 @@ int moxi_add_step(moxi_writer *w, const moxi_step *step)
     for (k = 1; k < 5; k++) {
         any = any || text[k] != NULL;
         if (text[k] != NULL && !mx_utf8_ok((const uint8_t *)text[k], strlen(text[k])))
-            return mx_w_fail(w, MOXI_E_ARG, "the `%s` of a step is not valid UTF-8", MX_STEP[k]);
+            return mx_w_fail(w, MOXI_E_ARG, "the `%s` of a step is not valid UTF-8", MX_HISTORY_COLUMNS[k].key);
     }
     if (!any && step->time == NULL) return mx_w_fail(w, MOXI_E_ARG, "a step that says nothing");
     /* everything that can be wrong is found before anything changes */
@@ -6343,11 +6378,10 @@ int moxi_add_step(moxi_writer *w, const moxi_step *step)
         a = &w->arrays[f->array];
         n = a->length;
         for (k = 0; k < 5; k++) {
-            if (!mx_str_eq(f->name, MX_STEP[k], strlen(MX_STEP[k]))) continue;
+            const moxi_key *const c = &MX_HISTORY_COLUMNS[k];
+            if (!mx_str_eq(f->name, c->key, strlen(c->key))) continue;
             at[k] = i;
-            if ((k == 0 ? step->time != NULL : text[k] != NULL) &&
-                (k == 0 ? a->logical != MOXI_L_DATETIME : a->type != MOXI_STRING || a->logical != MOXI_L_NONE))
-                return mx_w_fail(w, MOXI_E_ARG, "the column `%s` of the history is not of the type that the format has for it (U3.6)", MX_STEP[k]);
+            if (!mx_has_type(a, c->type)) return mx_w_fail(w, MOXI_E_ARG, "the column `%s` of the history must have the type %s (D14)", c->key, c->type);
         }
     }
     for (k = 0; k < 5 && rc == MOXI_OK; k++)

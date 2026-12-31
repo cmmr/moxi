@@ -204,7 +204,11 @@ class Dataset:
     trees:        a list of Tree. Names are unique on one axis only.
     hierarchies:  a list of Hierarchy, likewise.
     history:      a DataFrame or a dict of vectors with one row per processing
-                  step, or None.
+                  step, or None. The format defines the columns ``time`` (datetimes),
+                  ``tool``, ``version``, ``action``, ``parameters``, ``environment``
+                  (strings), ``citations``, ``inputs`` (lists of strings; ``inputs`` holds
+                  hashes of files) and ``duration`` (seconds); with another type the file is
+                  invalid. All are optional, and other columns are your own.
     history_info: a dict of FieldInfo.
 
     The constructor puts a dataset together from matrices of samples by

@@ -129,8 +129,11 @@ REGISTERED = {
         "description": "string", "source": "string", "version": "string",
         "classifier": "string"},
 }
+# Section U3.6. "string*" means "list of strings".
 HISTORY_TYPES = {"time": "datetime", "tool": "string", "version": "string",
-                 "action": "string", "parameters": "string"}
+                 "action": "string", "parameters": "string",
+                 "citations": "string*", "inputs": "string*",
+                 "environment": "string", "duration": "number"}
 _HASH = re.compile(r"[0-9a-f]{64}")          # text form, section F4.1
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
@@ -194,6 +197,14 @@ def _wrong_type(want, a, scalar):
     else:
         ok = a["logical"] in base.split(" or ")
     return not ok or scalar == want.endswith("*")
+
+
+def _wrong_column(want, a):
+    """Section D14: does a column of the history differ from its registered
+    type?"""
+    if want.endswith("*"):
+        return a["type"] != "list" or a["child"]["type"] != "string"
+    return _wrong_type(want, a, True)
 
 
 def _compute_hash(buf):
@@ -882,9 +893,15 @@ class _Reader:
             if kind == "history":
                 history = a.length
                 want = HISTORY_TYPES.get(name)
-                if want and want not in (a.type, a.logical):
-                    self.warn("U3.6", "history field %r is not a %s"
-                              % (name, want))
+                values = self.model_array(a)
+                _need(not want or not _wrong_column(want, values), "D14",
+                      "the column %r of the history must have the type %s, "
+                      "and has the type %s", name,
+                      want and want.replace("string*", "list of string"),
+                      _type_in_words(values))
+                if name == "inputs" and not _all_inputs(values):
+                    self.warn("D16.6", "the column 'inputs' of the history "
+                              "holds something other than hashes in text form")
             b = self.array(reason, "D9.4", what + ": reason_array",
                            optional=True, logical=("enum",), length=a.length)
             if b:
@@ -1714,8 +1731,24 @@ def _same(a, b):
     return type(a) is type(b) and a == b
 
 
+def _type_in_words(a):
+    if a["type"] == "list":
+        return "list of " + _type_in_words(a["child"])
+    return a["type"] if a["logical"] == "none" else a["logical"]
+
+
+def _all_inputs(values):
+    """Are the elements of all lists of the column `inputs` hashes?"""
+    return _all_hashes(values["child"]["data"])
+
+
 def _check_keys(model):
-    """Section D16.6: rules on attributes that bind only writers."""
+    """Section D16.6: rules on attributes and the history that bind only
+    writers."""
+    for f in model["fields"]:
+        _need((f["owner_type"], f["name"]) != ("history", "inputs") or
+              _all_inputs(f["values"]), "D16.6", "the column 'inputs' of the "
+              "history holds something other than hashes in text form")
     for i, t in enumerate(model["attributes"]):
         what = "attribute %d" % i
         _need((t["owner_type"], t["key"]) != ("file", "sha256"), "D4.1",

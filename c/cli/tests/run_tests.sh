@@ -571,6 +571,23 @@ same "history" "step,time,tool,action
 1,2020-01-01T00:00:00Z,dada2,denoise
 2,,moxi,create" "$MOXI" export "$T/sides.moxi" --history --sep comma
 has "history: info" "history (2 steps)" "$T/sides.info"
+# the registered columns have their types without being told, also where the text looks like something else
+HASH=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+printf 'step\tversion\tcitations\tinputs\tenvironment\tduration\tcost\n1\t1.2\t10.1/x;A. Person (2025) T\\; U\t%s\t{"R":"4.5"}\t0.5\t3\n2\t2\t\t[]\t7\t60\t\n' "$HASH" > "$T/steps.tsv"
+create steps biom.tsv --history "$T/steps.tsv"
+same "history: types" "step${TAB}version${TAB}citations${TAB}inputs${TAB}environment${TAB}duration${TAB}cost
+#moxi:types${TAB}string${TAB}list(string)${TAB}list(string)${TAB}string${TAB}float64${TAB}uint8
+1${TAB}1.2${TAB}[10.1/x;A. Person \\(2025\\) T\\; U]${TAB}[$HASH]${TAB}{\"R\":\"4.5\"}${TAB}0.5${TAB}3
+2${TAB}2${TAB}${TAB}[]${TAB}7${TAB}60${TAB}" "$MOXI" export "$T/steps.moxi" --history --types
+"$MOXI" export "$T/steps.moxi" --all "$T/steps"
+create again --from "$T/steps"
+same "history: from a folder" "$("$MOXI" export "$T/steps.moxi" --history --types)" "$MOXI" export "$T/again.moxi" --history --types
+refuses 1 "the column 'version' of the history must have the type string" create $N biom.tsv --history "$T/steps.tsv" --type history-field/version=number
+refuses 1 "the column 'citations' of the history must have the type list(string)" create $N biom.tsv --history "$T/steps.tsv" --type 'history-field/citations=string'
+refuses 1 "the column 'citations' of the history must have the type list(string)" create $N biom.tsv --history "$T/steps.tsv" --type 'history-field/citations=list(enum)'
+refuses 1 "the column 'duration' of the history must have the type number" create $N biom.tsv --history "$T/steps.tsv" --type history-field/duration=datetime
+refuses 1 "'fast' is not a number" create $N biom.tsv --history "$(sed 's/0\.5/fast/' "$T/steps.tsv" > "$T/h.tsv"; echo "$T/h.tsv")"
+refuses 1 "h.tsv:3: \`inputs\` lists the SHA-256 of files" create $N biom.tsv --history "$(sed 's/\[\]/x.moxi/' "$T/steps.tsv" > "$T/h.tsv"; echo "$T/h.tsv")"
 create hierarchy "$T/plain.tsv" -f features.csv -s typed.csv --taxonomy Phylum --hierarchy "feature:tax=Phylum,Genus(Genus_prob)" \
     --hierarchy sample:place=site --attr hierarchy/feature/tax/source=SILVA --attr hierarchy/feature/taxonomy/version=1
 has "hierarchy" "tax                    over feature: Phylum, Genus (Genus_prob)" "$T/hierarchy.info"
@@ -892,6 +909,7 @@ spoil "a second row 'history'" '$s/attributes/history/'
 spoil "sha256= must be 64 digits" 's/sha256=0/sha256=x/'
 spoil "'s9' is not on the axis 'sample'" 's/^s4/s9/' matrix_counts.tsv
 spoil "the attribute 'title' of the file must be one string" 's/	title	string	/	title	uint8	5/' attributes.tsv
+spoil "the column 'tool' of the history must have the type string" '2s/datetime	string/datetime	enum/' history.tsv
 spoil "is not one of the 5 levels" 's/	gut	/	elbow	/' axis_sample.tsv
 # a file that cannot be built leaves nothing behind, and an older one as it was
 mkdir "$T/atomic"
@@ -957,7 +975,7 @@ if cmp -s "$T/a.json" "$T/b.json"; then good; else bad "info --json"; fi
 for c in "" create add export info validate dump types keys; do
     if "$MOXI" help $c | grep -Eq '^(usage: moxi|Types of columns|Attributes that)'; then good; else bad "help $c"; fi
 done
-if [ "$("$MOXI" help keys | grep -c '^  [a-z]')" -eq 50 ]; then good; else bad "help keys lists 50 keys"; fi
+if [ "$("$MOXI" help keys | grep -c '^  [a-z]')" -eq 59 ]; then good; else bad "help keys lists 50 keys and 9 columns"; fi
 if "$MOXI" --version | grep -q '^moxi [0-9]'; then good; else bad "--version"; fi
 
 echo "$pass passed, $fail failed"

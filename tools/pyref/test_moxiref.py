@@ -646,6 +646,52 @@ class TestRoundTrip(Base):
             f["values"]["data"] = []
         self.rt(m)
 
+    def test_history_columns(self):
+        """Section D14: a registered name has its registered type."""
+        text = array("string", ["a", None])
+        two = array("string", [HASH, "0" * 64])
+        values = {
+            "string": text, "missing strings": array("string", [None, None]),
+            "enum": array("uint8", [0, None], "enum", levels=["a"]),
+            "bool": array("bool", [True, None]),
+            "int8": array("int8", [1, None]),
+            "float64": array("float64", [1.5, None]),
+            "date": array("int32", [0, None], "date"),
+            "datetime": array("int64", [0, None], "datetime"),
+            "lists": array("list", [2, None], child=two),
+            "empty lists": array("list", [0, None],
+                                 child=array("string", [])),
+            "lists of numbers": array("list", [2, None],
+                                      child=array("int8", [1, 2])),
+            "lists of enums": array("list", [1, None], child=array(
+                "uint8", [0], "enum", levels=["a"]))}
+        fits = {"string": ("string", "missing strings"),
+                "string*": ("lists", "empty lists"),
+                "number": ("int8", "float64"), "datetime": ("datetime",)}
+        for name, want in mx.HISTORY_TYPES.items():
+            for kind, v in values.items():
+                m = base(1, fields=[field(name, v, "history")])
+                with self.subTest(name=name, values=kind):
+                    if kind in fits[want]:
+                        self.rt(m)
+                    else:
+                        self.refuse(m, "D14", repr(name))
+                    # In other letters, or on an axis, it is the user's.
+                    m["fields"] = [field(name, v), field(name.upper(), v,
+                                                         "history")]
+                    m["axes"][0]["ids"] = ["S1", "S2"]
+                    self.rt(m)
+
+    def test_inputs(self):
+        """Only a writer refuses what is not a hash."""
+        for bad in ("x", None, HASH.upper(), HASH + "0"):
+            m = base(1, fields=[field("inputs", array("list", [1, 0], child=(
+                array("string", [bad]))), "history")])
+            self.refuse_build(m, "D16.6", "'inputs'")
+            warnings = []
+            mx.loads(mx._build(m), warnings=warnings)
+            self.assertEqual(len(warnings), 1, warnings)
+
     def test_larger_blocks_and_speed(self):
         rnd = random.Random(2)
         n = 40000

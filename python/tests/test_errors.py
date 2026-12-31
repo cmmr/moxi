@@ -282,6 +282,20 @@ def test_attributes(tmp_path, key, value, match):
         moxi.write(ds, tmp_path / "x.moxi")
 
 
+@pytest.mark.parametrize("name, value, match", [
+    ("tool", [1, 2], "wants strings"), ("version", [1.2, None], "wants strings"),
+    ("action", moxi.Enum([0, 0], ["a"]), "wants strings"), ("time", ["2025-01-01", None], "wants datetimes"),
+    ("time", np.array(["2025-01-01", "NaT"], "datetime64[D]"), "wants datetimes"),
+    ("citations", ["10.1/a", None], "wants lists of strings"), ("citations", [[1], None], "wants lists of strings"),
+    ("environment", [["a"], None], "wants strings"), ("duration", ["1 s", None], "wants numbers"),
+    ("duration", [True, False], "wants numbers"), ("inputs", [["x.moxi"], None], "sha256"), ("inputs", [[None], None], "sha256")])
+def test_history(tmp_path, name, value, match):
+    ds = small()
+    ds.history = {name: value}
+    with fails(f"history, field '{name}': .*{match}"):
+        moxi.write(ds, tmp_path / "x.moxi")
+
+
 def test_building():
     ds = small()
     a = np.zeros((2, 3))

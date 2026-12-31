@@ -631,6 +631,33 @@ def make_valid():
         field("lab step", ints(1, 2), "history")]
     valid("history", "F14", "a history of two steps", m)
 
+    m = base(1)
+    m["fields"] = [
+        field("time", array("int64", [1766448000000000, 1766448060000000,
+                                      None], "datetime"), "history"),
+        field("tool", text("a", "b", "c"), "history"),
+        field("version", text("1.0", None, "2"), "history"),
+        field("action", text("import", "distance", None), "history"),
+        field("parameters", text("{}", '{"metric":"bray"}', None), "history"),
+        field("citations", array("list", [2, 0, None], child=text(
+            "10.1000/1", "@article{b, title={B}, year={2025}}")), "history"),
+        field("inputs", array("list", [0, 2, None], child=text(
+            "0123456789abcdef" * 4, "f" * 64)), "history"),
+        field("environment", text('{"platform":"linux"}', None, ""),
+              "history"),
+        field("duration", array("float64", [0.25, None, 60]), "history"),
+        field("Duration", text("short", None, None), "history")]
+    valid("history_columns", "D14", "all registered columns of the history: "
+          "lists of citations and of inputs, also empty and missing ones, an "
+          "environment and a duration; and a column of the user whose name "
+          "differs by case", m)
+    m = base(1)
+    m["fields"] = [field("duration", ints(1, 2), "history"),
+                   field("citations", array("list", [None, None],
+                                            child=text()), "history")]
+    valid("history_whole_seconds", "D14", "a `duration` in integers, and "
+          "`citations` of which none is known", m)
+
     m = {**base(2), "axes": [
         {"name": "sample", "feature": False, "ids": ["S1", "S2"]},
         {"name": "run", "feature": False, "ids": ["S1_a", "S1_b", "S2_a"]},
@@ -1581,6 +1608,35 @@ def make_object_errors():
             "D15.5" if name.startswith("identifier") else \
             "D15.2" if name.startswith("default") else "D15.1"
         invalid(name, section, what, base(attributes=attributes))
+
+    # A registered column of the history of another type.
+    for name, what, column, values in (
+            ("time_is_a_date", "is a date", "time",
+             array("int32", [1, 2], "date")),
+            ("time_is_a_number", "is an integer without a logical type",
+             "time", array("int64", [1, 2])),
+            ("tool_is_an_enum", "is an enum", "tool",
+             enum([0, 0], ["a"])),
+            ("version_is_a_number", "is a number", "version",
+             array("float64", [1.5, 2])),
+            ("action_is_a_list", "is a list of strings", "action",
+             array("list", [1, 0], child=text("a"))),
+            ("parameters_missing_are_bools", "is a bool, of which every value "
+             "is missing", "parameters", array("bool", [None, None])),
+            ("citations_are_strings", "is a string and not a list",
+             "citations", text("a", "b")),
+            ("citations_are_enums", "is a list of enums", "citations",
+             array("list", [1, 1], child=enum([0, 0], ["a"]))),
+            ("inputs_are_numbers", "is a list of integers", "inputs",
+             array("list", [1, 1], child=ints(1, 2))),
+            ("environment_is_a_list", "is a list of strings", "environment",
+             array("list", [1, 1], child=text("a", "b"))),
+            ("duration_is_text", "is a string", "duration", text("1", "2")),
+            ("duration_is_a_datetime", "is a datetime", "duration",
+             array("int64", [1, 2], "datetime"))):
+        invalid("history_" + name, "D14", "the column `%s` of the history %s"
+                % (column, what), base(fields=[field(column, values,
+                                                     "history")]))
 
     # A registered key of another type, on each kind of owner. small() has two
     # attributes of the file and one of each kind of object.

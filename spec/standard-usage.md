@@ -5,7 +5,8 @@ them out: users, and authors of tools for a field of research. It recommends nam
 attributes and ways to arrange a study, so that one program finds what another has
 written. **These are recommendations.** A file that follows none of them is as valid as
 one that follows them all, and a program should not refuse a file over it. There is one
-exception, marked where it applies: a registered name has a fixed type (U2.1).
+exception, marked where it applies: the registered names of attributes (U2.1) and of the
+columns of the history (U3.6) have fixed types.
 
 What makes a file valid is in [development.md](development.md), and what its bytes mean
 in [file-format.md](file-format.md). An **axis** is a named, ordered list of
@@ -186,9 +187,25 @@ Preferred field names on axes that hold results (U6):
 | `version` | string | version of that software |
 | `action` | string | what was done, for example the function called |
 | `parameters` | string | the settings used, preferably as a JSON object |
+| `citations` | list of strings | what to cite for the step, both the method and the software: each a DOI or a full reference, which may be BibTeX |
+| `inputs` | list of strings | the hash ([F4.1](file-format.md#f41-the-file-hash)), in text form, of each file that the step read |
+| `environment` | string | the platform and the versions of the packages that the step ran with, preferably as a JSON object |
+| `duration` | number | how long the step took, in seconds |
 
-All are optional and others may be added. A field with one of these names SHOULD have
-the type given.
+All are optional, and you may add columns of your own with any name and type. **The types
+are enforced**, as they are for attributes: a file in which one of these columns has
+another type is invalid ([D14](development.md#d14-history)).
+
+- A step is one row. `inputs` turns the list of steps into a graph: in a file that was
+  made from several others, it says which step read which of them.
+- `inputs` belongs to one step, and the file attribute `derived_from` (U4.5) to the whole
+  file. `derived_from` lists the direct parents only. The hash of each parent SHOULD also
+  be in the `inputs` of the step that read it. The `inputs` of older steps can name
+  earlier ancestors, which `derived_from` leaves out.
+- `inputs` lists moxi files. A file of another kind, such as a table of counts, can be
+  named in `parameters`.
+- An empty list says that there is nothing to list, for example a step that read no moxi
+  file. A missing value says that it is not known.
 
 ### U3.7 Reasons for missing values
 
@@ -244,6 +261,10 @@ When each sample was collected is a field of the sample axis, such as
 - A program that writes a new file from existing ones SHOULD list their hashes in
   `derived_from`. `derived_from` lists direct parents only; earlier ancestors are found
   by following it from file to file. The history says what was done.
+- A program that writes a file from others SHOULD carry their histories over: the steps of
+  the parents, oldest first, and then its own. The lineage then survives when the earlier
+  files are lost. Attributes of the columns go with them. When several parents have steps
+  in common, because they were made from one file, these are listed once.
 - Keys that begin with `file_` describe this file and are not carried over to a file
   made from it; keys that begin with `data_`, and `identifier`, describe the data and
   normally are.

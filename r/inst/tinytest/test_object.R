@@ -48,6 +48,37 @@ z <- y
 z$axes$f$fields$Phylum[2] <- ""
 expect_error(moxi_write(z, temp_moxi()), "empty")
 
+# the columns of the history that the format defines
+steps <- function (...) {
+  x <- moxi_new(matrix(1:2, 1L, dimnames = list("s", c("a", "b"))))
+  x$history <- data.frame(..., stringsAsFactors = FALSE)
+  x
+}
+hash <- strrep("0a", 32L)
+s <- steps(
+  time = as.POSIXct(c(0, NA), origin = "1970-01-01", tz = "UTC"), tool = c("x", NA), version = c("1.2", "2"), action = NA_character_,
+  parameters = c("{}", NA), citations = I(list(c("10.1/a", "Person (2025) T; U"), NULL)), inputs = I(list(character(), c(hash, hash))),
+  environment = c("{}", NA), duration = c(0.5, NA), Tool = 1:2)
+b <- round_trip(s)$history
+expect_equal(names(b), names(s$history))
+expect_equal(unclass(b$citations), unclass(s$history$citations))
+expect_equal(unclass(b$inputs), unclass(s$history$inputs))
+expect_equal(b[c("time", "tool", "version", "action", "duration", "Tool")], s$history[c("time", "tool", "version", "action", "duration", "Tool")])
+b <- round_trip(steps(citations = I(list(NULL, NULL)), duration = 1:2))$history # nothing is known of one
+expect_equal(unclass(b$citations), list(NULL, NULL))
+expect_identical(b$duration, 1:2)
+wrong <- function (match, ...) expect_error(round_trip(steps(...)), match, fixed = TRUE)
+wrong("history, field 'tool': the format wants a character vector", tool = factor("x"))
+wrong("history, field 'version': the format wants a character vector", version = 1.2)
+wrong("history, field 'action': the format wants a character vector", action = NA)
+wrong("history, field 'time': the format wants POSIXct times", time = "2025-01-01")
+wrong("history, field 'time': the format wants POSIXct times", time = as.Date("2025-01-01"))
+wrong("history, field 'citations': the format wants a list of character vectors", citations = "10.1/a")
+wrong("history, field 'inputs': the format wants a list of character vectors", inputs = I(list(1:2)))
+wrong("history, field 'inputs': every element must be the sha256 of a file", inputs = I(list("x.moxi")))
+wrong("history, field 'environment': the format wants a character vector", environment = I(list("x")))
+wrong("history, field 'duration': the format wants numbers", duration = "1 s")
+
 # attributes on every kind of owner, single values and sequences
 x <- full_object()
 y <- round_trip(x)

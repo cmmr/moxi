@@ -618,5 +618,6 @@ Every file has the attributes `file_written` and `file_writer`
 ## F14. History
 
 The history table records how the data was produced. It is the set of fields with owner
-code 8. Each row is one processing step, oldest first. The names of its columns are in
-[U3.6](standard-usage.md#u36-columns-of-the-history).
+code 8. Each row is one processing step, oldest first. The columns that the format
+registers are in [U3.6](standard-usage.md#u36-columns-of-the-history), and the rule for
+their types in [D14](development.md#d14-history).

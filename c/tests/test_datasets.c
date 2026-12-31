@@ -1396,15 +1396,63 @@ static void test_steps(void)
     }
     moxi_close(f);
 
-    /* a column of the wrong type; it does not matter for a step without a time */
+    /* a column of the wrong type, also for a step without a time */
     w = dataset_writer();
     memset(&v, 0, sizeof v);
     v.data = &day, v.type = MOXI_INT32;
     CHECK_OK(moxi_add_values(w, &v, 1, MOXI_L_DATE, 0, &no));
     CHECK_OK(moxi_add_field(w, MOXI_OWNER_HISTORY, 0, "time", 4, no, MOXI_NONE, NULL));
     CHECK(moxi_add_step(w, &b) == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), "`time`") != NULL);
-    CHECK_OK(moxi_add_step(w, &a));
+    CHECK(moxi_add_step(w, &a) == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), "`time`") != NULL);
     moxi_writer_close(w);
+
+    /* the registered columns that a step does not set, of which two hold lists */
+    w = dataset_writer();
+    {
+        static const char *const id = "s", *const text[3] = {"10.1/a", "10.1/b", "{}"};
+        static const uint64_t two[2] = {0, 2};
+        static const double seconds = 7;
+        static const char *const lists[2] = {"citations", "inputs"};
+        moxi_array_spec s;
+        int i;
+        CHECK_OK(moxi_add_axis(w, "sample", 6, 0, strings(w, &id, 1), NULL));
+        for (i = 0; i < 2; i++) {
+            memset(&s, 0, sizeof s);
+            s.type = MOXI_LIST;
+            s.length = 1;
+            s.data = two;
+            s.child_array = strings(w, text, 2);
+            CHECK_OK(moxi_add_array(w, &s, &no));
+            CHECK_OK(moxi_add_field(w, MOXI_OWNER_HISTORY, 0, lists[i], strlen(lists[i]), no, MOXI_NONE, NULL));
+        }
+        CHECK_OK(moxi_add_field(w, MOXI_OWNER_HISTORY, 0, "environment", 11, strings(w, text + 2, 1), MOXI_NONE, NULL));
+        memset(&v, 0, sizeof v);
+        v.data = &seconds, v.type = MOXI_FLOAT64;
+        CHECK_OK(moxi_add_values(w, &v, 1, MOXI_L_NONE, 0, &no));
+        CHECK_OK(moxi_add_field(w, MOXI_OWNER_HISTORY, 0, "duration", 8, no, MOXI_NONE, NULL));
+    }
+    CHECK_OK(moxi_writer_finish_dataset(w, &f));
+    moxi_writer_close(w);
+    g = with_step(f, &a, &b);
+    CHECK(strcmp(history(g, "duration", 0), "7") == 0 && strcmp(history(g, "duration", 1), "NA") == 0 && strcmp(history(g, "duration", 2), "NA") == 0);
+    CHECK(strcmp(history(g, "environment", 0), "{}") == 0 && strcmp(history(g, "environment", 2), "NA") == 0 && strcmp(history(g, "tool", 1), "x") == 0);
+    {
+        moxi_field x;
+        moxi_array l;
+        CHECK_OK(moxi_get_field(g, moxi_find_field(g, MOXI_OWNER_HISTORY, 0, "citations", 9), &x));
+        CHECK_OK(moxi_read_array(g, x.array, &l));
+        CHECK(l.type == MOXI_LIST && l.length == 3 && MOXI_IS_VALID(&l, 0) && !MOXI_IS_VALID(&l, 1) && !MOXI_IS_VALID(&l, 2));
+        CHECK(((const uint64_t *)l.data)[1] == 2 && ((const uint64_t *)l.data)[3] == 2);
+        moxi_free_array(g, &l);
+    }
+    write_file(g, NULL, -1, &m);
+    h = open_bytes(m.p, m.n);
+    CHECK_OK(moxi_validate(h));
+    CHECK(same_dataset(g, h, 0));
+    moxi_close(h);
+    moxi_close(g);
+    moxi_close(f);
+    free(m.p);
     /* a file has its history on disk */
     w = file_writer(&m, -1);
     CHECK(moxi_add_step(w, &a) == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), "in memory") != NULL);

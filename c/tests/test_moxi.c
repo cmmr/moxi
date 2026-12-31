@@ -1408,7 +1408,12 @@ static void test_tables(void)
     k = moxi_key_info(MOXI_OWNER_FILE, "data_owner", 10);
     CHECK(k != NULL && strcmp(k->type, "strings") == 0);
     CHECK(moxi_key_info(MOXI_OWNER_AXIS, "depth", 5) == NULL && moxi_key_info(MOXI_OWNER_MATRIX, "dept", 4) == NULL);
-    CHECK(moxi_key_info(MOXI_OWNER_MATRIX_ROWS, "depth", 5) == NULL && moxi_key_at(MOXI_OWNER_HISTORY, 0) == NULL);
+    CHECK(moxi_key_info(MOXI_OWNER_MATRIX_ROWS, "depth", 5) == NULL && moxi_key_at(MOXI_OWNER_MATRIX_COLS, 0) == NULL && moxi_key_at(9, 0) == NULL);
+    k = moxi_key_info(MOXI_OWNER_HISTORY, "citations", 9);
+    CHECK(k != NULL && strcmp(k->type, "strings") == 0 && k->meaning[0] != '\0');
+    for (n = 0; (k = moxi_key_at(MOXI_OWNER_HISTORY, n)) != NULL; n++) CHECK(moxi_key_info(MOXI_OWNER_HISTORY, k->key, strlen(k->key)) == k);
+    CHECK(n == 9);
+    n = 0;
     for (owner = MOXI_OWNER_FILE; owner <= MOXI_OWNER_HIERARCHY; owner++) {
         uint32_t i;
         for (i = 0; (k = moxi_key_at(owner, i)) != NULL; i++, n++)
@@ -2540,12 +2545,12 @@ static void test_keys(void)
 /* ---- the types of registered keys, spec D13.1 -------------------------------- */
 
 /* What a value can be. A sequence of the first is what "strings" asks for. */
-enum { V_STRING, V_ENUM, V_REF, V_BOOL, V_INT8, V_UINT64, V_FLOAT32, V_FLOAT64, V_DATE, V_DATETIME, V_LIST, N_VALUES };
+enum { V_STRING, V_ENUM, V_REF, V_BOOL, V_INT8, V_UINT64, V_FLOAT32, V_FLOAT64, V_DATE, V_DATETIME, V_LIST, V_LIST_OF_INT8, V_LIST_OF_ENUM, N_VALUES };
 
 static uint32_t add_one_value(moxi_writer *w, int v, int missing)
 {
-    static const uint8_t types[N_VALUES] = {MOXI_STRING, MOXI_UINT8, MOXI_UINT32, MOXI_BOOL, MOXI_INT8, MOXI_UINT64, MOXI_FLOAT32, MOXI_FLOAT64, MOXI_INT32, MOXI_INT64, MOXI_LIST};
-    static const uint8_t logicals[N_VALUES] = {0, MOXI_L_ENUM, MOXI_L_REF, 0, 0, 0, 0, 0, MOXI_L_DATE, MOXI_L_DATETIME, 0};
+    static const uint8_t types[N_VALUES] = {MOXI_STRING, MOXI_UINT8, MOXI_UINT32, MOXI_BOOL, MOXI_INT8, MOXI_UINT64, MOXI_FLOAT32, MOXI_FLOAT64, MOXI_INT32, MOXI_INT64, MOXI_LIST, MOXI_LIST, MOXI_LIST};
+    static const uint8_t logicals[N_VALUES] = {0, MOXI_L_ENUM, MOXI_L_REF, 0, 0, 0, 0, 0, MOXI_L_DATE, MOXI_L_DATETIME, 0, 0, 0};
     static const char *const text[1] = {"m"}, *const none[1] = {NULL};
     static const uint64_t zero[2] = {0, 0}, one[2] = {0, 1};
     static const uint8_t no = 0;
@@ -2555,11 +2560,12 @@ static uint32_t add_one_value(moxi_writer *w, int v, int missing)
     memset(&s, 0, sizeof s);
     s.type = types[v];
     s.logical = logicals[v];
-    s.child_array = v == V_ENUM || v == V_LIST ? add_strs(w, text, 1) : MOXI_NONE;
+    s.child_array = v == V_ENUM || v == V_LIST ? add_strs(w, text, 1) : v > V_LIST ? add_one_value(w, v == V_LIST_OF_ENUM ? V_ENUM : V_INT8, 0) : MOXI_NONE;
     s.length = 1;
     s.validity = missing ? &no : NULL;
-    s.data = v == V_LIST && !missing ? one : zero;
+    s.data = v >= V_LIST && !missing ? one : zero;
     if (v == V_LIST && missing) s.child_array = add_strs(w, text, 0);
+    if (v > V_LIST && missing) return add_one_value(w, V_LIST, 1);
     CHECK_OK(moxi_add_array(w, &s, &a));
     return a;
 }
@@ -2644,6 +2650,46 @@ static void test_key_types(void)
                         }
                     }
     printf("  %d of %d values fit their key\n", n_good, n);
+}
+
+/* The same for the columns of the history, spec D14, where "strings" is a list in every row;
+ * and a column of another name. */
+static void test_column_types(void)
+{
+    uint32_t i;
+    int v, missing, memory, n_good = 0;
+    for (i = 0; i < 10; i++)
+        for (v = 0; v < N_VALUES; v++)
+            for (missing = 0; missing < 2; missing++)
+                for (memory = 0; memory < 2; memory++) {
+                    const moxi_key *k = moxi_key_at(MOXI_OWNER_HISTORY, i);
+                    const char *const name = k != NULL ? k->key : "Tool", *const type = k != NULL ? k->type : "";
+                    const int is = v > V_LIST && missing ? V_LIST : v; /* see add_one_value */
+                    const int fits = k == NULL || (strcmp(type, "strings") == 0 ? is == V_LIST : strcmp(type, "string") == 0 ? is == V_STRING
+                                     : strcmp(type, "number") == 0 ? is >= V_INT8 && is <= V_FLOAT64 : is == V_DATETIME);
+                    membuf m;
+                    moxi_file *f = NULL;
+                    moxi_writer *w;
+                    int rc;
+                    if (memory) CHECK_OK(moxi_writer_open_dataset(NULL, &w));
+                    else w = open_writer(&m, MOXI_CODEC_NONE, 0);
+                    add_all_kinds(w);
+                    CHECK_OK(moxi_add_field(w, MOXI_OWNER_HISTORY, 0, name, strlen(name), add_one_value(w, v, missing), MOXI_NONE, NULL));
+                    rc = memory ? moxi_writer_finish_dataset(w, &f) : moxi_writer_finish(w);
+                    if (fits) {
+                        CHECK_OK(rc);
+                        if (rc == MOXI_OK && !memory) CHECK_OK(moxi_open_memory(m.p, m.n, NULL, &f));
+                        if (f != NULL) CHECK_OK(moxi_validate(f));
+                        n_good++;
+                    } else {
+                        CHECK(rc == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), name) != NULL && strstr(moxi_writer_errmsg(w), "(D14)") != NULL);
+                        if (is == V_LIST_OF_INT8 && i == 5) CHECK(strstr(moxi_writer_errmsg(w), "must have the type list of string, and has the type list of int8") != NULL);
+                    }
+                    moxi_close(f);
+                    moxi_writer_close(w);
+                    if (!memory) free(m.p);
+                }
+    CHECK(n_good == 4 * (1 + 5 + 4 + N_VALUES) + 2 * 2 * (1 + 1 + 1 + 1));
 }
 
 /* A key means nothing on an owner of another kind, and neither does one that is not
@@ -3045,6 +3091,7 @@ int main(void)
     test_feature_axes();
     test_keys();
     test_key_types();
+    test_column_types();
     test_keys_of_the_user();
     test_keys_of_invalid_files();
 #ifndef MOXI_NO_ZSTD

@@ -27,7 +27,7 @@
 #' @param attributes A named list of attributes for the file, such as `title`.
 #' @param history    A data frame with one row per processing step, for example
 #'                   with columns `time`, `tool`, `version`, `action` and
-#'                   `parameters`.
+#'                   `parameters`; see *History* in [moxi-package].
 #' @param subjects   A data frame with what is known of the individuals or sites
 #'                   that the samples were taken from, and their identifiers as row
 #'                   names, or a vector of identifiers: the axis `"subject"`.

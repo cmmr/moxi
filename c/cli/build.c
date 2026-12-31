@@ -368,10 +368,8 @@ static size_t read_fields(builder *b, const char *path, fieldset *f, target *g)
         c[j].path = path;
     }
     if (g->is_history) {
-        static const char *const known[] = {"time", "tool", "version", "action", "parameters", NULL};
-        for (j = 0; known[j] != NULL; j++)
-            if (strcmp(t.label, known[j]) == 0)
-                die_at(path, 1, "the first column of a history must number the steps, and here it is '%s'", known[j]);
+        const moxi_key *k = moxi_key_info(MOXI_OWNER_HISTORY, t.label, strlen(t.label));
+        if (k != NULL) die_at(path, 1, "the first column of a history must number the steps, and here it is '%s'", k->key);
     }
     while (table_next(&t)) {
         const char *id = CELL(&t, 0);
@@ -1022,6 +1020,7 @@ void build_file(builder *b, const char *path)
     int k;
 
     apply_types(b);
+    apply_history(b);
     if (!b->from_folder) apply_keys(b);
     if (!b->from_folder)
         for (i = 1; i < b->n_axes; i++)

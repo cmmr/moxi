@@ -1,5 +1,6 @@
 /*
- * attrs.c - attributes: their owners, keys, types and values.
+ * attrs.c - attributes: their owners, keys, types and values; and the types of
+ * the columns of the history.
  *
  * An attribute belongs to the file or to an object in it. The owner is
  * written as a path:
@@ -146,13 +147,46 @@ static const char *in_words(const moxi_key *k)
            : has_type(k, "time") ? "one date or datetime" : "one datetime";
 }
 
-static int fits_key(const moxi_key *k, const vtype *t, int scalar)
+static int fits_type(const moxi_key *k, const vtype *t)
 {
-    if (scalar == has_type(k, "strings")) return 0;
     if (has_type(k, "number"))
         return t->kind == T_INTEGER || t->kind == T_NUMBER || (t->kind == T_PLAIN && t->type >= MOXI_INT8 && t->type <= MOXI_FLOAT64);
     if (has_type(k, "time") || has_type(k, "datetime")) return t->kind == T_DATETIME || (t->kind == T_DATE && has_type(k, "time"));
     return t->kind == T_PLAIN && t->type == MOXI_STRING;
+}
+
+static int fits_key(const moxi_key *k, const vtype *t, int scalar) { return scalar != has_type(k, "strings") && fits_type(k, t); }
+
+static int is_hash(const char *s) { return strlen(s) == 64 && strspn(s, "0123456789abcdef") == 64; }
+
+/* A column of the history with a registered name (spec U3.6) gets its type, and may not
+ * have another (spec D14). `strings` is a list of text in every row. */
+void apply_history(builder *b)
+{
+    static const char *const names[][2] = {{"string", "string"}, {"strings", "list(string)"}, {"number", "number"}, {"datetime", "datetime"}};
+    size_t i, j, r, n;
+    for (i = 0; i < b->history.n; i++) {
+        column *c = &b->history.cols[i];
+        const moxi_key *k = moxi_key_info(MOXI_OWNER_HISTORY, c->name, strlen(c->name));
+        const vtype *of = &c->type;
+        char err[256];
+        if (k == NULL || c->type.kind == T_REASON) continue;
+        for (j = 0; strcmp(names[j][0], k->type) != 0; j++) {}
+        if (!c->declared) parse_type(names[j][1], &c->type, NULL, err);
+        else if (has_type(k, "strings") ? of->kind != T_LIST || !fits_type(k, of->child) : !fits_type(k, of))
+            die("%s: the column '%s' of the history must have the type %s", c->path, show(c->name), names[j][1]);
+        c->declared = 1;
+        for (r = 0; r < c->n && strcmp(k->key, "inputs") == 0 && !b->reencode; r++) {
+            cell *part;
+            if (c->cells[r].text == NULL || (is_na(c->cells[r].text) && !c->cells[r].quoted)) continue;
+            split_list(&c->cells[r], 0, c->path, c->name, &part, &n);
+            for (j = 0; j < n; j++)
+                if (part[j].text == NULL || !is_hash(part[j].text))
+                    die_at(c->path, c->cells[r].line, "`inputs` lists the SHA-256 of files, each as 64 digits from 0 to f, and here is '%s'",
+                           part[j].text != NULL ? show(part[j].text) : "");
+            free(part);
+        }
+    }
 }
 
 static int has_control(const char *s)
@@ -448,8 +482,6 @@ void write_attrs_table(moxi_file *m, FILE *out, int which, int sep)
 }
 
 /* ---- writing ------------------------------------------------------------------- */
-
-static int is_hash(const char *s) { return strlen(s) == 64 && strspn(s, "0123456789abcdef") == 64; }
 
 void write_attrs(builder *b)
 {

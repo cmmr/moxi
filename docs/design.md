@@ -342,6 +342,14 @@ dataset, while each file has its own hash. A persistent identifier such as a DOI
 history is a table with one row per processing step: time, tool, version, action, parameters. QIIME 2
 artifacts have this; the R structures do not.
 
+Four more columns come from QIIME 2, whose archives hold the provenance of every ancestor with
+citations and the environment of each step: `citations`, `inputs`, `environment` and `duration`.
+With `inputs`, the hashes of the files that a step read, the history of a merged file is a graph and
+not only a list. The columns with registered names have fixed types, for the reason that registered
+keys do (section 2.10). An archive of QIIME 2 holds the records of all its ancestors; a moxi file
+does when each program carries the steps of the older file over. `moxi_add_dataset` and
+`moxi_add_file` do; a program that builds a file from the start has to see to it.
+
 ### 2.12 Results
 
 What was computed from the matrices is kept with the same objects as the data. No kind of object is
@@ -717,7 +725,8 @@ everything over the axis has to follow, and there is one right way for most of i
   measured along the branches changes.
 
 **The history** has one array for each column, so a program would have to take all of them apart to
-add a row. `moxi_add_step` does it, for datasets in memory only. It takes no time by itself, since
+add a row. `moxi_add_step` does it, for datasets in memory only. It fills the first five of the
+registered columns; the others, and those of a user, get a missing value in the new row. It takes no time by itself, since
 only the caller can say whether output has to be repeatable.
 
 ## 9. BIOM tables

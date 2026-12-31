@@ -242,7 +242,9 @@ write_table <- function (out, owner_type, owner, fields, info, n, what) {
     where <- paste0(what, ", field '", name, "'")
     extra <- info[[name, exact = TRUE]]
     v     <- fields[[i]]
-    array <- add_array(out, describe(v, where))
+    d     <- describe(v, where)
+    if (owner_type == "history") check_history(name, d, where)
+    array <- add_array(out, d)
     reason <- NA
     if (!is.null(extra$reason)) {
       r <- extra$reason

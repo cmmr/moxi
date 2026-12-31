@@ -68,6 +68,9 @@ def test_registered_keys():
         for key in every:
             want = keys.get(key)
             assert _core.key_type(OWNER_CODES[owner], key) == words.get(want, want), (owner, key)
+    for name in every | set(moxiref.HISTORY_TYPES):
+        want = moxiref.HISTORY_TYPES.get(name)
+        assert _core.key_type(OWNER_CODES["history"], name) == words.get(want, want), name
 
 
 @pytest.mark.parametrize("options", [{}, {"level": None}, {"chunk_entries": 7}], ids=str)
