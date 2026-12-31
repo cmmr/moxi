@@ -167,6 +167,8 @@ static size_t split_axis(builder *b, const char *option, const char *text, const
             return no;
         }
         if (b->n_axes > 2) die_usage("create", "%s: there is no axis '%s'", option, show_n(text, (size_t)(eq - text)));
+        /* (A file's name may have a '='; one that is no file is an axis that is not there.) */
+        if (!is_input(text)) die_usage("create", "%s: there is no axis '%s'", option, show_n(text, (size_t)(eq - text)));
     }
     return only_axis(b, option);
 }

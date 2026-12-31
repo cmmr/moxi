@@ -145,6 +145,7 @@ void format_datetime(char out[NUMBER_TEXT], int64_t microseconds);
 
 /* Paths are UTF-8 on every system. "-" is standard input or output. */
 FILE *open_input(const char *path);
+int is_input(const char *path);
 FILE *open_output(const char *path);
 char *join_path(const char *dir, const char *name);
 /* Makes a folder. One that exists must be empty. */

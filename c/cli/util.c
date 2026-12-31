@@ -680,6 +680,14 @@ void make_folder(const char *path)
     if (!empty) die("%s: the folder is not empty; give the name of a new one", path);
 }
 
+/* Whether a file of this name can be read. */
+int is_input(const char *path)
+{
+    FILE *f = strcmp(path, "-") == 0 ? NULL : open_path(path, "rb");
+    if (f != NULL) fclose(f);
+    return f != NULL || strcmp(path, "-") == 0;
+}
+
 FILE *open_input(const char *path)
 {
     FILE *f;

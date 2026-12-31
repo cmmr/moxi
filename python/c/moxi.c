@@ -4369,9 +4369,13 @@ static void mx_unlock(const char *path, mx_handle fd)
 
 static int mx_delete(const moxi_allocator *a, const char *path)
 {
-    wchar_t *wide = mx_wide(a, path);
-    int rc = wide != NULL ? _wremove(wide) : -1;
-    mx_free(a, wide);
+    /* A path of a usual length needs no memory: a writer that ran out of it is to
+     * remove its temporary file all the same. */
+    wchar_t small[512], *wide = small;
+    int rc;
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, small, 512) == 0) wide = mx_wide(a, path);
+    rc = wide != NULL ? _wremove(wide) : -1;
+    if (wide != small) mx_free(a, wide);
     return rc;
 }
 #else
