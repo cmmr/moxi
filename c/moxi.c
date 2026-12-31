@@ -792,29 +792,6 @@ static const moxi_key MX_HIERARCHY_KEYS[] = {
     {"classifier", "string", "software that made the assignments"},
     {NULL, NULL, NULL}};
 
-/* The roles of an axis (8.1). */
-static const struct {
-    uint8_t code;
-    const char *name;
-} MX_ROLES[] = {{MOXI_ROLE_SAMPLE, "sample"}, {MOXI_ROLE_FEATURE, "feature"}, {MOXI_ROLE_SUBJECT, "subject"}, {MOXI_ROLE_OTHER, "other"}};
-#define MX_N_ROLES (sizeof MX_ROLES / sizeof MX_ROLES[0])
-
-const char *moxi_role_name(uint8_t role)
-{
-    size_t i;
-    for (i = 0; i < MX_N_ROLES; i++)
-        if (MX_ROLES[i].code == role) return MX_ROLES[i].name;
-    return "unknown";
-}
-
-uint8_t moxi_role_code(const char *name, size_t name_len)
-{
-    size_t i;
-    for (i = 0; name != NULL && i < MX_N_ROLES; i++)
-        if (strlen(MX_ROLES[i].name) == name_len && memcmp(MX_ROLES[i].name, name, name_len) == 0) return MX_ROLES[i].code;
-    return 0;
-}
-
 const moxi_key *moxi_key_at(uint8_t owner_type, uint32_t index)
 {
     static const moxi_key *const tables[6] = {MX_FILE_KEYS, MX_AXIS_KEYS, MX_FIELD_KEYS, MX_MATRIX_KEYS, MX_TREE_KEYS, MX_HIERARCHY_KEYS};
@@ -1050,12 +1027,11 @@ static int mx_check_axes(const mx_model *m, mx_key *keys, mx_err *e)
         const moxi_axis *x = &m->axes[i];
         const moxi_array_info *ids = mx_arr(m, x->ids_array);
         if ((rc = mx_check_name(x->name, e, "axis", i)) != MOXI_OK) return rc;
-        if (x->role == 0) return mx_fail(e, MOXI_E_FORMAT, "axis %u: role 0 is never valid (17)", i);
-        if (x->role > MOXI_ROLE_SUBJECT && x->role != MOXI_ROLE_OTHER) return mx_fail(e, MOXI_E_UNSUPPORTED, "axis %u: unknown role %u (17)", i, x->role);
+        if (x->is_feature > MOXI_AXIS_FEATURE) return mx_fail(e, MOXI_E_FORMAT, "axis %u: unknown flags (8.1)", i);
         if (x->length > MX_MAX_ENTRIES)
             return mx_fail(e, MOXI_E_FORMAT, "axis %u: it has more than 2^32 - 2 entries (8.1)", i);
-        if ((i == 0) != (x->role == MOXI_ROLE_SAMPLE))
-            return mx_fail(e, MOXI_E_FORMAT, "axis %u: axis 0, and only axis 0, has the sample role (8.1)", i);
+        if (i == 0 && x->is_feature)
+            return mx_fail(e, MOXI_E_FORMAT, "axis 0 is the sample axis, and has the feature flag (8.1)");
         if (ids == NULL || ids->type != MOXI_STRING || ids->logical != MOXI_L_NONE ||
             ids->null_count != 0 || ids->length != x->length)
             return mx_fail(e, MOXI_E_FORMAT, "axis %u: ids_array must be a complete string array of the axis length (8.1)", i);
@@ -1527,9 +1503,8 @@ static int mx_key_fits(const mx_model *m, uint32_t field, int k)
 {
     const moxi_array_info *a = &m->arrays[m->fields[field].array];
     if (k == MX_TIME) return mx_is_time(a);
-    if (k == MX_SUBJECT) return a->logical == MOXI_L_REF && m->axes[a->logical_param].role == MOXI_ROLE_SUBJECT;
-    return a->logical == MOXI_L_ENUM || (a->logical == MOXI_L_NONE && a->type == MOXI_STRING) ||
-           (a->logical == MOXI_L_REF && m->axes[a->logical_param].role == MOXI_ROLE_OTHER);
+    if (a->logical == MOXI_L_REF) return 1;
+    return k != MX_SUBJECT && (a->logical == MOXI_L_ENUM || (a->logical == MOXI_L_NONE && a->type == MOXI_STRING));
 }
 
 /* Which fields the keys name for one axis: its own names go before those of the file, which
@@ -1538,9 +1513,9 @@ static int mx_key_fits(const mx_model *m, uint32_t field, int k)
 static int mx_resolve_keys(const mx_model *m, uint32_t axis, const moxi_str *file, const moxi_str *own, uint32_t *field, mx_err *e)
 {
     static const char *const what[MX_N_KEYS] = {
-        "field %u, the `subject_key` of axis %u, is not a ref to an axis of role subject (15.1)",
+        "field %u, the `subject_key` of axis %u, is not a ref to an axis (15.1)",
         "field %u, the `time_key` of axis %u, is not a date, a datetime, a number or an enum (15.1)",
-        "field %u, the `batch_key` of axis %u, is not an enum, a string or a ref to an axis of role other (15.1)"};
+        "field %u, the `batch_key` of axis %u, is not an enum, a string or a ref to an axis (15.1)"};
     int k;
     for (k = 0; k < MX_N_KEYS; k++) {
         const moxi_str *s = own[k].ptr != NULL || own[k].len != 0 ? &own[k] : &file[k];
@@ -2424,7 +2399,7 @@ static int mx_parse_directory(moxi_file *f, mx_call *call)
         const uint8_t *p = MX_REC(MX_T_AXIS, k);
         moxi_axis *x = &m->axes[k];
         if ((rc = mx_next_name(call, &name, names_end, &x->name)) != MOXI_OK) return rc;
-        x->role = p[0];
+        x->is_feature = p[0]; /* mx_check_axes refuses more than bit 0 */
         x->ids_array = mx_rd32(p + 4);
         x->length = mx_rd64(p + 8);
     }
@@ -5175,18 +5150,17 @@ int moxi_add_enum(moxi_writer *w, const moxi_values *codes, uint64_t n, uint32_t
 
 /* ---- objects ------------------------------------------------------------- */
 
-int moxi_add_axis(moxi_writer *w, const char *name, size_t name_len, uint8_t role, uint32_t ids_array, uint32_t *axis_no)
+int moxi_add_axis(moxi_writer *w, const char *name, size_t name_len, int is_feature, uint32_t ids_array, uint32_t *axis_no)
 {
     moxi_axis x;
     int rc;
     if ((rc = mx_w_ready(w)) != MOXI_OK) return rc;
     if (ids_array >= w->n_arrays) return mx_w_fail(w, MOXI_E_ARG, "ids_array does not exist yet");
-    if ((w->n_axes == 0) != (role == MOXI_ROLE_SAMPLE))
-        return mx_w_fail(w, MOXI_E_ARG, "the first axis, and only the first, has the sample role");
+    if (w->n_axes == 0 && is_feature) return mx_w_fail(w, MOXI_E_ARG, "the first axis is the sample axis, so its entries are not features");
     memset(&x, 0, sizeof x);
     if ((rc = MX_PUSH(w, axes, n_axes, c_axes)) != MOXI_OK) return rc;
     if ((rc = mx_w_name(w, name, name_len, &x.name)) != MOXI_OK) return rc;
-    x.role = role;
+    x.is_feature = is_feature != 0;
     x.ids_array = ids_array;
     x.length = w->arrays[ids_array].length;
     if (axis_no != NULL) *axis_no = (uint32_t)w->n_axes;
@@ -5965,7 +5939,7 @@ static int mx_w_directory(moxi_writer *w, uint8_t **out, uint64_t *out_size)
     for (i = 0; i < w->n_axes; i++) {
         uint8_t *p = MX_REC(MX_T_AXIS, i);
         const moxi_axis *x = &w->axes[i];
-        p[0] = x->role;
+        p[0] = x->is_feature ? MOXI_AXIS_FEATURE : 0;
         mx_wr32(p + 4, x->ids_array);
         mx_wr64(p + 8, x->length);
     }
@@ -7176,7 +7150,7 @@ static int mx_c_objects(mx_carry *c)
         const moxi_axis *x = &m->axes[i];
         if (c->axis[i] == MOXI_NONE) continue;
         rc = mx_c_values(c, x->ids_array, c->choosing && i == c->chosen, c->pick, c->n_new, &a);
-        if (rc == MOXI_OK) rc = moxi_add_axis(w, x->name.ptr, x->name.len, x->role, a, NULL);
+        if (rc == MOXI_OK) rc = moxi_add_axis(w, x->name.ptr, x->name.len, x->is_feature, a, NULL);
     }
     for (i = 0; i < m->n_matrices && rc == MOXI_OK; i++)
         if (c->matrix[i] != MOXI_NONE) rc = mx_c_matrix(c, i);

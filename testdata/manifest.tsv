@@ -7,7 +7,7 @@ valid/logical_types.moxi	valid	7.4	enums with codes of each width, ordered, with
 valid/lists.moxi	valid	7.2	lists of numbers, strings, bools, enums, dates and refs; empty and missing lists, and missing items
 valid/missing.moxi	valid	7.3	all elements missing, only the last one, and a validity bitmap although nothing is missing
 valid/reasons.moxi	valid	9.4	reasons for missing values, and a value that is missing for no given reason
-valid/axes.moxi	valid	8.1	axes of every role, one without entries, names that differ only in case, and a matrix with the name of an axis
+valid/axes.moxi	valid	8.1	axes of features and axes of other things, some without entries, names that differ only in case, and a matrix with the name of an axis
 valid/dense.moxi	valid	10.2	dense matrices of every element type, with missing cells, a NaN and a row of zeros
 valid/sparse.moxi	valid	10.2	sparse matrices of every element type, with missing cells, a NaN and a row of zeros
 valid/chunks.moxi	valid	10.3	matrices in one chunk per row and in chunks of different length
@@ -28,6 +28,7 @@ valid/related-sites.moxi	valid	15.1	two axes of subjects, people and sites: the 
 valid/keys.moxi	valid	15.1	keys on the file, and on an axis that differs from it; a table that belongs to samples, by a ref; a time that is an enum; a key whose value is missing
 valid/no_key.moxi	valid	15.1	an axis says with missing values that it has none of the keys of the file, although it has fields of these names, which are text
 valid/batches.moxi	valid	15.1	`batch_key` names a ref to a table of the batches, a string whose values look like numbers, and on another axis an enum
+valid/keys_to_any_axis.moxi	valid	15.1	`subject_key` names a ref to an axis of features, and on that axis a ref to itself; `batch_key` names a ref to the samples
 valid/filters.moxi	valid	5.2	filters without a codec: shuffled items of 2 and 8 bytes, and differences of items of 1, 4 and 8
 valid/zstd.moxi	valid	5.2	zstd frames made by hand, also for the directory: with and without a content size, a content checksum, one segment, the largest window that is allowed, and dictionary 0
 valid/later_minor_version.moxi	valid	6.1	what a later minor version may add, and a reader skips: an unknown table without the critical bit, and fields at the end of records. The tables are in another order than their entries
@@ -77,13 +78,12 @@ invalid/too_many_names.moxi	invalid	6.3	NAMES has one name more than there are r
 invalid/last_name_not_ended.moxi	invalid	6.3	the last name has no zero byte after it
 invalid/major_version.moxi	unsupported	17	the next major version
 invalid/minor_version.moxi	unsupported	17	the next minor version of major version 0
-invalid/older_version.moxi	unsupported	17	version 0.2, in which role 3 was `other`
+invalid/older_version.moxi	unsupported	17	version 0.2
 invalid/codec.moxi	unsupported	17	codec 2
 invalid/filter.moxi	unsupported	17	filter 3
 invalid/array_type.moxi	unsupported	17	physical type 14
 invalid/logical_type.moxi	unsupported	17	logical type 5
 invalid/array_flag.moxi	unsupported	17	bit 1 of the flags of an array
-invalid/role.moxi	unsupported	17	role 4, which is not assigned
 invalid/field_owner.moxi	unsupported	17	a field with owner code 9
 invalid/attribute_owner.moxi	unsupported	17	an attribute with owner code 9
 invalid/elem_type.moxi	unsupported	17	a matrix with element type 14
@@ -92,7 +92,6 @@ invalid/attribute_flag.moxi	unsupported	17	bit 1 of the flags of an attribute
 invalid/table_flag.moxi	unsupported	17	bit 1 of the flags of a table entry
 invalid/critical_table.moxi	unsupported	17	an unknown table with the critical bit
 invalid/array_type_0.moxi	invalid	17	code 0, which is never valid here
-invalid/role_0.moxi	invalid	17	code 0, which is never valid here
 invalid/elem_type_0.moxi	invalid	17	code 0, which is never valid here
 invalid/name_not_utf8.moxi	invalid	2	a name is not valid UTF-8
 invalid/string_not_utf8.moxi	invalid	2	an element of a string array is not valid UTF-8
@@ -136,8 +135,9 @@ invalid/ref_on_uint64.moxi	invalid	7.4	a ref of type uint64
 invalid/ref_value.moxi	invalid	7.4	a ref is not less than the length of the axis
 invalid/ref_axis.moxi	invalid	7.4	a ref points into an axis that does not exist
 invalid/no_axis.moxi	invalid	8.1	there is no axis
-invalid/first_axis_not_samples.moxi	invalid	8.1	axis 0 is not the sample axis
-invalid/two_sample_axes.moxi	invalid	8.1	axis 1 is a sample axis too
+invalid/samples_are_features.moxi	invalid	8.1	the feature flag of axis 0, the sample axis, is set
+invalid/axis_flag.moxi	invalid	8.1	bit 1 of the flags of an axis
+invalid/axis_flag_7.moxi	invalid	8.1	bit 7 of the flags of an axis
 invalid/axis_name_empty.moxi	invalid	8.1	the name of an axis is empty
 invalid/axis_name_repeated.moxi	invalid	8.1	two axes have the same name
 invalid/id_repeated.moxi	invalid	8.1	two identifiers are the same
@@ -251,12 +251,11 @@ invalid/run_date_twice.moxi	invalid	15.4	a matrix has `run_date` as a field and 
 invalid/key_of_no_field.moxi	invalid	15.1	`time_key` of the file names a field that no axis has
 invalid/key_of_a_field_elsewhere.moxi	invalid	15.1	`time_key` of an axis names a field that only another axis has
 invalid/subject_is_text.moxi	invalid	15.1	the field of `subject_key` is not a ref
-invalid/subject_is_no_subject.moxi	invalid	15.1	the field of `subject_key` is a ref to an axis of role other
+invalid/subject_is_an_enum.moxi	invalid	15.1	the field of `subject_key` is an enum
 invalid/time_is_text.moxi	invalid	15.1	the field of `time_key` is a string
 invalid/batch_of_no_field.moxi	invalid	15.1	`batch_key` of the file names a field that no axis has
 invalid/batch_is_a_number.moxi	invalid	15.1	the field of `batch_key` is an integer
 invalid/batch_is_a_date.moxi	invalid	15.1	the field of `batch_key` is a date
-invalid/batch_is_a_subject.moxi	invalid	15.1	the field of `batch_key` is a ref to an axis of role subject
 invalid/key_is_a_sequence.moxi	invalid	15.1	`subject_key` is a sequence of one string
 invalid/key_is_a_number.moxi	invalid	15.1	`subject_key` is a number
 invalid/no_key_elsewhere.moxi	invalid	15.1	an axis says with a missing value that it has no `subject_key`, and the field of another, for which that of the file holds, is not a ref

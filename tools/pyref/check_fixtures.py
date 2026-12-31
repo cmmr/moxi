@@ -84,7 +84,7 @@ def check_metadata(c, model, info):
     c.same_list(model["axes"][0]["ids"], [r[".sample"] for r in rows],
                 "sample ids")
     c.same(model["axes"][0]["name"], "sample", "sample axis name")
-    c.same(model["axes"][0]["role"], "sample", "sample axis role")
+    c.same(model["axes"][0]["feature"], False, "sample axis: feature")
     fields = [f for f in model["fields"]
               if (f["owner_type"], f["owner"]) == ("axis", 0)]
     c.same_list([f["name"] for f in fields], head[1:], "metadata names")
@@ -119,7 +119,7 @@ def check_features(c, model, table, number):
     name = table["name"]
     head, rows = c.tsv(name, "features.tsv")
     ax = model["axes"][number]
-    c.same((ax["name"], ax["role"]), (name, "feature"), name + ": axis")
+    c.same((ax["name"], ax["feature"]), (name, True), name + ": axis")
     c.same_list(ax["ids"], [r[".feature"] for r in rows], name + ": ids")
     expected = [(r, r) for r in table["taxonomy_ranks"]]
     if table["has_sequences"]:

@@ -137,8 +137,8 @@ static void put_summary(moxi_file *m, const char *path)
     for (i = 0; i < n.n_axes; i++) {
         moxi_axis x;
         moxi_get_axis(m, i, &x);
-        printf("  %-22s %" PRIu64 " %s%s\n", show_n(x.name.ptr, x.name.len), x.length,
-               x.role == MOXI_ROLE_OTHER ? "entries" : moxi_role_name(x.role), x.role == MOXI_ROLE_OTHER ? "" : "s");
+        printf("  %-22s %" PRIu64 " %s\n", show_n(x.name.ptr, x.name.len), x.length,
+               i == 0 ? "samples" : x.is_feature ? "features" : "entries");
         put_attributes(m, MOXI_OWNER_AXIS, i, 4);
         put_fields(m, MOXI_OWNER_AXIS, i, "fields");
     }

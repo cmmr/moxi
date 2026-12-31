@@ -1,45 +1,45 @@
 {
   "version": [0,3],
-  "sha256": "2ff4d8472e32e942d271471ee9f5c13f56e672ef78bb866efdf087f08ca81783",
+  "sha256": "3ba608fd14949a1da67550da16bce77e6a125b826ace005e461c6cb4bbd0e5e1",
   "axes": [
     {
       "name": "sample",
-      "role": "sample",
+      "feature": false,
       "ids": ["S1","S2"]
     },
     {
       "name": "gene",
-      "role": "feature",
+      "feature": true,
       "ids": ["F1","F2"]
     },
     {
       "name": "component",
-      "role": "other",
+      "feature": false,
       "ids": ["PC1"]
     },
     {
       "name": "empty",
-      "role": "other",
+      "feature": false,
       "ids": []
     },
     {
       "name": "Gene",
-      "role": "feature",
+      "feature": true,
       "ids": ["F1","F2"]
     },
     {
       "name": "person",
-      "role": "subject",
+      "feature": false,
       "ids": ["P1","P2"]
     },
     {
       "name": "nobody",
-      "role": "subject",
+      "feature": false,
       "ids": []
     },
     {
       "name": "visit",
-      "role": "other",
+      "feature": false,
       "ids": ["V1","V2","V3"]
     }
   ],

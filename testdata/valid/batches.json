@@ -1,25 +1,25 @@
 {
   "version": [0,3],
-  "sha256": "ba0f9984c443b01f430d746faad923b3dfff21b017d7127b3be20fc0c3e8f0e3",
+  "sha256": "0baff3813f70e2f3f930f7c5d35839e76e8e348fcd6e8c7cfd2b72d149015f3d",
   "axes": [
     {
       "name": "sample",
-      "role": "sample",
+      "feature": false,
       "ids": ["S1","S2","S3"]
     },
     {
       "name": "run",
-      "role": "other",
+      "feature": false,
       "ids": ["R1","R2"]
     },
     {
       "name": "blank",
-      "role": "other",
+      "feature": false,
       "ids": ["B1","B2"]
     },
     {
       "name": "plate",
-      "role": "other",
+      "feature": false,
       "ids": ["P1","P2"]
     }
   ],

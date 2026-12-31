@@ -191,8 +191,8 @@ def check(study, old, new, how):
     def note(what):
         notes[what] = notes.get(what, 0) + 1
 
-    same([(a["name"], a["role"], a["ids"]) for a in old["axes"]],
-         [(a["name"], a["role"], a["ids"]) for a in new["axes"]], "axes")
+    same([(a["name"], a["feature"], a["ids"]) for a in old["axes"]],
+         [(a["name"], a["feature"], a["ids"]) for a in new["axes"]], "axes")
     for i, axis in enumerate(old["axes"]):
         a, b = fields(old, i), fields(new, i)
         ranks = [x for h in levels(old, i) for x in h]

@@ -54,15 +54,15 @@ def base(n=3, **parts):
     """A sample axis with n entries, what every file has, and the given
     parts."""
     m = {"version": list(mx.VERSION),
-         "axes": [axis("sample", n, "sample", "S")],
+         "axes": [axis("sample", n, False, "S")],
          "fields": [], "matrices": [], "trees": [], "hierarchies": [],
          "attributes": identity()}
     m.update(parts)
     return m
 
 
-def axis(name, n, role="feature", stem="F"):
-    return {"name": name, "role": role,
+def axis(name, n, feature=True, stem="F"):
+    return {"name": name, "feature": feature,
             "ids": ["%s%d" % (stem, i + 1) for i in range(n)]}
 
 
@@ -403,15 +403,16 @@ def make_valid():
           ]))
 
     m = base(2)
-    m["axes"] += [axis("gene", 2), axis("component", 1, "other", "PC"),
-                  axis("empty", 0, "other"), axis("Gene", 2),
-                  axis("person", 2, "subject", "P"),
-                  axis("nobody", 0, "subject"), axis("visit", 3, "other", "V")]
+    m["axes"] += [axis("gene", 2), axis("component", 1, False, "PC"),
+                  axis("empty", 0, False), axis("Gene", 2),
+                  axis("person", 2, False, "P"),
+                  axis("nobody", 0, False), axis("visit", 3, False, "V")]
     m["fields"] = [field("of", ref([1, None, 0], 5), owner=7)]
     m["attributes"].append(attr("subject_key", text("of"), "axis", 7))
     m["matrices"] = [mx.make_matrix("gene", 0, 1, [[1, 2], [3, 4]], "uint8")]
-    valid("axes", "8.1", "axes of every role, one without entries, names that "
-          "differ only in case, and a matrix with the name of an axis", m)
+    valid("axes", "8.1", "axes of features and axes of other things, some "
+          "without entries, names that differ only in case, and a matrix with "
+          "the name of an axis", m)
 
     # matrices
     cells = [[1, 0, None, 3], [0, 0, 0, 0], [2, 1, 0, None]]
@@ -620,10 +621,10 @@ def make_valid():
     valid("history", "14", "a history of two steps", m)
 
     m = {**base(2), "axes": [
-        {"name": "sample", "role": "sample", "ids": ["S1", "S2"]},
-        {"name": "run", "role": "other", "ids": ["S1_a", "S1_b", "S2_a"]},
+        {"name": "sample", "feature": False, "ids": ["S1", "S2"]},
+        {"name": "run", "feature": False, "ids": ["S1_a", "S1_b", "S2_a"]},
         axis("metabolite", 2, stem="M")]}
-    m["fields"] = [field("derived_from", ref([0, 0, 1], 0), owner=1)]
+    m["fields"] = [field("sample", ref([0, 0, 1], 0), owner=1)]
     m["matrices"] = [
         mx.make_matrix("intensity", 1, 2, [[1.5, 2], [1.25, 2.5], [0, 3]],
                        "float64"),
@@ -634,8 +635,8 @@ def make_valid():
     m = base(4)
     m["axes"] += [
         axis("asv", 3),
-        {"name": "pcoa", "role": "other", "ids": ["PC1", "PC2"]},
-        {"name": "wilcoxon", "role": "other", "ids": ["F2", "F3"]}]
+        {"name": "pcoa", "feature": False, "ids": ["PC1", "PC2"]},
+        {"name": "wilcoxon", "feature": False, "ids": ["F2", "F3"]}]
     m["fields"] = [
         field("variance_explained", array("float64", [0.75, 0.125]), owner=2),
         field("eigenvalue", array("float64", [1.5, 0.25]), owner=2),
@@ -769,9 +770,9 @@ def related():
         return array("int32", data, "date")
     m = base(4)
     m["axes"] += [
-        {"name": "subject", "role": "subject", "ids": ["anna", "ben"]},
-        {"name": "medication", "role": "other", "ids": ids("medication", 3)},
-        {"name": "drug", "role": "other", "ids": ["D1", "D2"]}]
+        {"name": "subject", "feature": False, "ids": ["anna", "ben"]},
+        {"name": "medication", "feature": False, "ids": ids("medication", 3)},
+        {"name": "drug", "feature": False, "ids": ["D1", "D2"]}]
     m["fields"] = [
         field("subject", ref([0, 0, 1, 1], 1)),
         field("date", days(20000, 20030, 20001, None)),
@@ -800,9 +801,9 @@ def make_related():
 
     m = base(3)
     m["axes"] += [
-        {"name": "person", "role": "subject", "ids": ["anna", "ben"]},
-        {"name": "site", "role": "subject", "ids": ["pond", "well"]},
-        axis("symptom", 2, "other", "E"), axis("rain", 3, "other", "R")]
+        {"name": "person", "feature": False, "ids": ["anna", "ben"]},
+        {"name": "site", "feature": False, "ids": ["pond", "well"]},
+        axis("symptom", 2, False, "E"), axis("rain", 3, False, "R")]
     m["fields"] = [
         field("subject", ref([0, 1, 1], 1)),
         field("site", ref([0, 0, 1], 2)),
@@ -820,8 +821,8 @@ def make_related():
 
     m = base(3)
     m["axes"] += [
-        {"name": "subject", "role": "subject", "ids": ["anna", "ben"]},
-        axis("biopsy", 2, "other", "B"), axis("stay", 2, "other", "H")]
+        {"name": "subject", "feature": False, "ids": ["anna", "ben"]},
+        axis("biopsy", 2, False, "B"), axis("stay", 2, False, "H")]
     m["fields"] = [
         field("subject", ref([0, 1, None], 1)),
         field("visit", enum([1, 0, 1], ["before", "after"], ordered=True)),
@@ -852,8 +853,8 @@ def make_related():
           "names, which are text", m)
 
     m = base(3)
-    m["axes"] += [axis("run", 2, "other", "R"), axis("blank", 2, "other", "B"),
-                  axis("plate", 2, "other", "P")]
+    m["axes"] += [axis("run", 2, False, "R"), axis("blank", 2, False, "B"),
+                  axis("plate", 2, False, "P")]
     m["fields"] = [
         field("batch", ref([0, 0, 1], 1)),
         field("machine", text("NextSeq", None), owner=1),
@@ -865,6 +866,18 @@ def make_related():
     valid("batches", "15.1", "`batch_key` names a ref to a table of the "
           "batches, a string whose values look like numbers, and on another "
           "axis an enum", m)
+
+    m = base(3)
+    m["axes"] += [axis("strain", 2, stem="B")]
+    m["fields"] = [
+        field("strain", ref([1, 0, 1], 1)), field("first", ref([0, 1, 0], 0)),
+        field("parent", ref([None, 0], 1), owner=1)]
+    m["attributes"] = [attr("batch_key", text("first")), *m["attributes"],
+                       attr("subject_key", text("strain")),
+                       attr("subject_key", text("parent"), "axis", 1)]
+    valid("keys_to_any_axis", "15.1", "`subject_key` names a ref to an axis of "
+          "features, and on that axis a ref to itself; `batch_key` names a ref "
+          "to the samples", m)
 
 
 # ---------------------------------------------------------------------------
@@ -1025,7 +1038,7 @@ def make_unsupported():
         good[:9] + bytes([major + 1, 0]) + good[11:]))
     unsupported("minor_version", "the next minor version of major version 0",
                 stamped(good[:10] + bytes([minor + 1]) + good[11:]))
-    unsupported("older_version", "version 0.2, in which role 3 was `other`",
+    unsupported("older_version", "version 0.2",
                 stamped(good[:9] + b"\0\2" + good[11:]))
     patched("codec", "codec 2", BLOCK, 0, 28, "B", 2)
     patched("filter", "filter 3", BLOCK, 0, 29, "B", 3)
@@ -1033,7 +1046,6 @@ def make_unsupported():
     patched("logical_type", "logical type 5", ARRAY, 2, 1, "B", 5)
     patched("array_flag", "bit 1 of the flags of an array", ARRAY, 2, 2, "H",
             2)
-    patched("role", "role 4, which is not assigned", AXIS, 1, 0, "B", 4)
     patched("field_owner", "a field with owner code 9", FIELD, -1, 0, "B", 9)
     patched("attribute_owner", "an attribute with owner code 9", ATTR, -1, 0,
             "B", 9)
@@ -1058,7 +1070,6 @@ def make_unsupported():
     unsupported("critical_table", "an unknown table with the critical bit",
                 stamped(out))
     for name, table, i, at in (("array_type_0", ARRAY, 2, 0),
-                               ("role_0", AXIS, 1, 0),
                                ("elem_type_0", MATRIX, 0, 48)):
         invalid(name, "17", "code 0, which is never valid here",
                 Patch(small()).set(table, i, at, "B", 0))
@@ -1205,11 +1216,12 @@ def make_object_errors():
     # -- axes
     p = Patch(base())
     invalid("no_axis", "8.1", "there is no axis", p.fewer(AXIS, 0))
-    invalid("first_axis_not_samples", "8.1", "axis 0 is not the sample axis",
-            {**base(), "axes": [axis("asv", 2)]})
-    m = base()
-    m["axes"].append(axis("more", 2, "sample"))
-    invalid("two_sample_axes", "8.1", "axis 1 is a sample axis too", m)
+    invalid("samples_are_features", "8.1", "the feature flag of axis 0, the "
+            "sample axis, is set", {**base(), "axes": [axis("asv", 2)]})
+    rec("axis_flag", "8.1", "bit 1 of the flags of an axis",
+        (AXIS, 1, 0, "B", 1 | 2))
+    rec("axis_flag_7", "8.1", "bit 7 of the flags of an axis",
+        (AXIS, 1, 0, "B", 1 << 7))
     go("axis_name_empty", "8.1", "the name of an axis is empty",
        put("axes", 1, "name", ""))
     go("axis_name_repeated", "8.1", "two axes have the same name",
@@ -1577,9 +1589,8 @@ def make_key_errors():
            attr("time_key", text("date"), "axis", 1)))
     go("subject_is_text", "the field of `subject_key` is not a ref",
        holds(0, "subject", text(*"abcd")))
-    go("subject_is_no_subject", "the field of `subject_key` is a ref to an "
-       "axis of role other", holds(0, "subject", ref([0, 0, 1, 1], 3)))
-
+    go("subject_is_an_enum", "the field of `subject_key` is an enum",
+       holds(0, "subject", enum([0, 0, 1, 1], ["anna", "ben"])))
     go("time_is_text", "the field of `time_key` is a string",
        holds(2, "date", text(*"abc")))
 
@@ -1594,8 +1605,6 @@ def make_key_errors():
        batch(ints(1, 1, 2, 2)))
     go("batch_is_a_date", "the field of `batch_key` is a date",
        batch(array("int32", [1, 1, 2, 2], "date")))
-    go("batch_is_a_subject", "the field of `batch_key` is a ref to an axis of "
-       "role subject", batch(ref([0, 0, 1, 1], 1)))
 
     def change_key(**parts):
         def change(m, attributes, fields):

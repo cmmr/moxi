@@ -18,7 +18,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define CLI_VERSION "0.6.0"
+#define CLI_VERSION "0.7.0"
 #define CLI_NONE 0xFFFFFFFFu
 
 #if defined(__GNUC__) && !defined(_WIN32)

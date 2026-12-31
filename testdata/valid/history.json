@@ -1,10 +1,10 @@
 {
   "version": [0,3],
-  "sha256": "cecf4b83adc9e91ca5aa038a99756a127759dd48becb78425e27ba3c91f38167",
+  "sha256": "eb914ad657232664b53abb0cfa0d020b495f15198771a6403b44ef1098b2214f",
   "axes": [
     {
       "name": "sample",
-      "role": "sample",
+      "feature": false,
       "ids": ["S1"]
     }
   ],

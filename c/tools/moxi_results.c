@@ -7,10 +7,10 @@
  * after the other, what an analysis makes of it:
  *
  *   distances between the samples     a symmetric matrix over the axis of the samples
- *   an ordination                     an axis of role "other", with an entry for each
+ *   an ordination                     an axis, not of features, with an entry for each
  *                                     component; a matrix of samples by components; and the
  *                                     share of the variance as a field of that axis
- *   a table of tests                  an axis of role "other", with an entry for each row of
+ *   a table of tests                  an axis, not of features, with an entry for each row of
  *                                     the table; its columns are fields. One of them is a
  *                                     ref that says which feature the row is about
  *   a dendrogram of the samples       a tree over their axis
@@ -139,8 +139,8 @@ static void add_study(moxi_file **data)
     moxi_matrix_spec ms;
     moxi_cells c;
     uint32_t no;
-    W(moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, texts(w, samples, NS), NULL));
-    W(moxi_add_axis(w, "asv", 3, MOXI_ROLE_FEATURE, texts(w, features, NF), NULL));
+    W(moxi_add_axis(w, "sample", 6, 0, texts(w, samples, NS), NULL));
+    W(moxi_add_axis(w, "asv", 3, 1, texts(w, features, NF), NULL));
     memset(&ms, 0, sizeof ms);
     ms.name = "counts";
     ms.name_len = 6;
@@ -188,7 +188,7 @@ static void add_ordination(moxi_file **data)
     static const double scores[NS * 2] = {-0.31, 0.12, -0.25, -0.33, 0.51, 0.09, 0.05, 0.12}, share[2] = {0.64, 0.21}, eigen[2] = {0.42, 0.14};
     moxi_writer *w = begin_step(*data, "pcoa", "{\"distances\": \"bray\"}");
     uint32_t axis, no;
-    W(moxi_add_axis(w, "pcoa", 4, MOXI_ROLE_OTHER, texts(w, components, 2), &axis));
+    W(moxi_add_axis(w, "pcoa", 4, 0, texts(w, components, 2), &axis));
     text_attr(w, MOXI_OWNER_AXIS, axis, "feature_type", "component");
     text_attr(w, MOXI_OWNER_AXIS, axis, "method", "pcoa");
     computed_from(w, MOXI_OWNER_AXIS, axis, "bray");
@@ -209,7 +209,7 @@ static void add_tests(moxi_file **data)
     moxi_writer *w = begin_step(*data, "da_wilcoxon", "{\"groups\": \"site\"}");
     moxi_values v;
     uint32_t axis, a;
-    W(moxi_add_axis(w, "wilcoxon", 8, MOXI_ROLE_OTHER, texts(w, rows, 2), &axis));
+    W(moxi_add_axis(w, "wilcoxon", 8, 0, texts(w, rows, 2), &axis));
     text_attr(w, MOXI_OWNER_AXIS, axis, "description", "Wilcoxon rank sum tests, one for each feature");
     text_attr(w, MOXI_OWNER_AXIS, axis, "method", "wilcoxon");
     computed_from(w, MOXI_OWNER_AXIS, axis, "counts");
@@ -299,7 +299,7 @@ static void look_up(moxi_file *f)
         moxi_axis x;
         moxi_get_axis(f, i, &x);
         moxi_fields_of(f, MOXI_OWNER_AXIS, i, &first, &count);
-        for (k = first; k < first + count && x.role == MOXI_ROLE_OTHER; k++) {
+        for (k = first; k < first + count && i != 0 && !x.is_feature; k++) {
             moxi_field c;
             moxi_array_info a;
             moxi_get_field(f, k, &c);

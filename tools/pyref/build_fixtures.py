@@ -206,7 +206,7 @@ def build_study(study):
     samples = info["samples"]
     assert head == [".sample"] + [c["name"] for c in info["metadata"]]
     assert columns[0] == samples
-    axes = [{"name": "sample", "role": "sample", "ids": samples}]
+    axes = [{"name": "sample", "feature": False, "ids": samples}]
     fields = [field(c["name"], 0, metadata_array(c, v))
               for c, v in zip(info["metadata"], columns[1:])]
     matrices, trees, hierarchies, attributes = [], [], [], []
@@ -216,7 +216,7 @@ def build_study(study):
         ranks = table["taxonomy_ranks"]
         assert head == [".feature"] + ranks + \
             [".sequence"] * table["has_sequences"]
-        axes.append({"name": table["name"], "role": "feature",
+        axes.append({"name": table["name"], "feature": True,
                      "ids": columns[0]})
         if ranks:
             hierarchies.append({"name": "taxonomy", "axis": number, "levels": [

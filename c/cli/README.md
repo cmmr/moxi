@@ -111,8 +111,10 @@ In short:
 - `--subject-key`, `--time-key` and `--batch-key` set the structural keys of the format
   (specification, section 15.1), for every table with a column of that name, or with
   `AXIS=` for one. The column of the subject becomes a reference to the axis of the
-  subjects, and must name entries of it; that of the batch is text, also when its names are numbers. Without a table of subjects (`--subjects`), that
-  axis is made of the identifiers in the column. Dates are `YYYY-MM-DD`. `AXIS=` with
+  subjects, and must name entries of it. That axis is the one that such a column of another
+  table refers to, or the one called `subject`, which `--subjects` makes; without either, it is
+  made of the identifiers in the column. The column of the batch is text, also when its names
+  are numbers. Dates are `YYYY-MM-DD`. `AXIS=` with
   nothing after it says that the axis has no such key, although it has a column of the
   name; the column then stays what it is.
 - In a matrix, an empty cell, `NA` and `NaN` are missing (`--keep-nan` keeps
@@ -196,8 +198,8 @@ says what each file is:
 ```
 moxi-text	version=1
 original	sha256=a233...	file=original.tsv
-axis	name=sample	role=sample	file=axis_sample.tsv
-axis	name=asv	role=feature	file=axis_asv.tsv
+axis	name=sample	feature=no	file=axis_sample.tsv
+axis	name=asv	feature=yes	file=axis_asv.tsv
 matrix	name=counts	rows=sample	cols=asv	type=uint32	layout=sparse	implicit=zero	symmetric=no	file=matrix_counts.tsv
 tree	axis=asv	name=phylogeny	rooted=yes	file=tree_asv_phylogeny.nwk
 hierarchy	axis=asv	name=taxonomy	level=Kingdom	confidence=Kingdom conf.	level=Genus

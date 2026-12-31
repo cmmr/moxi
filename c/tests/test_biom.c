@@ -346,9 +346,9 @@ static void test_other_types(void)
         const uint8_t there[1] = {0x07};
         CHECK(moxi_writer_open_dataset(NULL, &w) == MOXI_OK);
         moxi_add_strings(w, samples, NULL, 2, &a);
-        moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, a, NULL);
+        moxi_add_axis(w, "sample", 6, 0, a, NULL);
         moxi_add_strings(w, features, NULL, 2, &a);
-        moxi_add_axis(w, "asv", 3, MOXI_ROLE_FEATURE, a, NULL);
+        moxi_add_axis(w, "asv", 3, 1, a, NULL);
         memset(&ms, 0, sizeof ms);
         ms.name = "m", ms.name_len = 1;
         ms.col_axis = 1;
@@ -374,9 +374,9 @@ static void test_other_types(void)
     for (transposed = 0; transposed < 2; transposed++) {
         CHECK(moxi_writer_open_dataset(NULL, &w) == MOXI_OK);
         moxi_add_strings(w, samples, NULL, 3, &a);
-        moxi_add_axis(w, "sample", 6, MOXI_ROLE_SAMPLE, a, NULL);
+        moxi_add_axis(w, "sample", 6, 0, a, NULL);
         moxi_add_strings(w, features, NULL, 2, &a);
-        moxi_add_axis(w, "asv", 3, MOXI_ROLE_FEATURE, a, NULL);
+        moxi_add_axis(w, "asv", 3, 1, a, NULL);
 #define FIELD(kind, own, name, d, t, n, logical)                                         \
     memset(&v, 0, sizeof v), v.data = d, v.type = t, v.validity = logical == MOXI_L_DATE || logical == MOXI_L_DATETIME ? ok : NULL; \
     CHECK(moxi_add_values(w, &v, n, logical, 0, &a) == MOXI_OK);                          \

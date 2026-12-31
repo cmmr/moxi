@@ -11,7 +11,7 @@
  *
  *   moxi-text   version=1
  *   original    sha256=HASH file=FILE
- *   axis        name= role=sample|feature|subject|other file=FILE
+ *   axis        name= [feature=yes|no] file=FILE
  *   matrix      name= rows=AXIS cols=AXIS file=FILE, and optionally
  *               type=TYPE layout=dense|sparse implicit=zero|missing symmetric=yes|no
  *               row_map=yes col_map=yes chunk_rows=N;N;...
@@ -226,7 +226,7 @@ void export_folder(moxi_file *m, const char *dir)
         moxi_get_axis(m, i, &x);
         fputs("axis", list);
         put_name(list, "name", x.name);
-        put_text(list, "role", moxi_role_name(x.role));
+        put_text(list, "feature", x.is_feature ? "yes" : "no");
         f = new_file(&d, "file", "axis", &x.name, NULL, ".tsv", &path);
         write_fields_table(m, f, MOXI_OWNER_AXIS, i, '\t', TYPES_MOXI);
         done(f, path);
@@ -349,13 +349,11 @@ static int yes_or_no(const char *path, entry *e, const char *key)
 
 static void from_axis(builder *b, const char *path, const char *dir, entry *e)
 {
-    const char *name = need(path, e, "name"), *role = need(path, e, "role"), *file = file_in(b, path, e, dir, need(path, e, "file"));
-    const uint8_t code = moxi_role_code(role, strlen(role));
-    if (code == 0) die_at(path, e->line, "role= must be sample, feature, subject or other, not '%s'", show(role));
-    if ((b->n_axes == 0) != (code == MOXI_ROLE_SAMPLE))
-        die_at(path, e->line, "the first axis, and no other, must have role=sample");
+    const char *name = need(path, e, "name"), *file = file_in(b, path, e, dir, need(path, e, "file"));
+    const int is_feature = yes_or_no(path, e, "feature") == 1;
+    if (b->n_axes == 0 && is_feature) die_at(path, e->line, "the first axis holds the samples, so it cannot have feature=yes");
     if (find_axis(b, name, strlen(name)) < b->n_axes) die_at(path, e->line, "two axes are called '%s'", show(name));
-    add_axis(b, name, code);
+    add_axis(b, name, is_feature);
     read_axis_fields(b, file, b->n_axes - 1);
 }
 

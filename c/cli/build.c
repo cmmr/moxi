@@ -55,14 +55,14 @@ size_t find_axis(const builder *b, const char *name, size_t len)
     return i;
 }
 
-size_t add_axis(builder *b, const char *name, uint8_t role)
+size_t add_axis(builder *b, const char *name, int is_feature)
 {
     size_t i = find_axis(b, name, strlen(name));
     if (i < b->n_axes) return i;
     GROW(b->axes, b->cap_axes, b->n_axes + 1);
     memset(&b->axes[i], 0, sizeof b->axes[i]);
     b->axes[i].name = KEEP(b, name);
-    b->axes[i].role = role;
+    b->axes[i].is_feature = is_feature;
     return b->n_axes++;
 }
 
@@ -942,7 +942,7 @@ void open_old(builder *b, const char *path)
         uint32_t first, count;
         size_t no;
         moxi_get_axis(f, i, &x);
-        no = add_axis(b, keep(b, x.name.ptr, x.name.len), x.role);
+        no = add_axis(b, keep(b, x.name.ptr, x.name.len), x.is_feature);
         b->axes[no].is_old = 1;
         values_open(f, x.ids_array, &ids);
         for (k = 0; k < x.length; k++) {
@@ -958,6 +958,13 @@ void open_old(builder *b, const char *path)
             GROW(to->number, to->cap_number, to->names.n + 1);
             to->number[to->names.n] = first + k;
             ids_add(&to->names, keep(b, rec.name.ptr, rec.name.len));
+        }
+        if (moxi_axis_key(f, i, MOXI_KEY_SUBJECT, &k) == MOXI_OK && k != MOXI_NONE) {
+            moxi_field rec;
+            moxi_array_info a;
+            moxi_get_field(f, k, &rec);
+            moxi_get_array(f, rec.array, &a);
+            b->axes[no].old_subjects = (size_t)a.logical_param + 1;
         }
     }
     for (i = 0; i < n.n_matrices; i++) {
@@ -1029,7 +1036,7 @@ void build_file(builder *b, const char *path)
         uint32_t ids;
         if (x->is_old) continue;
         W(b, moxi_add_strings(b->w, x->ids.id, NULL, x->ids.n, &ids));
-        W(b, moxi_add_axis(b->w, x->name, strlen(x->name), x->role, ids, NULL));
+        W(b, moxi_add_axis(b->w, x->name, strlen(x->name), x->is_feature, ids, NULL));
     }
     for (i = 0; i < b->n_mats; i++) write_matrix(b, &b->mats[i]);
     for (i = 0; i < b->n_axes; i++) write_axis_fields(b, (uint32_t)i);

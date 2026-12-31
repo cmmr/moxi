@@ -1,15 +1,15 @@
 {
   "version": [0,3],
-  "sha256": "fc08eb8b03bc59dbb4dbb6c92767b54dd49a056550682e6f28499d7109364a3e",
+  "sha256": "85ff55e8798ecc41134d550d6dc07f720cd580e0a5433b4adb2eef79c2e75967",
   "axes": [
     {
       "name": "sample",
-      "role": "sample",
+      "feature": false,
       "ids": ["S1","S2","S3","S4","S5"]
     },
     {
       "name": "gene",
-      "role": "feature",
+      "feature": true,
       "ids": ["F1","F2","F3"]
     }
   ],

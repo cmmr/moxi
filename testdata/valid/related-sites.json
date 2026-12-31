@@ -1,30 +1,30 @@
 {
   "version": [0,3],
-  "sha256": "fbd838568f77f794eac768574e9e878001c3f01619da022664387c7f90c4d084",
+  "sha256": "e5ddf42a24fabc67600ae3dd5ec05c5ed0816a37227a6254b78cc78b666e91fe",
   "axes": [
     {
       "name": "sample",
-      "role": "sample",
+      "feature": false,
       "ids": ["S1","S2","S3"]
     },
     {
       "name": "person",
-      "role": "subject",
+      "feature": false,
       "ids": ["anna","ben"]
     },
     {
       "name": "site",
-      "role": "subject",
+      "feature": false,
       "ids": ["pond","well"]
     },
     {
       "name": "symptom",
-      "role": "other",
+      "feature": false,
       "ids": ["E1","E2"]
     },
     {
       "name": "rain",
-      "role": "other",
+      "feature": false,
       "ids": ["R1","R2","R3"]
     }
   ],

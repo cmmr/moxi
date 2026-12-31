@@ -36,24 +36,25 @@ enum {
 
 /* ---- names on the command line -------------------------------------------- */
 
-/* --axis NAME[:ROLE][=FILE] */
+/* --axis NAME[:KIND][=FILE], where KIND is feature, other or, to rename the first axis, sample */
 static void axis_option(builder *b, const char *text, const char **path)
 {
     const char *eq = strchr(text, '=');
     size_t len = eq != NULL ? (size_t)(eq - text) : strlen(text);
     const char *colon = (const char *)memchr(text, ':', len);
     char *name = keep(b, text, colon != NULL ? (size_t)(colon - text) : len), *word = NULL;
-    uint8_t role = MOXI_ROLE_FEATURE;
+    int is_feature = 1, is_sample = 0;
     size_t no;
     *path = eq != NULL ? eq + 1 : NULL;
-    if (name[0] == '\0' || (eq != NULL && eq[1] == '\0')) die_usage("create", "--axis needs NAME, NAME:ROLE or NAME:ROLE=FILE, not '%s'", show(text));
+    if (name[0] == '\0' || (eq != NULL && eq[1] == '\0')) die_usage("create", "--axis needs NAME, NAME:KIND or NAME:KIND=FILE, not '%s'", show(text));
     if (colon != NULL) {
         word = keep(b, colon + 1, (size_t)(text + len - colon - 1));
-        role = moxi_role_code(word, strlen(word));
-        if (role == 0) die_usage("create", "'%s' is not a role of an axis; use sample, feature, subject or other", show(word));
+        is_feature = strcmp(word, "feature") == 0;
+        is_sample = strcmp(word, "sample") == 0;
+        if (!is_feature && !is_sample && strcmp(word, "other") != 0) die_usage("create", "--axis: '%s' is not one of feature, other and sample", show(word));
     }
     no = find_axis(b, name, strlen(name));
-    if (role == MOXI_ROLE_SAMPLE) {
+    if (is_sample) {
         if (b->adding) die_usage("add", "the axis of the samples keeps its name, '%s'", show(b->axes[0].name));
         if (no < b->n_axes && no != 0) die_usage("create", "two axes are called '%s'", show(name));
         b->axes[0].name = name;
@@ -61,7 +62,7 @@ static void axis_option(builder *b, const char *text, const char **path)
     }
     if (no == 0 && word == NULL) return; /* the samples, with a file */
     if (no < b->n_axes) die_usage("create", "two axes are called '%s'", show(name));
-    add_axis(b, name, role);
+    add_axis(b, name, is_feature);
 }
 
 /* --matrix NAME[:AXIS]=FILE or NAME:ROWS,COLUMNS=FILE */
@@ -80,10 +81,10 @@ static void matrix_option(builder *b, const char *text)
     if (colon != NULL) comma = (const char *)memchr(colon, ',', (size_t)(eq - colon));
     if (comma != NULL) {
         if (comma == colon + 1 || comma + 1 == eq) die_usage("create", "--matrix needs an axis on both sides of ','");
-        row_axis = add_axis(b, keep(b, colon + 1, (size_t)(comma - colon - 1)), MOXI_ROLE_FEATURE);
-        col_axis = add_axis(b, keep(b, comma + 1, (size_t)(eq - comma - 1)), MOXI_ROLE_FEATURE);
+        row_axis = add_axis(b, keep(b, colon + 1, (size_t)(comma - colon - 1)), 1);
+        col_axis = add_axis(b, keep(b, comma + 1, (size_t)(eq - comma - 1)), 1);
     } else {
-        col_axis = add_axis(b, colon != NULL ? keep(b, colon + 1, (size_t)(eq - colon - 1)) : name, MOXI_ROLE_FEATURE);
+        col_axis = add_axis(b, colon != NULL ? keep(b, colon + 1, (size_t)(eq - colon - 1)) : name, 1);
         if (col_axis == 0) die_usage("create", "the name `%s` is taken by the axis of the samples; use NAME:AXIS=FILE", show(b->axes[0].name));
     }
     m = add_matrix(b, name, eq + 1, row_axis, col_axis);
@@ -105,21 +106,18 @@ static void table_option(builder *b, const char *text)
     const char *path;
     char *name = table_name(b, text, &path);
     if (find_axis(b, name, strlen(name)) < b->n_axes) die_usage("create", "two axes are called '%s'", show(name));
-    add_axis(b, name, MOXI_ROLE_OTHER);
+    add_axis(b, name, 0);
 }
 
-/* The axis for --subjects: the only one of that role, or a new one. */
+/* The axis for --subjects: that of the subjects of the file that is added to, or `subject`. */
 static size_t subjects_axis(builder *b)
 {
-    size_t i, found = b->n_axes;
-    for (i = 0; i < b->n_axes; i++) {
-        if (b->axes[i].role != MOXI_ROLE_SUBJECT) continue;
-        if (found < b->n_axes) die_usage("create", "--subjects: there are several axes of subjects; use --axis NAME:subject=FILE for each");
-        found = i;
-    }
+    int several;
+    const size_t found = axis_of_subjects(b, 0, &several);
+    if (several) die_usage("create", "--subjects: there are several axes of subjects; use --features AXIS=FILE for each");
     if (found < b->n_axes) return found;
-    if (find_axis(b, "subject", 7) < b->n_axes) die_usage("create", "--subjects: another axis is called `subject`; use --axis NAME:subject=FILE");
-    return add_axis(b, "subject", MOXI_ROLE_SUBJECT);
+    if (find_axis(b, "subject", 7) < b->n_axes) die_usage("create", "--subjects: the axis `subject` is that of the samples or of features; use --table NAME=FILE");
+    return add_axis(b, "subject", 0);
 }
 
 /* --subject-key [AXIS=]COLUMN and the like. AXIS= alone: that axis has no such key. */
@@ -146,7 +144,7 @@ static size_t only_axis(const builder *b, const char *option)
 {
     size_t i, n = 0, found = 1;
     for (i = 0; i < b->n_axes; i++)
-        if (b->axes[i].role == MOXI_ROLE_FEATURE) n++, found = i;
+        if (b->axes[i].is_feature) n++, found = i;
     if (n != 1 && b->n_axes != 2)
         die_usage("create", n == 0 ? "%s needs a matrix with a feature axis" : "%s: there are several feature axes; use AXIS=...", option);
     return found;
@@ -432,7 +430,7 @@ static int run_create(int argc, char **argv, int adding)
     int64_t us;
 
     builder_init(&b);
-    add_axis(&b, "sample", MOXI_ROLE_SAMPLE);
+    add_axis(&b, "sample", 0);
     a.argc = argc;
     a.argv = argv;
     while ((opt = next_arg(&a, &operand)) != NULL || operand != NULL) {
@@ -549,7 +547,7 @@ static int run_create(int argc, char **argv, int adding)
         make_objects(&b, reqs, n_reqs, axis_file);
         if (table_path != NULL) {
             if (b.n_mats > 0) die_usage("create", "use either a plain TABLE or --matrix, not both");
-            add_matrix(&b, "matrix", table_path, 0, add_axis(&b, "feature", MOXI_ROLE_FEATURE))->flip = 1;
+            add_matrix(&b, "matrix", table_path, 0, add_axis(&b, "feature", 1))->flip = 1;
         }
         make_tables(&b, reqs, n_reqs);
         set_keys(&b, reqs, n_reqs);

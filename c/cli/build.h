@@ -40,7 +40,7 @@ typedef struct lineage {
 
 typedef struct axis {
     const char *name;
-    uint8_t role;
+    int is_feature;
     idset ids;
     fieldset fields;
     lineage *lin;
@@ -50,6 +50,7 @@ typedef struct axis {
     const char *levels, *ranks; /* --taxonomy and --ranks */
     arena mem;
     int is_old; /* the file that is added to has it: no new entries */
+    size_t old_subjects; /* 1 + the axis that its subjects, by the keys of that file, are on */
 } axis;
 
 /* The rows or the columns of a matrix. Until the matrix is written they are
@@ -180,7 +181,7 @@ char *keep(builder *b, const char *s, size_t n);
 /* The number of the axis, or n_axes when there is none. */
 size_t find_axis(const builder *b, const char *name, size_t len);
 /* Adds an axis unless it exists. */
-size_t add_axis(builder *b, const char *name, uint8_t role);
+size_t add_axis(builder *b, const char *name, int is_feature);
 size_t find_matrix(const builder *b, const char *name, size_t len);
 /* Adds a matrix over two axes; the name must be new. */
 matrix *add_matrix(builder *b, const char *name, const char *path, size_t row_axis, size_t col_axis);
@@ -228,6 +229,12 @@ void read_attrs_table(builder *b, const char *path, int sep, int quotes);
 void write_attrs(builder *b);
 
 /* ---- keys.c ---------------------------------------------------------------- */
+
+/* The axis of the subjects: the one that the subjects of the file that is added to are on, or
+ * with_columns a column that `subject_key` names, or else the one called `subject`, unless it
+ * is that of the samples or of features. n_axes when there is none. *several is set when these
+ * are not one axis. */
+size_t axis_of_subjects(builder *b, int with_columns, int *several);
 
 /* Gives the columns that the structural keys name their types, and makes an axis of
  * subjects when there is none. */

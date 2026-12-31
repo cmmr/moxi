@@ -337,7 +337,8 @@ create lopsided -m d:sample,sample=lopsided.csv
 has "not symmetric" "3 x 3 (sample x sample), float64, dense" "$T/lopsided.info"
 create member --axis term:other -m go:gene,term=member.tsv --store bool,sparse
 has "member" "3 x 2 (gene x term), bool, sparse with 3 cells stored" "$T/member.info"
-has "member: the role" "term                   2 entries" "$T/member.info"
+has "member: no features" "term                   2 entries" "$T/member.info"
+has "member: features" "gene                   3 features" "$T/member.info"
 # sparse, and what is not stored is missing: zeros are stored
 printf 'id\ts1\ts2\ts3\nP1\t0\tNA\t2.5\nP2\tNA\tNA\tNA\nP3\t0\t0\tNA\n' > "$T/lfq.tsv"
 create lfq "$T/lfq.tsv" --store sparse,implicit-missing
@@ -402,7 +403,7 @@ has "axes: an axis without entries" "empty                  0 entries" "$T/axes.
 create related --samples rel_samples.tsv --subjects rel_subjects.tsv --table medication=rel_medication.tsv \
     --table biopsy=rel_biopsy.tsv --table drug=rel_drug.tsv --type 'field/medication/drug=ref(drug)' --type 'of=ref(sample)' \
     --subject-key subject --time-key date --time-key biopsy=day
-has "related: subjects" "subject                3 subjects" "$T/related.info"
+has "related: subjects" "subject                3 entries" "$T/related.info"
 has "related: a table" "medication             3 entries" "$T/related.info"
 has "related: a key of the file" "subject_key            subject" "$T/related.info"
 has "related: a key of an axis" "    time_key             day" "$T/related.info"
@@ -415,21 +416,31 @@ M1${TAB}anna${TAB}D1${TAB}2024-01-01${TAB}0.5
 M2${TAB}anna${TAB}D2${TAB}2024-01-20${TAB}250
 M3${TAB}ben${TAB}D1${TAB}2020-01-01${TAB}1" "$MOXI" export "$T/related.moxi" -f medication --types
 "$MOXI" export "$T/related.moxi" --all "$T/related"
-has "related: roles in the manifest" "role=subject" "$T/related/manifest.tsv"
+has "related: the manifest" "name=subject${TAB}feature=no" "$T/related/manifest.tsv"
 create related2 --from "$T/related" --reencode
 if [ "$("$MOXI" dump "$T/related.moxi" | grep -v sha256)" = "$("$MOXI" dump "$T/related2.moxi" | grep -v sha256)" ]; then good; else bad "related: the folder changed the file"; fi
 # without a table of the subjects, the samples and then the other tables name them
 create whose --samples rel_samples.tsv --table medication=rel_medication.tsv --subject-key subject
-same "whose: subjects from the tables" "subject-id
+same "whose: subjects from the tables" "id
 anna
 ben" "$MOXI" export "$T/whose.moxi" -f subject
 # with features, whose options need no axis still
 printf 'id,day\nv1,1\nv2,2.5\n' > tmp_in1.txt
 create relfeat its.tsv --taxonomy Phylum --features features.csv --table visit=tmp_in1.txt --time-key day
 has "relfeat: a time that is a number" "day                    float64, the \`time_key\`" "$T/relfeat.info"
-create sites --samples rel_samples.tsv --axis site:subject=rel_drug.tsv --axis person:subject=rel_subjects.tsv \
-    --type 'subject=ref(person)' --subject-key subject
+create sites --samples rel_samples.tsv --table site=rel_drug.tsv --table person=rel_subjects.tsv \
+    --type 'field/sample/subject=ref(person)' --subject-key subject --table medication=rel_medication.tsv
 has "sites: the type says which subjects" "entries of axis 'person', 1 missing, the \`subject_key\`" "$T/sites.info"
+has "sites: and the column of another table follows it" "subject                entries of axis 'person', the \`subject_key\`" "$T/sites.info"
+if grep -q "^  subject  " "$T/sites.info"; then bad "sites: an axis of subjects was made"; else good; fi
+# and when tables are added to the file
+printf 'id,subject\nv1,ben\n' > tmp_in13.txt
+printf 'id,height\nanna,170\n' > tmp_in14.txt
+cp "$T/sites.moxi" "$T/sites2.moxi"
+"$MOXI" add "$T/sites2.moxi" --table visit=tmp_in13.txt --subjects tmp_in14.txt 2> "$T/err" || bad "sites: add: $(cat "$T/err")"
+"$MOXI" validate "$T/sites2.moxi" > /dev/null && "$MOXI" info "$T/sites2.moxi" > "$T/sites2.info"
+if [ "$(grep -c "entries of axis 'person'" "$T/sites2.info")" = 3 ] && ! grep -q "^  subject  " "$T/sites2.info"; then good; else bad "sites: added"; fi
+has "sites: --subjects is for the axis that the file refers to" "height                 uint8" "$T/sites2.info"
 create stage --samples rel_samples.tsv --time-key subject --type 'subject=ordered(ben;anna)'
 has "stage: a time that is an enum" "ordered enum of 2 levels, 1 missing, the \`time_key\`" "$T/stage.info"
 # batches are names, also when these are numbers
@@ -468,11 +479,12 @@ refuses 1 "no table of that axis has such a column" create $N $R --subject-key s
 refuses 1 "holds times" create $N $R --time-key subject
 refuses 1 "its type must be ref(AXIS)" create $N $R --subject-key subject --type subject=string
 refuses 1 "'anna' is not on the axis 'subject'" create $N $R --subject-key subject --subjects rel_drug.tsv
-refuses 1 "not a ref to an axis of role subject" create $N $R --subject-key subject --type 'subject=ref(x)' --axis x:other=rel_subjects.tsv
-refuses 2 "several axes of subjects" create $N $R --subject-key subject --axis a:subject=rel_subjects.tsv --axis b:subject
-refuses 2 "cannot be called \`subject\`" create $N $R --subject-key subject --axis subject:other
+refuses 2 "several axes of subjects" create $N $R --subject-key subject --subjects rel_subjects.tsv --table a=rel_subjects.tsv \
+    --table m=rel_medication.tsv --type 'field/m/subject=ref(a)'
+refuses 2 "the axis \`subject\` is that of the samples or of features" create $N $R --subject-key subject --axis subject:feature
+refuses 2 "the axis \`subject\` is that of the samples or of features" create $N $R --subjects rel_subjects.tsv --axis subject
 refuses 2 "--table needs NAME=FILE" create $N $R --table medication
-refuses 2 "is not a role" create $N $R --axis medication:event
+refuses 2 "is not one of feature, other and sample" create $N $R --axis medication:subject
 refuses 2 "two axes are called 'x'" create $N $R --table x=rel_drug.tsv --table x=rel_drug.tsv
 refuses 2 "given twice" create $N $R --time-key date --time-key date
 refuses 2 "does not go with --subjects" create $N --from data --subjects rel_subjects.tsv
@@ -647,6 +659,10 @@ if "$MOXI" create --from everything --reencode -o "$T/all.moxi" 2> "$T/err" && "
 else
     bad "everything: $(cat "$T/err")"
 fi
+# written by hand: an axis that does not say it has features has none
+cp -r everything "$T/byhand" && sed "s/${TAB}feature=no//" everything/manifest.tsv > "$T/byhand/manifest.tsv"
+"$MOXI" create --from "$T/byhand" --reencode -o "$T/byhand.moxi" 2> "$T/err" || bad "by hand: $(cat "$T/err")"
+if cmp -s "$T/byhand.moxi" "$T/all.moxi"; then good; else bad "by hand: feature=no left out"; fi
 # Without --reencode it is a new file, made from the old one.
 "$MOXI" create --from "$T/all" -o "$T/new.moxi" --file-written 2026-01-02T03:04:05Z --title New
 "$MOXI" info "$T/new.moxi" > "$T/new.info"
@@ -791,7 +807,7 @@ refuses 2 "a dense matrix stores every cell" create $N biom.tsv --store dense,im
 refuses 2 "is not a compression" create $N biom.tsv --compression gzip
 refuses 2 "is not a compression" create $N biom.tsv --compression zstd:99
 refuses 2 "needs a number of cells" create $N biom.tsv --chunk-cells 0
-refuses 2 "is not a role" create $N biom.tsv --axis x:y
+refuses 2 "is not one of feature, other and sample" create $N biom.tsv --axis x:y
 refuses 2 "two axes are called" create $N biom.tsv --axis x --axis x
 refuses 2 "needs auto, name or support" create $N biom.tsv --node-labels x
 refuses 2 "there is no tree" create $N biom.tsv --rooted
@@ -835,8 +851,9 @@ spoil() {
 }
 spoil "this is not a manifest" 1d
 spoil "version=2 of the text form is not known" 's/version=1/version=2/'
-spoil "manifest.tsv:3: the row 'axis' needs role=..." '3s/role=sample//'
-spoil "the first axis, and no other" '4s/role=feature/role=sample/'
+spoil "manifest.tsv:3: the row 'axis' needs name=..." '3s/name=sample//'
+spoil "the first axis holds the samples" '3s/feature=no/feature=yes/'
+spoil "feature= must be yes or no" '4s/feature=yes/feature=x/'
 spoil "two axes are called 'sample'" '4s/name=asv/name=sample/'
 spoil "'colour' is not one of axis" '4s/^axis/colour/'
 spoil "has no key 'colour'" "4s/\$/${TAB}colour=red/"

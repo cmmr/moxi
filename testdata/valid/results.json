@@ -1,25 +1,25 @@
 {
   "version": [0,3],
-  "sha256": "1bc3c2170648badada7b67552592d21aa4a95ed0841b12d8f1ea2795f4ee6fb5",
+  "sha256": "a814e97edcbba78bd2e34f2a45388b50a00a59f40461260f5514f1525147a986",
   "axes": [
     {
       "name": "sample",
-      "role": "sample",
+      "feature": false,
       "ids": ["S1","S2","S3","S4"]
     },
     {
       "name": "asv",
-      "role": "feature",
+      "feature": true,
       "ids": ["F1","F2","F3"]
     },
     {
       "name": "pcoa",
-      "role": "other",
+      "feature": false,
       "ids": ["PC1","PC2"]
     },
     {
       "name": "wilcoxon",
-      "role": "other",
+      "feature": false,
       "ids": ["F2","F3"]
     }
   ],

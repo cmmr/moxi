@@ -250,7 +250,7 @@ int cli_dump(moxi_file *f)
             if (i > 0) fputs(",\n", stdout);
             fputs("    {\n      \"name\": ", stdout);
             put_mstr(x.name);
-            printf(",\n      \"role\": \"%s\",\n      \"ids\": ", moxi_role_name(x.role));
+            printf(",\n      \"feature\": %s,\n      \"ids\": ", x.is_feature ? "true" : "false");
             put_plain(x.ids_array);
             fputs("\n    }", stdout);
         }

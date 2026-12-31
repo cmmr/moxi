@@ -1,15 +1,15 @@
 {
   "version": [0,3],
-  "sha256": "adeb807212a4cec4ba1eda51952ac5173f2b90fe6ab11b4609c60e8f3ce821da",
+  "sha256": "be50604802a68addc95c7ef3a32fc09ec8a6a66a492416e51ae13c34d0d1c113",
   "axes": [
     {
       "name": "sample",
-      "role": "sample",
+      "feature": false,
       "ids": ["S1","S2","S3","S4"]
     },
     {
       "name": "protein",
-      "role": "feature",
+      "feature": true,
       "ids": ["F1","F2","F3","F4"]
     }
   ],

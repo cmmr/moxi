@@ -4,8 +4,10 @@
  * subject_key, time_key and batch_key name a column of a table:
  *   - The column of the subject holds identifiers of an axis of subjects. It
  *     becomes a reference to that axis, unless --type has made it one already.
- *   - Without an axis of subjects one is made, of the identifiers alone, in
- *     order of first appearance: the samples come first, then the other tables.
+ *   - The axis of subjects is the one that the column of another table refers
+ *     to, or the one called `subject`. Without either it is made, of the
+ *     identifiers alone, in order of first appearance: the samples come first,
+ *     then the other tables.
  *   - The column of the time must hold what can be one.
  *   - The column of the batch is text, also when its names are numbers.
  *   - A key of an axis with a missing value (--subject-key AXIS=) leaves the columns
@@ -56,22 +58,41 @@ static column *key_column(builder *b, size_t axis_no, const char *key)
 
 /* ---- subjects ------------------------------------------------------------- */
 
+size_t axis_of_subjects(builder *b, int with_columns, int *several)
+{
+    const size_t n = b->n_axes, named = find_axis(b, "subject", 7);
+    size_t i, found = n;
+    *several = 0;
+    for (i = 0; i <= n; i++) {
+        size_t to = n;
+        if (i < n) {
+            const column *c = with_columns ? key_column(b, i, "subject_key") : NULL;
+            if (c != NULL && c->type.kind == T_REF) to = find_axis(b, c->type.name, strlen(c->type.name));
+            else if (b->axes[i].old_subjects > 0) to = b->axes[i].old_subjects - 1;
+        } else if (named > 0 && named < n && !b->axes[named].is_feature) {
+            to = named;
+        }
+        if (to == n || to == found) continue;
+        if (found < n) *several = 1;
+        else found = to;
+    }
+    return found;
+}
+
 /* The axis that a column of subjects refers to. *made is set when it is new. */
 static size_t subject_axis(builder *b, size_t of, const char *name, int *made)
 {
-    size_t i, found = b->n_axes;
-    for (i = 0; i < b->n_axes; i++) {
-        if (b->axes[i].role != MOXI_ROLE_SUBJECT) continue;
-        if (found < b->n_axes)
-            die_usage("create", "there are several axes of subjects; say which the column means, as in --type field/%s/%s=ref(%s)",
-                      show(b->axes[of].name), show(name), show(b->axes[found].name));
-        found = i;
-    }
+    int several;
+    const size_t found = axis_of_subjects(b, 1, &several);
+    if (several)
+        die_usage("create", "there are several axes of subjects; say which the column means, as in --type field/%s/%s=ref(%s)",
+                  show(b->axes[of].name), show(name), show(b->axes[found].name));
     if (found < b->n_axes) return found;
     if (find_axis(b, "subject", 7) < b->n_axes)
-        die_usage("create", "the axis for the subjects cannot be called `subject`, which is another one; declare it with --axis NAME:subject");
+        die_usage("create", "the axis `subject` is that of the samples or of features; say which axis has the subjects, as in --type field/%s/%s=ref(NAME)",
+                  show(b->axes[of].name), show(name));
     *made = 1;
-    return add_axis(b, "subject", MOXI_ROLE_SUBJECT);
+    return add_axis(b, "subject", 0);
 }
 
 static void refer(builder *b, size_t axis_no, int *made)

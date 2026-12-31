@@ -150,7 +150,7 @@ take `None` when the file has `NONE`.
 | Key | Value |
 |---|---|
 | `name` | string |
-| `role` | `"sample"`, `"feature"`, `"subject"` or `"other"` |
+| `feature` | bool: whether the entries are features; False for the first axis, which is that of the samples |
 | `ids` | list of strings; its length is the axis length |
 
 **Field**

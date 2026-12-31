@@ -1,9 +1,9 @@
 moxi-text	version=1
 original	sha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef	file=original.tsv
-axis	name=sample	role=sample	file=axis_sample.tsv
-axis	name=asv	role=feature	file=axis_asv.tsv
-axis	name=GO terms/BP	role=other	file=axis_GO_terms_BP.tsv
-axis	name=nothing	role=other	file=axis_nothing.tsv
+axis	name=sample	feature=no	file=axis_sample.tsv
+axis	name=asv	feature=yes	file=axis_asv.tsv
+axis	name=GO terms/BP	feature=no	file=axis_GO_terms_BP.tsv
+axis	name=nothing	feature=no	file=axis_nothing.tsv
 matrix	name=counts	rows=sample	cols=asv	type=uint64	layout=sparse	implicit=zero	symmetric=no	row_map=yes	chunk_rows=1;2	file=matrix_counts.tsv	row_fields=rows_counts.tsv	col_fields=cols_counts.tsv
 matrix	name=membership	rows=asv	cols=GO terms/BP	type=bool	layout=sparse	implicit=zero	symmetric=no	file=matrix_membership.tsv
 matrix	name=all true	rows=asv	cols=GO terms/BP	type=bool	layout=sparse	implicit=zero	symmetric=no	true_values=stored	file=matrix_all_true.tsv

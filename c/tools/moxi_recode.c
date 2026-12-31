@@ -173,7 +173,7 @@ int main(int argc, char **argv)
         moxi_axis a;
         moxi_get_axis(in, i, &a);
         if ((rc = copy_array(a.ids_array, &x)) != MOXI_OK) return 1;
-        if ((rc = moxi_add_axis(out, a.name.ptr, a.name.len, a.role, x, NULL)) != MOXI_OK) return fail_out("axis", rc);
+        if ((rc = moxi_add_axis(out, a.name.ptr, a.name.len, a.is_feature, x, NULL)) != MOXI_OK) return fail_out("axis", rc);
     }
     for (i = 0; i < info.n_matrices; i++) {
         moxi_matrix m;

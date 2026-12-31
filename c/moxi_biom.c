@@ -1258,7 +1258,7 @@ static int bm_add_all(bm *b, moxi_writer *w, const bm_table *t, const char *end,
     for (k = 0; k < 2; k++) {
         const bm_side *s = &t->side[!k];
         if (bm_add_strings(b, w, s->id, s->n, &a) != MOXI_OK) return b->rc;
-        if (bm_w(b, w, moxi_add_axis(w, names[k], strlen(names[k]), k == 0 ? MOXI_ROLE_SAMPLE : MOXI_ROLE_FEATURE, a, NULL)) != MOXI_OK) return b->rc;
+        if (bm_w(b, w, moxi_add_axis(w, names[k], strlen(names[k]), k != 0, a, NULL)) != MOXI_OK) return b->rc;
     }
     if (bm_add_matrix(b, w, t, o) != MOXI_OK) return b->rc;
     for (k = 0; k < 2; k++) {

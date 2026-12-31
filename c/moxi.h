@@ -51,7 +51,7 @@ extern "C" {
 
 #define MOXI_FORMAT_MAJOR 0
 #define MOXI_FORMAT_MINOR 3
-#define MOXI_LIBRARY_VERSION "0.6.0"
+#define MOXI_LIBRARY_VERSION "0.7.0"
 
 /* "None" wherever a record refers to another, or a node to its parent, by
  * number. */
@@ -124,18 +124,6 @@ enum { /* logical types, spec 7.4 */
 
 #define MOXI_ARRAY_ORDERED 0x0001u /* ARRAY flags bit 0: ordered enum */
 
-enum { /* roles of an axis, spec 8.1 */
-    MOXI_ROLE_SAMPLE = 1,
-    MOXI_ROLE_FEATURE = 2,
-    MOXI_ROLE_SUBJECT = 3, /* whom or what samples are taken from */
-    MOXI_ROLE_OTHER = 255
-};
-
-/* The name of a role as the specification has it, such as "subject"; "unknown" for any
- * other code. And the code of a name, 0 when it is no role. */
-const char *moxi_role_name(uint8_t role);
-uint8_t moxi_role_code(const char *name, size_t name_len);
-
 enum { /* owner codes, spec 9.2 */
     MOXI_OWNER_FILE = 0,
     MOXI_OWNER_AXIS = 1,
@@ -152,6 +140,7 @@ enum { /* owner codes, spec 9.2 */
 enum { MOXI_LAYOUT_DENSE = 1, MOXI_LAYOUT_SPARSE = 2 };
 enum { MOXI_IMPLICIT_ZERO = 1, MOXI_IMPLICIT_MISSING = 2 }; /* what a sparse matrix leaves out */
 
+#define MOXI_AXIS_FEATURE 0x01u            /* AXIS flags bit 0                        */
 #define MOXI_MATRIX_SPARSE 0x01u           /* MATRIX flags bit 0; clear: dense        */
 #define MOXI_MATRIX_IMPLICIT_MISSING 0x02u /* bit 1: a cell that a sparse matrix does not
                                             * store is missing; clear: it is zero     */
@@ -343,9 +332,11 @@ typedef struct moxi_array_info {
     uint64_t length, null_count;
 } moxi_array_info;
 
+/* Axis 0 is the sample axis. */
 typedef struct moxi_axis {
     moxi_str name;
-    uint8_t role;
+    uint8_t is_feature; /* 1: its entries are what is measured in samples, such as taxa,
+                         * genes or metabolites; 0 for the samples and everything else */
     uint32_t ids_array;
     uint64_t length;
 } moxi_axis;
@@ -736,8 +727,9 @@ int moxi_stored_type(const moxi_values *values, uint64_t n, uint8_t *type);
 
 /* ---- objects ------------------------------------------------------------- */
 
-/* The first axis added must have role MOXI_ROLE_SAMPLE. */
-int moxi_add_axis(moxi_writer *writer, const char *name, size_t name_len, uint8_t role,
+/* The first axis added is the sample axis. is_feature says whether the entries are features:
+ * what is measured in samples, such as taxa, genes or metabolites. It is 0 for the samples. */
+int moxi_add_axis(moxi_writer *writer, const char *name, size_t name_len, int is_feature,
                   uint32_t ids_array, uint32_t *axis_no);
 
 /* Fields may be added in any order; moxi_writer_finish sorts them by owner
@@ -758,7 +750,7 @@ int moxi_add_attr(moxi_writer *writer, uint8_t owner_type, uint32_t owner,
  *
  *   file_written  microseconds since 1970-01-01T00:00:00Z
  *   file_writer   the program writing the file, with its version, for
- *                 example "mieco 1.2.0 (moxi-c 0.6.0)" */
+ *                 example "mieco 1.2.0 (moxi-c 0.7.0)" */
 int moxi_set_file_written(moxi_writer *writer, int64_t microseconds);
 int moxi_set_file_writer(moxi_writer *writer, const char *program);
 

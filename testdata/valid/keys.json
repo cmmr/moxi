@@ -1,25 +1,25 @@
 {
   "version": [0,3],
-  "sha256": "03452a3e7b5daad89b1720ea582e272250dfc6f37de7217ac782dcd15788e0e9",
+  "sha256": "08e2742ec601a8964bad8066d98e5b074bff5621981ce8e1086057b1c5985389",
   "axes": [
     {
       "name": "sample",
-      "role": "sample",
+      "feature": false,
       "ids": ["S1","S2","S3"]
     },
     {
       "name": "subject",
-      "role": "subject",
+      "feature": false,
       "ids": ["anna","ben"]
     },
     {
       "name": "biopsy",
-      "role": "other",
+      "feature": false,
       "ids": ["B1","B2"]
     },
     {
       "name": "stay",
-      "role": "other",
+      "feature": false,
       "ids": ["H1","H2"]
     }
   ],

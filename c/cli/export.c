@@ -62,7 +62,7 @@ void write_fields_table(moxi_file *m, FILE *out, uint8_t owner_type, uint32_t ow
         moxi_get_axis(m, axis_no, &x);
         values_open(m, x.ids_array, &ids);
         if (map == NULL) n = x.length;
-        label = x.role == MOXI_ROLE_SAMPLE ? "sample-id" : x.role == MOXI_ROLE_FEATURE ? "feature-id" : x.role == MOXI_ROLE_SUBJECT ? "subject-id" : "id";
+        label = axis_no == 0 ? "sample-id" : x.is_feature ? "feature-id" : "id";
     }
     v = (values *)cli_alloc(n_cols, sizeof *v);
     why = (values *)cli_alloc(n_cols, sizeof *why);

@@ -70,7 +70,7 @@ def identified(model):
 def base(n=4, **parts):
     """A model with a sample axis of n entries and nothing else."""
     m = {"version": [0, 3],
-         "axes": [{"name": "samples", "role": "sample",
+         "axes": [{"name": "samples", "feature": False,
                    "ids": ["S%d" % i for i in range(n)]}],
          "fields": [], "matrices": [], "trees": [], "hierarchies": [],
          "attributes": identity()}
@@ -78,8 +78,8 @@ def base(n=4, **parts):
     return m
 
 
-def axis(name, n, role="feature", prefix="F"):
-    return {"name": name, "role": role,
+def axis(name, n, feature=True, prefix="F"):
+    return {"name": name, "feature": feature,
             "ids": ["%s%d" % (prefix, i) for i in range(n)]}
 
 
@@ -105,7 +105,7 @@ def tree(parent, ax=0, name="t", rooted=True, length=None, label=None,
 def full_model():
     """Every kind of object in one model."""
     m = base(3)
-    m["axes"] += [axis("asv", 5), axis("terms", 2, "other", "GO:")]
+    m["axes"] += [axis("asv", 5), axis("terms", 2, False, "GO:")]
     m["fields"] = [
         field("age", array("float64", [1.5, None, math.nan]),
               reason=array("uint8", [None, 1, None], "enum",
@@ -284,7 +284,7 @@ class TestBytes(Base):
                             0) +
                 struct.pack("<BBHIIIIIQQ", 5, 3, 0, NONE, 4, NONE, NONE, 0, 1,
                             0)),
-            4: (16, 1, struct.pack("<B3xIQ", 1, 0, 2)),
+            4: (16, 1, struct.pack("<B3xIQ", 0, 0, 2)),
             5: (16, 0, b""), 6: (56, 0, b""), 7: (32, 0, b""),
             8: (32, 0, b""), 9: (16, 0, b""), 10: (8, 0, b""),
             11: (16, 2, struct.pack("<BB2xII4x", 0, 1, 0, 1) +
@@ -1228,11 +1228,11 @@ class TestInvalidModels(Base):
             m["axes"][0]["ids"] = ids
             self.refuse(m, section, text)
         m = base(2)
-        m["axes"][0]["role"] = "feature"
+        m["axes"][0]["feature"] = True
         self.refuse(m, "8.1", "sample axis")
         m = base(2)
-        m["axes"].append(axis("f", 1, "sample"))
-        self.refuse(m, "8.1", "sample axis")
+        m["axes"].append(axis("f", 1, "yes"))
+        self.refuse_build(m, "model", "'yes'")
         m["axes"][1] = axis("samples", 1)
         self.refuse(m, "8.1", "repeated")
         m["axes"][1] = axis("", 1)
@@ -1240,17 +1240,20 @@ class TestInvalidModels(Base):
         p = Patch(base(2))
         p.set(AXIS, 0, 8, "Q", 3)
         self.bad(p.done(), "8.1", "2 elements, not 3")
-        p = Patch(base(2))
-        p.set(AXIS, 0, 0, "B", 4)
-        self.bad(p.done(), "17", "role: unknown code", MoxiUnsupported)
-        p.set(AXIS, 0, 0, "B", 0)
-        self.bad(p.done(), "17", "never valid")
+        m = base(2)
+        m["axes"] += [axis("f", 1), axis("g", 1, False)]
+        self.assertEqual([a["feature"] for a in self.rt(m)["axes"]],
+                         [False, True, False])
+        for flags in (2, 3, 128):
+            p = Patch(m)
+            p.set(AXIS, 1, 0, "B", flags)
+            self.bad(p.done(), "8.1", "bits 1 to 7")
 
     def test_structural_keys(self):
-        def model(*attributes, role="subject", **values):
+        def model(*attributes, feature=False, **values):
             """A table with these fields, and subjects."""
             m = base(3)
-            m["axes"] += [axis("who", 2, role), axis("dose", 2, "other")]
+            m["axes"] += [axis("who", 2, feature), axis("dose", 2, False)]
             m["fields"] = [field(k, v, owner=2) for k, v in values.items()]
             m["attributes"] += attributes
             m["attributes"].sort(key=lambda a: (
@@ -1286,28 +1289,30 @@ class TestInvalidModels(Base):
         run = key("batch", "r")
         for r in (array("string", ["1", None]), array(
                 "uint8", [0, 1], "enum", levels=["a", "b"], ordered=False),
-                array("uint32", [1, 0], "ref", axis=2)):
+                array("uint32", [1, 0], "ref", axis=2), who, of):
             m = self.rt(model(run, r=r))
             self.assertEqual(mx.axis_key(m, 2, "batch_key"), 0)
+        for s, feature in ((who, False), (who, True), (of, False)):
+            m = self.rt(model(subject, feature=feature, s=s))
+            self.assertEqual(mx.axis_key(m, 2, "subject_key"), 0)
 
-        def bad(text, *attributes, role="subject", **values):
-            self.refuse(model(*attributes, role=role, **values), "15.1", text)
+        def bad(text, *attributes, **values):
+            self.refuse(model(*attributes, **values), "15.1", text)
         bad("no axis has", key("subject", "x"), s=who)
         bad("does not have", subject, key("time", "x", *a), s=who)
-        bad("not a ref to subj", subject, s=array("string", ["a", "b"]))
-        bad("not a ref to subj", subject, s=of)
-        bad("not a ref to subj", subject, role="other", s=who)
+        for s in (array("string", ["a", "b"]), array("int8", [1, 2]), array(
+                "uint8", [0, 1], "enum", levels=["a", "b"], ordered=False)):
+            bad("not a ref", subject, s=s)
         for t in (array("string", ["a", "b"]), array("bool", [True, None]),
                   who, array("list", [1, 1], child=day)):
             bad("no time", key("time", "t"), t=t)
         for r in (array("int8", [1, 2]), array("bool", [True, None]), day,
-                  who, of, array("list", [1, 1], child=day)):
+                  array("list", [1, 1], child=day)):
             bad("names no batch", run, r=r)
         bad("no axis has", run, s=who)
         bad("does not have", key("batch", "x", *a), s=who)
         bad("no axis has", subject, key("subject", None, *a), x=who)
-        bad("not a ref to subj", subject, key("subject", None, "axis", 1),
-            s=of)
+        bad("not a ref", subject, key("subject", None, "axis", 1), s=day)
         bad("scalar string", key("subject", "s", scalar=False), s=who)
         bad("scalar string", subject, attr("subject_key", array(
             "int8", [None]), *a), s=of)
@@ -1963,7 +1968,7 @@ class TestCorpus(Base):
             for a in r.arrays:
                 used |= {a.type, a.logical, "ordered" if a.ordered else None}
             for x in m["axes"]:
-                used.add(x["role"])
+                used.add(("feature", x["feature"]))
             for x in m["fields"] + m["attributes"]:
                 used.add((x["owner_type"], "scalar" in x, x.get("scalar")))
             for x in m["matrices"]:
@@ -1974,7 +1979,8 @@ class TestCorpus(Base):
             for x in m["trees"]:
                 used.add(("rooted", x["rooted"]))
         elem = [t for t in mx.TYPE_CODES if mx.TYPE_CODES[t] <= 11]
-        want = {*mx.TYPE_CODES, *mx.LOGICAL_CODES, "ordered", *mx.ROLE_CODES,
+        want = {*mx.TYPE_CODES, *mx.LOGICAL_CODES, "ordered",
+                ("feature", True), ("feature", False),
                 *((t, y) for t in elem for y in mx.LAYOUTS),
                 *((s, y) for s in (True, False) for y in mx.LAYOUTS),
                 *((t, True) for t in elem), ("implicit", True, True),
@@ -2037,7 +2043,7 @@ class TestCommandLine(Base):
   "axes": [
     {
       "name": "samples",
-      "role": "sample",
+      "feature": false,
       "ids": ["S0","S1"]
     }
   ],

@@ -1,15 +1,15 @@
 {
   "version": [0,3],
-  "sha256": "5467edc9148c48bc1453e24e6625730f3748da9ec26b745ee02b962c07ca9671",
+  "sha256": "78298fa4dc31127b1dabb1d18517829e37f5548d5c7ac659ce222313807cc69e",
   "axes": [
     {
       "name": "sample",
-      "role": "sample",
+      "feature": false,
       "ids": ["S1","S2","S3","S4"]
     },
     {
       "name": "asv",
-      "role": "feature",
+      "feature": true,
       "ids": ["F1","F2","F3","F4","F5"]
     }
   ],

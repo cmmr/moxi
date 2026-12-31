@@ -462,31 +462,32 @@ Values of type bool are neither, and stay bool.
 
 | Offset | Size | Field | Meaning |
 |---|---|---|---|
-| 0 | 1 | role | 1 = sample, 2 = feature, 3 = subject, 255 = other |
+| 0 | 1 | flags | bit 0: feature |
 | 1 | 3 | reserved | zero |
 | 4 | 4 | ids_array | ARRAY number |
 | 8 | 8 | length | number of entries, `u64` |
 
 - `length` is at most 4,294,967,294 (`2^32 - 2`), so every entry has a number
   that fits in a `u32` and differs from `NONE`.
-- AXIS record 0 MUST have role 1 (sample). No other axis may have role 1.
+- AXIS record 0 is the **sample axis**, by its position. Every file has it, and its
+  feature flag MUST be clear.
+- The feature flag says that the entries of the axis are features: what is
+  measured in samples, such as taxa, genes or metabolites. It is clear on an axis
+  of anything else: the subjects that samples are taken from, ordination
+  components, tests, ontology terms, what is recorded of subjects, such as
+  medications, and the things that other tables name, such as drugs or diagnoses.
+- The flag is of the axis, and not of a matrix. A matrix of runs and the matrix of
+  their samples (section 15.8) are over the same feature axis. Whether values are
+  raw or derived is said by the matrix's `value_type`, `transform` and
+  `normalization` (section 15.4).
+- Bits 1 to 7 of `flags` MUST be zero. A file in which one is set is invalid.
 - Axis names MUST be non-empty and unique within the file.
 - `ids_array` is a string array of `length` elements with logical type none.
   It MUST have no missing elements, no empty strings and no repeated values.
   Identifiers are compared byte for byte.
-- The roles are:
-
-  | Code | Role | The axis holds |
-  |---|---|---|
-  | 1 | sample | the samples |
-  | 2 | feature | measured features |
-  | 3 | subject | the individuals or sites that samples are taken from |
-  | 255 | other | anything else: ordination components, tests, ontology terms, what is recorded of subjects, such as medications, and the things that other tables name, such as drugs or diagnoses |
-
-- A file MAY have any number of axes of each role but sample. Codes 4 to
-  254 are not defined (section 17).
-- An axis need not index a matrix: an axis of role subject or other MAY be a
-  table by itself, of its identifiers and fields (section 15.7).
+- A file MAY have any number of axes besides the sample axis, with the feature flag
+  or without it. An axis need not index a matrix: it MAY be a table by itself, of
+  its identifiers and fields (section 15.7).
 
 The order of entries is significant and is preserved.
 
@@ -606,14 +607,14 @@ own, and a field of type ref says which sample each belongs to:
 
 | Object | Content |
 |---|---|
-| axis `sample`, role sample | `S1`, `S2` |
-| axis `run`, role other | `S1_a`, `S1_b`, `S2_a` |
-| field `derived_from` of axis `run` | ref to axis `sample`: 0, 0, 1 |
-| axis `metabolite`, role feature | the features |
+| axis `sample` | `S1`, `S2` |
+| axis `run` | `S1_a`, `S1_b`, `S2_a` |
+| field `sample` of axis `run` | ref to axis `sample`: 0, 0, 1 |
+| axis `metabolite`, with the feature flag | the features |
 | matrix `intensity` | rows: axis `run`; columns: axis `metabolite` |
 
 Another matrix of the same file can hold one row per sample, for example the
-means of the replicates. Section 15.8 has the words for this and a longer
+means of the replicates. Section 15.8 says more of this, with a longer
 example.
 
 ### 10.2 Layouts
@@ -957,7 +958,7 @@ what.
   modified: every change makes a new file with a new hash and a new
   `file_written`.
 - `file_writer` is a scalar string that names the program that wrote the
-  file, with its version, for example `mieco 1.2.0 (moxi-c 0.6.0)`. It MUST
+  file, with its version, for example `mieco 1.2.0 (moxi-c 0.7.0)`. It MUST
   NOT be empty.
 - Neither may be missing.
 - A writer uses the values its caller supplies. When the caller supplies no
@@ -1013,9 +1014,9 @@ whatever it is called.
 
 | Key | Names the field that holds | That field MUST be |
 |---|---|---|
-| `subject_key` | the individual or site that a row belongs to | a ref (section 7.4) to an axis of role subject |
+| `subject_key` | the individual or site that a row belongs to | a ref (section 7.4) to an axis |
 | `time_key` | when: of a sample, its collection | a date, a datetime, an integer, a float or an enum |
-| `batch_key` | which processing batch: the sequencing run, the extraction plate | an enum, a string, or a ref to an axis of role other |
+| `batch_key` | which processing batch: the sequencing run, the extraction plate | an enum, a string, or a ref to an axis |
 
 - A key is an attribute of the file or of an axis. For an axis, the key is
   **the axis's own when it has one; otherwise the file's, when the axis has
@@ -1034,14 +1035,15 @@ whatever it is called.
   name a field of at least one axis. Every field that a key names for an
   axis MUST have the type that the table gives. A file that breaks one of
   these rules is invalid.
-- A file with several axes of role subject says which one a table means by
-  the axis that its `subject_key` field points into.
+- The subjects and the batches MAY be on any axis. In a file with several axes of
+  subjects, such as people and sites, the axis that the `subject_key` field of a table
+  points into says which one the table means.
 - A time that is a number (a day of the study, an age, the position in a
   series) SHOULD have the field attribute `unit` (section 15.3) when it has
   one. An enum that serves as a time SHOULD have ordered levels.
 - A batch is a name, not a quantity: a field of batches that are numbered holds
   these numbers as text or as an enum. A file that knows more of its batches,
-  such as their dates, MAY have a table of them, an axis of role other that the
+  such as their dates, MAY have a table of them, an axis that the
   field refers to.
 - The first level of an enum is its reference level. There is no key for
   it.
@@ -1091,7 +1093,7 @@ quality-control sample, for which MIxS has no value, is `Other`.
 Preferred field names on feature axes: `sequence`, `ncbi_taxid`, `length`,
 `formula`, `mass_to_charge`, `retention_time`, `inchikey`.
 
-Preferred field names on axes of role other that hold results (section 15.6):
+Preferred field names on axes that hold results (section 15.6):
 
 | Field name | Values |
 |---|---|
@@ -1172,8 +1174,8 @@ the data:
 | Result | Objects |
 |---|---|
 | distances | a symmetric matrix over one axis, with the `value_type` `distance` and the metric as `method` |
-| an ordination | an axis of role other with the `feature_type` `component`, whose entries are the components, and a matrix of samples by components with the `value_type` `coordinate` |
-| a table of tests | an axis of role other with an entry for each row. The columns are its fields; one of type ref (section 7.4) says which feature or sample each row is about |
+| an ordination | an axis, without the feature flag, with the `feature_type` `component`, whose entries are the components, and a matrix of samples by components with the `value_type` `coordinate` |
+| a table of tests | an axis, without the feature flag, with an entry for each row. The columns are its fields; one of type ref (section 7.4) says which feature or sample each row is about |
 | a dendrogram | a tree |
 
 `computed_from` lists the names of the matrices that were the direct input, in any
@@ -1190,16 +1192,15 @@ which a subject has many or none. Each kind of thing is an axis with its
 fields, one entry for each thing, and the tables are tied together by fields
 of type ref (section 7.4):
 
-| Axis | Role | One entry for each | Fields, for example |
-|---|---|---|---|
-| `sample` | sample | sample | `subject` (ref to `subject`), `date` |
-| `subject` | subject | individual or site | `country_of_birth`, `countries_visited` (a list), `sex` |
-| `medication` | other | administration | `subject` (ref), `drug` (ref to `drug`), `date`, `dose` |
-| `drug` | other | substance | `name`, `class` |
+| Axis | One entry for each | Fields, for example |
+|---|---|---|
+| `sample` | sample | `subject` (ref to `subject`), `date` |
+| `subject` | individual or site | `country_of_birth`, `countries_visited` (a list), `sex` |
+| `medication` | administration | `subject` (ref), `drug` (ref to `drug`), `date`, `dose` |
+| `drug` | substance | `name`, `class` |
 
 with the file attributes `subject_key = "subject"` and `time_key = "date"`,
-which hold for `medication` as they do for `sample`: the keys do not depend on
-the role of an axis.
+which hold for `medication` as they do for `sample`.
 
 - Which medications go with which sample is a join by subject and time, made
   by the program that asks. Nothing of samples by medications is stored.
@@ -1212,70 +1213,43 @@ the role of an axis.
 - No entries for a subject in such a table does not by itself say whether
   there were none or whether nothing is known (section 20).
 
-### 15.8 Specimens, samples and runs
+### 15.8 Samples, and what is above and below them
 
-A study may split what it collects and measure the parts more than once. This
-section gives the words that this document uses for that, and the layout that
-a writer SHOULD follow. It adds nothing to the format: all of it is axes, refs
-(section 7.4) and matrices.
+A study may split what it collects, and measure the parts more than once. The format has
+nothing special for that: all of it is axes, refs (section 7.4) and matrices.
 
-| Word | Meaning | In a file |
-|---|---|---|
-| subject | whom or what the material came from | the axis of role subject, or a field of the samples |
-| specimen | the material as it was collected from a subject | an axis of role other, when a specimen gives more than one sample |
-| sample | the unit that is compared: one row of the sample metadata | the axis of role sample |
-| run | one measurement of a sample by one assay | an axis of role other, when an assay has more than one run for a sample |
-
-A part of a specimen that is treated on its own, such as the plasma of a blood
-draw, is an aliquot. Technical replicates are several runs of one sample. In a
-study that splits nothing and measures once, the specimen, the sample and the
-run are one thing, and the file has the sample axis alone.
-
-moxi takes no one existing vocabulary whole, since the standards do not agree:
-
-| Word | Used as in | Used otherwise in |
-|---|---|---|
-| subject | moxi's own role (section 8.1); HL7 FHIR | ISA, where it is the `Source`; GDC, the `case` |
-| specimen | HL7 FHIR `Specimen`; OBI `specimen` | INSDC, the `BioSample`; GDC, the `sample` |
-| sample | moxi's own definition | ISA, GDC and SDRF-Proteomics, each differently |
-| run | INSDC (SRA, ENA) `run`; the `assay name` of SDRF-Proteomics | ISA, the `Assay` |
-| aliquot | GDC and biobanking, a part of a specimen | |
-
-No standard's `sample` is taken, because none is the same as another's. Here
-the sample is the unit of comparison, so that the tables of several assays
-have their samples in common. A writer that converts from one of these
-standards keeps that standard's identifiers in fields.
-
-- **An axis for each level that the study has, and no other.** A level that
-  is one to one with the samples is fields of the samples, not an axis.
-- **A run axis for each assay with repeated runs.** An assay without them has
-  its matrix over the sample axis. A file may have both kinds.
-- **A ref to the level above,** in a field that SHOULD be called
-  `derived_from`: that of a run axis refers to the sample axis, that of the
-  sample axis to the specimen axis. The name is that of BioSample (DDBJ,
-  EBI) and of Phenopackets (`derived_from_id`) for the same link. MIxS has no
-  term for it. A reader finds the sample of a run by the ref, whatever the
-  field is called. (The file attribute `derived_from` of section 15.1 is of
-  files, and another thing.)
-- **A matrix of one row for each sample** SHOULD go with each matrix over a
-  run axis, so that a reader that compares samples need not choose how to
-  combine the runs. Its name SHOULD say what it is of and how it was made, as
+- **The sample axis** is the set of identifiers that the feature tables of the
+  file have in common. A sample is the unit that is compared.
+- **What is above a sample,** such as a subject, or a specimen that several
+  samples were made from, is an axis that the sample axis refers to: a field of
+  type ref on the sample axis. (A ref has one value for each row, so it points
+  from the many to the one.)
+- **What is below a sample,** such as a run or a technical replicate, is an axis
+  with a field that refers to the sample axis.
+- This document recommends no names for these fields and axes. A reader sees the
+  ties by the refs.
+- **A matrix whose row axis is not the sample axis but refers to it is not
+  analysed directly.** A reader combines its rows by sample first, and SHOULD say
+  how. A file MAY hold such axes and matrices, and SHOULD also hold the matrix of
+  one row for each sample, so that a reader need not choose how to combine
+  them. The name of that matrix SHOULD say what it is of and how it was made, as
   `intensity_mean` for `intensity`. Nothing in the format ties the two.
-- A reader that finds a matrix over a run axis alone combines the runs of a
-  sample itself, and SHOULD say how.
+
+A study that splits nothing and measures once has the sample axis alone, and what
+is known of a specimen or a run is in fields of the samples.
 
 Two blood draws, each split into plasma and cells. Every sample is sequenced
 once and goes through proteomics three times:
 
 | Object | Content |
 |---|---|
-| axis `specimen`, role other | `B1`, `B2` |
-| axis `sample`, role sample | `B1_plasma`, `B1_cells`, `B2_plasma`, `B2_cells` |
-| field `derived_from` of axis `sample` | ref to axis `specimen`: 0, 0, 1, 1 |
+| axis `sample` | `B1_plasma`, `B1_cells`, `B2_plasma`, `B2_cells` |
 | field `fraction` of axis `sample` | plasma, cells, plasma, cells |
-| axis `proteomics_run`, role other | `B1_plasma_1`, `B1_plasma_2`, `B1_plasma_3`, ... (12 entries) |
-| field `derived_from` of axis `proteomics_run` | ref to axis `sample`: 0, 0, 0, 1, ... |
-| axes `taxon` and `protein`, role feature | the features |
+| axis `draw`, above the samples | `B1`, `B2` |
+| field `draw` of axis `sample` | ref to axis `draw`: 0, 0, 1, 1 |
+| axis `proteomics_run`, below the samples | `B1_plasma_1`, `B1_plasma_2`, `B1_plasma_3`, ... (12 entries) |
+| field `sample` of axis `proteomics_run` | ref to axis `sample`: 0, 0, 0, 1, ... |
+| axes `taxon` and `protein`, with the feature flag | the features |
 | matrix `counts` | rows: axis `sample`; columns: axis `taxon` |
 | matrix `intensity` | rows: axis `proteomics_run`; columns: axis `protein` |
 | matrix `intensity_mean` | rows: axis `sample`; columns: axis `protein` |
@@ -1321,15 +1295,15 @@ A file is unsupported when it has any of these:
   any 0.x version may break any other, so a reader knows only the 0.x versions
   it was written for. From version 1.0 on, a reader that knows a major version
   knows all its minor versions;
-- a code in `type`, `logical`, `elem_type`, `codec`, `filter`, `role` or
+- a code in `type`, `logical`, `elem_type`, `codec`, `filter` or
   `owner_type` that this document does not define;
 - a set bit in any `flags` field, those of the table entries included, that
-  this document does not define, except in the `flags` of a matrix, where it
-  makes the file invalid (section 10.1);
+  this document does not define, except in the `flags` of an axis or a matrix,
+  where it makes the file invalid (sections 8.1 and 10.1);
 - a table that the reader does not know and that has the critical bit set.
 
 The whole file is unsupported, also when only one object has the unknown code
-or bit. Code 0 is never valid for `type`, `elem_type` or `role`, and
+or bit. Code 0 is never valid for `type` or `elem_type`, and
 a known code in a place where it is not allowed, such as an `elem_type` of
 string, makes a file invalid. When a file is both invalid and unsupported, a
 reader reports whichever it finds first.
@@ -1406,8 +1380,8 @@ machine.
 This version does not specify the following.
 
 - An axis of events: things that happen to a subject or a sample over an
-  interval, such as a course of antibiotics. Such a table is an axis of role
-  other with fields that are refs (section 15.7).
+  interval, such as a course of antibiotics. Such a table is an axis with
+  fields that are refs (section 15.7).
 - How a table says what it covers, so that no entries for a subject can mean
   "none" and not "not known".
 - The part a field plays in an analysis, such as study factor, outcome or

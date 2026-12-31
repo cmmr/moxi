@@ -4,7 +4,7 @@
 
 Without FILE, files are generated with the independent implementation in
 tools/pyref. Together they hold everything that the format can hold: all
-types, missing values and reasons for them, lists, axes of every role, the
+types, missing values and reasons for them, lists, axes of features and of other things, the
 structural keys, maps, chunks, symmetric and bool matrices, trees that Newick
 text cannot hold, attributes of every owner, and names and values that are
 awkward in a text file.
@@ -159,17 +159,15 @@ class Maker:
             size = len(self.axes[to]["ids"])
             return mx.array("uint32", [r.randrange(size) if size else None
                                        for _ in range(n)], "ref", axis=to)
-        who = [i for i, a in enumerate(self.axes) if a["role"] == "subject"]
-        if who and r.random() < 0.7:
-            add("subject_key", "of whom", refs(r.choice(who)))
+        if r.random() < 0.7:
+            add("subject_key", "of whom", refs(r.randrange(len(self.axes))))
         if r.random() < 0.5:
             t = r.choice(["int8", "uint64", "float32", "date", "datetime",
                           "enum"])
             add("time_key", "when", self.array(n, t))
         if r.random() < 0.4:
-            others = [i for i, a in enumerate(self.axes) if a["role"] == "other"]
-            add("batch_key", "run", refs(r.choice(others)) if others and
-                r.random() < 0.3 else self.array(n, r.choice(["string", "enum"])))
+            add("batch_key", "run", refs(r.randrange(len(self.axes)))
+                if r.random() < 0.3 else self.array(n, r.choice(["string", "enum"])))
         for key in ("subject_key", "time_key", "batch_key"):  # or it says that it has none
             if key not in keys and r.random() < 0.2:
                 keys[key] = None
@@ -326,8 +324,7 @@ class Maker:
         for i, name in enumerate(self.names(n_axes, "axis")):
             self.axes.append({
                 "name": name,
-                "role": "sample" if i == 0 else r.choice(
-                    ["feature", "other", "subject"]),
+                "feature": i > 0 and r.random() < 0.5,
                 "ids": self.names(r.choice([0, 1, 3, 6, 12]), "id")})
         m = {"axes": self.axes, "fields": [], "matrices": [], "trees": [],
              "hierarchies": [], "attributes": []}

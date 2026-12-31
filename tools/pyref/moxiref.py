@@ -61,8 +61,6 @@ LOGICAL_PHYSICAL = {
     "ref": ("uint32",),
 }
 
-ROLE_CODES = {"sample": 1, "feature": 2, "subject": 3, "other": 255}
-ROLE_NAMES = {v: k for k, v in ROLE_CODES.items()}
 LAYOUTS = ("dense", "sparse")       # by bit 0 of the flags of a matrix
 SPARSE, IMPLICIT_MISSING, SYMMETRIC = 1, 2, 4
 OWNER_CODES = {"file": 0, "axis": 1, "field": 2, "matrix": 3, "tree": 4,
@@ -831,21 +829,22 @@ class _Reader:
         out, names = [], set()
         _need(self.tables[T_AXIS], "8.1", "there is no sample axis")
         for i, r in enumerate(self.tables[T_AXIS]):
-            role, reserved, ids, length = r
+            flags, reserved, ids, length = r
             what = "axis %d" % i
             name = self.name(T_AXIS, i, what + ": name")
             _need(name, "8.1", "%s: the name is empty", what)
             self.unique(names, name, "8.1", what + ": name %r" % name)
-            _known(role, ROLE_NAMES, what + ": role")
-            _need((role == 1) == (i == 0), "8.1", "%s has role %d; axis 0, and "
-                  "no other, must be the sample axis", what, role)
+            _need(flags <= 1, "8.1", "%s: bits 1 to 7 of the flags must be "
+                  "zero, and the flags are 0x%02x", what, flags)
+            _need(i > 0 or not flags, "8.1", "axis 0 is the sample axis, and "
+                  "its feature flag is set")
             self.reserved("8.1", what, reserved)
             a = self.array(ids, "8.1", what + ": ids_array", types=("string",),
                            length=length, no_missing=True)
             _need("" not in a.data, "8.1", "%s: an identifier is empty", what)
             _need(len(set(a.data)) == length, "8.1", "%s: identifiers are "
                   "repeated", what)
-            out.append({"name": name, "role": ROLE_NAMES[role],
+            out.append({"name": name, "feature": flags == 1,
                         "ids": list(a.data)})
         return out
 
@@ -1225,18 +1224,15 @@ class _Reader:
             at = {k: has[n] for k, n in {**of_file, **own}.items()
                   if n in has}
             a = at.get("subject_key")
-            _need(a is None or a["logical"] == "ref" and
-                  axes[a["axis"]]["role"] == "subject", "15.1", "axis %d: the "
-                  "field of 'subject_key' is not a ref to subjects", i)
+            _need(a is None or a["logical"] == "ref", "15.1", "axis %d: the "
+                  "field of 'subject_key' is not a ref", i)
             a = at.get("time_key")
             _need(a is None or a["logical"] in ("date", "datetime", "enum") or
                   a["logical"] == "none" and a["type"] in _NUMERIC, "15.1",
                   "axis %d: the field of 'time_key' is no time", i)
             a = at.get("batch_key")
-            _need(a is None or a["logical"] == "enum" or
-                  a["logical"] == "none" and a["type"] == "string" or
-                  a["logical"] == "ref" and
-                  axes[a["axis"]]["role"] == "other", "15.1",
+            _need(a is None or a["logical"] in ("enum", "ref") or
+                  a["logical"] == "none" and a["type"] == "string", "15.1",
                   "axis %d: the field of 'batch_key' names no batch", i)
 
     def read_model(self):
@@ -1553,10 +1549,10 @@ class _Writer:
         # the numbering to the writer).
         for i, x in enumerate(_list(model["axes"], "axes")):
             what = "axis %d" % i
-            _shape(x, ("name", "role", "ids"), what)
+            _shape(x, ("name", "feature", "ids"), what)
             ids = self.add_array("string", x["ids"], what + ": ids")
             self.add_record(T_AXIS, x["name"], what,
-                            _code(ROLE_CODES, x["role"], what), b"", ids,
+                            _flag(x["feature"], what), b"", ids,
                             len(x["ids"]))
         for i, f in enumerate(_list(model["fields"], "fields")):
             what = "field %d" % i
@@ -1987,7 +1983,7 @@ _ESCAPES.update({ord('"'): '\\"', ord("\\"): "\\\\"})
 _ORDER = {
     "model": ("version", "sha256", "axes", "fields", "matrices", "trees",
               "hierarchies", "attributes"),
-    "axes": ("name", "role", "ids"),
+    "axes": ("name", "feature", "ids"),
     "fields": ("name", "owner_type", "owner", "values", "reason"),
     "matrices": ("name", "row_axis", "col_axis", "row_map", "col_map",
                  "n_rows", "n_cols", "elem_type", "layout",
