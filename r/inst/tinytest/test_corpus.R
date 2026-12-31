@@ -22,11 +22,11 @@ for (i in seq_len(nrow(files))) {
   x <- suppressWarnings(moxi_read(file))
   expect_equal(moxi_info(file)$sha256, x$sha256, info = tag)
   if (files$file[[i]] == "valid/unknown_keys.moxi") { # a reader takes them and a writer does not
-    expect_error(moxi_write(x, temp_moxi(), allow_unregistered = TRUE), "'title': the format wants one string")
+    expect_error(moxi_write(x, temp_moxi()), "'title': the format wants one string")
     next
   }
-  y <- suppressWarnings(round_trip(x, allow_unregistered = TRUE))
-  expect_true(suppressWarnings(same(y, round_trip(y, allow_unregistered = TRUE))), info = tag)
+  y <- suppressWarnings(round_trip(x))
+  expect_true(suppressWarnings(same(y, round_trip(y))), info = tag)
 }
 
 # integers and doubles are what the file says

@@ -1,0 +1,138 @@
+{
+  "version": [0,3],
+  "sha256": "2fd3ce456c49014cb727718334de3380955eb909ab162962f7bb804989455ce3",
+  "axes": [
+    {
+      "name": "sample",
+      "feature": false,
+      "ids": ["S1"]
+    }
+  ],
+  "fields": [],
+  "matrices": [],
+  "trees": [],
+  "hierarchies": [],
+  "attributes": [
+    {
+      "key": " ",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int8",
+        "logical": "none",
+        "data": [1]
+      }
+    },
+    {
+      "key": "1x",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int8",
+        "logical": "none",
+        "data": [1]
+      }
+    },
+    {
+      "key": ":",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int8",
+        "logical": "none",
+        "data": [1]
+      }
+    },
+    {
+      "key": "Title",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int8",
+        "logical": "none",
+        "data": [1]
+      }
+    },
+    {
+      "key": "a/b=[c]\\",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int8",
+        "logical": "none",
+        "data": [1]
+      }
+    },
+    {
+      "key": "file_writer",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["make_corpus 1"]
+      }
+    },
+    {
+      "key": "file_written",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int64",
+        "logical": "datetime",
+        "data": [1766448000000000]
+      }
+    },
+    {
+      "key": "lab:X",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int8",
+        "logical": "none",
+        "data": [1]
+      }
+    },
+    {
+      "key": "lab:x:y",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int8",
+        "logical": "none",
+        "data": [1]
+      }
+    },
+    {
+      "key": "pH (water)",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int8",
+        "logical": "none",
+        "data": [1]
+      }
+    },
+    {
+      "key": "温度",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int8",
+        "logical": "none",
+        "data": [1]
+      }
+    }
+  ]
+}

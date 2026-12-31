@@ -9,6 +9,9 @@
 - The subjects of a table, and its batches, can be on any axis. A column of plain identifiers of
   subjects refers to the axis that the subjects of another table are on, or to the one called
   `"subject"`, which is made when there is none.
+- Attributes can have any key, such as `project` or `pH (water)`. A key that the format does not
+  define needs no namespace any more, and the argument `allow_unregistered` of `moxi_write()` is
+  gone.
 
 # moxi 0.6.0
 

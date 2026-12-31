@@ -81,7 +81,7 @@ summary.moxi <- function (object, ...) {
   x       <- object
   n_rows  <- function (a) nrow(a$fields)
   matrix  <- x$matrices
-  default <- x$attributes$default
+  default <- x$attributes[["default", exact = TRUE]]
   if (is.null(default)) default <- if (length(matrix) == 1L) names(matrix) else NA_character_
   tree_n  <- vapply(x$trees, function (t) length(t$parent) - nrow(x$axes[[t$axis]]$fields), 0L)
   new_info(

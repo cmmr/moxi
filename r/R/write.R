@@ -19,8 +19,6 @@
 #'                 or `NA` for no compression.
 #' @param chunk_entries  Matrices are stored in chunks of whole rows with at most
 #'                 this many cells each.
-#' @param allow_unregistered  Accept attribute keys that have no namespace and
-#'                 that the format does not define. Only for copying files.
 #' @param lock     What to do when another program is writing the same file:
 #'                 `"wait"` until it is done, `"fail"` with an error of class
 #'                 `"moxi_io"`, or `"none"`, to write without looking. The file is
@@ -69,7 +67,7 @@
 #' moxi_read(file)$matrices[[1]]$values
 #' unlink(file)
 moxi_write <- function (x, file, ..., file_written = NULL, file_writer = NULL, validate = TRUE, level = 9,
-                        chunk_entries = NULL, allow_unregistered = FALSE, lock = c("wait", "fail", "none")) {
+                        chunk_entries = NULL, lock = c("wait", "fail", "none")) {
   if (!identical(lock, c("wait", "fail", "none")) && !(is.character(lock) && length(lock) == 1L && lock %in% c("wait", "fail", "none")))
     fail("`lock` must be \"wait\", \"fail\" or \"none\"")
   lock <- lock[[1L]]
@@ -77,7 +75,6 @@ moxi_write <- function (x, file, ..., file_written = NULL, file_writer = NULL, v
   else if (length(list(...)) > 0L) fail("unknown arguments in `...`; they are for moxi_new()")
   if (!is.character(file) || length(file) != 1L || is.na(file)) fail("`file` must be the name of one file")
   check_flag(validate, "validate")
-  check_flag(allow_unregistered, "allow_unregistered")
   if (length(level) != 1L || !(is.na(level) || (is.numeric(level) && level >= 1 && level <= 22)))
     fail("`level` must be a number from 1 to 22, or NA")
   if (is.null(chunk_entries)) chunk_entries <- 2^22
@@ -94,7 +91,7 @@ moxi_write <- function (x, file, ..., file_written = NULL, file_writer = NULL, v
 
   file <- path.expand(file)
   if (!dir.exists(dirname(file))) fail("there is no folder '", dirname(file), "'", class = "moxi_io")
-  ptr <- open_writer(file, level, chunk_entries, allow_unregistered, validate, lock)
+  ptr <- open_writer(file, level, chunk_entries, validate, lock)
   out <- list(ptr = ptr, axes = names(x$axes), old = no_objects)
   on.exit(.Call(C_moxi_r_writer_close, out$ptr))
 
@@ -105,8 +102,8 @@ moxi_write <- function (x, file, ..., file_written = NULL, file_writer = NULL, v
 
 # The library writes to a temporary file and gives it its name at the end. Closing the
 # writer before that removes it.
-open_writer <- function (file, level, chunk_entries, allow_unregistered, validate, lock) {
-  while (is.null(ptr <- .Call(C_moxi_r_writer_open, file, as.integer(level), as.double(chunk_entries), allow_unregistered,
+open_writer <- function (file, level, chunk_entries, validate, lock) {
+  while (is.null(ptr <- .Call(C_moxi_r_writer_open, file, as.integer(level), as.double(chunk_entries),
                               validate, lock != "none"))) {
     if (lock == "fail") fail("another program is writing '", file, "'", class = "moxi_io")
     Sys.sleep(0.05)
@@ -129,7 +126,7 @@ write_content <- function (out, x) {
   check_names(names(x$hierarchies), length(x$hierarchies), "a hierarchy", unique = FALSE)
   if (length(x$axes) == 0L) fail("there is no sample axis")
 
-  default <- x$attributes$default
+  default <- x$attributes[["default", exact = TRUE]]
   if (!is.null(default) && !(is.character(default) && length(default) == 1L && default %in% names(x$matrices)))
     fail("the attribute 'default' must be the name of a matrix")
 

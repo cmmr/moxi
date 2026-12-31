@@ -180,7 +180,8 @@ typedef struct moxi_key {
 
 /* Looks up the attribute key that the format registers for a kind of owner,
  * MOXI_OWNER_FILE to MOXI_OWNER_HIERARCHY. Returns NULL when it registers none
- * of this name; such a key needs a namespace (spec 13). */
+ * of this name: the key is then the user's own, and its value can be anything
+ * (spec 13). */
 const moxi_key *moxi_key_info(uint8_t owner_type, const char *key, size_t key_len);
 /* The registered keys of a kind of owner, one by one from 0; NULL after the
  * last. */
@@ -599,9 +600,6 @@ typedef struct moxi_writer_options {
     int level;
     /* Close a matrix chunk before this many stored entries. 0 means 2^22. */
     uint64_t chunk_entries;
-    /* Non-zero lets keys without a namespace through even when the format
-     * does not register them. Only for programs that copy a file (spec 13). */
-    int allow_unregistered_keys;
     /* For moxi_writer_open_path: non-zero makes moxi_writer_finish read the
      * new file back and run moxi_validate on it before it gets its name. The
      * writer itself does not check rules that need decoded arrays, such as
@@ -871,7 +869,7 @@ int moxi_write_matrix(moxi_writer *writer, const moxi_matrix_spec *spec, const m
  * be absent. moxi_validate leaves out the hash. */
 
 /* Starts a dataset. Of the options, the allocator, chunk_entries,
- * allow_unregistered_keys, validate (by moxi_writer_finish_dataset) and errbuf apply. */
+ * validate (by moxi_writer_finish_dataset) and errbuf apply. */
 int moxi_writer_open_dataset(const moxi_writer_options *options, moxi_writer **out);
 
 /* Checks what moxi_writer_finish checks, and hands over the dataset. What is left of the
@@ -939,7 +937,7 @@ typedef struct moxi_change {
  *
  * A writer in memory shares the arrays. A writer of a file copies compressed blocks as they
  * are, after checking them, and writes an array that several objects share for each of
- * them. Unregistered keys are kept. After a failure the writer can only be closed. */
+ * them. After a failure the writer can only be closed. */
 int moxi_add_dataset(moxi_writer *writer, moxi_file *from, const moxi_change *change);
 
 /* A processing step, for the history (spec 14). NULL is what is not known. */

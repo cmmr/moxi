@@ -608,9 +608,17 @@ def make_valid():
     m = base(1)
     m["attributes"] += [attr("from_the_future", ints(1)),
                         attr("title", ints(1))]
-    valid("unknown_keys", "13", "a key without a namespace that is not "
-          "registered, and a registered one with another type: a reader "
-          "accepts both", m)
+    valid("unknown_keys", "13", "a key that is not registered, and a "
+          "registered one with another type: a reader accepts both", m)
+
+    m = base(1)
+    m["attributes"] += [attr(key, ints(1)) for key in (
+        "Title", " ", "1x", ":", "lab:X", "lab:x:y", "pH (water)",
+        "a/b=[c]\\", "\u6e29\u5ea6")]
+    m["attributes"].sort(key=lambda t: t["key"].encode("utf-8"))
+    valid("any_key", "13", "keys of the user: with capitals, blanks, digits, "
+          "colons and other characters, and one that differs from a "
+          "registered key by case", m)
 
     m = base(1)
     m["fields"] = [
@@ -1524,11 +1532,16 @@ def make_object_errors():
         invalid(name, section, what, base(attributes=[
             *first, *identity(), *more]))
     one = ints(1)
-    for name, key in (("key_empty", ""), ("key_upper_case", "lab:X"),
-                      ("key_two_colons", "lab:x:y"), ("key_digit", "lab:1x")):
-        attributed(name, "13", "the key of an attribute is `%s`" % key,
-                   *[attr(key, one)] if key else [],
-                   first=[] if key else [attr(key, one)])
+    attributed("key_empty", "13", "the key of an attribute is empty",
+               first=[attr("", one)])
+    attributed("key_control", "13", "the key of an attribute has a tab",
+               attr("lab\tx", one))
+    attributed("key_delete", "13", "the key of an attribute has the control "
+               "character U+007F", attr("lab\x7f", one))
+    p = Patch(base(1, attributes=[*identity(), attr("lab:x", one)]))
+    p.raw(p.tables[NAMES][3] + p.tables[NAMES][2] - 2, b"\xff")
+    invalid("key_not_utf8", "2", "the key of an attribute is not valid UTF-8",
+            p)
     attributed("key_repeated", "13", "an owner has two attributes with one "
                "key", attr("lab:x", one), attr("lab:x", ints(1)))
     attributed("attributes_not_sorted", "13", "the attributes are not sorted "

@@ -286,7 +286,10 @@ class Maker:
                         keys[key] = form
                 for k in range(r.randrange(3)):
                     keys["lab:k%d" % k] = "any"
-                for key in sorted(keys):
+                for key in self.names(r.randrange(3), "Key "):
+                    if key not in keys and min(key) >= " " and "\x7f" not in key:
+                        keys[key] = "any"
+                for key in keys:
                     form = keys[key]
                     if form == "any":
                         scalar = r.random() < 0.5

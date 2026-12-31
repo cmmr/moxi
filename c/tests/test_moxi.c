@@ -1670,8 +1670,9 @@ static void test_writer_refusals(void)
     CHECK_OK(moxi_add_strings(w, two, NULL, 2, &ids));
     CHECK_OK(moxi_add_axis(w, "sample", 6, 0, ids, NULL));
     CHECK_OK(moxi_add_strings(w, two, NULL, 2, &a));
-    CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "Bad Key", 7, a, 0));
+    CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "Bad\tKey", 7, a, 0));
     CHECK(moxi_writer_finish(w) == MOXI_E_ARG);
+    CHECK(strstr(moxi_writer_errmsg(w), "control character") != NULL);
     moxi_writer_close(w);
     free(m.p);
 
@@ -2737,7 +2738,7 @@ static void test_paths(void)
     moxi_writer_close(w);
     CHECK(file_size(plain) == (long)sizeof old);
     w = start_path(plain, 0, 0); /* refused by finish */
-    CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "nonsense", 8, 0, 0));
+    CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "", 0, 0, 0));
     CHECK(moxi_writer_finish(w) == MOXI_E_ARG);
     CHECK(moxi_writer_close(w) == MOXI_E_ARG);
     CHECK(file_size(plain) == (long)sizeof old);

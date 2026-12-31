@@ -13,7 +13,7 @@ add_to_file <- function (fun, action, call, envir) {
   name <- if (is.null(args$name)) formals(fun)$name else args$name
   now  <- Sys.time()
 
-  ptr <- open_writer(file, 9, 2^22, FALSE, TRUE, "wait")
+  ptr <- open_writer(file, 9, 2^22, TRUE, "wait")
   on.exit(.Call(C_moxi_r_writer_close, ptr))
   old <- read_object(file, verify = FALSE, cells = FALSE)
   new <- link_keys(do.call(fun, c(list(old), args), quote = TRUE))

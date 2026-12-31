@@ -106,9 +106,12 @@ value, anything else as a sequence. Wrap a vector in \code{\link[=I]{I()}} to st
 sequence of length one. \code{data_owner}, \code{data_citation}, \code{file_author},
 \code{derived_from} and \code{computed_from} are always sequences, as the format requires.
 
-Keys without a namespace are defined by the format, for example \code{title},
+The format defines some keys and what their values are, for example \code{title},
 \code{description}, \code{data_license} and \code{identifier} for the file, or \code{unit} for
-a field. Keys of your own need a namespace: \code{mylab:batch}.
+a field. Any other key is your own, with a value of any type: \code{project}, or
+\code{pH (water)}. A program that keeps something of its own in a file should put
+its name before the key, as in \code{mieco:depth}, so that no other program takes
+the same key.
 
 For \code{unit}, UCUM spelling (such as \code{mg/dL} or \code{ug/L}) is preferred, so that units
 compare across files; moxi does not check it.

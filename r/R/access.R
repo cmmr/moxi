@@ -27,7 +27,7 @@
 moxi_matrix <- function (x, name = NULL, sparse = FALSE, rows = NULL) {
   check_name_arg(name)
   if (inherits(x, "moxi")) {
-    m      <- x$matrices[[pick_matrix(names(x$matrices), name, x$attributes$default)]]
+    m      <- x$matrices[[pick_matrix(names(x$matrices), name, x$attributes[["default", exact = TRUE]])]]
     values <- m$values
     if (!is.null(rows)) values <- values[row_numbers(rows, rownames(values), nrow(values)), , drop = FALSE]
     return(with_implicit(values, implicit_of(m, "the matrix")))

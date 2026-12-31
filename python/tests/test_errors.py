@@ -88,7 +88,7 @@ def test_core_checks_buffers(tmp_path):
     from moxi import _core
 
     N = 0xFFFFFFFF
-    w = _core.open_writer(str(tmp_path / "x.moxi"), 0, False, False, 0, False)
+    w = _core.open_writer(str(tmp_path / "x.moxi"), 0, False, 0, False)
     i32, u64, bits = np.zeros(2, np.int32), np.array([0, 2, 1], np.uint64), np.zeros(2, np.uint8)
     for args in [(i32, 4, 0, 3, None, 0, 0), (i32, 4, 0, 1, None, 0, 0), (i32[:1], 4, 0, 1, bits, 0, 0), (b"", 0, 0, 0, None, 0, 0),
                  (b"", 1, 0, 0, None, 0, 0), (b"", 12, 0, 0, None, 0, 0), (b"", 99, 0, 0, None, 0, 0), (b"", 4, 0, 2 ** 62, None, 0, 0),
@@ -173,7 +173,7 @@ def test_kinds(good, tmp_path):
     with pytest.raises(moxi.UsageError):
         moxi.read_matrix(good, "nothing")
     ds = small()
-    ds.attributes["nonsense"] = "x"
+    ds.attributes[""] = "x"
     with pytest.raises(moxi.UsageError):
         moxi.write(ds, path)
     with pytest.raises(moxi.UsageError):
@@ -185,11 +185,13 @@ def test_failed_write(tmp_path):
     path = tmp_path / "x.moxi"
     sha256 = moxi.write(small(), path)
     ds = small()
-    ds.attributes["nonsense"] = "x"
-    with fails("not registered"):
+    ds.attributes["a\tb"] = "x"
+    with fails("control character"):
         moxi.write(ds, path)
-    moxi.write(ds, tmp_path / "y.moxi", allow_unregistered=True)
-    assert moxi.read(tmp_path / "y.moxi").attributes["nonsense"] == "x"
+    del ds.attributes["a\tb"]
+    ds.attributes["Any key (1)"] = "x"
+    moxi.write(ds, tmp_path / "y.moxi")
+    assert moxi.read(tmp_path / "y.moxi").attributes["Any key (1)"] == "x"
     ds = small()
     ds.trees.append(moxi.Tree(np.array([3, 3, 4, 4, -1]), "asv", length=[0.0] * 4 + [np.inf]))
     ds.trees[0].parent[0] = 0  # found by the validation only
@@ -271,7 +273,7 @@ def test_field_info(tmp_path):
 @pytest.mark.parametrize("key, value, match", [
     ("title", 5, "one string"), ("title", ["a"], "one string"), ("data_owner", 5, "sequence of strings"),
     ("identifier", "", "empty"), ("derived_from", ["abc"], "sha256"), ("default", "nothing", "name of a matrix"),
-    ("default", None, "name of a matrix"), ("Title", "x", "form|key"), ("test:x", {"a": 1}, "dict"), ("test:x", b"a", "bytes"),
+    ("default", None, "name of a matrix"), ("Ti\ntle", "x", "control character"), ("test:x", {"a": 1}, "dict"), ("test:x", b"a", "bytes"),
     ("test:x", object(), "object"), ("", "x", "name"), (5, "x", "name"), ("sha256", "x", "not an attribute")])
 def test_attributes(tmp_path, key, value, match):
     ds = small()

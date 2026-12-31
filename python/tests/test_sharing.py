@@ -28,7 +28,7 @@ def value_of(path):
 def test_one_writer_at_a_time(tmp_path):
     path = tmp_path / "x.moxi"
     moxi.write(small(1), path)
-    other = moxi._core.open_writer(str(path), 9, False, False, 2 ** 22, True)
+    other = moxi._core.open_writer(str(path), 9, False, 2 ** 22, True)
     with pytest.raises(BlockingIOError, match="another writer"):
         moxi.write(small(2), path, lock="fail")
     assert value_of(path) == 1  # reading does not wait

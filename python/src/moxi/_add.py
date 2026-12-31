@@ -39,7 +39,7 @@ def _adder(method: str, first: str, default: str):
         path = os.fsdecode(path)
         if not os.path.exists(path):
             raise FileNotFoundError(2, os.strerror(2), path)
-        writer = _open_writer(path, 9, False, True, 2 ** 22, "wait")
+        writer = _open_writer(path, 9, True, 2 ** 22, "wait")
         try:
             # read when nobody else can write it any more
             ds, numbers = read_outline(path)

@@ -55,8 +55,7 @@ without_storage <- function (x) {
 check <- function (file, ...) {
   x   <- moxi_read(file)
   new <- file.path(work, "new.moxi")
-  moxi_write(x, new, file_written = x$attributes$file_written, file_writer = x$attributes$file_writer,
-             allow_unregistered = TRUE, ...)
+  moxi_write(x, new, file_written = x$attributes$file_written, file_writer = x$attributes$file_writer, ...)
   run(python, "-I", moxiref, "check", "--canonical", new)
   a <- run(dump_c, new)
   b <- run(python, "-I", moxiref, "dump", new)

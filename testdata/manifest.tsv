@@ -19,7 +19,8 @@ valid/empty_matrices.moxi	valid	10.3	matrices without rows, which have no chunks
 valid/trees.moxi	valid	11.2	trees with several children, with one child, unrooted, without internal nodes, and with tips left out; lengths, labels and support values, also missing; one name on two axes
 valid/hierarchies.moxi	valid	12	levels that are strings and enums, with and without confidence; an entry with a genus but no family; a field in two hierarchies
 valid/attributes.moxi	valid	13	attributes of every kind of owner; single values, sequences of none, one and several, lists, and missing values; the attribute `default`
-valid/unknown_keys.moxi	valid	13	a key without a namespace that is not registered, and a registered one with another type: a reader accepts both
+valid/unknown_keys.moxi	valid	13	a key that is not registered, and a registered one with another type: a reader accepts both
+valid/any_key.moxi	valid	13	keys of the user: with capitals, blanks, digits, colons and other characters, and one that differs from a registered key by case
 valid/history.moxi	valid	14	a history of two steps
 valid/replicates.moxi	valid	10.1	technical replicates: an axis of runs with a ref to the samples, and a matrix of means over the samples
 valid/results.moxi	valid	15.6	distances, an ordination, a table of tests and a dendrogram, with what they were computed from; one of the matrices named there is not in the file
@@ -229,10 +230,10 @@ invalid/confidence_is_a_date.moxi	invalid	12	the confidence of a level is a date
 invalid/level_without_hierarchy.moxi	invalid	12	the last LEVEL record belongs to no hierarchy, and refers to no field
 invalid/first_level.moxi	invalid	12	first_level does not follow the levels of the hierarchy before
 invalid/hierarchy_name_repeated.moxi	invalid	12	two hierarchies over one axis have the same name
-invalid/key_empty.moxi	invalid	13	the key of an attribute is ``
-invalid/key_upper_case.moxi	invalid	13	the key of an attribute is `lab:X`
-invalid/key_two_colons.moxi	invalid	13	the key of an attribute is `lab:x:y`
-invalid/key_digit.moxi	invalid	13	the key of an attribute is `lab:1x`
+invalid/key_empty.moxi	invalid	13	the key of an attribute is empty
+invalid/key_control.moxi	invalid	13	the key of an attribute has a tab
+invalid/key_delete.moxi	invalid	13	the key of an attribute has the control character U+007F
+invalid/key_not_utf8.moxi	invalid	2	the key of an attribute is not valid UTF-8
 invalid/key_repeated.moxi	invalid	13	an owner has two attributes with one key
 invalid/attributes_not_sorted.moxi	invalid	13	the attributes are not sorted by key
 invalid/scalar_length.moxi	invalid	13	a single value has two elements

@@ -289,10 +289,12 @@ same "blanks" "('a b':1,('c d':2,'e_f':3):1);" "$MOXI" export "$T/blanks.moxi" -
 # ---- attributes ------------------------------------------------------------------
 
 create attrs biom.tsv --title "T" --description "D" --identifier I --data-license CC0-1.0 --data-owner A --data-owner B \
-    --data-citation C --file-author F --attr comment=x=y --attr lab:run_no=7
+    --data-citation C --file-author F --attr comment=x=y --attr lab:run_no=7 --attr Project=P --attr 'pH \(water\)=6.5' --attr 'cost\/run \[EUR\]\==a' \
+    --attr depth=1 --attr 'lab:Run:no(uint8)=7'
 for x in "title                  T" "description            D" "identifier             I" "data_license           CC0-1.0" \
     "data_owner             A; B" "data_citation          C" "file_author            F" "comment                x=y" \
-    "lab:run_no             7" "file_writer            moxi-cli" "file_written           2026-01-02T03:04:05Z"; do
+    "lab:run_no             7" "Project                P" "pH (water)             6.5" "cost/run [EUR]=        a" "depth                  1" \
+    "lab:Run:no             7" "file_writer            moxi-cli" "file_written           2026-01-02T03:04:05Z"; do
     has "attributes" "$x" "$T/attrs.info"
 done
 
@@ -774,9 +776,10 @@ refuses 2 "several feature axes" create $N -m a=biom.tsv -m b=its.tsv -t tree.nw
 refuses 2 "there is no axis 'c'" create $N -m a=biom.tsv -m b=its.tsv -t c=tree.nwk
 refuses 2 "two trees over 'feature' are called 'phylogeny'" create $N biom.tsv -t tree.nwk -t tree_poly.nwk
 refuses 2 "there is no matrix 'c'" create $N biom.tsv --default c
-refuses 2 "no attribute 'depth' for the file" create $N biom.tsv --attr depth=1
-refuses 2 "is not a key" create $N biom.tsv --attr Lab:x=1
-refuses 2 "is not a key" create $N biom.tsv --attr lab:=1
+refuses 2 "must be one string" create $N biom.tsv --attr 'title(uint8)=1'
+refuses 2 "has no key" create $N biom.tsv --attr =1
+refuses 2 "has a control character" create $N biom.tsv --attr "a${TAB}b=1"
+refuses 2 "KEY=VALUE is needed" create $N biom.tsv --attr 'a\=1'
 refuses 2 "is given twice" create $N biom.tsv --title a --title b
 refuses 2 "use --file-written" create $N biom.tsv --attr file_written=1
 refuses 2 "is not a time" create $N biom.tsv --file-written yesterday

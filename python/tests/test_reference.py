@@ -86,8 +86,7 @@ def test_files(path, tmp_path, pandas):
         compare(path, before)
     x = moxi.read(path, pandas=pandas)
     new = tmp_path / "new.moxi"
-    moxi.write(x, new, file_written=x.attributes["file_written"], file_writer=x.attributes["file_writer"],
-               allow_unregistered=True)
+    moxi.write(x, new, file_written=x.attributes["file_written"], file_writer=x.attributes["file_writer"])
     reference("check", new, "--canonical")
     after = json.loads(reference("dump", new))
     assert without_storage(after) == without_storage(before)

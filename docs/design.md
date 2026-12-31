@@ -41,8 +41,8 @@ general container in the sense of HDF5, XML or JSON. A program cannot define kin
 its own in it.
 
 Free-form attributes are an escape hatch, for what a user or a tool wants to note and the format
-does not know. The hatch stays small and flat: scalars and short sequences under a key with a
-namespace, and no nesting. Tools must not depend on them.
+does not know. The hatch stays small and flat: scalars and short sequences under a key, and no
+nesting. Tools must not depend on them.
 
 ### 1.3 The rule for additions
 
@@ -282,9 +282,17 @@ An attribute is a key and a typed value, on the file or on an axis, field, matri
 hierarchy. The value is stored in an array, and the scalar flag says whether it is one value or a
 sequence. A missing value is a missing element of the array.
 
-Keys without a namespace are registered in section 15 of the specification, for each kind of owner.
-Writers may not write one that is not registered; readers accept it, since later versions register
-more. Any other key has a namespace, such as `mieco:rarefied_depth`.
+Section 15 of the specification registers keys, for each kind of owner, with a meaning and a type.
+Any other key is the user's own, in any letters and with any value.
+
+**Why a key needs no namespace.** Most metadata have no term in MIxS or another vocabulary. To ask
+for a conversion to one, or for a prefix on every key, is a barrier to using the format at all, and a
+prefix that is there only because it must be says nothing. So the format recommends names and lets
+users decide. What the rule was to protect, that a later version can register a key without changing
+what an older file means, the version number protects: a key is registered only together with a new
+version, and a reader applies the registry of the version that the file declares. A program that
+keeps something of its own in a file should use its name as a namespace, as in
+`mieco:rarefied_depth`, since it writes to the files of many people.
 
 The names are borrowed from existing vocabularies where these have a term:
 
@@ -293,7 +301,7 @@ The names are borrowed from existing vocabularies where these have a term:
 | File | DataCite, Dublin Core, SPDX | `title`, `identifier`, `data_license`, `data_citation` |
 | Fields of samples | MIxS | `collection_date`, `lat_lon`, `env_broad_scale`, `samp_category` |
 | Sequencing | MIxS | `target_gene`, `pcr_primers`, `seq_meth` |
-| Anything else | a namespace | `mieco:rarefied_depth` |
+| State of a program | its own namespace | `mieco:rarefied_depth` |
 
 File keys that describe the file begin with `file_`, and those that describe the data begin with
 `data_`. The former stay behind when a file is made from another; the latter are carried over.
@@ -449,10 +457,10 @@ same bytes: zstd 1.4.0, 1.5.4 and 1.6.0 compress differently at one level.
 
 **Versions.** The version is a major and a minor number. A reader reads only the 0.x versions that it
 was written for. From 1.0 on, a minor version may add what an older reader can skip: tables without
-the critical flag, fields at the end of a record, registered keys and preferred names. New codes and
-flags need a new major version. While the major version is 0, registered keys and preferred names
-are added without a new number, which would shut out all readers for a change that none of them
-notices. An older *writer* refuses the new keys, as it does every key that it does not know.
+the critical flag, fields at the end of a record, and registered keys. New codes and flags need a new
+major version. A key is registered only with a new number, also while the major version is 0, since
+the same key can be a user's own in an older file (section 2.10). Preferred names and recommended
+values bind nobody and are added at any time.
 
 **Two answers.** A file that breaks a rule is invalid, and one that needs a newer reader is
 unsupported. Either holds for the whole file. Every flag bit and code is critical: a reader that
@@ -474,8 +482,9 @@ produce the same file, since the numbering of arrays and blocks is the writer's 
 - **Every offset and length read from a file is checked.** Section 10 says how this is tested.
 
 **One place for every decision.** What a writer has to decide is decided in the library: the width of
-integers, dense or sparse, chunks, triangles, missing values, registered keys. The command-line
-program and the packages are thin on top of it: `.Call` for R, an extension module for Python.
+integers, dense or sparse, chunks, triangles, missing values, the types of registered keys. The
+command-line program and the packages are thin on top of it: `.Call` for R, an extension module for
+Python.
 
 - *Numbers as they are.* A caller describes its memory (type, order, how missing elements are marked)
   and does not convert it. A sentinel is allowed next to the bitmap because that is how R holds `NA`.
@@ -827,11 +836,11 @@ These are decisions. *Deferred* marks what may come in a later version, by the r
   are in the list of MIxS names that sample fields follow.
 - **Tags for the part a field plays in an analysis** (study factor, outcome, covariate, block, batch,
   and others). The keys are already much to ask of most users, and nothing would read the tags.
-  Unregistered attributes are allowed, so a tool may carry its own; a list is registered when something
+  Any attribute is allowed, so a tool may carry its own; a list is registered when something
   uses it. Vocabulary to draw on then: "study factor" (ISA-Tab, the Experimental Factor Ontology), a
   blocking variable (STATO), exposure, outcome and confounder (epidemiology).
-- **Tags on objects:** keys without a value, such as `rarefied` on a matrix. A boolean attribute with a
-  namespace, such as `lab:rarefied = true`, already serves, and nothing would read tags.
+- **Tags on objects:** keys without a value, such as `rarefied` on a matrix. A boolean attribute, such
+  as `rarefied = true`, already serves, and nothing would read tags.
 - **An attribute for direct and propagated memberships.** Nothing reads it yet, and a file without it
   would say as little as one does now. It is text in `description` or `method` (section 2.13).
 - **Nested key-value metadata and embedded attachments.** Attributes stay small and flat (section 1.2).

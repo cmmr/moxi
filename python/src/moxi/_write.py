@@ -24,7 +24,7 @@ from ._version import __version__
 
 def write(dataset: Dataset, path: Any, *, level: Optional[int] = 9, file_written: Any = None,
           file_writer: Optional[str] = None, validate: bool = True, chunk_entries: int = 2 ** 22,
-          allow_unregistered: bool = False, lock: Optional[str] = "wait") -> str:
+          lock: Optional[str] = "wait") -> str:
     """Writes a dataset to a file and returns the hash of the file.
 
     path:          name of the file. An existing file is replaced, but only
@@ -42,8 +42,6 @@ def write(dataset: Dataset, path: Any, *, level: Optional[int] = 9, file_written
                    place.
     chunk_entries: matrices are stored in chunks of whole rows with at most
                    this many cells each.
-    allow_unregistered: accept attribute keys that have no namespace and that
-                   the format does not define. Only for copying files.
     lock:          what to do when another program, or another thread, is writing
                    the same file: "wait" until it is done, "fail" with a
                    BlockingIOError, or None, to write without looking. The file is
@@ -80,7 +78,7 @@ def write(dataset: Dataset, path: Any, *, level: Optional[int] = 9, file_written
     folder = os.path.dirname(path)
     if folder and not os.path.isdir(folder):
         raise FileNotFoundError(errno.ENOENT, "there is no such folder", folder)
-    writer = _open_writer(path, level, allow_unregistered, validate, chunk_entries, lock)
+    writer = _open_writer(path, level, validate, chunk_entries, lock)
     try:
         _Writing(writer, dataset).run()
         written = _to_microseconds(file_written, "`file_written`")
@@ -92,12 +90,12 @@ def write(dataset: Dataset, path: Any, *, level: Optional[int] = 9, file_written
         writer.close()
 
 
-def _open_writer(path: str, level: Optional[int], allow_unregistered: bool, validate: bool, chunk_entries: int, lock: Optional[str]):
+def _open_writer(path: str, level: Optional[int], validate: bool, chunk_entries: int, lock: Optional[str]):
     """The C library writes to a temporary file next to the target, and moves it
     into place at the end of finish(). close() before that removes it."""
     while True:
         try:
-            return _core.open_writer(path, level or 0, allow_unregistered, validate, int(chunk_entries), lock is not None)
+            return _core.open_writer(path, level or 0, validate, int(chunk_entries), lock is not None)
         except BlockingIOError:
             if lock == "fail":
                 raise

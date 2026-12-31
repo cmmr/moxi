@@ -896,13 +896,17 @@ ATTR record, 16 bytes. The key is in NAMES (section 6.3).
   the whole sequence, of any length.
 - A missing value is a missing element of the array.
 - Keys MUST be unique within one owner.
-- A key has the form `name` or `namespace:name`, where each part matches
-  `[a-z][a-z0-9_]*`. A key without a namespace is a registered key: section
-  15 lists them, each for the kinds of owner it applies to.
-- A writer MUST NOT write a key without a namespace unless section 15
-  registers it for that kind of owner. A reader MUST accept one it does not
-  know and SHOULD pass it on to its caller, since later versions will
-  register more. A program that copies a file MAY keep such a key.
+- A key is text that is not empty and has no control characters: none of U+0000
+  to U+001F, and not U+007F. Nothing else is required of it, neither a pattern
+  nor lower case. Keys are compared byte for byte, so `Title` is not `title`.
+- Section 15 registers keys, each for the kinds of owner it applies to. A
+  registered key has the meaning and the type given there. Any other key is the
+  user's own, with a value of any type: a writer MAY write it. A reader MUST
+  accept it and SHOULD pass it on to its caller.
+- The part of a key before its first `:` is its namespace. A program that keeps
+  something of its own in a file SHOULD give its keys a namespace, as in
+  `mieco:depth`, so that two programs do not take the same key. A person's own
+  keys need none. A key SHOULD NOT differ from a registered key only by case.
 - The ATTR table is sorted by `owner_type`, then `owner`, then `key`. Keys
   are compared byte by byte as unsigned values, and a key comes before a
   longer key that starts with it.
@@ -931,7 +935,7 @@ This section is the registry of keys and names. Every one of them is optional
 in a file, except `file_written` and `file_writer`. A writer that
 writes a registered key MUST give it the type listed. A reader that finds
 another type, or a sequence where the tables below say scalar or the reverse,
-treats the attribute as one it does not know. The exceptions are
+treats the attribute as it does a key of the user's own. The exceptions are
 `file_written`, `file_writer`, `default`, `run_date` and the structural keys
 (`subject_key`, `time_key`, `batch_key`), whose rules are below.
 
@@ -969,8 +973,8 @@ what.
   `file_written`, the writer MUST use the current time. When the caller
   supplies no `file_writer`, the writer MUST use its own name and version.
 - The hash is not an attribute. A writer MUST NOT write a file attribute
-  with the key `sha256`; a reader that meets one treats it as a key it does
-  not know.
+  with the key `sha256`; a reader that meets one treats it as a key of the
+  user's own.
 - `identifier` is optional and is never generated. It is any identifier the
   user wants to give the dataset: a project code, an accession, a name of
   their own. The format puts no rule on its content, except that it MUST NOT
@@ -1323,11 +1327,14 @@ ignore without misreading the rest:
 - tables without the critical bit, which a reader skips (section 6.1);
 - fields at the end of a record, which a reader steps over (section 6.1), and
   uses for reserved bytes, which it ignores (section 2);
-- registered keys and preferred names (section 15).
+- registered keys (section 15), which a reader of an earlier version takes for
+  the user's own.
 
-While the major version is 0, registered keys and preferred names are added
-without a new version number, since a reader of 0.x would refuse the new number
-and does not need to know the new keys.
+A key without a namespace is registered only together with a new version number,
+also while the major version is 0, and a reader applies the registry of the
+version that the file declares. So a key that is the user's own in a file of this
+version stays so, whatever later versions register. Preferred names and
+recommended values bind nobody, and are added without a new version number.
 
 ## 18. Validation
 
@@ -1393,5 +1400,5 @@ This version does not specify the following.
 - How a table says what it covers, so that no entries for a subject can mean
   "none" and not "not known".
 - The part a field plays in an analysis, such as study factor, outcome or
-  covariate. A tool can keep it in attributes with a namespace (section 13).
+  covariate. A tool can keep it in attributes of its own (section 13).
 - A media type and a `file(1)` magic entry.

@@ -71,10 +71,13 @@ expect_equal(moxi_matrix(y, "counts"), moxi_matrix(x, "counts")) # 70000 needs u
 # what the format says about its own keys
 refuse <- function (x, pattern) expect_error(moxi_write(x, temp_moxi()), pattern)
 with <- function (...) { x <- moxi_new(counts); x$attributes <- list(...); x }
-refuse(with(project = "x"), "not registered")
-moxi_write(with(project = "x"), file, allow_unregistered = TRUE)
-expect_equal(moxi_read(file)$attributes$project, "x")
-refuse(with(`Bad Key` = "x"), "key")
+moxi_write(with(project = "x", `Any Key (1)` = 5L, Title = "t", default_x = "not the default"), file)
+back <- moxi_read(file)$attributes
+expect_equal(back[["project"]], "x")
+expect_equal(back[["Any Key (1)"]], 5L)
+expect_equal(back[["Title"]], "t")
+expect_equal(moxi_matrix(file), counts)
+refuse(with(`a\tb` = "x"), "control character")
 refuse(with(title = 5), "one string")
 refuse(with(title = c("a", "b")), "one string")
 refuse(with(data_owner = 1), "character vector")

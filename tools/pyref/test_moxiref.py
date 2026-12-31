@@ -1568,11 +1568,16 @@ class TestInvalidModels(Base):
         self.refuse(base(1, attributes=[b, a]), "13", "sorted")
         self.refuse(base(1, attributes=[attr("x:a", one, "axis"), a]), "13",
                     "sorted")
-        for key in ("", "X:a", "x:", ":a", "x:a:b", "x a", "x:a\n", "1x",
-                    "x:" + E_ACUTE):
+        for key, why in (("", "empty"), ("x:a\n", "control"),
+                         ("\t", "control"), ("a\x7fb", "control")):
             with self.subTest(key=key):
-                self.refuse(base(1, attributes=[attr(key, one)]), "13",
-                            "malformed")
+                self.refuse(base(1, attributes=[attr(key, one)]), "13", why)
+        free = sorted(("X:a", "x:", ":a", "x:a:b", "x a", "1x", "x", "X", " ",
+                       "x:" + E_ACUTE, "Title", "a/b=c (d) [e]"),
+                      key=str.encode)
+        m = self.rt(identified(base(1, attributes=[
+            attr(key, array("int8", [1])) for key in free])))
+        self.assertTrue(set(free) < {t["key"] for t in m["attributes"]})
         self.refuse(base(1, attributes=[attr("x:a", array("int8", []))]),
                     "13", "scalar")
         self.refuse(base(1, attributes=[attr("x:a", one, "tree")]), "13",
@@ -1588,18 +1593,8 @@ class TestInvalidModels(Base):
         two = array("string", ["a", "b"])
         when = array("int64", [0], "datetime")
         for t, section in (
-                (attr("unit", text), "13"),
-                (attr("title", text, "axis"), "13"),
-                (attr("no_such_key", num), "13"),
-                (attr("sha256", array("string", [HASH])), "13"),
-                (attr("uuid", text), "13"),
-                (attr("created", when), "13"),
-                (attr("modified", when), "13"),
-                (attr("generator", text), "13"),
-                (attr("created", text), "13"),
                 (attr("identifier", num), "15"),
                 (attr("identifier", text, scalar=False), "15"),
-                (attr("generated", when, "matrix"), "13"),
                 (attr("title", num), "15"),
                 (attr("title", two, scalar=False), "15"),
                 (attr("title", array("uint8", [0], "enum", levels=["a"])),

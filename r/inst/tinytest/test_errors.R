@@ -44,14 +44,14 @@ dir.create(folder)
 f <- file.path(folder, "x.moxi")
 x <- moxi_new(matrix(1:4, 2, dimnames = list(c("a", "b"), c("c", "d"))))
 hash <- moxi_write(x, f)
-x$attributes$nonsense <- "x"
-expect_error(moxi_write(x, f), "not registered")
+x$attributes$default <- "nothing"
+expect_error(moxi_write(x, f), "'default'")
 expect_equal(list.files(folder, all.files = TRUE, no.. = TRUE), "x.moxi")
 expect_equal(moxi_info(f)$sha256, hash)
 
 # one writer at a time
-x$attributes$nonsense <- NULL
-other <- .Call(moxi:::C_moxi_r_writer_open, f, 9L, 0, FALSE, FALSE, TRUE)
+x$attributes$default <- NULL
+other <- .Call(moxi:::C_moxi_r_writer_open, f, 9L, 0, FALSE, TRUE)
 expect_error(moxi_write(x, f, lock = "fail"), "another program is writing")
 expect_true(inherits(tryCatch(moxi_write(x, f, lock = "fail"), error = identity), "moxi_io"))
 expect_equal(moxi_info(f)$sha256, hash)
@@ -125,7 +125,7 @@ expect_equal(kind(.Call(moxi:::C_moxi_r_directory, 1, TRUE, 2L)), is_a("usage"))
 expect_equal(attr(.Call(moxi:::C_moxi_r_validate, tempfile()), "result"), "io")
 expect_equal(kind(moxi_add_axis(moxi_new(samples = "a"), "sample", "b")), is_a("usage"))
 # the message is that of the library, and the writer is closed after an error
-expect_error(.Call(moxi:::C_moxi_r_writer_open, folder, 9L, 1, FALSE, TRUE, FALSE), "cannot create")
+expect_error(.Call(moxi:::C_moxi_r_writer_open, folder, 9L, 1, TRUE, FALSE), "cannot create")
 
 # every exported name starts with moxi_, so that nothing else is masked
 expect_true(all(grepl("^moxi_", getNamespaceExports("moxi"))))

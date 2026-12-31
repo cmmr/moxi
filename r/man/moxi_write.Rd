@@ -13,7 +13,6 @@ moxi_write(
   validate = TRUE,
   level = 9,
   chunk_entries = NULL,
-  allow_unregistered = FALSE,
   lock = c("wait", "fail", "none")
 )
 }
@@ -44,9 +43,6 @@ or \code{NA} for no compression.}
 
 \item{chunk_entries}{Matrices are stored in chunks of whole rows with at most
 this many cells each.}
-
-\item{allow_unregistered}{Accept attribute keys that have no namespace and
-that the format does not define. Only for copying files.}
 
 \item{lock}{What to do when another program is writing the same file:
 \code{"wait"} until it is done, \code{"fail"} with an error of class

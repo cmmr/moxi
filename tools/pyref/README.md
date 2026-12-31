@@ -77,8 +77,7 @@ model = mx.loads(data)
 - Before `write()` writes anything, it reads the bytes back with the validating
   reader and compares the result with the model. A model that would give an
   invalid file raises `MoxiError`. So does an attribute that only a writer must
-  refuse: a key without a namespace that section 15 does not register for that
-  kind of owner, or a registered key with another type.
+  refuse: a registered key with another type.
 - `complete(model)` returns the model with the version and those two attributes
   filled in, without writing it and without a `sha256`. `dumps(model)` returns the
   bytes of the file, and `file_sha256(data)` the hash that such bytes ought to
@@ -350,6 +349,7 @@ and need no change.
 used to be ambiguous, and one that is open. Where a reader has a choice, `check` does
 this:
 
-- registered keys with the wrong type or shape, unregistered keys without a
-  namespace, and entries of `derived_from` that are not hashes give a warning;
+- registered keys with the wrong type or shape, keys that differ from a
+  registered one only by case, and entries of `derived_from` that are not hashes
+  give a warning;
 - padding that is not zero is an error, though readers need not check it.

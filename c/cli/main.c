@@ -109,9 +109,7 @@ static const char HELP_CREATE_TABLES[] =
     "                                 values are text\n"
     "      --subject-key AXIS=, --time-key AXIS=, --batch-key AXIS=\n"
     "                                 the axis has no such key, although it has a column\n"
-    "                                 of that name\n";
-
-static const char HELP_CREATE_2[] =
+    "                                 of that name\n"
     "Trees\n"
     "  -t, --tree [AXIS[:NAME]=]FILE  a tree over an axis, in Newick format or as a\n"
     "                                 table of nodes. The name is `phylogeny` when\n"
@@ -126,18 +124,21 @@ static const char HELP_CREATE_2[] =
     "      --rooted[=TREE,...], --unrooted[=TREE,...]\n"
     "                                 for all trees or for some, given as AXIS or\n"
     "                                 AXIS:NAME. Without this, [&R] or [&U] says it,\n"
-    "                                 or else a root with two children or fewer\n"
+    "                                 or else a root with two children or fewer\n";
+
+static const char HELP_CREATE_2[] =
     "Attributes\n"
     "      --title TEXT, --description TEXT, --identifier TEXT, --data-license ID\n"
     "      --data-owner TEXT, --data-citation TEXT, --file-author TEXT  (repeatable)\n"
-    "      --attr [OWNER/]KEY=VALUE   any attribute, as in lab:run=7 or\n"
+    "      --attr [OWNER/]KEY=VALUE   any attribute, as in project=X1 or\n"
     "                                 matrix/16s/value_type=count. OWNER is one of\n"
     "                                 axis/AXIS, matrix/MATRIX, field/AXIS/COLUMN,\n"
     "                                 tree/AXIS/TREE, hierarchy/AXIS/HIERARCHY,\n"
     "                                 row-field/MATRIX/COLUMN, col-field/... or\n"
     "                                 history-field/COLUMN; the file without it. A\n"
-    "                                 type can follow the key, as in lab:n(uint8)=7.\n"
-    "                                 KEY[]=VALUE adds to a sequence\n"
+    "                                 type can follow the key, as in cycles(uint8)=7.\n"
+    "                                 KEY[]=VALUE adds to a sequence. In a key, one of\n"
+    "                                 = ( [ / needs a backslash before it\n"
     "      --attributes FILE          table with the columns owner, key, type, value\n"
     "      --derived-from FILE.moxi   a file that this one is made from. Repeatable\n"
     "      --file-written TIME        YYYY-MM-DDThh:mm:ssZ; now when left out\n"
@@ -300,7 +301,7 @@ static void print_keys(void)
 {
     static const char *const owners[6] = {"the file", "an axis", "a field", "a matrix", "a tree", "a hierarchy"};
     uint8_t owner;
-    fputs("Attributes that the format defines. Any other key needs a namespace, as in\nlab:run_no. `strings` is a sequence of text, and `time` a date or a datetime.\n", stdout);
+    fputs("Attributes that the format defines, and the type that each has. `strings` is a\nsequence of text, and `time` a date or a datetime. Any other key is your own, and\nis text unless a type is given.\n", stdout);
     for (owner = 0; owner < 6; owner++) {
         const moxi_key *k;
         uint32_t i;

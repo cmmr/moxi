@@ -130,8 +130,7 @@ REGISTERED = {
 HISTORY_TYPES = {"time": "datetime", "tool": "string", "version": "string",
                  "action": "string", "parameters": "string"}
 _HASH = re.compile(r"[0-9a-f]{64}")          # text form, section 4.1
-_KEY_PLAIN = re.compile(r"[a-z][a-z0-9_]*")
-_KEY_SPACED = re.compile(r"[a-z][a-z0-9_]*:[a-z][a-z0-9_]*")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
 class MoxiError(Exception):
@@ -1147,14 +1146,13 @@ class _Reader:
             _need(last is None or this > last, "13", "the ATTR table is not "
                   "sorted by owner and key")
             last = this
-            want = None
-            if not _KEY_SPACED.fullmatch(key):
-                _need(_KEY_PLAIN.fullmatch(key), "13", "%s: malformed key %r",
-                      what, key)
-                want = REGISTERED[kind].get(key)
-                if want is None:
-                    self.warn("13", "%s: %r is not a registered key of a %s"
-                              % (what, key, kind))
+            _need(key != "", "13", "%s: the key is empty", what)
+            _need(not _CONTROL.search(key), "13", "%s: the key %r has a "
+                  "control character", what, key)
+            want = REGISTERED[kind].get(key)
+            if want is None and key.lower() in REGISTERED[kind]:
+                self.warn("13", "%s: %r differs from a registered key of a %s "
+                          "only by case" % (what, key, kind))
             a = self.array(number, "13", what + ": array", logical=None)
             scalar = bool(flags & 1)
             _need(not scalar or a.length == 1, "13", "%s: a scalar has %d "
@@ -1721,10 +1719,10 @@ def _check_keys(model):
     """Sections 13 and 15: rules on attributes that bind only writers."""
     for i, t in enumerate(model["attributes"]):
         what = "attribute %d" % i
-        if _KEY_PLAIN.fullmatch(t["key"]):
-            want = REGISTERED[t["owner_type"]].get(t["key"])
-            _need(want, "13", "%s: %r is not a registered key of a %s", what,
-                  t["key"], t["owner_type"])
+        _need((t["owner_type"], t["key"]) != ("file", "sha256"), "15.1",
+              "%s: the hash of a file is not an attribute", what)
+        want = REGISTERED[t["owner_type"]].get(t["key"])
+        if want:
             _need(not _wrong_type(want, t["value"], t["scalar"]), "15",
                   "%s: %r is not a %s", what, t["key"],
                   want.replace("*", ", sequence"))

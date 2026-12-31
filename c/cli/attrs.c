@@ -9,13 +9,12 @@
  *   hierarchy/AXIS/HIERARCHY                   history-field/FIELD
  *
  * and is left out for the file. In a name, \/ stands for a slash, \= for an
- * equals sign and \\ for a backslash.
+ * equals sign and \\ for a backslash; in a key also \( and \[ for brackets.
  *
- * A key without a namespace must be one that the format registers for this
- * kind of owner (spec 15), and its value has the type listed there. Any other
- * key needs a namespace, as in lab:run_no, and is text unless a type is given.
- * An attribute with [] after its type is a sequence of values, even when
- * there is only one.
+ * A key that the format registers for this kind of owner (spec 15) has a value
+ * of the type listed there. Any other key is the user's own, and is text unless
+ * a type is given. An attribute with [] after its type is a sequence of values,
+ * even when there is only one.
  *
  * A table of attributes has the columns owner, key, type and value. A
  * sequence is written like a list, [a;b;c].
@@ -155,16 +154,10 @@ static int fits_key(const moxi_key *k, const vtype *t, int scalar)
     return t->kind == T_PLAIN && t->type == MOXI_STRING;
 }
 
-/* name or namespace:name, each [a-z][a-z0-9_]* */
-static int is_key(const char *s)
+static int has_control(const char *s)
 {
-    int parts;
-    for (parts = 0; parts < 2; parts++) {
-        if (*s < 'a' || *s > 'z') return 0;
-        s += strspn(s, "abcdefghijklmnopqrstuvwxyz0123456789_");
-        if (*s == '\0') return 1;
-        if (*s++ != ':') return 0;
-    }
+    for (; *s != '\0'; s++)
+        if ((unsigned char)*s < 0x20 || *s == 0x7F) return 1;
     return 0;
 }
 
@@ -194,15 +187,9 @@ static void add_attribute(builder *b, const owner *o, const char *key, const vty
     memset(&usual, 0, sizeof usual);
     usual.kind = T_PLAIN;
     usual.type = MOXI_STRING;
-    if (!is_key(key)) bad_input(path, line, "'%s' is not a key; keys are lower-case letters, digits and _, as in lab:run_no", show(key));
+    if (*key == '\0') bad_input(path, line, "an attribute has no key");
+    if (has_control(key)) bad_input(path, line, "the key '%s' has a control character", show(key));
     if (o->kind == OWN_FILE && strcmp(key, "sha256") == 0) bad_input(path, line, "the hash of a file is computed and cannot be set");
-    if (k == NULL && strchr(key, ':') == NULL) {
-        if (!b->from_folder)
-            bad_input(path, line, "the format has no attribute '%s' for %s; give it a namespace, as in lab:%s", show(key), OWNERS[o->kind].what,
-                      show(key));
-        warn("the attribute '%s' of %s is kept, although this version of the format does not register it", show(key), OWNERS[o->kind].what);
-        b->options.allow_unregistered_keys = 1;
-    }
     if (type == NULL) {
         type = &usual;
         if (has_type(k, "strings")) scalar = 0;
@@ -273,12 +260,16 @@ void attr_option(builder *b, const char *text)
     int typed = 0, sequence = 0;
     cell c;
     owner o;
-    size_t n;
+    strbuf name = {NULL, 0, 0};
     read_owner(b, &s, &o, 0, path, IN_ARGS);
-    n = strcspn(s, "=([");
-    if (s[n] == '\0') bad_input(path, IN_ARGS, "KEY=VALUE is needed, not '%s'", show(text));
-    key = keep(b, s, n);
-    s += n;
+    buf_put(&name, "", 0);
+    for (; *s != '\0' && strchr("=([", *s) == NULL; s++) {
+        if (*s == '\\' && s[1] != '\0') s++;
+        buf_char(&name, *s);
+    }
+    if (*s == '\0') bad_input(path, IN_ARGS, "KEY=VALUE is needed, not '%s'", show(text));
+    key = keep(b, name.p, name.n);
+    free(name.p);
     if (s[0] == '[' && s[1] == ']') sequence = 1, s += 2;
     if (*s == '(') {
         char err[256];
@@ -365,7 +356,6 @@ void read_attrs_table(builder *b, const char *path, int sep, int quotes)
         s = part[0];
         read_owner(b, &s, &o, 1, path, t.line);
         key = part[1];
-        if (*key == '\0') die_at(path, t.line, "the attribute has no key");
         len = strlen(part[2]);
         if (len > 0) {
             char err[256];
@@ -427,7 +417,7 @@ void write_attrs_table(moxi_file *m, FILE *out, int which, int sep)
         put_owner(&text, m, t.owner_type, t.owner);
         if (text.n > 0) put_cell(out, text.p, text.n, sep, 0);
         putc(sep, out);
-        fwrite(t.key.ptr, 1, t.key.len, out);
+        put_cell(out, t.key.ptr, t.key.len, sep, 0);
         putc(sep, out);
         text.n = 0;
         put_type(&text, m, t.array);

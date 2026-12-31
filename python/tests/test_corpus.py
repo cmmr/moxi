@@ -34,8 +34,8 @@ def test_file(name, result, section, shows, tmp_path):
     if name == "valid/unknown_keys.moxi":   # a reader takes them and a writer does not
         return
     x = moxi.read(path, pandas=False, sparse=True)
-    new = round_trip(x, tmp_path, allow_unregistered=True)
-    assert round_trip(new, tmp_path, allow_unregistered=True).sha256 == new.sha256
+    new = round_trip(x, tmp_path)
+    assert round_trip(new, tmp_path).sha256 == new.sha256
     if HAS_PANDAS:
         moxi.read(path, pandas=True)
 

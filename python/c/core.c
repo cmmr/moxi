@@ -679,20 +679,20 @@ static Writer *writer_ready(PyObject *self)
 
 static PyObject *writer_fail(Writer *w, int rc) { return core_status(rc, moxi_writer_errmsg(w->w), w->path); }
 
-/* writer_open(path, level, any_key, validate, chunk_entries, lock); level 0 writes
+/* writer_open(path, level, validate, chunk_entries, lock); level 0 writes
  * without compression. With `lock`, a file at which another writer is raises a
  * BlockingIOError: waiting is done in Python, where it can be interrupted. */
 static PyObject *writer_open(PyObject *module, PyObject *args)
 {
     PyObject *path, *bytes;
     const char *name;
-    int level, any_key, validate, lock, rc;
+    int level, validate, lock, rc;
     unsigned long long chunk_entries;
     char err[300] = "";
     moxi_writer_options o;
     Writer *w;
     (void)module;
-    if (!PyArg_ParseTuple(args, "OippKp:open_writer", &path, &level, &any_key, &validate, &chunk_entries, &lock)) return NULL;
+    if (!PyArg_ParseTuple(args, "OipKp:open_writer", &path, &level, &validate, &chunk_entries, &lock)) return NULL;
     name = core_path(path, &bytes);
     if (name == NULL) return NULL;
     w = (Writer *)PyType_GenericAlloc((PyTypeObject *)WriterType, 0);
@@ -707,7 +707,6 @@ static PyObject *writer_open(PyObject *module, PyObject *args)
     o.allocator.release = core_release;
     if (level == 0) o.codec = MOXI_CODEC_NONE;
     else o.level = level;
-    o.allow_unregistered_keys = any_key;
     o.validate = validate;
     o.lock = lock ? MOXI_LOCK_TRY : MOXI_LOCK_NONE;
     o.chunk_entries = chunk_entries;

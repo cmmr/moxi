@@ -702,27 +702,13 @@ static int mx_str_eq(moxi_str s, const char *p, size_t len)
     return s.len == len && (len == 0 || memcmp(s.ptr, p, len) == 0);
 }
 
-/* A key is `name` or `namespace:name`, each part [a-z][a-z0-9_]* (spec 13). */
-static int mx_key_syntax_ok(const char *p, uint32_t len)
+/* Whether text has a control character, U+0000 to U+001F or U+007F: a key has none (spec 13). */
+static int mx_has_control(moxi_str s)
 {
-    uint32_t i, start = 0;
-    int parts = 1;
-    if (len == 0) return 0;
-    for (i = 0; i < len; i++) {
-        char c = p[i];
-        if (c == ':') {
-            if (i == start || parts == 2) return 0;
-            parts = 2;
-            start = i + 1;
-        } else if (c >= 'a' && c <= 'z') {
-            /* always allowed */
-        } else if ((c >= '0' && c <= '9') || c == '_') {
-            if (i == start) return 0;
-        } else {
-            return 0;
-        }
-    }
-    return start < len;
+    uint32_t i;
+    for (i = 0; i < s.len; i++)
+        if ((uint8_t)s.ptr[i] < 0x20u || (uint8_t)s.ptr[i] == 0x7Fu) return 1;
+    return 0;
 }
 
 /* ---- registered keys, spec 15 --------------------------------------------- */
@@ -1312,8 +1298,10 @@ static int mx_check_attrs(const mx_model *m, mx_err *e)
         if (a == NULL) return mx_fail(e, MOXI_E_FORMAT, "attribute %u: array out of range (13)", i);
         if ((t->flags & MOXI_ATTR_SCALAR) != 0 && a->length != 1)
             return mx_fail(e, MOXI_E_FORMAT, "attribute %u: a scalar value must have length 1 (13)", i);
-        if (!mx_key_syntax_ok(t->key.ptr, t->key.len))
-            return mx_fail(e, MOXI_E_FORMAT, "attribute %u: the key is not of the form name or namespace:name (13)", i);
+        if (t->key.len == 0) return mx_fail(e, MOXI_E_FORMAT, "attribute %u: the key is empty (13)", i);
+        if (!mx_utf8_ok((const uint8_t *)t->key.ptr, t->key.len))
+            return mx_fail(e, MOXI_E_FORMAT, "attribute %u: the key is not valid UTF-8 (2)", i);
+        if (mx_has_control(t->key)) return mx_fail(e, MOXI_E_FORMAT, "attribute %u: the key has a control character (13)", i);
         if (i > 0) {
             const moxi_attr *p = &m->attrs[i - 1];
             int c = p->owner_type != t->owner_type ? (p->owner_type < t->owner_type ? -1 : 1)
@@ -3905,7 +3893,7 @@ struct moxi_writer {
     char *lock;  /* the file that keeps other writers out; NULL: none does */
     mx_handle lock_fd;
 #endif
-    int codec, level, any_key, validate;
+    int codec, level, validate;
     uint64_t chunk_entries;
     uint64_t pos;
     void *cctx;
@@ -3942,8 +3930,6 @@ struct moxi_writer {
     /* moxi_add_dataset */
     char (*parents)[65]; /* the hashes of the files that the objects come from */
     uint64_t n_parents, c_parents;
-    const char **kept_keys; /* keys that need not be registered, by the memory of their names */
-    uint64_t n_kept_keys, c_kept_keys;
     mx_no_key *no_keys; /* axes that have no structural key unless one is added */
     uint64_t n_no_keys, c_no_keys;
 };
@@ -4186,7 +4172,6 @@ static int mx_w_new(const moxi_writer_options *options, moxi_writer **out)
     w->codec = codec;
     w->level = (options != NULL && options->level != 0) ? options->level : MX_DEFAULT_LEVEL;
     w->chunk_entries = (options != NULL && options->chunk_entries != 0) ? options->chunk_entries : MX_DEFAULT_CHUNK_ENTRIES;
-    w->any_key = options != NULL && options->allow_unregistered_keys;
     w->validate = options != NULL && options->validate;
     w->open_matrix = MOXI_NONE;
     w->max_block = UINT64_MAX;
@@ -4627,7 +4612,6 @@ int moxi_writer_close(moxi_writer *w)
     mx_free(&al, w->held);
     mx_free(&al, w->parents);
     mx_free(&al, w->texts);
-    mx_free(&al, (void *)w->kept_keys);
     mx_free(&al, w->no_keys);
     mx_free(&al, w->names);
     mx_free(&al, w->blocks);
@@ -6015,21 +5999,6 @@ static int mx_w_directory(moxi_writer *w, uint8_t **out, uint64_t *out_size)
     return MOXI_OK;
 }
 
-/* A writer does not write a key without a namespace unless it is registered (13). */
-static int mx_w_check_keys(moxi_writer *w)
-{
-    uint64_t i, k;
-    for (i = 0; i < w->n_attrs && !w->any_key; i++) {
-        const moxi_attr *t = &w->attrs[i];
-        if (memchr(t->key.ptr, ':', t->key.len) != NULL || moxi_key_info(t->owner_type, t->key.ptr, t->key.len) != NULL) continue;
-        for (k = 0; k < w->n_kept_keys && w->kept_keys[k] != t->key.ptr; k++) {}
-        if (k == w->n_kept_keys)
-            return mx_w_fail(w, MOXI_E_ARG, "the key `%.*s` is not registered for this kind of owner; give it a namespace (13)",
-                             (int)(t->key.len > 100 ? 100 : t->key.len), t->key.ptr);
-    }
-    return MOXI_OK;
-}
-
 /* The text of an attribute of what is being written, for mx_texts. */
 typedef struct mx_writer_texts {
     moxi_writer *w;
@@ -6117,7 +6086,7 @@ static int mx_w_complete(moxi_writer *w, mx_model *m)
     rc = mx_check_model(m, &w->al, &ce);
     if (rc == MOXI_OK) rc = mx_w_check_names(w, m, &ce);
     if (rc != MOXI_OK) return mx_w_fail(w, rc == MOXI_E_NOMEM || rc == MOXI_E_IO ? rc : MOXI_E_ARG, "%.*s", mx_cut(ce.msg, 250), ce.msg);
-    return mx_w_check_keys(w);
+    return MOXI_OK;
 }
 
 static int mx_w_finish(moxi_writer *w)
@@ -7211,10 +7180,6 @@ static int mx_c_objects(mx_carry *c)
         }
         rc = mx_c_values(c, t->array, 0, NULL, 0, &a);
         if (rc == MOXI_OK) rc = moxi_add_attr(w, t->owner_type, owners != NULL ? owners[t->owner] : 0, t->key.ptr, t->key.len, a, (t->flags & MOXI_ATTR_SCALAR) != 0);
-        if (rc == MOXI_OK && memchr(t->key.ptr, ':', t->key.len) == NULL && moxi_key_info(t->owner_type, t->key.ptr, t->key.len) == NULL) {
-            if (mx_reserve(&w->al, &w->kept_keys, &w->c_kept_keys, w->n_kept_keys, w->n_kept_keys + 1, sizeof *w->kept_keys) != MOXI_OK) return mx_c_nomem(c);
-            w->kept_keys[w->n_kept_keys++] = w->attrs[w->n_attrs - 1].key.ptr;
-        }
     }
     return rc;
 }

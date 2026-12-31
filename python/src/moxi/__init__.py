@@ -64,9 +64,11 @@ Types
 
 Attributes
     A single value is stored as one, and an array, list or tuple as a sequence.
-    Keys without a namespace are defined by the format, for example ``title``,
-    ``description`` and ``data_license`` for the file. Keys of your own need a
-    namespace: ``mylab:batch``. For the ``unit`` of a field or a matrix, UCUM spelling
+    The format defines some keys and what their values are, for example ``title``,
+    ``description`` and ``data_license`` for the file. Any other key is your own,
+    with a value of any type: ``project``, or ``pH (water)``. A program that keeps
+    something of its own in a file should put its name before the key, as in
+    ``mieco:depth``, so that no other program takes the same key. For the ``unit`` of a field or a matrix, UCUM spelling
     (such as ``mg/dL`` or ``ug/L``) is preferred, so that units compare across files;
     moxi does not check it.
 
