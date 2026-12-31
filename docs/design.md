@@ -48,8 +48,8 @@ namespace, and no nesting. Tools must not depend on them.
 
 A feature goes into the specification only when a named tool will read it. Each addition costs four
 implementations: the C library with its program, the reference tools, and the R and the Python
-package. A role of an axis, for example, is cheap to add later, since old files have none of it, and
-not cheap to remove.
+package. An attribute, for example, is cheap to add later, since old files have none of it, and not
+cheap to remove.
 
 A format should standardize only what a tool can act on without asking. For example, every tool that
 compares samples needs to know the subject and the time, so the format has keys for these. The
@@ -69,22 +69,24 @@ hierarchies. Axes are objects of their own, defined once and referred to by matr
 matrices can then share one feature axis, as TreeSummarizedExperiment does for counts, relative
 abundance and transformed values.
 
-A file has one sample axis, shared by every matrix of samples, and any number of others. Each has a
-role:
+The first axis of a file is that of the samples, shared by every matrix of samples. Any number of
+others can follow. One flag says what a program cannot see for itself: whether the entries of an
+axis are features, which is what is measured in samples, such as ASVs, genes, proteins or
+metabolites. It is clear for everything else: subjects, components, tests, terms, medications,
+readings, drugs, diagnoses.
 
-| Code | Role | The axis holds |
-|---|---|---|
-| 1 | sample | the samples |
-| 2 | feature | ASVs, OTUs, genes, proteins, metabolites |
-| 3 | subject | the individuals or sites that samples are taken from |
-| 255 | other | everything else: components, tests, terms, medications, readings, drugs, diagnoses |
-
-- A writer sets the role when a table is added. A user fills in nothing more.
-- `other` has the largest value of the byte, so that roles can be added before it. A file with a
-  code that is not assigned is unsupported, like one with any other code that a reader does not
-  know.
-- Any number of axes may have the role subject, such as people and sites in one file. The ref in a
-  table's subject field says which is meant.
+- **The sample axis is known by its position,** so there is nothing to look up and nothing that
+  could contradict it.
+- **The flag is of the axis, not of a matrix.** A matrix of runs and the matrix of its samples are
+  over the same feature axis. Whether values are raw or derived is said by the matrix's
+  `value_type`, `transform` and `normalization`.
+- **Why a flag at all.** Samples by taxa and samples by ordination components are both a matrix
+  over the sample axis and another one. A program that looks for the features, to filter them, to
+  draw them or to give them a taxonomy, has to tell the two apart.
+- **Everything else is told by refs.** Which axis has the subjects is said by the table's subject
+  field (section 2.4), and what is above or below a sample by who refers to whom (section 2.5).
+- A user fills in nothing for this in most cases: the columns of a matrix are features unless
+  somebody says otherwise.
 - An axis need not index a matrix. It can be a table by itself (section 2.3).
 
 ### 2.2 Fields
@@ -130,13 +132,13 @@ the file and use the same field names in every table. Specification, section 15.
 file, that several functions need. The subject, the time and the batch are such facts. What an
 analysis chooses gets no key (section 12.2).
 
-**The subject** is always a ref to an axis of role subject. To use the key, a file has a table of
+**The subject** is always a ref to an axis. To use the key, a file has a table of
 subjects, even for a paired design with nothing known of them but their identifiers. Readers then
-have one rule, and the ref says which subject axis is meant.
+have one rule, and the ref says which axis has the subjects, such as people or sites.
 
 **The batch** is the sequencing run or the extraction plate. Batch correction and the search for
-contaminants need it. The field is a name: an enum, a string, or a ref to a table of the batches,
-which is an axis of role other. A number is refused, because the run number 3 is not three of
+contaminants need it. The field is a name: an enum, a string, or a ref to a table of the batches.
+A number is refused, because the run number 3 is not three of
 anything, and a program that took it for a quantity would fit a slope.
 
 **An axis can opt out.** A key of an axis with a missing value says that the axis has no such key,
@@ -169,17 +171,14 @@ A file stores any number of numeric matrices, each over two axes.
 - **Replicates.** A matrix has at most one row for each entry of its row axis. Technical
   replicates are an axis of their own, with a ref that says which sample each belongs to
   (specification, section 10.1).
-- **Specimens, samples and runs.** The documentation has four words for a study that splits what
-  it collects and measures the parts more than once: the subject; the specimen, as collected; the
-  sample, which is the unit that is compared; and the run, one measurement of a sample. Each
-  level that a study really has is an axis with a ref to the level above, in a field that should be
-  called `derived_from`, the name that BioSample has for this link. Only an assay with
-  repeated runs has a run axis, and a matrix of one row for each sample should go with its matrix
-  of runs, so that the tables of several assays have their samples in common. In a simple study
-  the three are one thing and the file has the sample axis alone. No one existing vocabulary is
-  adopted whole, since ISA, INSDC, GDC, FHIR, OBI and SDRF-Proteomics disagree, on `sample` above
-  all: `specimen` is that of FHIR and OBI, `run` that of INSDC and SDRF-Proteomics, and `sample` is
-  moxi's own, the unit of comparison. Specification, section 15.8.
+- **Above and below a sample.** The sample axis is the set of identifiers that the feature tables
+  have in common: the unit that is compared. What several samples come from, such as a subject or a
+  specimen that was split, is an axis that the sample axis refers to. What repeats
+  a sample, such as its runs, is an axis that refers to the sample axis. A ref has one value for each row, so it
+  points from the many to the one, and a reader sees the ties by the refs, whatever the axes and
+  fields are called. A matrix of runs is not analysed directly: its rows are combined by sample
+  first, and a file with such a matrix should also have the one with a row for each sample.
+  Specification, section 15.8.
 
 Attributes with fixed vocabularies say what the numbers are: `value_type`, `unit`, `transform`,
 `normalization`. Other formats do not say whether a table holds raw counts. `companion_of` and
@@ -214,7 +213,7 @@ it, such a matrix would take an entry for every unknown cell.
   drops them, and tests check it.
 
 The layout, the implicit value and the symmetry are three bits of one byte of flags. An unknown bit
-there makes a file invalid and not unsupported, unlike elsewhere.
+there makes a file invalid and not unsupported, as in the flags of an axis and unlike elsewhere.
 
 **In the library.** `moxi_read_matrix_dense` and `moxi_read_matrix_sparse` make `validity`,
 `*missing` and `n_missing` from what is stored. The second gives the entries of the file, counts in
@@ -330,8 +329,8 @@ for results alone.
 | Result | Objects |
 |---|---|
 | distances | a symmetric matrix over one axis |
-| an ordination | an axis of role other for the components, and a matrix of samples by components |
-| a table of tests | an axis of role other with an entry for each row, and its columns as fields. A ref says which feature a row is about |
+| an ordination | an axis for the components, which are no features, and a matrix of samples by components |
+| a table of tests | an axis, not of features, with an entry for each row, and its columns as fields. A ref says which feature a row is about |
 | a dendrogram | a tree |
 
 `computed_from`, on matrices, trees and axes, lists the names of the matrices that a result was
@@ -352,8 +351,8 @@ nothing in the file says so. A program leaves out what it would compute anew.
 
 Gene families and the terms of GO, or KEGG orthologs and pathways, are a matrix like any other:
 features by terms, with `value_type = "membership"`. The terms are an axis of their own. It has the
-role other, or the role feature with the `feature_type` `term` or `pathway` when the file also has
-their abundances in the samples. A feature can belong to any number of terms, and the matrix is
+feature flag, with the `feature_type` `term` or `pathway`, when the file also has their abundances
+in the samples, and otherwise not. A feature can belong to any number of terms, and the matrix is
 sparse. When it is of type bool, its values take no space (specification, section 10.3).
 
 - **Say whether memberships are direct or propagated.** In GO a gene is annotated to a term and
@@ -629,8 +628,10 @@ dataset always gives a valid one.
 **Plain identifiers become references** in the command-line program and in the packages, and not in
 the library, which knows no table of a user. All three follow the same rules:
 
-- A column that `subject_key` names is turned into a ref. Without an axis of subjects, one named
-  `subject` is made of the identifiers in the column, the samples first.
+- A column that `subject_key` names is turned into a ref, to the axis that such a column of another
+  table refers to, or to the one named `subject`. Without either, an axis `subject` is made of the
+  identifiers in the column, the samples first. When there are several such axes, the user has to
+  say which.
 - A table of subjects that somebody has given is complete: an identifier that is not in it is an
   error, and most likely a mistake in writing. (In R and Python, where tables are added one after the
   other, an axis that has nothing but identifiers still grows.)
@@ -765,7 +766,7 @@ command-line program and are in its documentation.
 
 These are decisions. *Deferred* marks what may come in a later version, by the rule of section 1.3.
 
-### 12.1 Tables, roles and objects
+### 12.1 Tables, axes and objects
 
 - **Nested types** (Arrow's struct, map and union, for a list of records in a subject's cell). They
   would hold the same facts as related tables, but every reader would have to decode them, the result
@@ -773,25 +774,32 @@ These are decisions. *Deferred* marks what may come in a later version, by the r
   would have no one parent.
 - **Lists of lists.** Nothing needs them, and they would need a limit on nesting and a check for
   cycles.
-- **Roles `measurement` and `vocabulary`** for an axis. Tables of readings, and tables that others
-  point to, such as drugs and diagnoses, are of role other.
+- **Roles of an axis.** A draft gave each axis one: sample, feature, subject or other. They said
+  what is known already. The sample axis is the first, and the subjects are on the axis that the
+  subject field points into, so a role could only agree with that or make the file invalid. `other`
+  said nothing. And they asked for more of their kind: specimen, aliquot, replicate, measurement,
+  vocabulary, event. One flag stays, for features, because nothing else in a file says it: samples
+  by taxa and samples by ordination components would look the same. `feature_type` cannot say it,
+  since `component` is one of its values.
 - **An axis of events** (*deferred*), for things that happen to a subject or a sample over an interval,
-  such as a course of antibiotics, with a role `event` and the keys `time_end_key` and `sample_key`.
+  such as a course of antibiotics, marked as such and with the keys `time_end_key` and `sample_key`.
   Every tool that compares samples needs to know the subject and the time; nothing yet joins samples to
-  intervals. Until a tool reads one, such a table is an axis of role other with refs, and loses nothing
+  intervals. Until a tool reads one, such a table is an axis with refs, and loses nothing
   by it. The drafted rules are in [plans/format-0.3.md](../plans/format-0.3.md).
 - **Coverage** (*deferred*), by which no entries for a subject means "none" within a window and "not
   known" outside it. It was drafted as field attributes `covers` and `bound` on the subject axis and an
   axis attribute `complete`.
-- **An attribute `entity`,** to say what the entries of an axis are. The role says it.
+- **An attribute `entity`,** to say what the entries of an axis are. Its name and `description` say it to a
+  person, and no program would act on more than the feature flag and the refs.
 - **The `feature_type` `test`,** for the axis of a table of tests. A ref to a feature axis and a field
   `p_value` say as much.
 - **Several rows of one matrix for one sample.** Technical replicates are an axis of their own (section
   2.5).
-- **Roles `specimen`, `aliquot` and `replicate`** for an axis, and a key that names the column of an
-  axis that refers to its samples. A ref already says which axis it points to, so a reader walks from
-  a run to its sample without being told a name, and studies differ in how many levels they have. The
-  levels are axes of role other, by the layout of the specification's section 15.8.
+- **A vocabulary for what is above and below a sample,** such as specimen, aliquot and run, with
+  recommended names for the axes or for the fields that tie them, or a key that names the field
+  which refers to the samples. A ref already says which axis it points to, so a reader walks from a
+  run to its sample without being told a name. Studies differ in how many levels they have, and ISA,
+  INSDC, GDC, FHIR, OBI and SDRF-Proteomics do not agree on the words, on `sample` least of all.
 - **A tie between a matrix of runs and the matrix of its samples** (*deferred*), such as the mean of the
   replicates. Its name says it, until a tool needs to find the one from the other.
 - **Linking an axis entry to an internal tree node** (*deferred*), as TreeSummarizedExperiment's
