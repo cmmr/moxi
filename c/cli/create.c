@@ -1,11 +1,11 @@
 /*
  * create.c - `moxi create` and `moxi add`: the actions, their options, and what is found out from
- * the files. See build.c for what is done with the files, attrs.c for attributes, and folder.c for
- * folders.
+ * the files. See build.c for what is done with the files, refs.c for the fields that refer to an
+ * axis, attrs.c for attributes, and folder.c for folders.
  *
  * The command line is read first, and its actions are carried out afterwards, from left to
- * right. Each adds to what is in memory. The file is written at the end, so an error leaves
- * everything as it was.
+ * right. Each adds to what is in memory. At the end the refs are settled and the file is written,
+ * so an error leaves everything as it was.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -16,14 +16,14 @@
 
 /* ---- the command line -------------------------------------------------------- */
 
-enum { MATRIX = 1, FIELDS = 2, AXIS = 4, TREE = 8, HIERARCHY = 16, LINK = 32, ATTR = 64, FROM = 128, HISTORY = 256, COMMAND = 512,
+enum { FEATURES = 1, METADATA = 2, RESULTS = 4, TREE = 8, HIERARCHY = 16, LINK = 32, ATTR = 64, FROM = 128, HISTORY = 256, COMMAND = 512,
        /* in the same enum: MSVC warns about `|` between two enum types */
-       TABLES = MATRIX | FIELDS | AXIS | TREE | FROM | HISTORY, METADATA = FIELDS | AXIS, MANY = 1 << 30 };
+       NUMBERS = FEATURES | RESULTS, FIELDS = METADATA | RESULTS, TREES = TREE | RESULTS, TABLES = FEATURES | METADATA | RESULTS | TREE | FROM | HISTORY, MANY = 1 << 30 };
 
 static const struct {
     const char *name;
     int kind, min, max;
-} ACTIONS[] = {{"--matrix", MATRIX, 1, 1}, {"--fields", FIELDS, 1, 1}, {"--axis", AXIS, 1, 1}, {"--tree", TREE, 1, 1}, {"--hierarchy", HIERARCHY, 1, MANY},
+} ACTIONS[] = {{"--features", FEATURES, 1, 1}, {"--metadata", METADATA, 1, 1}, {"--tree", TREE, 1, 1}, {"--results", RESULTS, 1, 1}, {"--hierarchy", HIERARCHY, 1, MANY},
                {"--link", LINK, 1, 1}, {"--attr", ATTR, 2, MANY}, {"--from", FROM, 1, 1}, {"--history", HISTORY, 1, 1}};
 enum { N_ACTIONS = sizeof ACTIONS / sizeof ACTIONS[0] };
 
@@ -31,29 +31,28 @@ enum { N_ACTIONS = sizeof ACTIONS / sizeof ACTIONS[0] };
 static const struct {
     const char *name;
     int of, min, max, again; /* again: it can be given several times */
-} OPTIONS[] = {{"--name", MATRIX | AXIS | TREE | HIERARCHY | FROM, 1, 1, 0},
-               {"--rows", MATRIX, 1, 1, 0},
-               {"--cols", MATRIX | FROM, 1, 1, 0},
-               {"--samples-in-rows", MATRIX, 0, 0, 0},
-               {"--samples-in-columns", MATRIX, 0, 0, 0},
-               {"--feature", MATRIX | AXIS, 0, 0, 0},
-               {"--not-feature", MATRIX | AXIS, 0, 0, 0},
-               {"--store", MATRIX | FROM, 1, MANY, 0},
-               {"--keep-nan", MATRIX | FROM, 0, 0, 0},
-               {"--on", FIELDS | TREE | HIERARCHY | LINK | ATTR, 1, 1, 0},
-               {"--on-matrix-side", FIELDS, 2, 2, 0},
-               {"--type", METADATA | HISTORY, 2, 2, 1},
-               {"--ref", METADATA, 2, 2, 1},
-               {"--ref-list", METADATA, 2, 2, 1},
-               {"--enum", METADATA | HISTORY, 2, MANY, 1},
-               {"--ordered", METADATA | HISTORY, 2, MANY, 1},
-               {"--reason", METADATA | HISTORY, 2, 2, 1},
-               {"--ranks", METADATA | FROM, 1, MANY, 0},
-               {"--prune", TREE | FIELDS, 0, 0, 0},
-               {"--rooted", TREE, 0, 0, 0},
-               {"--unrooted", TREE, 0, 0, 0},
-               {"--node-labels", TREE, 1, 1, 0},
-               {"--underscores-as-blanks", TREE, 0, 0, 0},
+} OPTIONS[] = {{"--name", FEATURES | METADATA | TREE | RESULTS | HIERARCHY | FROM, 1, 1, 0},
+               {"--rows", NUMBERS, 1, 1, 0},
+               {"--cols", NUMBERS | FROM, 1, 1, 0},
+               {"--store", NUMBERS | FROM, 1, MANY, 0},
+               {"--keep-nan", NUMBERS | FROM, 0, 0, 0},
+               {"--on", METADATA | TREES | HIERARCHY | LINK | ATTR, 1, 1, 0},
+               {"--on-matrix-side", METADATA, 2, 2, 0},
+               {"--type", FIELDS | HISTORY, 2, 2, 1},
+               {"--ref", FIELDS, 2, 2, 1},
+               {"--ref-list", FIELDS, 2, 2, 1},
+               {"--no-refs", FEATURES | FIELDS | FROM, 0, 0, 0},
+               {"--enum", FIELDS | HISTORY, 2, MANY, 1},
+               {"--ordered", FIELDS | HISTORY, 2, MANY, 1},
+               {"--reason", FIELDS | HISTORY, 2, 2, 1},
+               {"--ranks", FIELDS | FROM, 1, MANY, 0},
+               {"--tag", FIELDS, 1, 2, 1},
+               {"--prefix", FIELDS | FROM, 1, 1, 0},
+               {"--prune", TREES | METADATA, 0, 0, 0},
+               {"--rooted", TREES, 0, 0, 0},
+               {"--unrooted", TREES, 0, 0, 0},
+               {"--node-labels", TREES, 1, 1, 0},
+               {"--underscores-as-blanks", TREES, 0, 0, 0},
                {"--level-confidence", HIERARCHY, 2, 2, 1},
                {"--clean-names", HIERARCHY, 0, 0, 0},
                {"--to", LINK, 1, 1, 0},
@@ -267,11 +266,6 @@ static size_t axis_named(const builder *b, const action *a, const char *opt)
     return no;
 }
 
-static void say(const char *path, const strbuf *s)
-{
-    fprintf(stderr, "%s: %s\n", strcmp(path, "-") == 0 ? "standard input" : path, s->p);
-}
-
 static void put_text(strbuf *to, const char *s) { buf_put(to, s, strlen(s)); }
 
 static void put_count(strbuf *to, size_t n)
@@ -313,22 +307,32 @@ CLI_NORETURN static void die_strangers(const builder *b, const char *path, const
 
 static const char *kind_word(const axis *x) { return x->is_feature ? "the feature axis " : "the axis "; }
 
+/* What is known about a side of a table: its axis, whether that is new, and whether it has just become
+ * one of features. */
+typedef struct found_side {
+    size_t axis, n;
+    int is_new, turned;
+} found_side;
+
 /* Says what one side of a matrix is. */
-static void describe_side(const builder *b, strbuf *to, const char *side, size_t axis_no, size_t n, int is_new)
+static void describe_side(const builder *b, strbuf *to, const char *side, const found_side *s)
 {
+    const size_t axis_no = s->axis;
+    const int is_new = s->is_new;
     const axis *x = &b->axes[axis_no];
     put_text(to, side);
     put_text(to, " are ");
     if (axis_no == 0) {
         put_text(to, "the samples (");
     } else {
-        put_text(to, is_new ? (x->is_feature ? "a new feature axis " : "a new axis ") : kind_word(x));
+        put_text(to, is_new ? (x->is_feature ? "a new feature axis " : "a new axis ") : s->turned ? "the axis " : kind_word(x));
         put_name(to, x->name);
         put_text(to, " (");
     }
-    put_count(to, n);
+    put_count(to, s->n);
     if (!is_new) put_text(to, " of "), put_count(to, x->ids.n);
     buf_char(to, ')');
+    if (s->turned) put_text(to, ", a feature axis from now on");
 }
 
 enum { NONE_FOUND = -1, SEVERAL = -2, PARTIAL = -3 };
@@ -341,7 +345,7 @@ static long match_axis(const builder *b, const labels *l, int with_samples, size
     long found = NONE_FOUND;
     for (i = 0; i < b->n_axes; i++) {
         size_t n;
-        if (i == 0 && (!b->have_samples || !with_samples)) continue;
+        if ((i == 0 && !with_samples) || !is_candidate(b, i)) continue;
         n = count_known(b, l, i);
         if (n == l->n && n > 0) {
             if (i == 0) return 0;
@@ -359,19 +363,6 @@ static long match_axis(const builder *b, const labels *l, int with_samples, size
     return found >= 0 ? found : most > 0 ? PARTIAL : NONE_FOUND;
 }
 
-/* Is what is measured along this axis measured in samples: is it the samples, or does it refer to them? */
-static int is_of_samples(const builder *b, size_t axis_no)
-{
-    const axis *x = &b->axes[axis_no];
-    size_t i;
-    if (axis_no == 0) return 1;
-    for (i = 0; i < x->n_old; i++)
-        if (x->old[i].kind == OLD_REF && x->old[i].to == 0) return 1;
-    for (i = 0; i < x->fields.n; i++)
-        if (x->fields.cols[i].type.kind == T_REF && moxi_means_samples(x->fields.cols[i].type.name, strlen(x->fields.cols[i].type.name))) return 1;
-    return 0;
-}
-
 /* Makes an axis of the samples, or another one, out of the identifiers of a side. */
 static size_t new_axis(builder *b, const action *a, const char *name, const char *opt)
 {
@@ -381,29 +372,32 @@ static size_t new_axis(builder *b, const action *a, const char *name, const char
     return add_axis(b, name, 0);
 }
 
+/* An axis that was none of features becomes one. */
+static void turn_axis(builder *b, found_side to[2], int k)
+{
+    axis *x = &b->axes[to[k].axis];
+    x->is_feature = 1;
+    x->becomes_feature = x->is_old;
+    to[k].turned = 1;
+    if (to[0].axis == to[1].axis) to[!k].turned = 1;
+}
+
 /* Finds out what the rows and the columns of a table are, and makes the axes that are new. */
-static void find_sides(builder *b, const action *a, matrix *m, labels ids[2], size_t ax[2], int is_new[2])
+static void find_sides(builder *b, const action *a, matrix *m, labels ids[2], found_side to[2])
 {
     static const char *const opts[2] = {"--rows", "--cols"}, *const words[2] = {"rows", "columns"};
-    const char *want[2], *file = show(a->self->value[0]);
-    const int in_rows = option(a, "--samples-in-rows") != NULL, in_columns = option(a, "--samples-in-columns") != NULL;
+    const char *want[2], *flag = a->self->name, *file = show(a->self->value[0]);
     int done[2] = {0, 0}, k, pass;
     want[0] = value_of(a, "--rows");
     want[1] = value_of(a, "--cols");
-    if (in_rows && in_columns) die_usage(b->command, "--matrix %s: give --samples-in-rows or --samples-in-columns, not both", file);
-    for (k = 0; k < 2; k++) {
-        if (!(k == 0 ? in_rows : in_columns)) continue;
-        if (want[k] != NULL && !moxi_means_samples(want[k], strlen(want[k]))) die_usage(b->command, "--matrix %s: %s and %s say different things about the %s", file, k == 0 ? "--samples-in-rows" : "--samples-in-columns", opts[k], words[k]);
-        want[k] = MOXI_SAMPLES;
-    }
-    is_new[0] = is_new[1] = 0;
+    memset(to, 0, 2 * sizeof *to);
     if (!b->have_samples) { /* this table says what the samples are */
         for (k = 0; k < 2 && !(want[k] != NULL && moxi_means_samples(want[k], strlen(want[k]))); k++) {}
         if (k == 2) k = want[0] == NULL ? 0 : 1;
         if (want[k] != NULL && !moxi_means_samples(want[k], strlen(want[k])))
-            die_usage(b->command, "--matrix %s: there are no samples yet, so its rows or its columns must be the samples, and --rows and --cols say otherwise", file);
-        ax[k] = add_axis(b, MOXI_SAMPLES, 0);
-        is_new[k] = done[k] = 1;
+            die_usage(b->command, "%s %s: there are no samples yet, so its rows or its columns must be the samples, and --rows and --cols say otherwise", flag, file);
+        to[k].axis = add_axis(b, MOXI_SAMPLES, 0);
+        to[k].is_new = done[k] = 1;
         bind_side(b, m, k, &ids[k], 0, 1);
     }
     for (pass = 0; pass < 2; pass++) /* what the options say, and then what they leave open */
@@ -414,28 +408,24 @@ static void find_sides(builder *b, const action *a, matrix *m, labels ids[2], si
                 no = find_axis(b, want[k], strlen(want[k]));
                 if (no < b->n_axes) {
                     if (count_known(b, &ids[k], no) < ids[k].n) {
-                        strbuf advice = {NULL, 0, 0};
-                        put_text(&advice, " (");
-                        put_text(&advice, k == 0 && in_rows ? "--samples-in-rows" : k == 1 && in_columns ? "--samples-in-columns" : opts[k]);
-                        put_text(&advice, " says that they are)");
-                        die_strangers(b, m->path, words[k], &ids[k], no, advice.p);
+                        die_strangers(b, m->path, words[k], &ids[k], no, k == 0 ? " (--rows says that they are)" : " (--cols says that they are)");
                     }
-                    ax[k] = no;
+                    to[k].axis = no;
                 } else {
-                    if (*want[k] == '\0') die_usage(b->command, "--matrix %s: %s: the name is empty", file, opts[k]);
-                    ax[k] = add_axis(b, want[k], 0);
-                    is_new[k] = 1;
+                    if (*want[k] == '\0') die_usage(b->command, "%s %s: %s: the name is empty", flag, file, opts[k]);
+                    to[k].axis = add_axis(b, want[k], 0);
+                    to[k].is_new = 1;
                 }
-                bind_side(b, m, k, &ids[k], ax[k], is_new[k]);
+                bind_side(b, m, k, &ids[k], to[k].axis, to[k].is_new);
                 done[k] = 1;
             } else {
                 size_t part = 0, other = 0;
                 const long found = match_axis(b, &ids[k], 1, &part, &other);
                 if (found == SEVERAL)
-                    die_usage(b->command, "--matrix %s: its %s match several axes, `%s` and `%s`; say which they are with %s", file, words[k], show(b->axes[part].name), show(b->axes[other].name), opts[k]);
+                    die_usage(b->command, "%s %s: its %s match several axes, `%s` and `%s`; say which they are with %s", flag, file, words[k], show(b->axes[part].name), show(b->axes[other].name), opts[k]);
                 if (found < 0) continue;
-                ax[k] = (size_t)found;
-                bind_side(b, m, k, &ids[k], ax[k], 0);
+                to[k].axis = (size_t)found;
+                bind_side(b, m, k, &ids[k], to[k].axis, 0);
                 done[k] = 1;
             }
         }
@@ -443,7 +433,7 @@ static void find_sides(builder *b, const action *a, matrix *m, labels ids[2], si
         size_t part = 0, other = 0;
         for (k = 0; k < 2; k++)
             if (match_axis(b, &ids[k], 1, &part, &other) == PARTIAL) die_strangers(b, m->path, words[k], &ids[k], part, "");
-        die_usage(b->command, "--matrix %s: neither its rows ('%s' ...) nor its columns ('%s' ...) are on an axis that is there; the first sample is '%s'. Say what they are with --rows and --cols", file,
+        die_usage(b->command, "%s %s: neither its rows ('%s' ...) nor its columns ('%s' ...) are on an axis that is there; the first sample is '%s'. Say what they are with --rows and --cols", flag, file,
                   show(ids[0].id[0]), show(ids[1].id[0]), b->axes[0].ids.n > 0 ? show(b->axes[0].ids.id[0]) : "");
     }
     for (k = 0; k < 2; k++) {
@@ -455,32 +445,29 @@ static void find_sides(builder *b, const action *a, matrix *m, labels ids[2], si
             put_text(&advice, opts[k]);
             die_strangers(b, m->path, words[k], &ids[k], part, advice.p);
         }
-        ax[k] = new_axis(b, a, m->name, opts[k]);
-        is_new[k] = 1;
-        bind_side(b, m, k, &ids[k], ax[k], 1);
+        to[k].axis = new_axis(b, a, m->name, opts[k]);
+        to[k].is_new = 1;
+        bind_side(b, m, k, &ids[k], to[k].axis, 1);
     }
-    if (ax[0] == ax[1] && (want[0] == NULL || want[1] == NULL) && (ids[0].n != ids[1].n || count_known(b, &ids[0], ax[0]) != ids[0].n))
-        die_usage(b->command, "--matrix %s: its %lu rows and its %lu columns are both on the axis `%s`; say what they are with --rows and --cols", file, (unsigned long)ids[0].n, (unsigned long)ids[1].n,
-                  show(b->axes[ax[0]].name));
+    if (to[0].axis == to[1].axis && (want[0] == NULL || want[1] == NULL) && (ids[0].n != ids[1].n || count_known(b, &ids[0], to[0].axis) != ids[0].n))
+        die_usage(b->command, "%s %s: its %lu rows and its %lu columns are both on the axis `%s`; say what they are with --rows and --cols", flag, file, (unsigned long)ids[0].n, (unsigned long)ids[1].n,
+                  show(b->axes[to[0].axis].name));
 }
 
-/* A new axis of a matrix is one of features when its other side is the samples, or something that
- * refers to them, unless an option says otherwise. One that was made by this command becomes one. */
-static void find_feature(builder *b, const action *a, const size_t ax[2], const int is_new[2])
+/* What --features measures is a feature: every axis that it makes is one. When it makes none, and neither
+ * side is one yet, the axis that is beside the samples turns into one; or that of the columns, unless
+ * these belong to samples and the rows do not. */
+static void mark_features(builder *b, found_side to[2])
 {
-    const int yes = option(a, "--feature") != NULL, no = option(a, "--not-feature") != NULL;
-    /* the side that it is about: not the samples, and a new axis rather than one that is there */
-    const int k = ax[0] == 0 ? 1 : ax[1] == 0 ? 0 : is_new[0] && !is_new[1] ? 0 : 1;
-    axis *x = &b->axes[ax[k]];
-    if (yes && no) die_usage(b->command, "--matrix %s: give --feature or --not-feature, not both", show(a->self->value[0]));
-    if (yes || no) {
-        if (ax[k] == 0) die_usage(b->command, "--matrix %s: %s: both sides are the samples", show(a->self->value[0]), yes ? "--feature" : "--not-feature");
-        if (x->is_old && x->is_feature != yes) die_usage(b->command, "%s: the file has the axis `%s` already, as one %s features", yes ? "--feature" : "--not-feature", show(x->name), yes ? "without" : "with");
-        x->is_feature = yes;
-        x->no_feature = no;
-        return;
+    int k, any = 0;
+    for (k = 0; k < 2; k++) {
+        axis *x = &b->axes[to[k].axis];
+        if (to[k].is_new && to[k].axis != 0) x->is_feature = 1;
+        any |= x->is_feature;
     }
-    if (ax[k] != 0 && ax[0] != ax[1] && !x->is_old && !x->no_feature && is_of_samples(b, ax[!k])) x->is_feature = 1;
+    if (any || (to[0].axis == 0 && to[1].axis == 0)) return;
+    k = to[1].axis == 0 || (to[0].axis != 0 && refers_to_samples(b, to[1].axis) && !refers_to_samples(b, to[0].axis)) ? 0 : 1;
+    turn_axis(b, to, k);
 }
 
 /* ---- the actions -------------------------------------------------------------- */
@@ -513,11 +500,18 @@ static void check_matrix_name(const builder *b, const action *a, const char *nam
     if (has_matrix(b, name)) die_usage(b->command, "%s %s: there is a matrix `%s` already; give this one another name with --name", a->self->name, show(a->self->value[0]), show(name));
 }
 
-static void log_matrix(builder *b, const char *action_name, const matrix *m, const size_t ax[2])
+/* An action in the history: what it was, the thing that it made, and what that is. */
+static void log_action(builder *b, const action *a, const char *name, const char *as)
 {
-    log_begin(b, action_name, m->name);
-    log_put(b, "rows", b->axes[ax[0]].name);
-    log_put(b, "cols", b->axes[ax[1]].name);
+    log_begin(b, a->self->name + 2, name);
+    log_put(b, "as", as);
+}
+
+static void log_matrix(builder *b, const action *a, const matrix *m)
+{
+    log_action(b, a, m->name, "matrix");
+    log_put(b, "rows", b->axes[m->side[0].axis].name);
+    log_put(b, "cols", b->axes[m->side[1].axis].name);
     log_end(b);
 }
 
@@ -544,46 +538,67 @@ static int is_classic_biom(const builder *b, const char *path)
     return found;
 }
 
+/* What the first character that says something makes of a file: a tree in Newick format? (NEXUS, too:
+ * the reader of trees knows it, and says what to do.) */
+static int is_tree_text(const char *s, size_t n)
+{
+    size_t i = 0;
+    if (n >= 3 && memcmp(s, "\xEF\xBB\xBF", 3) == 0) i = 3;
+    while (i < n && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n')) i++;
+    return i < n && (s[i] == '(' || s[i] == '[' || (n - i >= 6 && (memcmp(s + i, "#NEXUS", 6) == 0 || memcmp(s + i, "#nexus", 6) == 0)));
+}
+
+/* Refuses a file that is for another action: a tree, a BIOM table or a folder. */
+static void check_kind(builder *b, const action *a)
+{
+    const char *path = a->self->value[0], *flag = a->self->name;
+    char head[512];
+    size_t n;
+    FILE *f;
+    if (strcmp(path, "-") == 0) return; /* it can be read only once */
+    if (is_folder(path)) die_usage(b->command, "%s %s: this is a folder of moxi text; read it with --from", flag, show(path));
+    if (is_json(path)) die_usage(b->command, "%s %s: this is a BIOM table; read it with --from", flag, show(path));
+    f = open_input(path);
+    n = fread(head, 1, sizeof head, f);
+    fclose(f);
+    if (a->kind != RESULTS && is_tree_text(head, n)) die_usage(b->command, "%s %s: this is a tree; read it with --tree, or with --results when it was computed from the data", flag, show(path));
+}
+
+/* A table of numbers, of which the axes are found: --features, and --results with an axis on each side. */
 static void run_matrix(builder *b, const action *a)
 {
     const char *path = a->self->value[0];
+    const int is_result = a->kind == RESULTS;
     matrix *m;
     labels ids[2];
-    size_t ax[2], n[2], stored[2];
-    int is_new[2], k;
+    found_side to[2];
     strbuf line = {NULL, 0, 0};
     const char *name = own_name(b, a); /* (before a pipe is read) */
-    if (strcmp(path, "-") != 0 && is_folder(path)) die_usage(b->command, "--matrix %s: this is a folder of moxi text; read it with --from", show(path));
-    if (is_json(path) || is_classic_biom(b, path)) die_usage(b->command, "--matrix %s: this is a BIOM table; read it with --from", show(path));
+    if (!is_result && is_classic_biom(b, path)) die_usage(b->command, "--features %s: this is a BIOM table; read it with --from", show(path));
     check_matrix_name(b, a, name);
     m = add_matrix(b, name, path);
     store_option(b, a, m);
     memset(ids, 0, sizeof ids);
+    b->not_number = is_result ? "; each side of this table has an axis, so it is read as a matrix" : "; --features reads numbers, and --metadata a table with columns of text";
     read_numbers(b, m, ids, NULL);
-    find_sides(b, a, m, ids, ax, is_new);
-    find_feature(b, a, ax, is_new);
-    for (k = 0; k < 2; k++) n[k] = ids[k].n;
-    describe_side(b, &line, "rows", ax[0], n[0], is_new[0]);
+    b->not_number = NULL;
+    find_sides(b, a, m, ids, to);
+    to[0].n = ids[0].n;
+    to[1].n = ids[1].n;
+    if (!is_result) mark_features(b, to);
+    if (is_result) put_text(&line, "a matrix; ");
+    describe_side(b, &line, "rows", &to[0]);
     put_text(&line, ", ");
-    describe_side(b, &line, "columns", ax[1], n[1], is_new[1]);
-    say(path, &line);
+    describe_side(b, &line, "columns", &to[1]);
+    say(b, path, &line);
     samples_first(m);
-    for (k = 0; k < 2; k++) stored[k] = m->side[k].axis;
-    log_matrix(b, "matrix", m, stored);
-}
-
-static column *frame_column(frame *f, const char *name)
-{
-    size_t j;
-    for (j = 0; j < f->n_col; j++)
-        if (strcmp(f->col[j].name, name) == 0) return &f->col[j];
-    return NULL;
+    log_matrix(b, a, m);
 }
 
 /* Gives the columns of a table the types that the options say. */
 static void set_types(builder *b, const action *a, frame *f)
 {
-    size_t i;
+    size_t i, n;
     int k, j;
     for (i = 0; i < a->n_opt; i++) {
         const flag *o = &a->opt[i];
@@ -617,26 +632,61 @@ static void set_types(builder *b, const action *a, frame *f)
             t.kind = T_REASON;
             t.name = o->value[1];
         } else continue;
-        c = frame_column(f, o->value[0]);
+        for (c = NULL, n = 0; n < f->n_col; n++)
+            if (strcmp(f->col[n].in_file, o->value[0]) == 0) c = &f->col[n];
         if (c == NULL) die_usage(b->command, "%s %s: %s has no column '%s'", o->name, show(o->value[0]), f->path, show(o->value[0]));
         c->type = t;
         c->declared = t.kind != T_AUTO;
     }
 }
 
+/* Reads the table of an action that adds fields, with the types that the options give. */
+static void read_fields(builder *b, const action *a, int what, frame *f)
+{
+    read_frame(b, a->self->value[0], what, f);
+    set_types(b, a, f);
+    prefix_frame(b, f, value_of(a, "--prefix"));
+}
+
 static void take_ranks(builder *b, const action *a, frame *f, size_t axis_no)
 {
     const flag *ranks = option(a, "--ranks");
-    if (!split_taxonomy(b, f, axis_no, ranks != NULL ? ranks->value : NULL, ranks != NULL ? ranks->n : 0) && ranks != NULL)
+    if (!split_taxonomy(b, f, axis_no, ranks != NULL ? ranks->value : NULL, ranks != NULL ? ranks->n : 0, a->kind == FROM) && ranks != NULL)
         die_usage(b->command, "--ranks: %s has no column of lineages, called `taxonomy`, `Taxon` or similar", f->path);
 }
 
-static const char **names_of(const frame *f)
+/* What --tag says, for the fields of a table, and whether their text can become refs. */
+static void mark_fields(builder *b, const action *a, frame *f)
+{
+    tag_list *l = (tag_list *)cli_alloc(1, sizeof *l);
+    size_t i, k;
+    for (i = 0; i < a->n_opt; i++) {
+        const flag *o = &a->opt[i];
+        if (strcmp(o->name, "--tag") != 0) continue;
+        for (k = 0; k < l->n; k++)
+            if (strcmp(l->t[k].key, o->value[0]) == 0) die_usage(b->command, "%s %s: --tag %s is given twice", a->self->name, show(a->self->value[0]), show(o->value[0]));
+        GROW(l->t, l->cap, l->n + 1);
+        l->t[l->n].key = o->value[0];
+        l->t[l->n++].value = o->n > 1 ? o->value[1] : NULL;
+    }
+    for (i = 0; i < f->n_col; i++) {
+        f->col[i].tags = l;
+        f->col[i].refs = option(a, "--no-refs") == NULL;
+    }
+}
+
+/* The fields and the tags of an action, for the history. */
+static void log_fields(builder *b, const action *a, const frame *f)
 {
     const char **names = (const char **)cli_alloc(f->n_col, sizeof *names);
-    size_t i;
-    for (i = 0; i < f->n_col; i++) names[i] = f->col[i].name;
-    return names;
+    size_t i, n = 0;
+    for (i = 0; i < f->n_col; i++)
+        if (!f->col[i].is_first) names[n++] = f->col[i].name; /* (the first column of results: refs.c) */
+    log_list(b, "fields", names, n);
+    free((void *)names);
+    for (i = 0; i < a->n_opt; i++)
+        if (strcmp(a->opt[i].name, "--tag") == 0) log_list(b, "tag", (const char *const *)a->opt[i].value, (size_t)a->opt[i].n);
+    log_end(b);
 }
 
 static void run_side_fields(builder *b, const action *a, frame *f)
@@ -644,21 +694,18 @@ static void run_side_fields(builder *b, const action *a, frame *f)
     const flag *o = option(a, "--on-matrix-side");
     const int which = strcmp(o->value[1], "cols") == 0;
     const size_t no = find_matrix(b, o->value[0], strlen(o->value[0]));
-    const char **names = names_of(f);
-    const size_t n = f->n_col;
     strbuf line = {NULL, 0, 0};
-    if (option(a, "--on") != NULL) die_usage(b->command, "--fields %s: give --on or --on-matrix-side, not both", show(a->self->value[0]));
+    if (option(a, "--on") != NULL || option(a, "--name") != NULL) die_usage(b->command, "--metadata %s: --on, --on-matrix-side and --name say different things; give one of them", show(a->self->value[0]));
     if (!which && strcmp(o->value[1], "rows") != 0) die_usage(b->command, "--on-matrix-side: the second value is `rows` or `cols`, and not '%s'", show(o->value[1]));
     if (no == b->n_mats && has_matrix(b, o->value[0])) die_usage(b->command, "--on-matrix-side: the file has the matrix `%s` already; its rows and columns can get fields only when it is added", show(o->value[0]));
     if (no == b->n_mats) die_usage(b->command, "--on-matrix-side: there is no matrix `%s`", show(o->value[0]));
+    mark_fields(b, a, f);
+    log_action(b, a, o->value[0], which ? "fields of its columns" : "fields of its rows");
+    log_fields(b, a, f);
     bind_side_frame(b, f, &b->mats[no], which);
     put_text(&line, which ? "fields of the columns of the matrix " : "fields of the rows of the matrix ");
     put_name(&line, o->value[0]);
-    say(a->self->value[0], &line);
-    log_begin(b, "fields_of_matrix", o->value[0]);
-    log_put(b, "side", o->value[1]);
-    log_list(b, "fields", names, n);
-    log_end(b);
+    say(b, a->self->value[0], &line);
 }
 
 /* Leaves out the rows of a table that are about nothing on the axis. Returns their number. */
@@ -678,92 +725,99 @@ static size_t prune_frame(const builder *b, frame *f, size_t axis_no)
     return all - n;
 }
 
-static void run_fields(builder *b, const action *a)
+/* Makes the axis that a table of --metadata or --results is, without its entries. */
+static size_t table_axis(builder *b, const action *a, const char *name)
+{
+    const char *flag = a->self->name, *path = show(a->self->value[0]);
+    if (moxi_means_samples(name, strlen(name))) {
+        if (a->kind == RESULTS) die_usage(b->command, "%s %s: results get an axis of their own, and `samples` is that of the samples; give the new one a name with --name", flag, path);
+        if (value_of(a, "--name") != NULL) die_usage(b->command, "%s %s: the samples are there already; --on samples adds fields to them", flag, path);
+        die_usage(b->command, "%s %s: the samples are there already, and none of its identifiers is one of them; --on samples says that it is about them, and --name gives a new axis another name", flag, path);
+    }
+    if (find_axis(b, name, strlen(name)) < b->n_axes) {
+        if (a->kind == RESULTS) die_usage(b->command, "%s %s: there is an axis `%s` already; give this one another name with --name", flag, path, show(name));
+        die_usage(b->command, "%s %s: there is an axis `%s` already; --on adds fields to it, and --name gives a new one another name", flag, path, show(name));
+    }
+    return add_axis(b, name, 0);
+}
+
+/* The axis that a table of --metadata is about, or n_axes for a new one. */
+static size_t axis_of_table(builder *b, const action *a, const labels *ids)
 {
     static const char *const advice = "; --prune leaves these rows out";
+    const char *path = show(a->self->value[0]);
     const int prune = option(a, "--prune") != NULL;
-    const char *path = a->self->value[0], **names;
-    const int is_new = !b->have_samples;
+    size_t no, part = 0, other = 0;
+    long found = NONE_FOUND;
+    if (value_of(a, "--on") != NULL && value_of(a, "--name") != NULL)
+        die_usage(b->command, "--metadata %s: --on names an axis that is there, and --name a new one; give one of them", path);
+    if (value_of(a, "--on") != NULL) {
+        no = axis_named(b, a, "--on");
+        if (!prune && count_known(b, ids, no) < ids->n) die_strangers(b, a->self->value[0], "identifiers", ids, no, advice);
+        return no;
+    }
+    if (value_of(a, "--name") != NULL) {
+        if (prune) die_usage(b->command, "--metadata %s: --prune leaves out rows about entries that are not there, and --name makes a new axis of all rows", path);
+        return b->n_axes;
+    }
+    for (no = 0; no < b->n_axes; no++) { /* (here the samples do not go first) */
+        if (!is_candidate(b, no) || ids->n == 0 || count_known(b, ids, no) < ids->n) continue;
+        if (found >= 0)
+            die_usage(b->command, "--metadata %s: its first column matches several axes, `%s` and `%s`; say which it is about with --on, or make a new one with --name", path, show(b->axes[found].name), show(b->axes[no].name));
+        found = (long)no;
+    }
+    if (found >= 0) return (size_t)found;
+    if (match_axis(b, ids, 1, &part, &other) == PARTIAL) {
+        if (!prune) die_strangers(b, a->self->value[0], "identifiers", ids, part, "; --prune leaves these rows out, and --name makes a new axis of the table");
+        return part;
+    }
+    if (prune) die_usage(b->command, "--metadata %s: --prune leaves out rows about entries that are not there, and no identifier of this table ('%s' ...) is on an axis", path, ids->n > 0 ? show(ids->id[0]) : "");
+    return b->n_axes;
+}
+
+static void run_metadata(builder *b, const action *a)
+{
+    const char *path = a->self->value[0], *on = value_of(a, "--on"), *name = value_of(a, "--name");
+    const int first = !b->have_samples;
+    int is_new = first;
     strbuf line = {NULL, 0, 0};
     size_t no = 0, n_ids, n_left = 0;
     frame f;
-    read_frame(b, path, 0, &f);
-    set_types(b, a, &f);
+    check_kind(b, a);
+    read_fields(b, a, FRAME_FIELDS, &f);
     if (option(a, "--on-matrix-side") != NULL) {
         run_side_fields(b, a, &f);
         return;
     }
-    if (is_new) {
-        const char *on = value_of(a, "--on");
-        if (on != NULL && !moxi_means_samples(on, strlen(on))) die_usage(b->command, "--fields %s: --on: there is no axis `%s`; the first table of a new file is about the samples", show(path), show(on));
+    if (first) {
+        if (on == NULL) on = name;
+        if (on != NULL && !moxi_means_samples(on, strlen(on)))
+            die_usage(b->command, "--metadata %s: there are no samples yet, so this table is about them, and %s says otherwise; begin with the samples", show(path), value_of(a, "--on") != NULL ? "--on" : "--name");
         add_axis(b, MOXI_SAMPLES, 0);
-    } else if (value_of(a, "--on") != NULL) {
-        no = axis_named(b, a, "--on");
-        if (!prune && count_known(b, &f.ids, no) < f.ids.n) die_strangers(b, f.path, "identifiers", &f.ids, no, advice);
-    } else {
-        size_t part = 0, other = 0;
-        long found;
-        for (no = 0, found = NONE_FOUND; no < b->n_axes; no++) { /* (here the samples do not go first) */
-            const size_t n = count_known(b, &f.ids, no);
-            if (n < f.ids.n || n == 0) continue;
-            if (found >= 0)
-                die_usage(b->command, "--fields %s: its first column matches several axes, `%s` and `%s`; say which it is about with --on", show(path), show(b->axes[found].name), show(b->axes[no].name));
-            found = (long)no;
-        }
-        if (found < 0 && match_axis(b, &f.ids, 1, &part, &other) == PARTIAL) {
-            if (!prune) die_strangers(b, f.path, "identifiers", &f.ids, part, advice);
-            found = (long)part;
-        }
-        if (found < 0)
-            die_usage(b->command, "--fields %s: its first column ('%s' ...) has the identifiers of no axis that is there; name the axis with --on, or make a new one of this table with --axis", show(path),
-                      f.ids.n > 0 ? show(f.ids.id[0]) : "");
-        no = (size_t)found;
+    } else if ((no = axis_of_table(b, a, &f.ids)) == b->n_axes) {
+        no = table_axis(b, a, own_name(b, a));
+        is_new = 1;
     }
-    if (prune && !is_new) n_left = prune_frame(b, &f, no);
+    if (!is_new && option(a, "--prune") != NULL) n_left = prune_frame(b, &f, no);
     take_ranks(b, a, &f, no);
-    names = names_of(&f);
+    mark_fields(b, a, &f);
+    log_action(b, a, b->axes[no].name, is_new ? "axis" : "fields");
+    log_fields(b, a, &f);
     n_ids = f.ids.n;
-    log_begin(b, "fields_of_axis", b->axes[no].name);
-    log_list(b, "fields", names, f.n_col);
-    log_end(b);
-    put_text(&line, "fields of ");
-    if (no != 0) put_text(&line, kind_word(&b->axes[no])), put_name(&line, b->axes[no].name);
-    else put_text(&line, "the samples");
     bind_frame(b, &f, no, is_new);
+    if (no == 0) {
+        put_text(&line, "fields of the samples");
+    } else {
+        put_text(&line, is_new ? "a new axis " : "fields of ");
+        if (!is_new) put_text(&line, kind_word(&b->axes[no]));
+        put_name(&line, b->axes[no].name);
+    }
     put_text(&line, " (");
     put_count(&line, n_ids);
     if (!is_new) put_text(&line, " of "), put_count(&line, b->axes[no].ids.n);
     buf_char(&line, ')');
     if (n_left > 0) put_text(&line, "; "), put_count(&line, n_left), put_text(&line, n_left == 1 ? " row is left out" : " rows are left out");
-    say(path, &line);
-}
-
-static void run_axis(builder *b, const action *a)
-{
-    const char *path = a->self->value[0], *name = own_name(b, a), **names;
-    strbuf line = {NULL, 0, 0};
-    frame f;
-    size_t no;
-    const size_t n = find_axis(b, name, strlen(name));
-    if (moxi_means_samples(name, strlen(name))) die_usage(b->command, "--axis %s: the samples are there already; --fields %s adds columns for them", show(path), show(path));
-    if (n < b->n_axes) die_usage(b->command, "--axis %s: there is an axis `%s` already; --fields adds columns to it, and --name gives this one another name", show(path), show(name));
-    if (option(a, "--feature") != NULL && option(a, "--not-feature") != NULL) die_usage(b->command, "--axis %s: give --feature or --not-feature, not both", show(path));
-    read_frame(b, path, 0, &f);
-    set_types(b, a, &f);
-    no = add_axis(b, name, option(a, "--feature") != NULL);
-    b->axes[no].no_feature = option(a, "--not-feature") != NULL;
-    take_ranks(b, a, &f, no);
-    names = names_of(&f);
-    log_begin(b, "axis", name);
-    log_list(b, "fields", names, f.n_col);
-    log_end(b);
-    put_text(&line, b->axes[no].is_feature ? "a new feature axis " : "a new axis ");
-    put_name(&line, name);
-    put_text(&line, " (");
-    put_count(&line, f.ids.n);
-    buf_char(&line, ')');
-    bind_frame(b, &f, no, 1);
-    say(path, &line);
+    say(b, path, &line);
 }
 
 /* The axis of --on, or the only one of features. */
@@ -783,27 +837,16 @@ static size_t on_features(builder *b, const action *a)
     return found;
 }
 
-static void run_tree(builder *b, const action *a)
+/* Adds a tree: its axis is known, and its text has been read. */
+static void finish_tree(builder *b, const action *a, tree *t)
 {
-    const char *path = a->self->value[0], *name = value_of(a, "--name"), *labels_are = value_of(a, "--node-labels");
-    const size_t no = on_features(b, a);
+    const char *path = a->self->value[0];
+    const size_t no = t->axis;
     strbuf line = {NULL, 0, 0};
     size_t n;
-    tree *t;
-    if (name == NULL) name = "phylogeny";
-    if (*name == '\0') die_usage(b->command, "--tree %s: the name is empty", show(path));
-    if (has_tree(b, no, name)) die_usage(b->command, "--tree %s: there is a tree `%s` over `%s` already; give this one another name with --name", show(path), show(name), show(b->axes[no].name));
-    if (option(a, "--rooted") != NULL && option(a, "--unrooted") != NULL) die_usage(b->command, "--tree %s: give --rooted or --unrooted, not both", show(path));
-    b->node_labels = LABELS_AUTO;
-    if (labels_are != NULL && strcmp(labels_are, "name") == 0) b->node_labels = LABELS_NAME;
-    else if (labels_are != NULL && strcmp(labels_are, "support") == 0) b->node_labels = LABELS_SUPPORT;
-    else if (labels_are != NULL && strcmp(labels_are, "auto") != 0) die_usage(b->command, "--node-labels needs auto, name or support, not '%s'", show(labels_are));
-    b->prune = option(a, "--prune") != NULL;
-    b->underscores = option(a, "--underscores-as-blanks") != NULL;
-    t = add_tree(b, no, name, path);
     if (option(a, "--rooted") != NULL) t->rooted = 1;
     if (option(a, "--unrooted") != NULL) t->rooted = 0;
-    n = open_tree(b, t);
+    n = match_tree(b, t);
     put_text(&line, "a tree over ");
     put_name(&line, b->axes[no].name);
     put_text(&line, ", with ");
@@ -812,10 +855,191 @@ static void run_tree(builder *b, const action *a)
     put_count(&line, b->axes[no].ids.n);
     put_text(&line, b->axes[no].ids.n == 1 ? " entry as tip" : " entries as tips");
     if (n < t->t.n_tips) put_text(&line, "; "), put_count(&line, t->t.n_tips - n), put_text(&line, " other tips are left out");
-    say(path, &line);
-    log_begin(b, "tree", name);
+    say(b, path, &line);
+    log_action(b, a, t->name, "tree");
     log_put(b, "on", b->axes[no].name);
     log_end(b);
+}
+
+/* The options about how a tree is read. */
+static void tree_options(builder *b, const action *a, const char *name)
+{
+    const char *flag = a->self->name, *path = show(a->self->value[0]), *labels_are = value_of(a, "--node-labels");
+    if (*name == '\0') die_usage(b->command, "%s %s: the name is empty", flag, path);
+    if (option(a, "--rooted") != NULL && option(a, "--unrooted") != NULL) die_usage(b->command, "%s %s: give --rooted or --unrooted, not both", flag, path);
+    b->node_labels = LABELS_AUTO;
+    if (labels_are != NULL && strcmp(labels_are, "name") == 0) b->node_labels = LABELS_NAME;
+    else if (labels_are != NULL && strcmp(labels_are, "support") == 0) b->node_labels = LABELS_SUPPORT;
+    else if (labels_are != NULL && strcmp(labels_are, "auto") != 0) die_usage(b->command, "--node-labels needs auto, name or support, not '%s'", show(labels_are));
+    b->prune = option(a, "--prune") != NULL;
+    b->underscores = option(a, "--underscores-as-blanks") != NULL;
+}
+
+static void check_tree_name(const builder *b, const action *a, size_t axis_no, const char *name)
+{
+    if (has_tree(b, axis_no, name)) die_usage(b->command, "%s %s: there is a tree `%s` over `%s` already; give this one another name with --name", a->self->name, show(a->self->value[0]), show(name), show(b->axes[axis_no].name));
+}
+
+static void run_tree(builder *b, const action *a)
+{
+    const char *name = value_of(a, "--name");
+    const size_t no = on_features(b, a);
+    tree *t;
+    if (name == NULL) name = "phylogeny";
+    tree_options(b, a, name);
+    check_tree_name(b, a, no, name);
+    t = add_tree(b, no, name, a->self->value[0]);
+    load_tree(b, t);
+    finish_tree(b, a, t);
+}
+
+/* ---- results ------------------------------------------------------------------- */
+
+/* Refuses options for another kind of results than the file has. */
+static void check_options(const builder *b, const action *a, const char *const *not_these, const char *what)
+{
+    for (; *not_these != NULL; not_these++)
+        if (option(a, *not_these) != NULL) die_usage(b->command, "--results %s: this is %s, and %s is not an option for one", show(a->self->value[0]), what, *not_these);
+}
+
+/* A tree over the axis that its tips are on. */
+static void results_tree(builder *b, const action *a)
+{
+    static const char *const not_these[] = {"--rows", "--cols", "--store", "--keep-nan", "--type", "--ref", "--ref-list", "--no-refs", "--enum", "--ordered", "--reason", "--ranks", "--tag", "--prefix", NULL};
+    const char *path = a->self->value[0], *name = own_name(b, a);
+    tree *t;
+    labels tips;
+    size_t i, part = 0, other = 0;
+    long found;
+    check_options(b, a, not_these, "a tree");
+    tree_options(b, a, name);
+    t = add_tree(b, 0, name, path);
+    load_tree(b, t);
+    if (value_of(a, "--on") != NULL) {
+        t->axis = axis_named(b, a, "--on");
+    } else {
+        memset(&tips, 0, sizeof tips);
+        for (i = 0; i < t->t.n_tips; i++) {
+            char *tip, *p;
+            add_label(b, &tips, t->t.tip_name[i], 0);
+            if (!b->underscores || t->t.tip_quoted[i]) continue;
+            tip = KEEP(b, t->t.tip_name[i]); /* with blanks, when that is a name and the other is none */
+            for (p = tip; *p != '\0'; p++)
+                if (*p == '_') *p = ' ';
+            for (found = 0; (size_t)found < b->n_axes; found++)
+                if (ids_find(&b->axes[found].ids, t->t.tip_name[i]) != CLI_NONE) break;
+            if ((size_t)found == b->n_axes) tips.id[i] = tip;
+        }
+        found = match_axis(b, &tips, 1, &part, &other);
+        if (found == SEVERAL) die_usage(b->command, "--results %s: the tips of the tree are on several axes, `%s` and `%s`; say which one is meant with --on", show(path), show(b->axes[part].name), show(b->axes[other].name));
+        if (found == NONE_FOUND) die_usage(b->command, "--results %s: no tip of the tree ('%s' ...) is on an axis", show(path), t->t.n_tips > 0 ? show(t->t.tip_name[0]) : "");
+        t->axis = found == PARTIAL ? part : (size_t)found;
+    }
+    /* (its own name is there by now) */
+    b->n_trees--;
+    check_tree_name(b, a, t->axis, name);
+    b->n_trees++;
+    finish_tree(b, a, t);
+}
+
+/* Are the identifiers the numbers 1, 2, 3 and so on? */
+static int are_numbers_of_rows(const labels *l)
+{
+    size_t i;
+    char number[24];
+    for (i = 0; i < l->n; i++) {
+        sprintf(number, "%lu", (unsigned long)i + 1);
+        if (strcmp(l->id[i], number) != 0) return 0;
+    }
+    return 1;
+}
+
+/* A table with something in each row that was computed: an axis of its own. */
+static void results_table(builder *b, const action *a, const labels ids[2])
+{
+    static const char *const not_these[] = {"--cols", "--store", "--keep-nan", "--prune", "--rooted", "--unrooted", "--node-labels", "--underscores-as-blanks", NULL};
+    const char *path = a->self->value[0], *name = own_name(b, a);
+    strbuf line = {NULL, 0, 0};
+    size_t no, i, n, part = 0, other = 0;
+    int by_number = 0;
+    idset seen;
+    frame f;
+    if (option(a, "--on") != NULL) die_usage(b->command, "--results %s: results in a table get an axis of their own, and add no fields to another one; for that, use --metadata %s --on %s", show(path), show(path), show(value_of(a, "--on")));
+    if (option(a, "--rows") != NULL)
+        die_usage(b->command, "--results %s: its columns ('%s' ...) are on no axis, so this is a table, and --rows is for a matrix. --ref COLUMN AXIS says what a column refers to; for a matrix, name the axis of the columns with --cols", show(path),
+                  ids[1].n > 0 ? show(ids[1].id[0]) : "");
+    check_options(b, a, not_these, "a table");
+    if (match_axis(b, &ids[1], 1, &part, &other) == PARTIAL && match_axis(b, &ids[0], 1, &part, &other) != NONE_FOUND)
+        warn("%s: some of its rows and of its columns are identifiers of axes, but not all, so it is read as a table; --rows and --cols make a matrix of it", show(path));
+    read_fields(b, a, FRAME_RESULTS, &f);
+    no = table_axis(b, a, name);
+    /* the first column has the identifiers, or else the rows are numbered */
+    memset(&seen, 0, sizeof seen);
+    for (i = 0; i < f.ids.n && !by_number; i++) {
+        const cell *c = &f.col[0].cells[i];
+        by_number = f.ids.id[i][0] == '\0' || (is_na(f.ids.id[i]) && !c->quoted) || ids_add(&seen, f.ids.id[i]) != i;
+    }
+    ids_free(&seen);
+    b->axes[no].is_rows = by_number;
+    b->axes[no].is_echo = !by_number;
+    if (!by_number && f.col[0].in_file[0] == '\0' && f.ids.n > 0 && are_numbers_of_rows(&f.ids)) { /* the numbers that R writes before the rows */
+        b->axes[no].is_rows = 1;
+        b->axes[no].is_echo = 0;
+        memmove(f.col, f.col + 1, --f.n_col * sizeof *f.col);
+    }
+    for (i = 0; i < f.ids.n && by_number; i++) {
+        char number[24];
+        sprintf(number, "%lu", (unsigned long)i + 1);
+        f.ids.id[i] = KEEP(b, number);
+    }
+    take_ranks(b, a, &f, no);
+    mark_fields(b, a, &f);
+    log_action(b, a, name, "axis");
+    log_fields(b, a, &f);
+    n = f.ids.n;
+    bind_frame(b, &f, no, 1);
+    put_text(&line, "a table; a new axis ");
+    put_name(&line, name);
+    put_text(&line, " (");
+    put_count(&line, n);
+    buf_char(&line, ')');
+    say(b, path, &line);
+}
+
+static void run_results(builder *b, const action *a)
+{
+    static const char *const not_these[] = {"--on", "--type", "--ref", "--ref-list", "--enum", "--ordered", "--reason", "--ranks", "--tag", "--prefix", "--prune", "--rooted", "--unrooted", "--node-labels", "--underscores-as-blanks", NULL};
+    static const char *const opts[2] = {"--rows", "--cols"}, *const words[2] = {"rows", "columns"};
+    const char *path = a->self->value[0];
+    char *base, *text;
+    size_t n, part = 0, other = 0;
+    labels ids[2];
+    int has[2], k;
+    check_kind(b, a);
+    read_text(path, &base, &text, &n); /* it is looked at more than once, and can be a pipe */
+    b->text = text;
+    b->text_n = n;
+    if (is_tree_text(text, n)) {
+        results_tree(b, a);
+    } else {
+        memset(ids, 0, sizeof ids);
+        read_labels(b, path, ids);
+        for (k = 0; k < 2; k++) {
+            const long found = ids[k].n > 0 ? match_axis(b, &ids[k], 1, &part, &other) : NONE_FOUND;
+            has[k] = option(a, opts[k]) != NULL || found >= 0 || found == SEVERAL;
+        }
+        if (has[0] && has[1]) {
+            check_options(b, a, not_these, "a matrix, since its rows and its columns each have an axis");
+            run_matrix(b, a);
+        } else if (option(a, "--cols") != NULL) {
+            if (match_axis(b, &ids[0], 1, &part, &other) == PARTIAL) die_strangers(b, path, words[0], &ids[0], part, ". For a new axis, give its name with --rows");
+            die_usage(b->command, "--results %s: its rows ('%s' ...) are on no axis; say what they are with --rows", show(path), ids[0].n > 0 ? show(ids[0].id[0]) : "");
+        } else {
+            results_table(b, a, ids);
+        }
+    }
+    free(base);
+    b->text = NULL;
 }
 
 /* A field of an axis that an option names: a new column, or NULL for one that the file has. */
@@ -903,9 +1127,10 @@ static void run_link(builder *b, const action *a)
         c->declared = 1;
     } else {
         const size_t k = ids_find(&x->fields.names, name);
-        if (x->old[k].kind == OLD_REF) die_usage(b->command, "--link: the field `%s.%s` refers to the axis `%s` already", show(x->name), show(name), show(b->axes[x->old[k].to].name));
-        if (x->old[k].kind != OLD_TEXT) die_usage(b->command, "--link: the field `%s.%s` is neither text nor an enum", show(x->name), show(name));
-        link_old(b, no, k, to);
+        const old_field *o = &x->fields.old[k];
+        if (o->kind == OLD_REF) die_usage(b->command, "--link: the field `%s.%s` refers to the axis `%s` already", show(x->name), show(name), show(b->axes[o->to].name));
+        if (o->kind != OLD_TEXT && o->kind != OLD_ENUM) die_usage(b->command, "--link: the field `%s.%s` is neither text nor an enum", show(x->name), show(name));
+        link_old(&x->fields, k, to);
     }
     log_begin(b, "link", name);
     log_put(b, "on", x->name);
@@ -958,11 +1183,13 @@ static void run_biom(builder *b, const action *a, const char *name, int json)
     matrix *m = add_matrix(b, name, path);
     labels ids[2]; /* the features are its rows */
     frame meta[2]; /* of the samples and of the features */
-    size_t ax[2], part = 0, other = 0, n[2];
-    int is_new = 0;
+    found_side to[2];
+    size_t part = 0, other = 0;
+    int k;
     strbuf line = {NULL, 0, 0};
     store_option(b, a, m);
     memset(ids, 0, sizeof ids);
+    memset(to, 0, sizeof to);
     memset(meta, 0, sizeof meta);
     if (json) {
         read_biom(b, m, meta);
@@ -977,40 +1204,39 @@ static void run_biom(builder *b, const action *a, const char *name, int json)
     else if (count_known(b, &ids[1], 0) < ids[1].n) die_strangers(b, m->path, "samples", &ids[1], 0, "");
     if (cols != NULL) {
         if (moxi_means_samples(cols, strlen(cols))) die_usage(b->command, "--from %s: --cols names the axis of the features, and `%s` is that of the samples", show(path), show(cols));
-        ax[0] = find_axis(b, cols, strlen(cols));
-        if (ax[0] < b->n_axes && count_known(b, &ids[0], ax[0]) < ids[0].n) die_strangers(b, m->path, "features", &ids[0], ax[0], "");
-        if (ax[0] == b->n_axes) ax[0] = add_axis(b, cols, 1), is_new = 1;
+        to[0].axis = find_axis(b, cols, strlen(cols));
+        if (to[0].axis < b->n_axes && count_known(b, &ids[0], to[0].axis) < ids[0].n) die_strangers(b, m->path, "features", &ids[0], to[0].axis, "");
+        if (to[0].axis == b->n_axes) to[0].axis = add_axis(b, cols, 1), to[0].is_new = 1;
     } else {
         const long found = match_axis(b, &ids[0], 0, &part, &other);
         if (found == SEVERAL)
             die_usage(b->command, "--from %s: its features match several axes, `%s` and `%s`; say which with --cols", show(path), show(b->axes[part].name), show(b->axes[other].name));
         if (found == PARTIAL) die_strangers(b, m->path, "features", &ids[0], part, ". For a new axis, give its name with --cols");
-        if (found == NONE_FOUND) ax[0] = new_axis(b, a, m->name, "--cols"), is_new = 1;
-        else ax[0] = (size_t)found;
-        if (is_new) b->axes[ax[0]].is_feature = 1;
+        if (found == NONE_FOUND) to[0].axis = new_axis(b, a, m->name, "--cols"), to[0].is_new = 1;
+        else to[0].axis = (size_t)found;
+        if (to[0].is_new) b->axes[to[0].axis].is_feature = 1;
     }
-    ax[1] = 0;
-    n[0] = ids[0].n;
-    n[1] = ids[1].n;
-    bind_side(b, m, 0, &ids[0], ax[0], is_new);
+    if (!b->axes[to[0].axis].is_feature) turn_axis(b, to, 0);
+    to[1].is_new = first;
+    for (k = 0; k < 2; k++) to[k].n = ids[k].n;
+    bind_side(b, m, 0, &ids[0], to[0].axis, to[0].is_new);
     bind_side(b, m, 1, &ids[1], 0, first);
     put_text(&line, "a BIOM table; ");
-    describe_side(b, &line, "its columns", 0, n[1], first);
+    describe_side(b, &line, "its columns", &to[1]);
     put_text(&line, ", ");
-    describe_side(b, &line, "its rows", ax[0], n[0], is_new);
-    say(path, &line);
+    describe_side(b, &line, "its rows", &to[0]);
     samples_first(m);
+    for (k = 0; k < 2; k++) prefix_frame(b, &meta[k], value_of(a, "--prefix"));
     if (json) {
         drop_known(&meta[0], &b->axes[0]);
         bind_frame(b, &meta[0], 0, 0);
     }
-    take_ranks(b, a, &meta[1], ax[0]);
-    drop_known(&meta[1], &b->axes[ax[0]]);
-    bind_frame(b, &meta[1], ax[0], 0);
-    biom_attributes(b, ax[0]);
-    ax[1] = ax[0];
-    ax[0] = 0;
-    log_matrix(b, "biom", m, ax);
+    take_ranks(b, a, &meta[1], to[0].axis);
+    drop_known(&meta[1], &b->axes[to[0].axis]);
+    bind_frame(b, &meta[1], to[0].axis, 0);
+    biom_attributes(b, to[0].axis);
+    say(b, path, &line);
+    log_matrix(b, a, m);
 }
 
 static void run_from(builder *b, const action *a, size_t n_actions)
@@ -1025,7 +1251,7 @@ static void run_from(builder *b, const action *a, size_t n_actions)
         const int json = is_json(path);
         if (option(a, "--reencode") != NULL) die_usage(b->command, "--reencode goes with a folder that `moxi export --all` wrote");
         if (!json && strcmp(path, "-") != 0 && !is_classic_biom(b, path))
-            die_usage(b->command, "--from %s: this is neither a BIOM table (JSON, or text whose header begins with `#OTU ID`) nor a folder with a file manifest.tsv. Read a plain table with --matrix or --fields", show(path));
+            die_usage(b->command, "--from %s: this is neither a BIOM table (JSON, or text whose header begins with `#OTU ID`) nor a folder with a file manifest.tsv. Read a plain table with --features or --metadata", show(path));
         check_matrix_name(b, a, name);
         run_biom(b, a, name, json);
         return;
@@ -1034,9 +1260,12 @@ static void run_from(builder *b, const action *a, size_t n_actions)
         if (option(a, FOR_BIOM[i]) != NULL) die_usage(b->command, "--from %s: %s is for a BIOM table, and this is a folder, which says everything itself", show(path), FOR_BIOM[i]);
     if (option(a, "--reencode") != NULL) {
         if (b->adding || n_actions > 1) die_usage(b->command, "--reencode makes the same file again, so --from must be the only action of `moxi create`");
+        if (option(a, "--prefix") != NULL) die_usage(b->command, "--reencode makes the same file again, and --prefix gives its fields other names");
         b->reencode = 1;
     }
+    b->prefix = value_of(a, "--prefix");
     read_folder(b, path);
+    b->prefix = NULL;
     put_text(&line, "a folder with ");
     put_count(&line, b->n_axes - n_axes);
     put_text(&line, b->n_axes - n_axes == 1 ? " new axis, " : " new axes, ");
@@ -1044,8 +1273,8 @@ static void run_from(builder *b, const action *a, size_t n_actions)
     put_text(&line, b->n_mats - n_mats == 1 ? " matrix and " : " matrices and ");
     put_count(&line, b->n_trees - n_trees);
     put_text(&line, b->n_trees - n_trees == 1 ? " tree" : " trees");
-    say(path, &line);
-    log_begin(b, "from", "folder");
+    say(b, path, &line);
+    log_action(b, a, path, "folder");
     log_end(b);
 }
 
@@ -1054,7 +1283,7 @@ static void run_history(builder *b, const action *a)
     frame f;
     if (b->adding) die_usage(b->command, "--history is for `moxi create`; `add` writes a step of its own, and the --step- options say more about it");
     if (b->history.n > 0) die_usage(b->command, "--history %s: the history is given twice", show(a->self->value[0]));
-    read_frame(b, a->self->value[0], 1, &f);
+    read_frame(b, a->self->value[0], FRAME_HISTORY, &f);
     set_types(b, a, &f);
     read_history(b, &f);
 }
@@ -1064,7 +1293,7 @@ static int run(const char *command, int argc, char **argv, int adding)
     builder b;
     cmdline l;
     action *act, all;
-    size_t n, i, k;
+    size_t n, i, k, n_axes;
     const char *to;
 
     split_line(&l, command, argc, argv);
@@ -1072,16 +1301,15 @@ static int run(const char *command, int argc, char **argv, int adding)
     b.command = command;
     b.adding = adding;
     memset(&all, 0, sizeof all);
-    if (l.n_operands > 0 && l.operand[0][0] == '-' && l.operand[0][1] != '\0') die_usage(command, "the file comes first, as in `moxi %s study.moxi --matrix counts.tsv`, and '%s' is none", command, show(l.operand[0]));
-    if (l.n_operands > 1) die_usage(command, "unexpected argument '%s' after the file; an action begins with two dashes, as --matrix does", show(l.operand[1]));
-    if (l.n_operands == 0) die_usage(command, "no file given; it comes first, as in `moxi %s study.moxi --matrix counts.tsv`", command);
+    if (l.n_operands > 0 && l.operand[0][0] == '-' && l.operand[0][1] != '\0') die_usage(command, "the file comes first, as in `moxi %s study.moxi --features counts.tsv`, and '%s' is none", command, show(l.operand[0]));
+    if (l.n_operands > 1) die_usage(command, "unexpected argument '%s' after the file; an action begins with two dashes, as --features does", show(l.operand[1]));
+    if (l.n_operands == 0) die_usage(command, "no file given; it comes first, as in `moxi %s study.moxi --features counts.tsv`", command);
     to = l.operand[0];
     act = read_actions(command, l.flags, l.n_flags, &n, &all);
-    if (n == 0) die_usage(command, adding ? "nothing to add; the actions are --matrix, --fields, --axis, --tree, --hierarchy, --link, --attr and --from"
-                                          : "no action; the first must supply the samples, with --matrix, --fields or --from");
-    if (!adding && (act[0].kind & (MATRIX | FIELDS | FROM)) == 0)
-        die_usage(command, act[0].kind == AXIS ? "the first action must supply the samples, with --matrix, --fields or --from, and here it is %s; for a table of the samples, use --fields %s"
-                                               : "the first action must supply the samples, with --matrix, --fields or --from, and here it is %s %s", act[0].self->name, show(act[0].self->value[0]));
+    if (n == 0) die_usage(command, adding ? "nothing to add; the actions are --features, --metadata, --tree, --results, --hierarchy, --link, --attr and --from"
+                                          : "no action; the first must supply the samples, with --features, --metadata or --from");
+    if (!adding && (act[0].kind & (FEATURES | METADATA | FROM)) == 0)
+        die_usage(command, "the first action must supply the samples, with --features, --metadata or --from, and here it is %s %s", act[0].self->name, show(act[0].self->value[0]));
     if (adding && strcmp(to, "-") == 0) die_usage(command, "standard input cannot be added to; name a file");
     if (adding && !is_input(to)) die("%s: there is no such file; `moxi create` makes a new one", to);
     if (!adding && strcmp(to, "-") != 0 && is_input(to)) die("%s: the file exists already; `moxi add` adds to it, or remove it first", to);
@@ -1096,10 +1324,14 @@ static int run(const char *command, int argc, char **argv, int adding)
         b.keep_nan = option(a, "--keep-nan") != NULL;
         b.prune = b.underscores = 0;
         b.node_labels = LABELS_AUTO;
+        n_axes = b.n_axes;
         switch (a->kind) {
-        case MATRIX: run_matrix(&b, a); break;
-        case FIELDS: run_fields(&b, a); break;
-        case AXIS: run_axis(&b, a); break;
+        case FEATURES:
+            check_kind(&b, a);
+            run_matrix(&b, a);
+            break;
+        case METADATA: run_metadata(&b, a); break;
+        case RESULTS: run_results(&b, a); break;
         case TREE: run_tree(&b, a); break;
         case HIERARCHY: run_hierarchy(&b, a); break;
         case LINK: run_link(&b, a); break;
@@ -1107,9 +1339,12 @@ static int run(const char *command, int argc, char **argv, int adding)
         case FROM: run_from(&b, a, n); break;
         default: run_history(&b, a); break;
         }
+        for (k = n_axes; k < b.n_axes; k++) b.axes[k].no_refs = option(a, "--no-refs") != NULL;
     }
+    settle_refs(&b, to);
+    print_said(&b);
     build_file(&b, to);
-    suggest_links(&b, to);
+    if (b.notes.n > 0) fputs(b.notes.p, stderr);
     for (k = 0; k < n; k++) free(act[k].opt);
     free(act);
     free(all.opt);

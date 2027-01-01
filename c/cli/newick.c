@@ -572,7 +572,7 @@ static double node_number(const char *path, const node_row *r, int column)
     return x;
 }
 
-static void read_nodes(tree_text *t, const char *path, char *text, size_t n, int sep, int quotes)
+static void read_nodes(tree_text *t, const char *path, const char *text, size_t n, int sep, int quotes)
 {
     table in;
     idset names;
@@ -678,15 +678,19 @@ static void read_nodes(tree_text *t, const char *path, char *text, size_t n, int
     ids_free(&names);
 }
 
+void read_tree_text(tree_text *t, const char *path, const char *text, size_t n, int node_labels, int sep, int quotes)
+{
+    memset(t, 0, sizeof *t);
+    if (is_node_table(text)) read_nodes(t, path, text, n, sep, quotes);
+    else read_newick(t, path, text, n, node_labels);
+}
+
 void read_tree(tree_text *t, const char *path, int node_labels, int sep, int quotes)
 {
     char *base, *text;
     size_t n;
-    memset(t, 0, sizeof *t);
     read_text(path, &base, &text, &n);
-    if (strcmp(path, "-") == 0) path = "standard input";
-    if (is_node_table(text)) read_nodes(t, path, text, n, sep, quotes);
-    else read_newick(t, path, text, n, node_labels);
+    read_tree_text(t, strcmp(path, "-") == 0 ? "standard input" : path, text, n, node_labels, sep, quotes);
     free(base);
 }
 

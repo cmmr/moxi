@@ -19,7 +19,7 @@
  *     empty cell and NA are missing. In a column of text, a quoted "" or "NA"
  *     is an ordinary value.
  *   - `moxi add` leaves the columns that the file has as they are, but for those of text
- *     or enums that --link makes references.
+ *     that become references (refs.c), and enums that --link makes references.
  * A folder that `moxi export --all` wrote is read as it stands: rows and columns keep their
  * order.
  *
@@ -71,6 +71,7 @@ size_t add_axis(builder *b, const char *name, int is_feature)
     memset(&b->axes[i], 0, sizeof b->axes[i]);
     b->axes[i].name = KEEP(b, name);
     b->axes[i].is_feature = is_feature;
+    b->axes[i].line = b->n_said;
     return b->n_axes++;
 }
 
@@ -221,6 +222,12 @@ static void check_strict(const builder *b)
     }
 }
 
+/* A field that the axis has already. */
+CLI_NORETURN static void die_taken(const char *path, const char *axis_name, const char *field)
+{
+    die("%s: the axis `%s` has a field '%s' already; rename the column, or put a text before the names of all columns with --prefix", path, show(axis_name), show(field));
+}
+
 /* ---- lineages ------------------------------------------------------------ */
 
 /* The names of the levels: those that the user gives, or what the prefixes say. */
@@ -238,15 +245,27 @@ static void split_named(lineages *out, const char *const *text, size_t n, char *
     free(places.p);
 }
 
-int split_taxonomy(builder *b, frame *f, size_t axis_no, char *const *ranks, int n_ranks)
+const char *with_prefix(builder *b, const char *prefix, const char *name)
+{
+    strbuf s = {NULL, 0, 0};
+    const char *all;
+    if (prefix == NULL || *prefix == '\0') return name;
+    buf_put(&s, prefix, strlen(prefix));
+    buf_put(&s, name, strlen(name));
+    all = keep(b, s.p, s.n);
+    free(s.p);
+    return all;
+}
+
+int split_taxonomy(builder *b, frame *f, size_t axis_no, char *const *ranks, int n_ranks, int lenient)
 {
     const axis *x = &b->axes[axis_no];
-    const char **text, *taken = NULL;
+    const char **text, *taken = NULL, *name = with_prefix(b, f->prefix, "taxonomy");
     column *c, *all;
     hierarchy *h;
     lineages l;
     size_t at, i, k;
-    for (at = 0; at < f->n_col && (f->col[at].declared || !is_lineage_name(f->col[at].name)); at++) {}
+    for (at = 0; at < f->n_col && (f->col[at].declared || f->col[at].is_first || !is_lineage_name(f->col[at].in_file)); at++) {}
     if (at == f->n_col || axis_no == 0) return 0;
     c = &f->col[at];
     text = (const char **)cli_alloc(c->n, sizeof *text);
@@ -262,20 +281,24 @@ int split_taxonomy(builder *b, frame *f, size_t axis_no, char *const *ranks, int
     split_named(&l, text, c->n, ranks, n_ranks);
     free((void *)text);
     for (i = 0; i < l.n_levels; i++) {
+        l.names[i] = with_prefix(b, f->prefix, l.names[i]);
         for (k = 0; k < i; k++)
             if (strcmp(l.names[i], l.names[k]) == 0) die("%s: two levels of the taxonomy are called '%s'", f->path, show(l.names[i]));
         for (k = 0; k < f->n_col; k++)
             if (k != at && strcmp(f->col[k].name, l.names[i]) == 0) die("%s: a level of the taxonomy and a column are both called '%s'", f->path, show(l.names[i]));
         if (taken == NULL && has_field(&x->fields, l.names[i])) taken = l.names[i];
     }
-    if (taken != NULL || has_hierarchy(b, axis_no, "taxonomy")) {
+    if (!lenient && taken != NULL) die_taken(f->path, x->name, taken);
+    if (!lenient && has_hierarchy(b, axis_no, name))
+        die("%s: the axis `%s` has a hierarchy `%s` already; --prefix gives this one, and its levels, other names", f->path, show(x->name), show(name));
+    if (taken != NULL || has_hierarchy(b, axis_no, name)) {
         if (taken != NULL) warn("the lineages in %s are left out, because `%s` has the field '%s' already", f->path, show(x->name), show(taken));
-        else warn("the lineages in %s are left out, because `%s` has a hierarchy `taxonomy` already", f->path, show(x->name));
+        else warn("the lineages in %s are left out, because `%s` has a hierarchy `%s` already", f->path, show(x->name), show(name));
         l.n_levels = 0;
     }
     all = (column *)cli_alloc(f->n_col - 1 + l.n_levels, sizeof *all);
     for (i = 0; i < l.n_levels; i++) {
-        all[i].name = KEEP(b, l.names[i]);
+        all[i].name = all[i].in_file = KEEP(b, l.names[i]);
         all[i].path = f->path;
         all[i].n = c->n;
         all[i].cells = (cell *)cli_alloc(c->n, sizeof *all[i].cells);
@@ -292,7 +315,7 @@ int split_taxonomy(builder *b, frame *f, size_t axis_no, char *const *ranks, int
     for (k = 0; k < f->n_col; k++)
         if (k != at) all[i++] = f->col[k];
     if (l.n_levels > 0) {
-        h = add_hierarchy(b, axis_no, "taxonomy");
+        h = add_hierarchy(b, axis_no, name);
         for (i = 0; i < l.n_levels; i++) add_level(h, all[i].name, NULL);
     }
     free(c->cells);
@@ -330,6 +353,11 @@ static int exact_integer(const char *s, double v)
     return strcmp(text, s) == 0;
 }
 
+CLI_NORETURN static void die_number(const builder *b, const table *t, const char *s, const char *name)
+{
+    die_at(t->path, t->line, "'%s' is not a number (column '%s')%s", show(s), show(name), b->not_number != NULL ? b->not_number : "");
+}
+
 /* Reads the text of a cell. Returns 0 when it is zero. */
 static int read_cell(const builder *b, matrix *m, const table *t, size_t j, uint8_t *tag, uint64_t *bits)
 {
@@ -350,7 +378,7 @@ static int read_cell(const builder *b, matrix *m, const table *t, size_t j, uint
         return is_true(s);
     }
     kind = parse_number(s, &v);
-    if (kind == NUM_NOT) die_at(t->path, t->line, "'%s' is not a number (column '%s')", show(s), show(name));
+    if (kind == NUM_NOT) die_number(b, t, s, name);
     if (kind == NUM_RANGE) die_at(t->path, t->line, "%s is too large a number (column '%s')", show(s), show(name));
     if (v != v && !b->keep_nan) return 1;
     if (kind == NUM_INT && parse_whole(s, &w)) {
@@ -370,13 +398,35 @@ static int read_cell(const builder *b, matrix *m, const table *t, size_t j, uint
     return 1;
 }
 
+/* Opens the file of an action. */
+static void open_table(const builder *b, table *t, const char *path)
+{
+    if (b->text != NULL) table_open_text(t, strcmp(path, "-") == 0 ? "standard input" : path, b->text, b->text_n, b->sep, b->quotes);
+    else table_open(t, path, b->sep, b->quotes);
+    /* (a file has been looked at before, and a pipe can be read only once) */
+    if (b->text == NULL && strcmp(path, "-") == 0 && t->label[0] == '(') die("%s: this is a tree; read it with --tree, or with --results when it was computed from the data", t->path);
+}
+
+void read_labels(builder *b, const char *path, labels ids[2])
+{
+    table t;
+    size_t j;
+    open_table(b, &t, path);
+    for (j = 0; j < t.n_names; j++) add_label(b, &ids[1], t.names[j], 1);
+    while (table_next(&t)) {
+        if (!t.quoted[0] && CELL(&t, 0)[0] == '#') continue;
+        add_label(b, &ids[0], CELL(&t, 0), t.line);
+    }
+    table_close(&t);
+}
+
 void read_numbers(builder *b, matrix *m, labels ids[2], frame *lineage)
 {
     table t;
     size_t n_cols, j, cap = 0;
     int with_lineage;
 
-    table_open(&t, m->path, b->sep, b->quotes);
+    open_table(b, &t, m->path);
     m->path = KEEP(b, t.path); /* (standard input has a name now) */
     if (t.n_names == 0 && !m->as_is) die_at(t.path, t.line, "the header has one cell; is the separator right?");
     n_cols = t.n_names;
@@ -387,7 +437,7 @@ void read_numbers(builder *b, matrix *m, labels ids[2], frame *lineage)
         lineage->path = m->path;
         lineage->n_col = 1;
         lineage->col = (column *)cli_alloc(1, sizeof *lineage->col);
-        lineage->col->name = KEEP(b, t.names[n_cols]);
+        lineage->col->name = lineage->col->in_file = KEEP(b, t.names[n_cols]);
         lineage->col->path = m->path;
     }
     if (!m->as_is && (n_cols == 0 || !t.have_row)) die("%s: the table has no numbers", t.path);
@@ -456,20 +506,24 @@ static void read_types(const table *t, column *c, const char *path)
     }
 }
 
-void read_frame(builder *b, const char *path, int is_history, frame *f)
+void read_frame(builder *b, const char *path, int what, frame *f)
 {
     table t;
     size_t j, n = 0, *cap;
+    const int is_history = what == FRAME_HISTORY, from = what == FRAME_RESULTS ? 0 : 1; /* the cell of the first column */
 
     memset(f, 0, sizeof *f);
-    table_open(&t, path, b->sep, b->quotes);
+    open_table(b, &t, path);
     f->path = path = KEEP(b, t.path);
-    f->n_col = t.n_names;
-    f->col = (column *)cli_alloc(t.n_names, sizeof *f->col);
-    cap = (size_t *)cli_alloc(t.n_names, sizeof *cap);
-    for (j = 0; j < t.n_names; j++) {
-        f->col[j].name = KEEP(b, t.names[j]);
+    f->n_col = t.n_names + 1 - (size_t)from;
+    f->col = (column *)cli_alloc(f->n_col, sizeof *f->col);
+    cap = (size_t *)cli_alloc(f->n_col, sizeof *cap);
+    for (j = 0; j < f->n_col; j++) {
+        f->col[j].is_first = j + (size_t)from == 0;
+        f->col[j].name = f->col[j].in_file = KEEP(b, f->col[j].is_first ? t.label : t.names[j + (size_t)from - 1]);
         f->col[j].path = path;
+        /* (the others have been looked at) */
+        if (from == 0 && j > 0 && strcmp(f->col[0].name, f->col[j].name) == 0) die_at(path, 1, "two columns are called '%s'", show(f->col[j].name));
     }
     if (is_history) {
         const moxi_key *k = moxi_key_info(MOXI_OWNER_HISTORY, t.label, strlen(t.label));
@@ -479,43 +533,54 @@ void read_frame(builder *b, const char *path, int is_history, frame *f)
         const char *id = CELL(&t, 0);
         if (!t.quoted[0] && id[0] == '#') {
             /* a comment, or the types of the columns */
-            if (same_nocase(id, TYPES_ROW) || same_nocase(id, Q2_TYPES_ROW)) read_types(&t, f->col, path);
+            if (same_nocase(id, TYPES_ROW) || same_nocase(id, Q2_TYPES_ROW)) read_types(&t, f->col + 1 - from, path);
             continue;
         }
         if (is_history && id[0] == '\0') die_at(path, t.line, "the step has no number");
         add_label(b, &f->ids, id, t.line);
-        for (j = 0; j < t.n_names; j++) {
+        for (j = 0; j < f->n_col; j++) {
             cell *k;
-            const char *s = j + 1 < t.n_cells ? CELL(&t, j + 1) : NULL;
+            const size_t at = j + (size_t)from;
+            const char *s = at < t.n_cells ? CELL(&t, at) : NULL;
             GROW(f->col[j].cells, cap[j], n + 1);
             k = &f->col[j].cells[n];
             k->text = s != NULL ? KEEP(b, s) : NULL;
-            k->quoted = s != NULL && t.quoted[j + 1];
+            k->quoted = s != NULL && t.quoted[at];
             k->line = t.line;
         }
         n++;
     }
-    for (j = 0; j < t.n_names; j++) f->col[j].n = n;
+    for (j = 0; j < f->n_col; j++) f->col[j].n = n;
     free(cap);
     table_close(&t);
 }
 
-/* The type of a column names an axis that an earlier action has made. */
-static void check_refs(const builder *b, const column *c, const vtype *t)
+void prefix_frame(builder *b, frame *f, const char *prefix)
 {
-    if (t->child != NULL) check_refs(b, c, t->child);
-    if (t->kind == T_REF && find_axis(b, t->name, strlen(t->name)) == b->n_axes)
-        die("%s: the column '%s' refers to the axis `%s`, and there is none%s", c->path, show(c->name), show(t->name), b->late_refs ? "" : " (an action can use what an earlier one has made)");
+    size_t i, j;
+    if (prefix == NULL) return;
+    f->prefix = prefix;
+    for (i = 0; i < f->n_col; i++) {
+        vtype *t = &f->col[i].type;
+        /* a reason names its field as the file has it, when it is in the file */
+        for (j = 0; t->kind == T_REASON && j < f->n_col && strcmp(t->name, f->col[j].in_file) != 0; j++) {}
+        if (t->kind == T_REASON && j < f->n_col) t->name = with_prefix(b, prefix, t->name);
+    }
+    for (i = 0; i < f->n_col; i++) f->col[i].name = with_prefix(b, prefix, f->col[i].in_file);
 }
 
-/* Adds the columns of a frame to what their owner has. owner is for messages. */
+/* Adds the columns of a frame to what their owner has. owner is for messages, and NULL for the history. */
 static void take_columns(builder *b, frame *f, fieldset *to, uint32_t *entry, const char *owner)
 {
     size_t j;
     for (j = 0; j < f->n_col; j++) {
         column *c = &f->col[j];
-        if (c->type.kind != T_REASON && has_field(to, c->name)) die("%s: %s has a field '%s' already", f->path, owner, show(c->name));
-        if (!b->late_refs) check_refs(b, c, &c->type);
+        if (c->type.kind != T_REASON && has_field(to, c->name)) {
+            if (owner == NULL) die("%s: the history has a column '%s' already", f->path, show(c->name));
+            die("%s: %s has a field '%s' already; rename the column, or put a text before the names of all columns with --prefix", f->path, owner, show(c->name));
+        }
+        c->line = b->n_said;
+        c->prefix = f->prefix;
         c->n = f->ids.n;
         c->entry = entry;
         GROW(to->cols, to->cap, to->n + 1);
@@ -565,24 +630,7 @@ void read_history(builder *b, frame *f)
     size_t i;
     for (i = 0; i < f->ids.n; i++) entry[i] = (uint32_t)i;
     b->n_steps = f->ids.n;
-    take_columns(b, f, &b->history, entry, "the history");
-}
-
-void check_all_refs(const builder *b)
-{
-    size_t i, k;
-    for (i = 0; i < b->n_axes; i++)
-        for (k = 0; k < b->axes[i].fields.n; k++) check_refs(b, &b->axes[i].fields.cols[k], &b->axes[i].fields.cols[k].type);
-}
-
-/* ---- refs ------------------------------------------------------------------ */
-
-void link_old(builder *b, size_t axis_no, size_t no, size_t to)
-{
-    old_field *o = &b->axes[axis_no].old[no];
-    o->is_linked = 1;
-    o->to = to;
-    o->kind = OLD_REF;
+    take_columns(b, f, &b->history, entry, NULL);
 }
 
 /* ---- fields --------------------------------------------------------------- */
@@ -702,7 +750,19 @@ static uint32_t find_with_blanks(const axis *x, const char *name, strbuf *work)
     return ids_find(&x->ids, work->p);
 }
 
+void load_tree(builder *b, tree *r)
+{
+    if (b->text != NULL) read_tree_text(&r->t, strcmp(r->path, "-") == 0 ? "standard input" : r->path, b->text, b->text_n, b->node_labels, b->sep, b->quotes);
+    else read_tree(&r->t, r->path, b->node_labels, b->sep, b->quotes);
+}
+
 size_t open_tree(builder *b, tree *r)
+{
+    load_tree(b, r);
+    return match_tree(b, r);
+}
+
+size_t match_tree(builder *b, tree *r)
 {
     const axis *x = &b->axes[r->axis];
     uint8_t *seen = (uint8_t *)cli_alloc(x->ids.n, 1);
@@ -710,7 +770,6 @@ size_t open_tree(builder *b, tree *r)
     size_t i, unknown = 0, found = 0, first = 0;
     int blanks = 0;
     tree_text *t = &r->t;
-    read_tree(t, r->path, b->node_labels, b->sep, b->quotes);
     if (r->rooted < 0) r->rooted = t->rooted;
     r->tip = (uint32_t *)cli_alloc(t->n_tips, sizeof *r->tip);
     for (i = 0; i < t->n_tips; i++) {
@@ -922,27 +981,51 @@ static void open_out(builder *b, const char *path, strbuf *bytes)
     atexit(give_up);
 }
 
-/* Learns the names of the fields that an owner has. */
-static void old_names(builder *b, moxi_file *f, uint8_t owner_type, uint32_t owner, fieldset *to, axis *x)
+/* Learns the names of the fields that an owner has, and which are text. */
+static void old_names(builder *b, moxi_file *f, uint8_t owner_type, uint32_t owner, fieldset *to)
 {
     uint32_t first, count, k;
     moxi_fields_of(f, owner_type, owner, &first, &count);
     for (k = 0; k < count; k++) {
         moxi_field rec;
+        moxi_array_info a;
+        old_field *o;
         moxi_get_field(f, first + k, &rec);
         GROW(to->number, to->cap_number, to->names.n + 1);
         to->number[to->names.n] = first + k;
         ids_add(&to->names, keep(b, rec.name.ptr, rec.name.len));
-        if (x != NULL) {
-            moxi_array_info a;
-            old_field *o;
-            moxi_get_array(f, rec.array, &a);
-            GROW(x->old, x->cap_old, x->n_old + 1);
-            o = &x->old[x->n_old++];
-            memset(o, 0, sizeof *o);
-            o->kind = a.logical == MOXI_L_REF ? OLD_REF : a.logical == MOXI_L_ENUM || (a.type == MOXI_STRING && a.logical == MOXI_L_NONE) ? OLD_TEXT : OLD_OTHER;
-            o->to = o->kind == OLD_REF ? a.logical_param : 0;
+        moxi_get_array(f, rec.array, &a);
+        GROW(to->old, to->cap_old, to->n_old + 1);
+        o = &to->old[to->n_old++];
+        memset(o, 0, sizeof *o);
+        o->kind = a.logical == MOXI_L_REF ? OLD_REF : a.logical == MOXI_L_ENUM ? OLD_ENUM : a.type == MOXI_STRING && a.logical == MOXI_L_NONE ? OLD_TEXT : OLD_OTHER;
+        o->to = o->kind == OLD_REF ? a.logical_param : 0;
+    }
+}
+
+/* A table of results has identifiers that say nothing of their own: those of another axis, to which
+ * it has a ref, or the numbers of its rows. What is known of such an axis of the file? */
+static void look_at_ids(moxi_file *f, axis *x)
+{
+    size_t k, r;
+    char number[24];
+    for (r = 0; r < x->ids.n; r++) {
+        sprintf(number, "%lu", (unsigned long)r + 1);
+        if (strcmp(x->ids.id[r], number) != 0) break;
+    }
+    x->is_rows = x->ids.n > 0 && r == x->ids.n && x->fields.n_old > 0 && x->fields.old[0].kind == OLD_REF;
+    for (k = 0; k < x->fields.n_old && !x->is_shadow; k++) {
+        moxi_field rec;
+        values v;
+        if (x->fields.old[k].kind != OLD_REF) continue;
+        moxi_get_field(f, x->fields.number[k], &rec);
+        values_open(f, rec.array, &v);
+        for (r = 0; r < x->ids.n; r++) {
+            const moxi_str s = values_str(&v, r);
+            if (s.ptr == NULL || strlen(x->ids.id[r]) != s.len || memcmp(x->ids.id[r], s.ptr, s.len) != 0) break;
         }
+        x->is_shadow = x->ids.n > 0 && r == x->ids.n;
+        values_close(f, &v);
     }
 }
 
@@ -971,7 +1054,8 @@ void open_old(builder *b, const char *path)
             ids_add(&b->axes[no].ids, keep(b, s.ptr, s.len));
         }
         values_close(f, &ids);
-        old_names(b, f, MOXI_OWNER_AXIS, i, &b->axes[no].fields, &b->axes[no]);
+        old_names(b, f, MOXI_OWNER_AXIS, i, &b->axes[no].fields);
+        if (i > 0) look_at_ids(f, &b->axes[no]);
     }
     b->old_mat = (old_matrix *)cli_alloc(n.n_matrices, sizeof *b->old_mat);
     for (i = 0; i < n.n_matrices; i++) {
@@ -980,8 +1064,8 @@ void open_old(builder *b, const char *path)
         ids_add(&b->old_mats, keep(b, x.name.ptr, x.name.len));
         b->old_mat[i].axis[0] = x.row_axis;
         b->old_mat[i].axis[1] = x.col_axis;
-        old_names(b, f, MOXI_OWNER_MATRIX_ROWS, i, &b->old_mat[i].fields[0], NULL);
-        old_names(b, f, MOXI_OWNER_MATRIX_COLS, i, &b->old_mat[i].fields[1], NULL);
+        old_names(b, f, MOXI_OWNER_MATRIX_ROWS, i, &b->old_mat[i].fields[0]);
+        old_names(b, f, MOXI_OWNER_MATRIX_COLS, i, &b->old_mat[i].fields[1]);
     }
     b->n_old_trees = n.n_trees;
     b->old_trees = (on_axis *)cli_alloc(n.n_trees, sizeof *b->old_trees);
@@ -998,6 +1082,13 @@ void open_old(builder *b, const char *path)
         moxi_get_hierarchy(f, i, &x);
         b->old_hiers[i].axis = x.axis;
         b->old_hiers[i].name = keep(b, x.name.ptr, x.name.len);
+        for (k = 0; k < x.n_levels; k++) {
+            const fieldset *s = &b->axes[x.axis].fields;
+            moxi_level l;
+            size_t at;
+            moxi_get_level(f, x.first_level + k, &l);
+            for (at = 0; at < s->n_old; at++) s->old[at].is_level |= s->number[at] == l.field;
+        }
     }
     moxi_close(f);
 }
@@ -1149,6 +1240,14 @@ static void add_new_axes(builder *b, moxi_writer *w)
     }
 }
 
+/* The fields of the file that have become refs. */
+static void link_fields(moxi_writer *m, const fieldset *f)
+{
+    size_t k;
+    for (k = 0; k < f->n_old; k++)
+        if (f->old[k].is_linked && moxi_link_field(m, f->number[k], (uint32_t)f->old[k].to) != MOXI_OK) die("%s", moxi_writer_errmsg(m));
+}
+
 /* Puts what the file has into the new one, with the new axes, and into its history what is added
  * to it. This goes through a dataset in memory, where a field can still become a ref. An attribute
  * that is given anew takes the place of the one that the file has. */
@@ -1161,7 +1260,7 @@ static void carry_over(builder *b, const char *path)
     moxi_change change;
     moxi_object *drop = (moxi_object *)cli_alloc(b->n_attrs, sizeof *drop);
     int64_t us = (int64_t)time(NULL) * 1000000;
-    size_t i, k;
+    size_t i;
     put_parameters(b, &what);
     if (b->written != NULL) parse_datetime(b->written, 1, &us);
     memset(&step, 0, sizeof step);
@@ -1179,9 +1278,14 @@ static void carry_over(builder *b, const char *path)
     if (moxi_writer_open_dataset(NULL, &m) != MOXI_OK) die("out of memory");
     if (moxi_add_file(m, path, &step) != MOXI_OK) die("cannot build the file: %s", moxi_writer_errmsg(m));
     add_new_axes(b, m);
-    for (i = 0; i < b->n_axes; i++)
-        for (k = 0; k < b->axes[i].n_old; k++)
-            if (b->axes[i].old[k].is_linked && moxi_link_field(m, b->axes[i].fields.number[k], (uint32_t)b->axes[i].old[k].to) != MOXI_OK) die("%s", moxi_writer_errmsg(m));
+    for (i = 0; i < b->n_axes; i++) {
+        link_fields(m, &b->axes[i].fields);
+        if (b->axes[i].becomes_feature && moxi_set_feature_axis(m, (uint32_t)i) != MOXI_OK) die("cannot build the file: %s", moxi_writer_errmsg(m));
+    }
+    for (i = 0; i < b->old_mats.n; i++) {
+        link_fields(m, &b->old_mat[i].fields[0]);
+        link_fields(m, &b->old_mat[i].fields[1]);
+    }
     if (moxi_writer_finish_dataset(m, &d) != MOXI_OK) die("cannot build the file: %s", moxi_writer_errmsg(m));
     moxi_writer_close(m);
     memset(&change, 0, sizeof change);
@@ -1244,7 +1348,7 @@ void build_file(builder *b, const char *path)
     }
 }
 
-/* ---- notes --------------------------------------------------------------------- */
+/* ---- arguments ------------------------------------------------------------------- */
 
 void put_argument(strbuf *to, const char *s)
 {
@@ -1260,78 +1364,4 @@ void put_argument(strbuf *to, const char *s)
         else buf_char(to, *p);
     }
     buf_char(to, '\'');
-}
-
-/* The axis that has all of n texts, NULL for a missing one, or n_axes. The samples go first. Without
- * of_new, only axes that this command has made are looked at. */
-static size_t axis_of_all(const builder *b, size_t own, int of_new, const char *const *text, size_t n)
-{
-    size_t i, k, there = 0;
-    for (k = 0; k < n; k++) there += text[k] != NULL;
-    for (i = 0; i < b->n_axes && there > 0; i++) {
-        if (i == own || (!of_new && b->axes[i].is_old)) continue;
-        for (k = 0; k < n && (text[k] == NULL || ids_find(&b->axes[i].ids, text[k]) != CLI_NONE); k++) {}
-        if (k == n) return i;
-    }
-    return b->n_axes;
-}
-
-static void suggest(const builder *b, const char *file, size_t axis_no, const char *name, size_t to)
-{
-    strbuf line = {NULL, 0, 0};
-    size_t i, n = 0;
-    for (i = 0; i < b->n_axes; i++) n += (size_t)has_field(&b->axes[i].fields, name);
-    put_word(&line, "moxi add ");
-    put_argument(&line, strcmp(file, "-") == 0 ? "FILE" : file);
-    put_word(&line, " --link ");
-    put_argument(&line, name);
-    if (n > 1) put_word(&line, " --on "), put_argument(&line, b->axes[axis_no].name);
-    put_word(&line, " --to ");
-    put_argument(&line, b->axes[to].name);
-    fprintf(stderr, "note: every value of `%s.%s` is an identifier of `%s`. To link them: %s\n", show(b->axes[axis_no].name), show(name), show(b->axes[to].name), line.p);
-    free(line.p);
-}
-
-void suggest_links(builder *b, const char *file)
-{
-    size_t i, k, r, to;
-    int any_new = 0;
-    const char **text;
-    for (i = 0; i < b->n_axes; i++) {
-        const axis *x = &b->axes[i];
-        any_new |= !x->is_old;
-        for (k = 0; k < x->fields.n; k++) {
-            const column *c = &x->fields.cols[k];
-            const vtype t = c->type.kind == T_AUTO ? guess_type(c->cells, c->n) : c->type;
-            if (c->is_level || (t.kind != T_ENUM && (t.kind != T_PLAIN || t.type != MOXI_STRING))) continue;
-            text = (const char **)cli_alloc(c->n, sizeof *text);
-            for (r = 0; r < c->n; r++)
-                if (c->cells[r].text != NULL && (!is_na(c->cells[r].text) || c->cells[r].quoted)) text[r] = c->cells[r].text;
-            to = axis_of_all(b, i, 1, text, c->n);
-            if (to < b->n_axes) suggest(b, file, i, c->name, to);
-            free((void *)text);
-        }
-    }
-    if (!b->adding || !any_new) return;
-    {   /* the fields that the file had, and the axes that are new */
-        moxi_file *f = open_moxi(file);
-        for (i = 0; i < b->n_axes; i++)
-            for (k = 0; k < b->axes[i].n_old; k++) {
-                moxi_field rec;
-                values v;
-                if (b->axes[i].old[k].kind != OLD_TEXT) continue;
-                moxi_get_field(f, moxi_find_field(f, MOXI_OWNER_AXIS, (uint32_t)i, b->axes[i].fields.names.id[k], strlen(b->axes[i].fields.names.id[k])), &rec);
-                values_open(f, rec.array, &v);
-                text = (const char **)cli_alloc((size_t)v.a.length, sizeof *text);
-                for (r = 0; r < v.a.length; r++) {
-                    const moxi_str s = values_str(&v, r);
-                    if (s.ptr != NULL) text[r] = keep(b, s.ptr, s.len);
-                }
-                to = axis_of_all(b, i, 0, text, (size_t)v.a.length);
-                if (to < b->n_axes) suggest(b, file, i, b->axes[i].fields.names.id[k], to);
-                values_close(f, &v);
-                free((void *)text);
-            }
-        moxi_close(f);
-    }
 }

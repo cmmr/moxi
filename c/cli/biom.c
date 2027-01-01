@@ -90,7 +90,7 @@ static void take_fields(builder *b, moxi_file *f, uint32_t from, frame *to, cons
         int lineage;
         moxi_get_field(f, first + k, &rec);
         values_open(f, rec.array, &v);
-        c->name = keep(b, rec.name.ptr, rec.name.len);
+        c->name = c->in_file = keep(b, rec.name.ptr, rec.name.len);
         c->path = path;
         c->n = (size_t)v.a.length;
         c->cells = (cell *)cli_alloc(c->n, sizeof *c->cells);

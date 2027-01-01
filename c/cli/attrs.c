@@ -457,6 +457,20 @@ void attr_text(builder *b, const char *option, const char *key, const char *valu
     add_attribute(b, &o, key, NULL, 1, &c, 1, option, IN_ARGS);
 }
 
+void attr_tag(builder *b, const owner *o, const tag *t)
+{
+    cell c = given(t->value != NULL ? t->value : "true");
+    vtype yes;
+    size_t i;
+    for (i = 0; i < b->n_attrs; i++)
+        if (strcmp(b->attrs[i].key, t->key) == 0 && same_owner(&b->attrs[i].own, o)) return;
+    memset(&yes, 0, sizeof yes);
+    yes.kind = T_PLAIN;
+    yes.type = MOXI_BOOL;
+    if (t->value == NULL) c.quoted = 0;
+    add_attribute(b, o, t->key, t->value == NULL ? &yes : NULL, !has_type(known_key(o->kind, t->key), "strings"), &c, 1, "--tag", IN_ARGS);
+}
+
 void attr_action(builder *b, const owner *o, char *const *value, int n, const vtype *type, int sequence)
 {
     static const char path[] = "--attr";
@@ -502,6 +516,7 @@ void read_attrs_table(builder *b, const char *path, int sep, int quotes)
         for (k = 0; k < 4; k++) part[k] = at[k] > 0 && at[k] <= t.n_cells ? CELL(&t, at[k] - 1) : "";
         if (!t.quoted[0] && CELL(&t, 0)[0] == '#') continue;
         read_owner(b, part[0], &o, path, t.line);
+        if (o.kind == OWN_FIELD || o.kind == OWN_ROW_FIELD || o.kind == OWN_COL_FIELD) o.name[1] = with_prefix(b, b->prefix, o.name[1]);
         key = part[1];
         len = strlen(part[2]);
         if (len > 0) {

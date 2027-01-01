@@ -36,18 +36,24 @@ NEWICK = [b"((OTU_1:0.1,OTU_2:0.2)95:0.05[3],(OTU_3,OTU_4)'94.0:g__X':0.2)R;",
           b"float32,string,float64\n0,4,OTU_1,1,,\n1,4,OTU_2,2,,\n"
           b"4,5,,3,x,95\n2,5,OTU_3,,,\n5,,,,,\n"]
 TABLE = b"id\ta\tb\tc\nOTU_1\t5\t0\t2\nOTU_2\t0\t1\t0\nOTU_3\t0\t0\t9\nOTU_4\t1\t0\tNA\n"
-# Options of --fields, of --matrix, and actions and options of the command: the
+RESULTS = (b"id\ttwin\tp\na\tb\t0.5\nb\ta\t0.1\n", b"id\tterm\tp\na\tx\t1\na\ty\t2\n",
+           b",p\na,1\nb,2\n")
+# Options of --metadata, of --features, of a table of --results, and actions and options of the command: the
 # values that are bytes can be damaged.
 OF_FIELDS = [
     ["--type", b"site", b"ordered(gut;skin)"], ["--type", b"tags", b"list(string)"],
     ["--type", b"why", b"reason(age;enum8(not_collected))"],
     ["--enum", b"site", b"gut", b"skin"], ["--ordered", b"grade", b"a", b"b"],
     ["--reason", b"why", b"age"], ["--ref", b"twin", b"samples"],
-    ["--sep", b"comma"], ["--no-quotes"], ["--on", b"samples"]]
+    ["--sep", b"comma"], ["--no-quotes"], ["--on", b"samples"], ["--no-refs"],
+    ["--tag", b"result"], ["--tag", b"unit", b"x"], ["--prefix", b"p_"]]
 OF_MATRIX = [
     ["--store", b"uint8", b"dense"], ["--store", b"sparse", b"implicit-missing"],
-    ["--keep-nan"], ["--name", b"m"], ["--rows", b"f"], ["--samples-in-columns"],
-    ["--not-feature"]]
+    ["--keep-nan"], ["--name", b"m"], ["--rows", b"f"], ["--cols", b"samples"],
+    ["--no-refs"]]
+OF_RESULTS = [
+    ["--name", b"r"], ["--no-refs"], ["--ref", b"id", b"samples"], ["--tag", b"result"],
+    ["--prefix", b"p_"], ["--cols", b"pcs"], ["--rows", b"samples"], ["--type", b"a", b"string"]]
 OF_TREE = [["--rooted"], ["--unrooted"], ["--node-labels", b"support"],
            ["--name", b"t"], ["--prune"]]
 ACTIONS = [
@@ -141,9 +147,12 @@ def main():
                     table = os.path.join(tmp, "table.tsv")
                     with open(table, "wb") as f:
                         f.write(TABLE if r.random() < 0.8 else damage(r, TABLE))
-                    args = ["--fields", spoilt("s.csv", read(r.choice(
+                    args = ["--metadata", spoilt("s.csv", read(r.choice(
                         ["typed.csv", "typed_row.csv"]))), *some(OF_FIELDS, 2)]
-                    args += ["--matrix", table, *some(OF_MATRIX, 2)]
+                    args += ["--features", table, *some(OF_MATRIX, 2)]
+                    if r.random() < 0.5:
+                        args += ["--results", spoilt("r.tsv", r.choice([TABLE, NEWICK[0], *RESULTS])),
+                                 *some(OF_RESULTS, 2)]
                     if r.random() < 0.5:
                         args += ["--tree", spoilt("t.nwk", r.choice(NEWICK))]
                         args += some(OF_TREE, 1)

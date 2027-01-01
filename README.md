@@ -43,13 +43,13 @@ s4      8       12      0
 This command makes a moxi file from it:
 
 ```sh
-moxi create study.moxi --matrix counts.tsv --name 16s --cols asvs
+moxi create study.moxi --features counts.tsv --name 16s --cols asvs
 ```
 
-In moxi, this counts matrix is defined by two **axes**: the samples, which are its rows, and
-the ASVs, which are its columns. `--name` and `--cols` give the matrix and the axis of its
-columns a name. The axis of the samples is always called `samples`. That is the one name that
-moxi reserves.
+`--features` is for a table of measurements. In moxi, it becomes a matrix that is defined by
+two **axes**: the samples, which are its rows, and the features, here ASVs, which are its
+columns. `--name` and `--cols` give the matrix and the axis of its columns a name. The axis
+of the samples is always called `samples`. That is the one name that moxi reserves.
 
 moxi prints what it found in the file, and `moxi info` lists what the moxi file holds:
 
@@ -80,14 +80,15 @@ s4      ben     14      drug
 ```
 
 ```sh
-moxi add study.moxi --fields samples.tsv
+moxi add study.moxi --metadata samples.tsv
 ```
 
-This file defines three **fields** for the axis `samples`: `subject`, the name of the person;
-`day`, when the sample was taken; and `treatment`, what the person received. The first column
-says which sample each row is about. moxi compares it with the axes of the file, so it knows
-that the table is about the samples. From here on, a field is written together with its axis,
-as in `samples.day`.
+`--metadata` is for a table that describes things, one in each row. This one defines three
+**fields** for the axis `samples`: `subject`, the name of the person; `day`, when the sample
+was taken; and `treatment`, what the person received. The first column says which sample
+each row is about. moxi compares it with the axes of the file, so it knows that the table is
+about the samples. From here on, a field is written together with its axis, as in
+`samples.day`.
 
 ```console
 axes
@@ -112,7 +113,7 @@ asv3            Bacteria        Bacillota       Lachnospiraceae NA
 
 ```sh
 moxi add study.moxi \
-    --fields taxonomy.tsv \
+    --metadata taxonomy.tsv \
     --hierarchy Domain Phylum Family Genus
 ```
 
@@ -166,17 +167,21 @@ ben     male    1975
 ```
 
 ```sh
-moxi add study.moxi \
-    --axis subjects.tsv \
-    --link subject --to subjects
+moxi add study.moxi --metadata subjects.tsv
 ```
 
-This file defines a new axis, `subjects`, with a row for each person and the fields `sex` and
-`birth_year`. What is known about a person is stored here once, and not again for each sample.
-The axis has the name of the file, since the command gives no other.
+```console
+subjects.tsv: a new axis `subjects` (2); `samples.subject` refers to `subjects`
+```
 
-`samples.subject` was text until now. `--link` turned it into a **ref**: each value now
-points to a row of the axis `subjects`. SQL calls this a foreign key.
+None of these identifiers is on an axis of the file, so the table defines a new one,
+`subjects`, with a row for each person and the fields `sex` and `birth_year`. What is known
+about a person is stored here once, and not again for each sample. The axis has the name of
+the file, since the command gives no other.
+
+`samples.subject` was text until now. All of its values are identifiers of the new axis, so
+moxi turned it into a **ref**: each value now points to a row of the axis `subjects`. SQL
+calls this a foreign key.
 
 ```console
 axes
@@ -206,7 +211,7 @@ s4      18.4    14.8
 ```
 
 ```sh
-moxi add study.moxi --matrix proteins.tsv
+moxi add study.moxi --features proteins.tsv
 ```
 
 This file defines a second matrix. moxi finds the samples in its rows, and makes a new axis of its
@@ -248,16 +253,20 @@ s4      41.7    4.0
 
 ```sh
 moxi add study.moxi \
-    --axis runs.tsv --ref sample samples \
-    --matrix metabolite_runs.tsv --cols metabolites \
-    --matrix metabolites.tsv
+    --metadata runs.tsv \
+    --features metabolite_runs.tsv --cols metabolites \
+    --features metabolites.tsv
 ```
 
-`runs.tsv` defines an axis `runs`. `--ref sample samples` makes its column `sample` a ref to the
-samples, so `runs.sample` says which sample was measured. The other two files define matrices.
-`metabolite_runs` has a row for each run and keeps every measurement. `metabolites` has a row for
-each sample, for analysis beside the 16S counts and the proteins. Both are over one axis,
-`metabolites`.
+```console
+runs.tsv: a new axis `runs` (12); `runs.sample` refers to `samples`
+```
+
+`runs.tsv` defines an axis `runs`. Its column `sample` became a ref to the samples, so
+`runs.sample` says which sample was measured. The other two files define matrices.
+`metabolite_runs` has a row for each run and keeps every measurement. `metabolites` has a
+row for each sample, for analysis beside the 16S counts and the proteins. Both are over one
+axis, `metabolites`.
 
 ```console
 axes
@@ -274,37 +283,109 @@ matrices
   metabolites            4 x 2 (samples x metabolites), float64, dense
 ```
 
+### 8. Results
+
+An ordination of the samples by their 16S counts, a table with a test for each ASV, and the
+Shannon diversity of each sample:
+
+```console
+$ cat pcoa.tsv
+sample  PC1     PC2
+s1      -0.39   0.09
+s2      0.55    -0.07
+s3      -0.35   -0.15
+s4      0.19    0.13
+$ cat drug_effect.tsv
+asv     log2fc  p_value
+asv1    0.30    0.85
+asv2    -0.63   0.78
+asv3    0.98    0.67
+$ cat alpha.tsv
+sample  shannon
+s1      0.17
+s2      0.32
+s3      0.52
+s4      0.67
+```
+
+```sh
+moxi add study.moxi \
+    --results pcoa.tsv --cols pcs \
+    --results drug_effect.tsv \
+    --metadata alpha.tsv --tag result
+```
+
+```console
+pcoa.tsv: a matrix; rows are the samples (4 of 4), columns are a new axis `pcs` (2)
+drug_effect.tsv: a table; a new axis `drug_effect` (3); `drug_effect.asv` refers to `asvs`
+alpha.tsv: fields of the samples (4 of 4)
+```
+
+`--results` is for what was computed from the data. With a name for the axis of its columns,
+the ordination becomes a matrix of samples by components. Any other table, such as the one
+of tests, becomes an axis of its own, with a row for each test. `drug_effect.asv` is a ref
+that says which ASV a test is about. `moxi info` counts `entries` on both new axes, and not
+`features`, since nothing on them was measured in the samples.
+
+The Shannon diversity is one number for each sample, which makes it a field of `samples`.
+`--tag` gives the **attribute** `result` to every field of the table, so that a program can
+tell `samples.shannon` from what was recorded. The name of the attribute is your choice.
+
+```console
+axes
+  samples                4 samples
+    fields:
+      ...
+      shannon                float64
+        result           true
+  ...
+  pcs                    2 entries
+  drug_effect            3 entries
+    fields:
+      asv                    entries of axis 'asvs'
+      log2fc                 float64
+      p_value                float64
+
+matrices
+  ...
+  pcoa                   4 x 2 (samples x pcs), float64, dense
+```
+
 ### All in one command
 
-`create` and `add` take any number of files. They are read from left to right. This command makes
-the same study in one go:
+`create` and `add` take any number of files. This command makes the same study in one go:
 
 ```sh
 moxi create study2.moxi \
-    --matrix counts.tsv --name 16s --cols asvs \
-    --fields samples.tsv \
-    --fields taxonomy.tsv \
+    --features counts.tsv --name 16s --cols asvs \
+    --metadata samples.tsv \
+    --metadata taxonomy.tsv \
     --hierarchy Domain Phylum Family Genus \
     --tree tree.nwk \
-    --axis subjects.tsv \
-    --link subject --to subjects \
-    --matrix proteins.tsv \
-    --axis runs.tsv --ref sample samples \
-    --matrix metabolite_runs.tsv --cols metabolites \
-    --matrix metabolites.tsv
+    --metadata subjects.tsv \
+    --features proteins.tsv \
+    --metadata runs.tsv \
+    --features metabolite_runs.tsv --cols metabolites \
+    --features metabolites.tsv \
+    --results pcoa.tsv --cols pcs \
+    --results drug_effect.tsv \
+    --metadata alpha.tsv --tag result
 ```
+
+The files are read from left to right, and the refs are made when all have been read. So
+`samples.subject` refers to `subjects` here, too, although `samples.tsv` comes first.
 
 ### The finished file
 
 ```console
 $ moxi info study.moxi
 study.moxi
-  format                 moxi 0.3, 3296 bytes
-  sha256                 42ecc15d632706c3b0ae0f03cfe47432259d1f251f375606ec5e01446c94fe54
-  storage                zstd, 2830 bytes of data in 1660
-  derived_from           6dac4614ccf254c91f1201abe104b309eb5f97119e8e9a1439b91a24a8525a78
-  file_writer            moxi-cli 0.8.0
-  file_written           2027-01-01T08:52:04Z
+  format                 moxi 0.3, 3896 bytes
+  sha256                 7346772d35b39e600ab7a7dcaa078ee87596c30c68213d44c288207fc5133e6b
+  storage                zstd, 3615 bytes of data in 2022
+  derived_from           1480b7b946cbc6d78b1f1026c00febba2fb805494e6f3f2cbf1c013d30503fc4
+  file_writer            moxi-cli 0.9.0
+  file_written           2027-01-01T22:19:17Z
 
 axes
   samples                4 samples
@@ -312,6 +393,8 @@ axes
       subject                entries of axis 'subjects'
       day                    uint8
       treatment              string
+      shannon                float64
+        result           true
   asvs                   3 features
     fields:
       Domain                 string
@@ -328,12 +411,19 @@ axes
       sample                 entries of axis 'samples'
       replicate              uint8
   metabolites            2 features
+  pcs                    2 entries
+  drug_effect            3 entries
+    fields:
+      asv                    entries of axis 'asvs'
+      log2fc                 float64
+      p_value                float64
 
 matrices
   16s                    4 x 3 (samples x asvs), uint8, dense
   proteins               3 x 2 (samples x proteins), float64, dense, part of 4 x 2
   metabolite_runs        12 x 2 (runs x metabolites), float64, dense
   metabolites            4 x 2 (samples x metabolites), float64, dense
+  pcoa                   4 x 2 (samples x pcs), float64, dense
 
 trees
   phylogeny              over asvs, rooted, 2 internal nodes, branch lengths, support values
@@ -341,7 +431,7 @@ trees
 hierarchies
   taxonomy               over asvs: Domain, Phylum, Family, Genus
 
-history (6 steps)
+history (7 steps)
   time                   datetime
   tool                   string
   version                string

@@ -36,6 +36,9 @@
 
 /* ---- messages (util.c) --------------------------------------------------- */
 
+/* NULL, or what prints the lines that wait to be printed. Every message below that ends the program
+ * calls it first, so that its own line is the last one. */
+extern void (*before_error)(void);
 /* "moxi: ..." and exit status 1. */
 CLI_NORETURN void die(const char *fmt, ...) CLI_PRINTF(1, 2);
 /* "moxi: FILE:LINE: ..." and exit status 1. Line 0 leaves the line out. */
@@ -354,6 +357,8 @@ typedef struct tree_text {
 } tree_text;
 /* Reads Newick text or a table of nodes; the file itself says which. */
 void read_tree(tree_text *t, const char *path, int node_labels, int sep, int quotes);
+/* The same for text that has been read already. */
+void read_tree_text(tree_text *t, const char *path, const char *text, size_t n, int node_labels, int sep, int quotes);
 void tree_text_free(tree_text *t);
 void write_newick(FILE *f, moxi_file *m, uint32_t tree_no);
 /* Does read_tree give the very same tree for what write_newick writes, but

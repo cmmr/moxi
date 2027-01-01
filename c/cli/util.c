@@ -31,9 +31,19 @@
 
 /* ---- messages ------------------------------------------------------------ */
 
+void (*before_error)(void) = NULL;
+
+static void print_waiting(void)
+{
+    void (*f)(void) = before_error;
+    before_error = NULL; /* (it may fail itself) */
+    if (f != NULL) f();
+}
+
 void die(const char *fmt, ...)
 {
     va_list ap;
+    print_waiting();
     fflush(stdout);
     fputs("moxi: ", stderr);
     va_start(ap, fmt);
@@ -46,6 +56,7 @@ void die(const char *fmt, ...)
 void die_at(const char *path, uint64_t line, const char *fmt, ...)
 {
     va_list ap;
+    print_waiting();
     if (line > 0) fprintf(stderr, "moxi: %s:%" PRIu64 ": ", path, line);
     else fprintf(stderr, "moxi: %s: ", path);
     va_start(ap, fmt);
@@ -58,6 +69,7 @@ void die_at(const char *path, uint64_t line, const char *fmt, ...)
 void bad_input(const char *path, uint64_t line, const char *fmt, ...)
 {
     va_list ap;
+    print_waiting();
     if (line == IN_ARGS || line == 0) fprintf(stderr, "moxi: %s: ", path);
     else fprintf(stderr, "moxi: %s:%" PRIu64 ": ", path, line);
     va_start(ap, fmt);
@@ -70,6 +82,7 @@ void bad_input(const char *path, uint64_t line, const char *fmt, ...)
 void die_usage(const char *command, const char *fmt, ...)
 {
     va_list ap;
+    print_waiting();
     fputs("moxi: ", stderr);
     if (command != NULL) fprintf(stderr, "%s: ", command);
     va_start(ap, fmt);
@@ -739,7 +752,7 @@ void check_text(const char *path, const unsigned char *h, size_t n)
     if (n >= 3 && h[0] == 0xEF && h[1] == 0xBB && h[2] == 0xBF) i = 3;
     while (i < n && (h[i] == ' ' || h[i] == '\t' || h[i] == '\r' || h[i] == '\n')) i++;
     if (i < n && h[i] == '{')
-        die("%s: this is JSON (BIOM 1.0?), which can only be given as a matrix", path);
+        die("%s: this is JSON (BIOM 1.0?), which only --from reads", path);
 }
 
 void read_text(const char *path, char **base, char **text, size_t *n)

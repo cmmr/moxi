@@ -65,7 +65,7 @@ def run(moxi, *args):
 
 def from_source(moxi, study, model, tmp):
     """The arguments of `create` for tables made from the text dump."""
-    args = ["--fields", os.path.join(tmp, "samples.tsv")]
+    args = ["--metadata", os.path.join(tmp, "samples.tsv")]
     write_rows(args[1], rows(study, "samples.tsv"))
     for m in model["matrices"]:
         name = m["name"]
@@ -79,7 +79,7 @@ def from_source(moxi, study, model, tmp):
             [f[0]] + r for f, r in zip(features[1:], table)])
         write_rows(path + "-features.tsv", features)
         args += ["--from", path + ".tsv", "--name", name, "--cols", name]
-        args += ["--fields", path + "-features.tsv", "--on", name]
+        args += ["--metadata", path + "-features.tsv", "--on", name]
         ranks = [x for x in features[0][1:] if not x.startswith(".")]
         if ranks:
             args += ["--hierarchy", *ranks, "--on", name, "--clean-names"]
@@ -93,7 +93,7 @@ def from_export(moxi, study, model, tmp):
     """The arguments of `create` for what `export` writes. The taxonomy goes
     through the lineage column of a BIOM table."""
     old = os.path.join(ROOT, "testdata", "moxi", study + ".moxi")
-    args = ["--fields", os.path.join(tmp, "samples.tsv")]
+    args = ["--metadata", os.path.join(tmp, "samples.tsv")]
     run(moxi, "export", old, "--fields", "--types", "--output", args[1])
     for m in model["matrices"]:
         name = m["name"]

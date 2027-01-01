@@ -12,9 +12,19 @@
 
 #include "cli.h"
 
+/* --tag KEY [VALUE]: an attribute of every field that an action adds. */
+typedef struct tag {
+    const char *key, *value; /* value NULL: true */
+} tag;
+typedef struct tag_list {
+    tag *t;
+    size_t n, cap;
+} tag_list;
+
 /* A column of a table of metadata. */
 typedef struct column {
     const char *name, *path;
+    const char *in_file; /* its name there, which options of its action use: without --prefix, the same */
     cell *cells;     /* one per row of its file */
     uint32_t *entry; /* what each row is about; shared by the columns of a file */
     size_t n;
@@ -22,7 +32,21 @@ typedef struct column {
     int declared;    /* the type was given in this program's own notation */
     int is_level;    /* a level of a hierarchy: text, and never empty */
     int is_taxon;    /* --clean-names: placeholders are missing */
+    int refs;        /* text that matches an axis becomes a ref by itself (refs.c) */
+    int is_first;    /* the first column of a table of results, which may be no more than identifiers */
+    const char *prefix; /* --prefix, or NULL */
+    const tag_list *tags;
+    size_t line;     /* what the action prints, a number in said[] */
 } column;
+
+/* A field of the file that is added to. */
+enum { OLD_OTHER = 0, OLD_TEXT, OLD_ENUM, OLD_REF };
+typedef struct old_field {
+    int kind;
+    size_t to;     /* OLD_REF: the axis */
+    int is_linked; /* it was text, and becomes a ref in this step */
+    int is_level;  /* of a hierarchy: it stays text */
+} old_field;
 
 /* The fields of one owner. */
 typedef struct fieldset {
@@ -31,25 +55,23 @@ typedef struct fieldset {
     idset names;      /* those of the file that is added to, and once written all: the names, */
     uint32_t *number; /* and the number of each field */
     size_t cap_number;
+    old_field *old;   /* the fields that the file has, by their places in names */
+    size_t n_old, cap_old;
 } fieldset;
-
-/* A field of the file that is added to. */
-enum { OLD_OTHER = 0, OLD_TEXT /* or an enum */, OLD_REF };
-typedef struct old_field {
-    int kind;
-    size_t to;     /* OLD_REF: the axis */
-    int is_linked; /* it was text, and becomes a ref in this step */
-} old_field;
 
 typedef struct axis {
     const char *name;
     int is_feature;
-    int no_feature; /* --not-feature: a matrix does not change that */
+    int becomes_feature; /* the file has it without the flag */
     idset ids;
     fieldset fields;
-    int is_old; /* the file that is added to has it */
-    old_field *old; /* the fields that it has there, by their places in fields.names */
-    size_t n_old, cap_old;
+    int is_old;  /* the file that is added to has it */
+    int no_refs; /* --no-refs: no field of the file becomes a ref to it */
+    /* Axes that are not looked at when something is searched for its identifiers; see is_candidate(). */
+    int is_rows;      /* a table of results whose identifiers are the numbers of its rows */
+    int is_echo;      /* one whose identifiers are its first column, which may be those of another axis */
+    int is_shadow;    /* an axis of the file, of which the same is known */
+    size_t line;      /* what the action that made it prints, a number in said[] */
 } axis;
 
 /* The rows or the columns of a matrix. Until the matrix is written they are
@@ -134,6 +156,14 @@ typedef struct attribute {
     uint64_t line;
 } attribute;
 
+/* What an action prints. The lines come out together, since the refs that they name are settled at
+ * the end of the command. */
+typedef struct said_line {
+    const char *path;
+    strbuf text;
+    int n_refs;
+} said_line;
+
 typedef struct builder {
     const char *command; /* that was run, for messages: `create` or `add` */
     axis *axes; /* the first is the one of the samples */
@@ -156,9 +186,12 @@ typedef struct builder {
     /* how the action that runs reads its files */
     int sep, quotes, node_labels, prune, keep_nan;
     int underscores; /* those in the names of tips may stand for blanks */
+    const char *text; /* NULL, or what its file holds, when that has been read already */
+    size_t text_n;
+    const char *not_number; /* what else to say about a cell that is not a number, or NULL */
+    const char *prefix;     /* of a folder's fields, or NULL */
 
     int strict;
-    int late_refs;   /* a folder: the axes that columns refer to may come later */
     int reencode;    /* keep what the attributes say about the original file */
     const char *written;
     moxi_writer_options options;
@@ -171,6 +204,10 @@ typedef struct builder {
     old_matrix *old_mat;
     on_axis *old_trees, *old_hiers;
     size_t n_old_trees, n_old_hiers;
+
+    said_line *said;
+    size_t n_said, cap_said;
+    strbuf notes; /* what is printed when the file is there */
 
     /* the step for the history: what the actions did, as JSON, and what the options say */
     strbuf log;
@@ -227,23 +264,31 @@ size_t count_known(const builder *b, const labels *l, size_t axis_no);
 
 /* A table of metadata before it is known whose it is. */
 typedef struct frame {
-    const char *path;
+    const char *path, *prefix;
     column *col;
     size_t n_col;
     labels ids;
 } frame;
-void read_frame(builder *b, const char *path, int is_history, frame *f);
+/* The first column is the identifiers; for a history, the numbers of the steps; and for results it is
+ * a column, too. */
+enum { FRAME_FIELDS = 0, FRAME_HISTORY, FRAME_RESULTS };
+void read_frame(builder *b, const char *path, int what, frame *f);
+/* A name with a text before it, which can be NULL. */
+const char *with_prefix(builder *b, const char *prefix, const char *name);
+/* --prefix: puts a text before the names of the columns. */
+void prefix_frame(builder *b, frame *f, const char *prefix);
+/* The identifiers of the rows and the columns of a table, and nothing else. */
+void read_labels(builder *b, const char *path, labels ids[2]);
 /* Gives the columns of a table to an axis. With is_new, the identifiers are added to it, and
  * otherwise they must be there. */
 void bind_frame(builder *b, frame *f, size_t axis_no, int is_new);
 /* Or to the rows (which 0) or columns (1) of a new matrix. */
 void bind_side_frame(builder *b, frame *f, matrix *m, int which);
 void read_history(builder *b, frame *f);
-/* Checks that the axes are there that the columns refer to, after a folder has been read. */
-void check_all_refs(const builder *b);
 /* Splits a column of whole lineages into the levels of the hierarchy `taxonomy`. ranks are names
- * for the levels, or NULL. Returns 0 when there is no such column. */
-int split_taxonomy(builder *b, frame *f, size_t axis_no, char *const *ranks, int n_ranks);
+ * for the levels, or NULL. When the axis has such fields already, it is an error, or with `lenient`
+ * the lineages are left out. Returns 0 when there is no such column. */
+int split_taxonomy(builder *b, frame *f, size_t axis_no, char *const *ranks, int n_ranks, int lenient);
 
 /* Adds a cell of a table; the tag is one of V_MISSING and the like. */
 void add_cell(matrix *m, uint32_t row, uint32_t col, uint8_t tag, uint64_t bits);
@@ -257,12 +302,13 @@ void bind_side(builder *b, matrix *m, int which, const labels *l, size_t axis_no
 
 /* Reads a tree and matches its tips to the axis. Returns the number of tips that are on it. */
 size_t open_tree(builder *b, tree *r);
+/* The same in two steps: the axis may depend on the tips. */
+void load_tree(builder *b, tree *r);
+size_t match_tree(builder *b, tree *r);
 
 /* Begins `moxi add`: takes the file, so that nobody else writes it meanwhile, and learns what
  * it has. */
 void open_old(builder *b, const char *path);
-/* A field of an axis that the file has becomes a ref to the axis `to`. */
-void link_old(builder *b, size_t axis_no, size_t no, size_t to);
 /* Writes everything to a file, or for `-` to standard output, once it is complete
  * and has been checked. */
 void build_file(builder *b, const char *path);
@@ -279,11 +325,22 @@ void log_begin(builder *b, const char *action, const char *value);
 void log_put(builder *b, const char *key, const char *value);
 void log_list(builder *b, const char *key, const char *const *values, size_t n);
 void log_end(builder *b);
-/* Prints a note for every field of text that holds only identifiers of another axis, when the
- * field or the axis is new. */
-void suggest_links(builder *b, const char *file);
 /* An argument as the shell needs it. */
 void put_argument(strbuf *to, const char *s);
+
+/* ---- refs.c ---------------------------------------------------------------- */
+
+/* Is this axis looked at when identifiers are searched for the axis that they are on? */
+int is_candidate(const builder *b, size_t axis_no);
+/* Does the axis say of its entries which samples they belong to, or will it at the end? */
+int refers_to_samples(const builder *b, size_t axis_no);
+/* A line that the action prints, which is known before its columns and axes are added. */
+void say(builder *b, const char *path, const strbuf *line);
+void print_said(builder *b);
+/* At the end of a command: makes the refs that the text of fields asks for, and checks all. */
+void settle_refs(builder *b, const char *file);
+/* A field of the file becomes a ref to the axis `to`. */
+void link_old(fieldset *f, size_t no, size_t to);
 
 /* ---- attrs.c --------------------------------------------------------------- */
 
@@ -294,6 +351,8 @@ void read_owner(builder *b, const char *s, owner *o, const char *path, uint64_t 
 owner find_target(builder *b, const char *option, char *const *value);
 /* --attr KEY VALUE...; type is NULL without --as. */
 void attr_action(builder *b, const owner *o, char *const *value, int n, const vtype *type, int sequence);
+/* --tag: a text, or true when value is NULL. An attribute that --attr gave stays. */
+void attr_tag(builder *b, const owner *o, const tag *t);
 /* A text attribute of the file, or one more value of it when it is a sequence. */
 void attr_text(builder *b, const char *option, const char *key, const char *value);
 void read_attrs_table(builder *b, const char *path, int sep, int quotes);

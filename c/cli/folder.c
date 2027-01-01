@@ -357,7 +357,8 @@ static void from_axis(builder *b, const char *path, const char *dir, entry *e, i
     if (is_first && !is_samples) die_at(path, e->line, "the first axis holds the samples, so its name is `samples`, and not `%s`", show(name));
     if (is_first && is_feature) die_at(path, e->line, "the first axis holds the samples, so it cannot have feature=yes");
     if (!is_first && is_samples) die_at(path, e->line, "two axes are called `samples`");
-    read_frame(b, file, 0, &f);
+    read_frame(b, file, FRAME_FIELDS, &f);
+    prefix_frame(b, &f, b->prefix);
     if (is_new) no = add_axis(b, name, is_feature);
     bind_frame(b, &f, no, is_new);
 }
@@ -420,7 +421,8 @@ static void from_matrix(builder *b, const char *path, const char *dir, entry *e)
     bind_side(b, m, 1, &ids[1], cols, 0);
     for (k = 0; k < 2; k++) {
         if ((v = look(path, e, k == 0 ? "row_fields" : "col_fields")) == NULL) continue;
-        read_frame(b, file_in(b, path, e, dir, v), 0, &f);
+        read_frame(b, file_in(b, path, e, dir, v), FRAME_FIELDS, &f);
+        prefix_frame(b, &f, b->prefix);
         bind_side_frame(b, &f, m, k);
     }
 }
@@ -445,6 +447,7 @@ static void from_hierarchy(builder *b, const char *path, entry *e)
     h = add_hierarchy(b, no, name);
     for (i = 0; i < e->n; i++) {
         pair *p = &e->pairs[i];
+        if (strcmp(p->key, "level") == 0 || strcmp(p->key, "confidence") == 0) p->value = with_prefix(b, b->prefix, p->value);
         if (strcmp(p->key, "level") == 0) {
             column *c = find_column(&b->axes[no].fields, p->value);
             if (c != NULL) c->is_level = 1;
@@ -497,7 +500,6 @@ void read_folder(builder *b, const char *dir)
     int n_read = 0;
     frame f;
     b->keep_nan = 1;
-    b->late_refs = 1;
     b->sep = '\t';
     b->quotes = 1;
     rows_open(&t, path, '\t');
@@ -546,7 +548,7 @@ void read_folder(builder *b, const char *dir)
                     warn("%s: the history of the folder is left out, because the file has its own", path);
                     break;
                 }
-                read_frame(b, file_in(b, path, e, dir, need(path, e, "file")), 1, &f);
+                read_frame(b, file_in(b, path, e, dir, need(path, e, "file")), FRAME_HISTORY, &f);
                 read_history(b, &f);
                 break;
             case 5: read_attrs_table(b, file_in(b, path, e, dir, need(path, e, "file")), '\t', 1); break;
@@ -556,9 +558,7 @@ void read_folder(builder *b, const char *dir)
                 if (!e->pairs[k].used) die_at(path, e->line, "the row '%s' has no key '%s'", e->word, show(e->pairs[k].key));
         }
         if (w == 0 && n_read == 0) die("%s: there is no axis", path);
-        if (w == 0) check_all_refs(b);
     }
-    b->late_refs = 0;
     for (i = 0; i < n; i++) free(all[i].pairs);
     free(all);
 }
