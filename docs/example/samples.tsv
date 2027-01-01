@@ -1,5 +1,5 @@
-sample	day	treatment
-s1	0	placebo
-s2	14	placebo
-s3	0	drug
-s4	14	drug
+sample	subject	day	treatment
+s1	anna	0	placebo
+s2	anna	14	placebo
+s3	ben	0	drug
+s4	ben	14	drug

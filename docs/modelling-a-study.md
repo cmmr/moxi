@@ -8,26 +8,8 @@ technical replicates. Each example shows its input files, the command and what
 The [README](../README.md#building-a-study-one-piece-at-a-time) builds one small study step
 by step with `moxi add`. The examples here have their own input files.
 
-Two ideas are enough for all of it:
-
-- An **axis** is a table with a name, such as `sample` or `subject`. Each row has an
-  identifier, and the columns are called **fields**. We write a field as `axis.field`:
-  `sample.treatment` is the field `treatment` of the axis `sample`.
-- A **ref** is a field that points to rows of another axis. It is what SQL calls a foreign
-  key.
-
-A **matrix** lies between two axes: one names its rows and the other its columns.
-
-If you know SQL, this table shows what corresponds to what. moxi has no query language.
-
-| SQL | moxi |
-|---|---|
-| table | an axis and its fields, such as `sample` or `subject` |
-| primary key | the identifiers of the axis |
-| column with a type | a field: integers, floats, text, true/false, dates, lists |
-| `ENUM` | an enum: text with a fixed set of levels, which can be ordered |
-| `NULL` | a missing value, in a field of any type |
-| foreign key | a field that is a ref to another axis |
+Input files are shown with `cat`, or with `expand -t 12` (or another number) where the columns
+need more room to line up.
 
 These are the sections, and the study that each is about:
 
@@ -54,26 +36,31 @@ This is what a BIOM file holds.
 sample ──── matrix ──── feature
 ```
 
-`counts.tsv`
+```console
+$ cat counts.tsv
+#OTU ID s1      s2      s3      s4      taxonomy
+asv1    120     0       33      8       d__Bacteria; p__Bacteroidota; g__Bacteroides
+asv2    5       64      0       12      d__Bacteria; p__Bacillota; g__Blautia
+asv3    0       7       9       0       d__Bacteria; p__Bacillota; g__
+```
 
-| #OTU ID | s1 | s2 | s3 | s4 | taxonomy |
-|---|---|---|---|---|---|
-| asv1 | 120 | 0 | 33 | 8 | d__Bacteria; p__Bacteroidota; g__Bacteroides |
-| asv2 | 5 | 64 | 0 | 12 | d__Bacteria; p__Bacillota; g__Blautia |
-| asv3 | 0 | 7 | 9 | 0 | d__Bacteria; p__Bacillota; g__ |
-
-`samples.tsv`
-
-| sample | subject | day | treatment |
-|---|---|---|---|
-| s1 | anna | 0 | placebo |
-| s2 | anna | 14 | placebo |
-| s3 | ben | 0 | drug |
-| s4 | ben | 14 | drug |
+```console
+$ cat samples.tsv
+sample  subject day     treatment
+s1      anna    0       placebo
+s2      anna    14      placebo
+s3      ben     0       drug
+s4      ben     14      drug
+```
 
 ```sh
 moxi create -o study.moxi counts.tsv --samples samples.tsv
 ```
+
+In moxi, the table of counts is a **matrix** defined by two **axes**: the samples, and the ASVs,
+which get the name `feature` here because the command gives none. `samples.tsv` defines three
+**fields** for the axis `sample`: `subject`, `day` and `treatment`. A field is written together
+with its axis, as in `sample.day`.
 
 ```console
 axes
@@ -95,8 +82,8 @@ hierarchies
   taxonomy               over feature: Domain, Phylum, Genus
 ```
 
-The lineage became three fields with names, and the empty genus `g__` a missing value. Add
-`--tree tree.nwk` for a phylogeny of the features.
+The column `taxonomy` became three fields of the axis `feature`, and the empty genus `g__` a
+missing value. Add `--tree tree.nwk` for a phylogeny of the ASVs.
 
 ## 2. Subjects, times and batches
 
@@ -107,12 +94,12 @@ table of their own, so that each fact is stored once:
 subject ◄── sample.subject
 ```
 
-`subjects.tsv`
-
-| subject | sex | birth_year |
-|---|---|---|
-| anna | female | 1980 |
-| ben | male | 1975 |
+```console
+$ cat subjects.tsv
+subject sex     birth_year
+anna    female  1980
+ben     male    1975
+```
 
 ```sh
 moxi create -o study.moxi counts.tsv --samples samples.tsv \
@@ -133,9 +120,11 @@ axes
       birth_year             uint16
 ```
 
-In SQL: `sample.subject` is a foreign key to `subject`.
+The axis `subject` has a row for each person, and `sample.subject` is a **ref** now: each value
+points to one of these rows. In SQL, it is a foreign key to `subject`.
 
-There are three such **structural keys**. Each names a field, whatever you call it:
+`subject_key` and `time_key` are **structural keys**. There are three, and each names a field,
+whatever you call it:
 
 | Key | Says | So a program can |
 |---|---|---|
@@ -153,6 +142,17 @@ The table of subjects can also come later. For the file of section 1, in which
 moxi add study.moxi --subjects subjects.tsv --subject-key subject --time-key day
 ```
 
+If you know SQL, this table shows what corresponds to what. moxi has no query language.
+
+| SQL | moxi |
+|---|---|
+| table | an axis and its fields, such as `sample` or `subject` |
+| primary key | the identifiers of the axis |
+| column with a type | a field: integers, floats, text, true/false, dates, lists |
+| `ENUM` | an enum: text with a fixed set of levels, which can be ordered |
+| `NULL` | a missing value, in a field of any type |
+| foreign key | a field that is a ref to another axis |
+
 ## 3. Several omics
 
 Each assay is a matrix with features of its own. All of them share the samples:
@@ -163,19 +163,19 @@ sample ───┼── protein ────── protein
           └── metabolite ─── metabolite
 ```
 
-`proteins.tsv`
+```console
+$ cat proteins.tsv
+protein s1      s2      s4
+P02768  18.2    17.9    18.4
+P01023  15.1    NA      14.8
+```
 
-| protein | s1 | s2 | s4 |
-|---|---|---|---|
-| P02768 | 18.2 | 17.9 | 18.4 |
-| P01023 | 15.1 | NA | 14.8 |
-
-`metabolites.tsv`
-
-| metabolite | s1 | s2 | s3 | s4 |
-|---|---|---|---|---|
-| butyrate | 12.5 | 9.1 | 3.3 | 4.0 |
-| acetate | 40.2 | 38.8 | 35.1 | 41.7 |
+```console
+$ expand -t 12 metabolites.tsv
+metabolite  s1          s2          s3          s4
+butyrate    12.5        9.1         3.3         4.0
+acetate     40.2        38.8        35.1        41.7
+```
 
 ```sh
 moxi create -o study.moxi --samples samples.tsv \
@@ -208,21 +208,21 @@ subject ◄── specimen.subject
             specimen ◄── sample.specimen
 ```
 
-`fractions.tsv`
+```console
+$ expand -t 12 fractions.tsv
+sample      specimen    fraction
+B1_plasma   B1          plasma
+B1_cells    B1          cells
+B2_plasma   B2          plasma
+B2_cells    B2          cells
+```
 
-| sample | specimen | fraction |
-|---|---|---|
-| B1_plasma | B1 | plasma |
-| B1_cells | B1 | cells |
-| B2_plasma | B2 | plasma |
-| B2_cells | B2 | cells |
-
-`draws.tsv`
-
-| specimen | subject | date |
-|---|---|---|
-| B1 | anna | 2026-01-05 |
-| B2 | ben | 2026-01-06 |
+```console
+$ expand -t 10 draws.tsv
+specimen  subject   date
+B1        anna      2026-01-05
+B2        ben       2026-01-06
+```
 
 ```sh
 moxi create -o fractions.moxi --samples fractions.tsv --table specimen=draws.tsv \
@@ -260,30 +260,30 @@ run    ──── intensity ─────── protein
 sample ──── intensity_mean ── protein
 ```
 
-`runs.tsv`
+```console
+$ cat runs.tsv
+run     sample  plate
+s1_a    s1      p1
+s1_b    s1      p2
+s2_a    s2      p1
+s2_b    s2      p2
+```
 
-| run | sample | plate |
-|---|---|---|
-| s1_a | s1 | p1 |
-| s1_b | s1 | p2 |
-| s2_a | s2 | p1 |
-| s2_b | s2 | p2 |
+```console
+$ cat intensity.tsv
+run     P02768  P01023
+s1_a    18.2    15.1
+s1_b    18.4    15.3
+s2_a    17.9    NA
+s2_b    17.7    14.8
+```
 
-`intensity.tsv`
-
-| run | P02768 | P01023 |
-|---|---|---|
-| s1_a | 18.2 | 15.1 |
-| s1_b | 18.4 | 15.3 |
-| s2_a | 17.9 | NA |
-| s2_b | 17.7 | 14.8 |
-
-`mean.tsv`
-
-| protein | s1 | s2 |
-|---|---|---|
-| P02768 | 18.3 | 17.8 |
-| P01023 | 15.2 | 14.8 |
+```console
+$ cat mean.tsv
+protein s1      s2
+P02768  18.3    17.8
+P01023  15.2    14.8
+```
 
 ```sh
 moxi create -o runs.moxi --axis run:other=runs.tsv \
@@ -323,27 +323,27 @@ so its field is a **list of refs**:
 specimen ◄══ sample.parents      (one or more)
 ```
 
-`pooled.tsv`
+```console
+$ cat pooled.tsv
+sample  parents treatment
+pool1   sw1;sw2 placebo
+single1 sw3     drug
+```
 
-| sample | parents | treatment |
-|---|---|---|
-| pool1 | sw1;sw2 | placebo |
-| single1 | sw3 | drug |
+```console
+$ expand -t 12 specimens.tsv
+specimen    subject     site        biomass_ng
+sw1         anna        left arm    0.4
+sw2         anna        right arm   0.3
+sw3         ben         left arm    5.1
+```
 
-`specimens.tsv`
-
-| specimen | subject | site | biomass_ng |
-|---|---|---|---|
-| sw1 | anna | left arm | 0.4 |
-| sw2 | anna | right arm | 0.3 |
-| sw3 | ben | left arm | 5.1 |
-
-`pool_counts.tsv`
-
-| #OTU ID | pool1 | single1 |
-|---|---|---|
-| asv1 | 120 | 33 |
-| asv2 | 5 | 64 |
+```console
+$ cat pool_counts.tsv
+#OTU ID pool1   single1
+asv1    120     33
+asv2    5       64
+```
 
 ```sh
 moxi create -o pooled.moxi pool_counts.tsv --samples pooled.tsv \
@@ -379,20 +379,20 @@ subject ◄── medication.subject
 drug    ◄── medication.drug
 ```
 
-`medication.tsv`
+```console
+$ expand -t 12 medication.tsv
+medication  subject     drug        day         dose
+m1          ben         metformin   -30         500
+m2          ben         omeprazole  2           20
+m3          anna        metformin   5           850
+```
 
-| medication | subject | drug | day | dose |
-|---|---|---|---|---|
-| m1 | ben | metformin | -30 | 500 |
-| m2 | ben | omeprazole | 2 | 20 |
-| m3 | anna | metformin | 5 | 850 |
-
-`drugs.tsv`
-
-| drug | class |
-|---|---|
-| metformin | antidiabetic |
-| omeprazole | proton pump inhibitor |
+```console
+$ expand -t 12 drugs.tsv
+drug        class
+metformin   antidiabetic
+omeprazole  proton pump inhibitor
+```
 
 ```sh
 moxi create -o medication.moxi counts.tsv --samples samples.tsv \
@@ -434,14 +434,14 @@ merge(moxi_fields(x), moxi_fields(x, "medication"), by = "subject")
 Distances are a matrix with the sample axis on both sides. Add them to the file from
 section 3:
 
-`bray.tsv`
-
-| sample | s1 | s2 | s3 | s4 |
-|---|---|---|---|---|
-| s1 | 0 | 0.9 | 0.6 | 0.8 |
-| s2 | 0.9 | 0 | 0.8 | 0.7 |
-| s3 | 0.6 | 0.8 | 0 | 0.9 |
-| s4 | 0.8 | 0.7 | 0.9 | 0 |
+```console
+$ cat bray.tsv
+sample  s1      s2      s3      s4
+s1      0       0.9     0.6     0.8
+s2      0.9     0       0.8     0.7
+s3      0.6     0.8     0       0.9
+s4      0.8     0.7     0.9     0
+```
 
 ```sh
 moxi add study.moxi -m bray:sample,sample=bray.tsv \
@@ -464,11 +464,11 @@ recommended names.
 
 The history is a table with a row for each step, oldest first:
 
-`steps.tsv`
-
-| step | time | tool | version | action | citations | duration |
-|---|---|---|---|---|---|---|
-| 1 | 2026-01-20T09:30:00Z | dada2 | 1.30.0 | denoise | 10.1038/nmeth.3869 | 840 |
+```console
+$ expand -t 6,28,36,45,54,74 steps.tsv
+step  time                  tool    version  action   citations           duration
+1     2026-01-20T09:30:00Z  dada2   1.30.0   denoise  10.1038/nmeth.3869  840
+```
 
 ```sh
 moxi create -o history.moxi counts.tsv --history steps.tsv
@@ -489,6 +489,7 @@ hash of `history.moxi` before the change, which the new file lists in the attrib
 `derived_from` as well. The options `--step-...` fill `citations`, `environment` and
 `duration`, and a column without one gets a missing value. `--step-input` adds the hash of
 another moxi file that the step read.
+
 The columns that the format defines are in
 [U3.6](../spec/standard-usage.md#u36-columns-of-the-history), and you can add your own.
 

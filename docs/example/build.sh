@@ -9,7 +9,7 @@ moxi create -o study.moxi --matrix 16s:sample,asv=counts.tsv \
     --attr matrix/16s/value_type=count
 moxi info study.moxi
 
-# 2. sample metadata
+# 2. sample metadata, with the name of the subject as text
 moxi add study.moxi --samples samples.tsv
 moxi info study.moxi
 
@@ -22,14 +22,14 @@ moxi info study.moxi
 moxi add study.moxi --tree asv=tree.nwk
 moxi info study.moxi
 
-# 5. subjects
-moxi add study.moxi --subjects subjects.tsv --samples sample_subjects.tsv \
-    --subject-key subject --time-key day
+# 5. subjects: the text becomes a ref to them
+moxi add study.moxi --subjects subjects.tsv --subject-key subject --time-key day
 moxi info study.moxi
 
 # 6. a proteomics matrix
 moxi add study.moxi --matrix protein:sample,protein=proteins.tsv \
-    --attr matrix/protein/value_type=intensity --attr matrix/protein/transform=log2
+    --attr matrix/protein/value_type=intensity --attr matrix/protein/transform=log2 \
+    --default 16s
 moxi info study.moxi
 
 # 7. three runs of a metabolite panel for each sample

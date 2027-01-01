@@ -29,33 +29,32 @@ cp -r docs/example study
 cd study
 ```
 
-Three terms are used throughout. An **axis** is a table with one row for each sample, ASV or
-other entry. A **field** is a column of an axis, written `axis.field`: `sample.day` is the
-field `day` of the axis `sample`. A **matrix** has the entries of one axis as rows and those
-of another as columns.
-
 ### 1. A 16S counts matrix
 
-`counts.tsv` has a row for each sample and a column for each ASV:
+```console
+$ cat counts.tsv
+sample  asv1    asv2    asv3
+s1      120     5       0
+s2      0       64      7
+s3      33      0       9
+s4      8       12      0
+```
 
-| sample | asv1 | asv2 | asv3 |
-|---|---|---|---|
-| s1 | 120 | 5 | 0 |
-| s2 | 0 | 64 | 7 |
-| s3 | 33 | 0 | 9 |
-| s4 | 8 | 12 | 0 |
+This command makes a moxi file from it:
 
 ```sh
 moxi create -o study.moxi --matrix 16s:sample,asv=counts.tsv \
     --attr matrix/16s/value_type=count
 ```
 
-`16s:sample,asv` gives the name of the matrix, of the axis of its rows and of the axis of
-its columns. The attribute `value_type` records that the numbers are counts. `moxi info`
-lists what the file holds:
+In moxi, this counts matrix is defined by two **axes**: the samples, which are its rows, and
+the ASVs, which are its columns. `16s:sample,asv` gives the matrix the name `16s` and the axes
+the names `sample` and `asv`. `--attr` records that the values are counts. `moxi info` lists
+what the file holds:
 
 ```console
 $ moxi info study.moxi
+...
 axes
   sample                 4 samples
   asv                    3 features
@@ -67,48 +66,54 @@ matrices
 
 ### 2. Sample metadata
 
-`samples.tsv` says when each sample was taken and what the person received:
-
-| sample | day | treatment |
-|---|---|---|
-| s1 | 0 | placebo |
-| s2 | 14 | placebo |
-| s3 | 0 | drug |
-| s4 | 14 | drug |
+```console
+$ cat samples.tsv
+sample  subject day     treatment
+s1      anna    0       placebo
+s2      anna    14      placebo
+s3      ben     0       drug
+s4      ben     14      drug
+```
 
 ```sh
 moxi add study.moxi --samples samples.tsv
 ```
 
-Each column becomes a field of the axis `sample`. Rows are matched to the samples in the
-file by their identifiers.
+This file defines two **fields** for the axis `sample`: `day`, when the sample was taken, and
+`treatment`, what the person received. It also defines a third, `subject`, with the name of the
+person. The first column says which sample each row is about. From here on, a field is written
+together with its axis, as in `sample.day`.
 
 ```console
 axes
   sample                 4 samples
     fields:
+      subject                string
       day                    uint8
       treatment              string
 ```
 
 ### 3. Taxonomic ranks
 
-`taxonomy.tsv` has a column for each rank:
+The names in this file are long. `expand -t 16` prints it as `cat` does, with wider columns:
 
-| asv | Domain | Phylum | Family | Genus |
-|---|---|---|---|---|
-| asv1 | Bacteria | Bacteroidota | Bacteroidaceae | Bacteroides |
-| asv2 | Bacteria | Bacillota | Lachnospiraceae | Blautia |
-| asv3 | Bacteria | Bacillota | Lachnospiraceae | NA |
+```console
+$ expand -t 16 taxonomy.tsv
+asv             Domain          Phylum          Family          Genus
+asv1            Bacteria        Bacteroidota    Bacteroidaceae  Bacteroides
+asv2            Bacteria        Bacillota       Lachnospiraceae Blautia
+asv3            Bacteria        Bacillota       Lachnospiraceae NA
+```
 
 ```sh
 moxi add study.moxi --features asv=taxonomy.tsv \
     --hierarchy asv:taxonomy=Domain,Phylum,Family,Genus
 ```
 
-The ranks become fields of the axis `asv`. The **hierarchy** `taxonomy` records that these
-four fields are the levels of one classification, from the broadest to the narrowest, so a
-program that sums counts by family can find the ranks in the file.
+This file defines four fields for the axis `asv`, one for each rank. `--hierarchy` records that
+they are the levels of one classification, from the broadest to the narrowest. moxi calls this
+a **hierarchy**, and this one is named `taxonomy`. A program that sums counts by family can find
+the ranks in the file. `NA` is stored as a missing value.
 
 ```console
 axes
@@ -126,9 +131,8 @@ hierarchies
 
 ### 4. A phylogenetic tree
 
-`tree.nwk` has the three ASVs as tips, with branch lengths and one support value:
-
-```text
+```console
+$ cat tree.nwk
 ((asv2:0.12,asv3:0.10)0.98:0.21,asv1:0.35);
 ```
 
@@ -136,9 +140,10 @@ hierarchies
 moxi add study.moxi --tree asv=tree.nwk
 ```
 
-Measures such as UniFrac and Faith's phylogenetic diversity need this tree. Its tips are the
-entries of the axis `asv`, and a tip that is not on the axis is an error. If your tree is a
-larger reference tree, `--prune-trees` drops the tips that the file has no ASV for.
+This file defines a tree whose tips are the three ASVs of the axis `asv`, with branch lengths
+and one support value. Measures such as UniFrac and Faith's phylogenetic diversity need it. A
+tip that is not on the axis is an error. If your tree is a larger reference tree,
+`--prune-trees` drops the tips that the file has no ASV for.
 
 ```console
 trees
@@ -147,42 +152,32 @@ trees
 
 ### 5. Subjects
 
-The four samples come from two people. What is known about a person goes into an axis of its
-own, `subject`, where it is stored once. A new field, `sample.subject`, says which person
-each sample came from.
-
-**`subject`** (`subjects.tsv`)
-
-| subject | sex | birth_year |
-|---|---|---|
-| anna | female | 1980 |
-| ben | male | 1975 |
-
-**`sample`** (`sample_subjects.tsv`, the new field)
-
-| sample | subject |
-|---|---|
-| s1 | anna |
-| s2 | anna |
-| s3 | ben |
-| s4 | ben |
-
-```sh
-moxi add study.moxi --subjects subjects.tsv --samples sample_subjects.tsv \
-    --subject-key subject --time-key day
+```console
+$ cat subjects.tsv
+subject sex     birth_year
+anna    female  1980
+ben     male    1975
 ```
 
-`sample.subject` is a **ref**: each value is an entry of the axis `subject`. SQL calls this a
-foreign key. `--subject-key` and `--time-key` record which fields hold the subject and the
-time, so that a program can pair the samples of each person and put them in order.
+```sh
+moxi add study.moxi --subjects subjects.tsv --subject-key subject --time-key day
+```
+
+This file defines a new axis, `subject`, with a row for each person and the fields `sex` and
+`birth_year`. What is known about a person is stored here once, and not again for each sample.
+
+`sample.subject` was text until now. This command turned it into a **ref**: each value now
+points to a row of the axis `subject`. SQL calls this a foreign key. `--subject-key` and
+`--time-key` record which fields hold the subject and the time, so that a program can pair the
+samples of each person and put them in order.
 
 ```console
 axes
   sample                 4 samples
     fields:
+      subject                entries of axis 'subject', the `subject_key`
       day                    uint8, the `time_key`
       treatment              string
-      subject                entries of axis 'subject', the `subject_key`
   ...
   subject                2 entries
     fields:
@@ -192,27 +187,31 @@ axes
 
 ### 6. A proteomics matrix
 
-`proteins.tsv` has log2 intensities of two proteins. Sample `s3` was not measured, and one
-value of `s2` is missing:
+These are log2 intensities of two proteins. Sample `s3` was not measured, and one value of `s2`
+is missing:
 
-| sample | P02768 | P01023 |
-|---|---|---|
-| s1 | 18.2 | 15.1 |
-| s2 | 17.9 | NA |
-| s4 | 18.4 | 14.8 |
+```console
+$ cat proteins.tsv
+sample  P02768  P01023
+s1      18.2    15.1
+s2      17.9    NA
+s4      18.4    14.8
+```
 
 ```sh
 moxi add study.moxi --matrix protein:sample,protein=proteins.tsv \
-    --attr matrix/protein/value_type=intensity --attr matrix/protein/transform=log2
+    --attr matrix/protein/value_type=intensity --attr matrix/protein/transform=log2 \
+    --default 16s
 ```
 
-The matrix has a feature axis of its own, `protein`, and shares the axis `sample` with the
-16S counts. It has rows for three of the four samples, which `moxi info` shows as
-`part of 4 x 2`. `NA` is stored as a missing value.
+This file defines a second matrix. Its rows are on the axis `sample`, which it shares with the
+16S counts, and its columns on a new axis, `protein`. It has rows for three of the four
+samples, which `moxi info` shows as `part of 4 x 2`. The file now has two matrices, and
+`--default 16s` says which one a program should use when the user names none.
 
 ```console
 matrices
-  16s                    4 x 3 (sample x asv), uint8, dense
+  16s                    4 x 3 (sample x asv), uint8, dense, default
     value_type           count
   protein                3 x 2 (sample x protein), float64, dense, part of 4 x 2
     transform            log2
@@ -221,19 +220,30 @@ matrices
 
 ### 7. Three runs of a metabolite panel
 
-Each sample went through the mass spectrometer three times. The 12 runs are an axis `run`,
-and the field `run.sample` refers to the sample that was measured. `runs.tsv` begins like
-this:
+Each sample went through the mass spectrometer three times, which makes 12 runs. The first file
+lists the runs, the second has the concentrations of two metabolites in each run, and the third
+has the mean of the three runs for each sample:
 
-| run | sample | replicate |
-|---|---|---|
-| s1_1 | s1 | 1 |
-| s1_2 | s1 | 2 |
-| s1_3 | s1 | 3 |
-| s2_1 | s2 | 1 |
-
-`metabolite_runs.tsv` has the concentrations of two metabolites in each run.
-`metabolite_means.tsv` has the mean of the three runs for each sample.
+```console
+$ head -5 runs.tsv
+run     sample  replicate
+s1_1    s1      1
+s1_2    s1      2
+s1_3    s1      3
+s2_1    s2      1
+$ head -5 metabolite_runs.tsv
+run     acetate butyrate
+s1_1    40.6    12.3
+s1_2    39.7    12.6
+s1_3    40.3    12.6
+s2_1    39.2    8.9
+$ cat metabolite_means.tsv
+sample  acetate butyrate
+s1      40.2    12.5
+s2      38.8    9.1
+s3      35.1    3.3
+s4      41.7    4.0
+```
 
 ```sh
 moxi add study.moxi --axis run:other=runs.tsv --type 'field/run/sample=ref(sample)' \
@@ -243,30 +253,51 @@ moxi add study.moxi --axis run:other=runs.tsv --type 'field/run/sample=ref(sampl
     --attr matrix/metabolite/computed_from=metabolite_runs
 ```
 
-`run:other` declares that the runs are neither samples nor features. The matrix
-`metabolite_runs` keeps every measurement, and the matrix `metabolite` has one row for each
-sample, for analysis beside the 16S counts and the proteins.
+`runs.tsv` defines an axis `run`. `--type` makes its field `run.sample` a ref to the sample that
+was measured. `run:other` says that the runs are neither samples nor something measured in
+samples, such as ASVs. The other two files define matrices. `metabolite_runs` has a row for each
+run and keeps every measurement. `metabolite` has a row for each sample, for analysis beside the
+16S counts and the proteins.
+
+```console
+axes
+  ...
+  run                    12 entries
+    fields:
+      sample                 entries of axis 'sample'
+      replicate              uint8
+  metabolite             2 features
+
+matrices
+  ...
+  metabolite_runs        12 x 2 (run x metabolite), float64, dense
+    unit                 umol/L
+  metabolite             4 x 2 (sample x metabolite), float64, dense
+    computed_from        metabolite_runs
+    unit                 umol/L
+```
 
 ### The finished file
 
 ```console
 $ moxi info study.moxi
 study.moxi
-  format                 moxi 0.3, 3256 bytes
-  sha256                 0f61840fe1c2951b8d5803ff9fa05528c6f879ecc2aa0b673781eb0018d1f5ce
-  storage                zstd, 2011 bytes of data in 1410
-  derived_from           e745771791db50614e921e974632975bd7fbbc3187824a2e8a8d13e9f304af4e
+  format                 moxi 0.3, 3672 bytes
+  sha256                 82871d2cafda455ffd573574ce27673c5bc04cc05b2d84c33cd270732c516bf1
+  storage                zstd, 2580 bytes of data in 1725
+  default                16s
+  derived_from           7c6e2b3ab8fa71484568ff2c20e404805dedded8f7da35728e95f611ea17b16a
   file_writer            moxi-cli 0.7.0
-  file_written           2026-12-31T23:35:31Z
+  file_written           2027-01-01T02:21:36Z
   subject_key            subject
   time_key               day
 
 axes
   sample                 4 samples
     fields:
+      subject                entries of axis 'subject', the `subject_key`
       day                    uint8, the `time_key`
       treatment              string
-      subject                entries of axis 'subject', the `subject_key`
   asv                    3 features
     fields:
       Domain                 string
@@ -285,7 +316,7 @@ axes
   metabolite             2 features
 
 matrices
-  16s                    4 x 3 (sample x asv), uint8, dense
+  16s                    4 x 3 (sample x asv), uint8, dense, default
     value_type           count
   protein                3 x 2 (sample x protein), float64, dense, part of 4 x 2
     transform            log2
@@ -311,8 +342,8 @@ history (6 steps)
   inputs                 lists of string
 ```
 
-Each `moxi add` wrote a row of the history. `derived_from` is the hash of the file as it was
-before the last step.
+Each `moxi add` wrote a row of the history. The column `inputs` has the hash of the file as it
+was before that step, and `derived_from` has the one from before the last step.
 
 In R:
 

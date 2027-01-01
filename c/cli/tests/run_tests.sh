@@ -1133,8 +1133,8 @@ if "$MOXI" --version | grep -q '^moxi [0-9]'; then good; else bad "--version"; f
 # ---- the example of the README ---------------------------------------------------------
 
 # The README, docs/example/build.sh and the program agree: the commands are the same, every
-# line of output that the README shows is one that the program prints, but for those that
-# differ from run to run, and every row of a table is in an input file.
+# input file is shown as it is, and every line of output is one that the program prints, but for
+# those that differ from run to run.
 cp -r "$HERE/../../../docs/example" "$T/example"
 mkdir "$T/bin"
 cp "$MOXI" "$T/bin/"
@@ -1143,16 +1143,43 @@ if (cd "$T/example" && PATH="$T/bin:$PATH" sh build.sh > "$T/example.out" 2> "$T
 sed -n '/^```sh$/,/^```$/p' "$T/readme" | grep -v '^```' > "$T/a.txt"
 grep -Ev '^#|^$|^set -e|^moxi info' "$T/example/build.sh" > "$T/b.txt"
 if [ -s "$T/a.txt" ] && diff "$T/a.txt" "$T/b.txt" > "$T/diff"; then good; else bad "the commands of the README are not those of docs/example/build.sh: $(head -5 "$T/diff")"; fi
+
+# shown FILE FOLDER: runs each cat, head and expand that a Markdown file shows, in the folder, and
+# compares what it prints with what is shown. Tabs count as a terminal shows them, with a stop at
+# every eighth column. Prints the commands that were run.
+shown() {
+    local md=$1 dir=$2 command line
+    tr -d '\r' < "$md" | awk -v to="$T/shown" '
+        /^```console$/ { open = 1; next }
+        /^```$/ { open = 0; out = ""; next }
+        open && /^[$] / { out = ""; if ($2 ~ /^(cat|head|expand)$/) { out = to "." ++n; print substr($0, 3) > (to ".commands"); printf "" > out } next }
+        open && out != "" { print > out }
+        BEGIN { printf "" > (to ".commands") }'
+    line=0
+    while IFS= read -r command; do
+        line=$((line + 1))
+        case "$command" in *[\;\|\&\`\$\<\>/]*) bad "$md: '$command' is not run"; continue ;; esac
+        (cd "$dir" && $command) 2> "$T/err" | tr -d '\r' | expand > "$T/want"
+        if [ -s "$T/want" ] && diff "$T/want" "$T/shown.$line" > "$T/diff"; then good; else bad "$md: '$command' prints something else: $(cat "$T/err"; head -5 "$T/diff")"; fi
+    done < "$T/shown.commands"
+    cat "$T/shown.commands" > "$T/shown.all"
+}
+shown "$T/readme" "$T/example"
+for f in "$T"/example/*.tsv "$T"/example/*.nwk; do
+    if grep -q " $(basename "$f")\$" "$T/shown.all"; then good; else bad "the README does not show $(basename "$f")"; fi
+done
+if grep -q '^|' "$T/readme"; then bad "the README shows a file as a Markdown table"; else good; fi
+
+# what `moxi info` prints: the blocks without the files
+awk '/^```console$/ { open = 1; next } /^```$/ { open = file = 0; next } open && /^[$] / { file = $2 != "moxi"; next } open && !file' "$T/readme" > "$T/info.txt"
 varies='^  (format|sha256|storage|derived_from|file_writer|file_written)  '
-sed -n '/^```console$/,/^```$/p' "$T/readme" | grep -Ev '^```|^[$]|^ *[.][.][.]$|^$' | grep -Ev "$varies" > "$T/a.txt"
+grep -Ev '^ *[.][.][.]$|^$' "$T/info.txt" | grep -Ev "$varies" > "$T/a.txt"
 tr -d '\r' < "$T/example.out" > "$T/b.txt"
 if [ -s "$T/a.txt" ] && ! grep -vxFf "$T/b.txt" "$T/a.txt" > "$T/diff"; then good; else bad "the README shows what moxi does not print: $(head -5 "$T/diff")"; fi
 # the whole of the finished file is there, in order
 sed -n '/^### The finished file/,$p' "$T/readme" | sed -n '/^```console$/,/^```$/p' | grep -Ev '^```|^[$]' | grep -Ev "$varies" > "$T/a.txt"
 sed -n '/^study.moxi$/h;/^study.moxi$/!H;${x;p;}' "$T/b.txt" | grep -Ev "$varies" > "$T/diff"
 if cmp -s "$T/a.txt" "$T/diff"; then good; else bad "the finished file of the README: $(diff "$T/a.txt" "$T/diff" | head -5)"; fi
-grep '^| ' "$T/readme" | sed "s/^| //; s/ |\$//; s/ | /$TAB/g" > "$T/a.txt"
-if [ -s "$T/a.txt" ] && ! cat "$T"/example/*.tsv | tr -d '\r' | grep -vxFf - "$T/a.txt" > "$T/diff"; then good; else bad "a table of the README is not in docs/example: $(head -5 "$T/diff")"; fi
 
 echo "$pass passed, $fail failed"
 [ $fail -eq 0 ]
