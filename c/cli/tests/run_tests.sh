@@ -61,7 +61,9 @@ same() {
 has() { if grep -qF -- "$2" "$3"; then good; else bad "$1: no '$2'"; fi; }
 
 # says LABEL TEXT NAME: a line that `create NAME` printed is exactly this.
-says() { if grep -qxF -- "$2" "$T/$3.said"; then good; else bad "$1: no '$2' in: $(cat "$T/$3.said")"; fi; }
+# (The temporary folder is written as T in both: MSYS on Windows turns /tmp/... into D:/...)
+plain() { sed "s|[^ \`']*$(basename "$T")|T|g"; }
+says() { if plain < "$T/$3.said" | grep -qxF -- "$(printf '%s\n' "$2" | plain)"; then good; else bad "$1: no '$2' in: $(cat "$T/$3.said")"; fi; }
 
 # refuses STATUS TEXT ARGS...: the program must fail with this status and with
 # one message, the last line on standard error, that contains TEXT, and must write no file.
@@ -339,22 +341,23 @@ if cmp -s "$T/same.moxi" "$T/there.moxi"; then good; else bad "an error in the l
 O1="16S, V4: run=1"
 O2="a=b, c:d (é) 'q'"
 F1="age, in years: y=1"
-cp "$D/counts.tsv" "$D/$O1.tsv"
+# (the files have plain names: Windows allows no colon in one)
+cp "$D/counts.tsv" "$D/oddm.tsv"
 printf 'sample\t%s\twho\ns1\t30\tp 1, x:y=z\ns2\t40\t\ns3\t50\tp 1, x:y=z\n' "$F1" > "$D/odd.tsv"
-printf 'id\tk\np 1, x:y=z\t1\n' > "$D/$O2.tsv"
+printf 'id\tk\np 1, x:y=z\t1\n' > "$D/odda.tsv"
 printf 'id\tDomain, old\tGenus: new=1\tp=1\nasv1\tA\tB\t0.5\nasv2\tA\t\t\n' > "$D/taxa.tsv"
-create odd --matrix "$D/$O1.tsv" --cols "$O2 2" \
+create odd --matrix "$D/oddm.tsv" --name "$O1" --cols "$O2 2" \
     --fields "$D/odd.tsv" --type "$F1" int16 \
     --fields "$D/taxa.tsv" --enum "Domain, old" "A" "b, c=d:e" \
     --hierarchy "Domain, old" "Genus: new=1" --name "$O1" --level-confidence "Genus: new=1" "p=1" \
     --tree "$(echo '(asv1,asv2);' > "$D/a b.nwk"; echo "$D/a b.nwk")" --name "$O2" \
-    --axis "$D/$O2.tsv" \
+    --axis "$D/odda.tsv" --name "$O2" \
     --link who --on samples --to "$O2" \
     --attr "my key, a=b: c" "x=1, y:2" --on-matrix "$O1" \
     --attr unit "years, or so" --on "$F1" \
     --attr method "by hand: =" --on-axis-tree "$O2 2" "$O2" \
     --attr default "$O1"
-refuses 2 "--on: 2 things are called '$O1'; use one of: --on-matrix '$O1', --on-hierarchy '$O1'" create $N --matrix "$D/$O1.tsv" --cols t --fields "$D/taxa.tsv" --hierarchy "Domain, old" --name "$O1" --attr x y --on "$O1"
+refuses 2 "--on: 2 things are called '$O1'; use one of: --on-matrix '$O1', --on-hierarchy '$O1'" create $N --matrix "$D/oddm.tsv" --name "$O1" --cols t --fields "$D/taxa.tsv" --hierarchy "Domain, old" --name "$O1" --attr x y --on "$O1"
 has "odd names: the matrix" "$O1 " "$T/odd.info"
 has "odd names: the axis" "$O2 2 " "$T/odd.info"
 has "odd names: a ref" "who                    entries of axis '$O2', 1 missing" "$T/odd.info"

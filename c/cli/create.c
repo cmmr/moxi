@@ -16,8 +16,9 @@
 
 /* ---- the command line -------------------------------------------------------- */
 
-enum { MATRIX = 1, FIELDS = 2, AXIS = 4, TREE = 8, HIERARCHY = 16, LINK = 32, ATTR = 64, FROM = 128, HISTORY = 256, COMMAND = 512 };
-enum { TABLES = MATRIX | FIELDS | AXIS | TREE | FROM | HISTORY, METADATA = FIELDS | AXIS, MANY = 1 << 30 };
+enum { MATRIX = 1, FIELDS = 2, AXIS = 4, TREE = 8, HIERARCHY = 16, LINK = 32, ATTR = 64, FROM = 128, HISTORY = 256, COMMAND = 512,
+       /* in the same enum: MSVC warns about `|` between two enum types */
+       TABLES = MATRIX | FIELDS | AXIS | TREE | FROM | HISTORY, METADATA = FIELDS | AXIS, MANY = 1 << 30 };
 
 static const struct {
     const char *name;
