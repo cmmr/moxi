@@ -79,7 +79,7 @@ moxi export study.moxi --matrix counts --biom --output counts.biom.tsv
 moxi export study.moxi --matrix counts --rows 1 10 --output first_samples.tsv
 moxi export study.moxi --fields --types --output metadata.tsv
 moxi export study.moxi --fields --on patients
-moxi export study.moxi --tree --output tree.nwk
+moxi export study.moxi --tree phylogeny --output tree.nwk
 
 # everything as text, and back
 moxi export study.moxi --all study
