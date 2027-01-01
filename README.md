@@ -79,10 +79,10 @@ s4      ben     14      drug
 moxi add study.moxi --samples samples.tsv
 ```
 
-This file defines two **fields** for the axis `sample`: `day`, when the sample was taken, and
-`treatment`, what the person received. It also defines a third, `subject`, with the name of the
-person. The first column says which sample each row is about. From here on, a field is written
-together with its axis, as in `sample.day`.
+This file defines three **fields** for the axis `sample`: `subject`, the name of the person;
+`day`, when the sample was taken; and `treatment`, what the person received. The first column
+says which sample each row is about. From here on, a field is written together with its axis,
+as in `sample.day`.
 
 ```console
 axes
