@@ -1158,6 +1158,39 @@ static void test_link(void)
     }
 }
 
+static void test_feature_axis(void)
+{
+    moxi_file *f = with_people("anna"), *g = NULL;
+    moxi_axis x;
+    membuf out;
+    int to_file;
+    moxi_get_axis(f, 1, &x);
+    CHECK(!x.is_feature);
+    for (to_file = 0; to_file < 2; to_file++) { /* a dataset, and a file */
+        moxi_writer *w = to_file ? file_writer(&out, -1) : dataset_writer();
+        CHECK_OK(moxi_add_dataset(w, f, NULL));
+        CHECK(moxi_set_feature_axis(w, 2) == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), "there is no axis 2") != NULL);
+        CHECK(moxi_set_feature_axis(w, 0) == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), "the sample axis") != NULL);
+        CHECK_OK(moxi_set_feature_axis(w, 1));
+        CHECK_OK(moxi_set_feature_axis(w, 1)); /* it is one already */
+        if (to_file) CHECK_OK(moxi_writer_finish(w));
+        else CHECK_OK(moxi_writer_finish_dataset(w, &g));
+        CHECK_OK(moxi_writer_close(w));
+        if (to_file) g = open_bytes(out.p, out.n);
+        CHECK_OK(moxi_validate(g));
+        moxi_get_axis(g, 1, &x);
+        CHECK(x.is_feature == 1 && str_is(x.name, "subject"));
+        moxi_get_axis(g, 0, &x);
+        CHECK(!x.is_feature);
+        CHECK(!same_dataset(f, g, 0));
+        moxi_close(g);
+    }
+    free(out.p);
+    moxi_get_axis(f, 1, &x); /* the dataset that it came from has not changed */
+    CHECK(!x.is_feature);
+    moxi_close(f);
+}
+
 /* ---- adding to a file ------------------------------------------------------------ */
 
 static void test_add_file(void)
@@ -1979,6 +2012,7 @@ int main(int argc, char **argv)
     test_step_details();
     test_drop_subjects();
     test_link();
+    test_feature_axis();
     test_add_file();
     CHECK(lent == 0 && heap_live == 0);
     for (i = 1; i < argc; i++) {

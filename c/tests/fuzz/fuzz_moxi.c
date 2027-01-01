@@ -415,6 +415,10 @@ static void use_as_dataset(moxi_file *f, const heap *h, uint32_t way, int valid)
             if (rc == MOXI_OK) valid = 0; /* a level of a hierarchy, for one, may not be a ref */
             if (rc == MOXI_E_ARG) rc = MOXI_OK; /* the values are not there; nothing has changed */
         }
+        if (rc == MOXI_OK && ch.n_drop == 0 && (way >> 9 & 1)) {
+            rc = moxi_set_feature_axis(w, (way >> 16) % n.n_axes);
+            if (rc == MOXI_E_ARG) rc = MOXI_OK; /* the samples */
+        }
         if (rc == MOXI_OK) rc = pass == 0 ? moxi_writer_finish_dataset(w, &g) : moxi_writer_finish(w);
         if (rc != MOXI_OK && w != NULL && moxi_writer_errmsg(w)[0] == '\0') DIE("no message");
         if (rc != MOXI_OK && rc != MOXI_E_NOMEM && valid) DIE(moxi_writer_errmsg(w));

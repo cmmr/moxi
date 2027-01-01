@@ -6550,6 +6550,16 @@ int moxi_link_field(moxi_writer *w, uint32_t field, uint32_t axis)
     return rc;
 }
 
+int moxi_set_feature_axis(moxi_writer *w, uint32_t axis)
+{
+    const int rc = mx_w_ready(w);
+    if (rc != MOXI_OK) return rc;
+    if (axis >= w->n_axes) return mx_w_fail(w, MOXI_E_ARG, "there is no axis %u", axis);
+    if (axis == 0) return mx_w_fail(w, MOXI_E_ARG, "axis 0 is the sample axis, so its entries are not features (D8.1)");
+    w->axes[axis].is_feature = 1;
+    return MOXI_OK;
+}
+
 int moxi_writer_finish_dataset(moxi_writer *w, moxi_file **out)
 {
     int rc = mx_w_ready(w);

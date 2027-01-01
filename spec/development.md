@@ -221,6 +221,9 @@ ends with one. It is empty when there are no such records.
   they are, and has no other spelling to look for.
 - A program that takes the name of an axis from a person SHOULD take `sample` and
   `samples`, in any letter case, for axis 0. It always writes `samples`.
+- An axis without the feature flag can have it in a file that is made from this one, as
+  when a table of its entries came first and their measurements later. An axis that has the
+  flag SHOULD keep it in such a file, since programs and matrices may rely on it.
 - Bits 1 to 7 of `flags` MUST be zero. A file in which one is set is invalid.
 - Axis names MUST be non-empty and unique within the file.
 - `ids_array` is a string array of `length` elements with logical type none. It MUST
@@ -444,7 +447,7 @@ file is, when it was written and by what.
   never edited in place, so it is also when the file was last modified: every change
   makes a new file with a new hash and a new `file_written`.
 - `file_writer` is a string that names the program that wrote the file, with its
-  version, for example `mieco 1.2.0 (moxi-c 0.8.0)`. It MUST NOT be empty.
+  version, for example `mieco 1.2.0 (moxi-c 0.9.0)`. It MUST NOT be empty.
 - Neither may be missing.
 
 ### D15.2 `default`

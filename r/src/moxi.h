@@ -53,7 +53,7 @@ extern "C" {
 
 #define MOXI_FORMAT_MAJOR 0
 #define MOXI_FORMAT_MINOR 3
-#define MOXI_LIBRARY_VERSION "0.8.0"
+#define MOXI_LIBRARY_VERSION "0.9.0"
 
 /* "None" wherever a record refers to another, or a node to its parent, by
  * number. */
@@ -760,7 +760,7 @@ int moxi_add_attr(moxi_writer *writer, uint8_t owner_type, uint32_t owner,
  *
  *   file_written  microseconds since 1970-01-01T00:00:00Z
  *   file_writer   the program writing the file, with its version, for
- *                 example "mieco 1.2.0 (moxi-c 0.8.0)" */
+ *                 example "mieco 1.2.0 (moxi-c 0.9.0)" */
 int moxi_set_file_written(moxi_writer *writer, int64_t microseconds);
 int moxi_set_file_writer(moxi_writer *writer, const char *program);
 
@@ -999,6 +999,15 @@ int moxi_add_step(moxi_writer *writer, const moxi_step *step);
  * axis), for a field of another type, and for the writer of a file, whose arrays are on disk
  * already: make a dataset, and write that. The writer then goes on as if nothing was asked. */
 int moxi_link_field(moxi_writer *writer, uint32_t field, uint32_t axis);
+
+/* Turns an axis into one of features, as if moxi_add_axis had been called with is_feature 1: what
+ * the axis lists has now been measured in the samples. It is for an axis that came without the
+ * flag with moxi_add_dataset or moxi_add_file, and works in a writer of either kind. An axis that
+ * has the flag stays as it is. There is no way back: a matrix may depend on the flag by then.
+ *
+ * MOXI_E_ARG for an axis that does not exist, and for axis 0, the samples. The writer then goes
+ * on as if nothing was asked. */
+int moxi_set_feature_axis(moxi_writer *writer, uint32_t axis);
 
 #ifndef MOXI_NO_STDIO
 /* Adds the objects of a file to a writer that has none yet, and a row to their history

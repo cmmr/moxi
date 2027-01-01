@@ -662,6 +662,7 @@ datasets.
 | `moxi_retain` | one more owner; `moxi_close` lets go |
 | `moxi_add_step` | one more row of the history |
 | `moxi_link_field` | text, or an enum, becomes a ref |
+| `moxi_set_feature_axis` | an axis becomes one of features |
 | `release` in four structures | memory of the caller that is lent and not copied |
 
 Opening, building, deriving and writing are combinations of the same steps: open a writer, add a
