@@ -1,0 +1,166 @@
+# The command line, the axis `samples`, and no structural keys
+
+Decided by the owner on 2027-01-01, in three turns of planning. This is the plan of record. The
+commands that used to build a file mixed commas, colons, equal signs and slashes in one argument, and
+did not show which words belong to moxi and which to the user. The new ones have one value in each
+argument, and take what they can from the files themselves.
+
+The work has four stages: the structural keys go; the sample axis gets its one name; `create` and
+`add` get a new grammar; the R and Python packages and the documents follow. moxi is in development,
+so no old syntax stays as an alias, and every test and example file is written again.
+
+## 1. No structural keys
+
+`subject_key`, `time_key` and `batch_key` are removed from the format, the library, the program and
+the packages. They were not required, so a program could not count on them, and where they were
+present it could not trust that they had been set correctly. Subjects, times and batches are ordinary
+fields. A subject can be text, an enum or a ref to an axis of subjects, like any other field.
+
+An attribute called `subject_key` is now one that the format does not register. A user may write it,
+and it means nothing to moxi.
+
+## 2. The axis `samples`
+
+- Axis 0 of a file is the sample axis, and its name is `samples`. A file in which axis 0 has another
+  name is invalid. So is one in which another axis is called `sample` or `samples`, in any letter case.
+- On input (the command line, R, Python, the folder that `create --from` reads), `sample`, `samples`,
+  `Samples` and `SAMPLE` all mean axis 0. A writer stores `samples`. A reader compares names as they
+  are, and never handles other spellings.
+- Output and documents say `samples`, as in `samples.day` and `4 x 3 (samples x asvs)`.
+- The sample axis cannot be renamed.
+- One recommendation, which nothing enforces: name axes in the plural (`subjects`, `runs`, `asvs`) and
+  fields in the singular. `samples.subject` refers to `subjects`, and `runs.sample` to `samples`.
+
+## 3. The command line
+
+### Grammar
+
+```
+moxi create FILE ACTION...     FILE must not exist
+moxi add    FILE ACTION...     FILE must exist
+```
+
+Both take the same actions. An action begins with its flag. The options after it, up to the next
+action, belong to it. Every value is an argument of its own, so the usual quoting of the shell is all
+that a name with blanks, commas, colons or equal signs needs. What moxi defines is a command or begins
+with `--`; what the user chose stands there as it is. The one reserved name is `samples` (or `sample`).
+
+| Action | Value | Options | When they are left out |
+|---|---|---|---|
+| `--matrix FILE` | a table of numbers | `--name N`, `--rows AXIS`, `--cols AXIS`, `--samples-in-rows`, `--samples-in-columns`, `--feature`, `--not-feature`, `--store WORD...`, `--keep-nan` | the name is that of the file without its extensions; the axes are [detected](#detection) |
+| `--fields FILE` | columns for an axis that exists | `--on AXIS`, types of columns, `--ranks NAME...`; `--on-rows MATRIX`, `--on-cols MATRIX` for the rows or columns of one matrix | the axis is detected |
+| `--axis FILE` | a new axis: its identifiers are the first column | `--name N`, `--feature`, types of columns, `--ranks NAME...` | the name is that of the file; not a feature axis |
+| `--tree FILE` | Newick text or a table of nodes | `--on AXIS`, `--name N`, `--prune`, `--rooted`, `--unrooted`, `--node-labels WORD`, `--underscores-as-blanks` | the only feature axis; `phylogeny` |
+| `--hierarchy LEVEL...` | fields, from broad to narrow | `--on AXIS`, `--name N`, `--confidence LEVEL FIELD`, `--clean-names` | the only feature axis; `taxonomy` |
+| `--link FIELD` | a field of text or an enum that becomes a ref | `--to AXIS` (needed), `--on AXIS` | the only axis that has a field of that name |
+| `--attr KEY VALUE...` | one value, or several for a sequence | [what it is for](#what-an-attribute-is-for), `--as TYPE`, `--sequence` | of the file; the type is the registered one, or text |
+| `--from PATH` | a BIOM table (JSON or classic text), or a folder that `export --all` wrote | `--name N`, `--cols AXIS`, `--store WORD...`, `--ranks NAME...` for BIOM; `--reencode` for a folder | as for `--matrix` |
+| `--history FILE` | a table of steps, for `create` alone | types of columns | |
+
+The types of columns are options with a column and one plain value each: `--type COLUMN TYPE`,
+`--ref COLUMN AXIS`, `--ref-list COLUMN AXIS`, `--enum COLUMN LEVEL...`, `--ordered COLUMN LEVEL...`,
+`--reason COLUMN FIELD`. Actions that read a table also take `--sep CHAR` and `--no-quotes`.
+
+Options of the command are about the whole file and can stand anywhere after FILE: `--step-citation`,
+`--step-input`, `--step-environment`, `--step-duration`, `--derived-from`, `--file-written`,
+`--compression`, `--chunk-cells`, `--strict`, `--no-wait`.
+
+`--matrix` reads plain tables of numbers and nothing else. `--from` reads BIOM, with the metadata and
+the taxonomy that the table has.
+
+#### What an attribute is for
+
+Without an option, `--attr` is for the file. Three kinds of options name something else:
+
+| Option | What it searches | Example |
+|---|---|---|
+| `--on NAME` | everything that can have an attribute: matrices, axes, fields, trees and hierarchies | `--attr unit umol/L --on metabolites` |
+| `--on-matrix NAME`, `--on-axis NAME`, `--on-field NAME`, `--on-tree NAME`, `--on-hierarchy NAME` | things of one kind. `--on-field` looks at the fields of every axis and of the rows and columns of every matrix | `--attr unit years --on-field age` |
+| `--on-axis-field AXIS FIELD`, `--on-matrix-field MATRIX AXIS FIELD`, `--on-axis-tree AXIS NAME`, `--on-axis-hierarchy AXIS NAME`, `--on-history-field FIELD` | nothing: they say where it is | `--attr unit days --on-axis-field samples day` |
+
+The first two must find exactly one thing. When they find several, the error lists each of them with the
+shortest option that selects it. When they find none, the error says what was searched.
+
+`--link FIELD` follows the same rule: without `--on AXIS`, exactly one axis must have a field of that
+name.
+
+### Detection
+
+A side of a table **matches** an axis when every one of its identifiers is on the axis. It may lack
+some of them: a matrix with three of four samples matches, and says `part of 4 x 2` in `moxi info`. It
+may not have others. An axis gets its entries from the action that makes it and no more later, in
+`create` as in `add`. A study whose tables have different samples therefore begins with the table that
+lists all of them, and the error about an unknown sample says so.
+
+`--matrix`:
+
+1. `--rows` and `--cols` always win (`--samples-in-rows` is `--rows samples`, and `--samples-in-columns`
+   is `--cols samples`). A name that exists is that axis, and it is an error when the side does not match
+   it: the message shows the first identifiers that differ. Another name makes a new axis.
+2. In a file without samples, the rows are the samples, unless an option says that the columns are.
+3. A side that matches `samples` is the samples. One that matches one other axis is that axis. One that
+   matches several other axes is an error that asks for the option.
+4. When both sides match the samples, or both match the same axis, they must have the same identifiers:
+   the matrix is then over that axis twice, as one of distances is. Otherwise it is an error.
+5. When one side has an axis by now, the other makes a new one, called after the matrix. If some of its
+   identifiers, but not all, are on an axis, that is an error, since it is more often a mistake than a
+   new axis; `--cols NAME` makes one.
+6. When neither side has one, it is an error that names `--rows` and `--cols`.
+
+`--fields` without `--on` takes the axis that the first column matches. None, or several, is an error
+that asks for `--on`.
+
+A new axis is a feature axis when it is the other side of a matrix over `samples`. One that a table made
+(`--axis`), or a matrix over other axes, becomes one when such a matrix comes in the same command.
+`--feature` and `--not-feature` say it outright; an ordination needs `--not-feature`.
+
+Every action that reads a file prints one line with what was detected:
+``proteins.tsv: rows are `samples` (3 of 4), columns are a new feature axis `proteins` ``.
+
+Links are never made by themselves. When a field of text or an enum holds only identifiers of another
+axis at the end of the command, a note gives the option that links it. The note comes at the end, so
+that nobody is told to do what the next action does.
+
+### The default matrix
+
+A program that is not told which matrix to use takes the one that the file attribute `default` names.
+Without the attribute it takes the first matrix of the file. A writer sets the attribute only when the
+user does (`--attr default NAME`). There is no option `--default`.
+
+### Rules of a command
+
+- The first action of `create` must supply the samples: `--matrix`, `--fields` or `--from`.
+- Actions run from left to right. One can use what an earlier one made, and not what a later one makes.
+- The file is written once, at the end. After an error there is no new file, and an existing one is as
+  it was.
+- `add` writes one step of the history for the command. Its `parameters` list the actions. `create`
+  writes none, unless a `--step-...` option is given.
+- A value cannot begin with `--`. Such a name goes into a folder for `create --from`, or through R or
+  Python.
+- `export` follows: `moxi export FILE --matrix NAME`, `--fields --on AXIS`, `--tree --on AXIS --name N`.
+  It writes samples as rows, as `create` expects them, unless `--samples-in-columns` is given.
+- Messages name the action and the option at fault, and the file and line where a table is wrong.
+
+### The example
+
+```sh
+moxi create study.moxi \
+    --matrix counts.tsv --name 16s --cols asvs \
+    --fields samples.tsv \
+    --fields taxonomy.tsv \
+    --hierarchy Domain Phylum Family Genus \
+    --tree tree.nwk \
+    --axis subjects.tsv \
+    --link subject --to subjects \
+    --matrix proteins.tsv \
+    --axis runs.tsv --ref sample samples \
+    --matrix metabolite_runs.tsv --cols metabolites \
+    --matrix metabolites.tsv
+```
+
+## 4. Packages and documents
+
+The functions of the R and the Python package keep their names and lose the arguments about keys. They
+take the names of the samples and detect the axes by the same rules, where they have the operation. The
+reference implementation follows the format. The README builds its example in seven steps, each with the
+input file, the command and what `moxi info` then shows, and ends with the single command above.
