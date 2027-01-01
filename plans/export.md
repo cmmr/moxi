@@ -1,6 +1,7 @@
 # `moxi export`: the words of `add`, tables that other tools read, and SQL
 
-Proposed 2027-01-01 for the owner's review. Nothing is implemented.
+Agreed with the owner 2027-01-01 (the five points of section 5, and `--long` and `--wide`). Nothing is
+implemented.
 
 ## 1. The command
 
@@ -23,6 +24,14 @@ all of its kind. Several can be given.
 
 With no WHAT at all: everything but matrices. Matrices are large, and are written only when
 `--features`, `--results` or `--all` asks for them.
+
+`--long [MATRIX...]` and `--wide [MATRIX...]` say how matrices are written, in tables of text and in
+SQL. Long is a table of row, column and value, with a line for each stored cell. Wide is the matrix as
+a table, with a column for each entry of one axis. Without names they are for every matrix that the
+command writes; with names, for those, and a matrix that is named there is written even when no WHAT
+asks for it. When left out: wide for tables of text, long for SQL. Wide in SQL is an error when the
+matrix has more columns than the databases take (PostgreSQL 1,600, SQLite 2,000 as it is built by
+default), and the message names `--long`.
 
 Other options: `--cols samples` or `--rows samples` for which way a matrix lies (samples are in the
 rows when left out); `--fields NAME...` after `--metadata AXIS` for some columns only; `--sep`.
@@ -73,7 +82,7 @@ statements, in one transaction. It is written so that SQLite, DuckDB and Postgre
 | an axis | a table named after it; the identifier is the primary key, the fields are columns |
 | a ref | a foreign key |
 | a list of refs | a table of pairs |
-| a matrix, when asked for | a table of row, column and value, with a foreign key to each axis; only the stored cells of a sparse matrix |
+| a matrix, when asked for | long: a table of row, column and value, with a foreign key to each axis; only the stored cells of a sparse matrix. With `--wide`: a table with the row as its key and a column for each entry of the other axis |
 | a tree | a table of nodes, each with its parent, length and support |
 | a hierarchy | rows in `moxi_attributes` |
 | attributes | `moxi_attributes`: object, key, value |
@@ -141,7 +150,7 @@ of Newick move from the program into `moxi.c`, as two functions, and:
 3. `--format sql`, with a test that loads the dump into SQLite and into DuckDB and counts the rows.
 4. Newick in the library; Python and R.
 
-## 5. For the owner
+## 5. Decided by the owner (yes to all five, 2027-01-01)
 
 1. The attribute `result`, set by `--results`? Without it, `export --results` and `--metadata` cannot
    tell a table of tests from a table of subjects. Recommended: yes.
