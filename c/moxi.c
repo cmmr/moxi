@@ -2594,7 +2594,7 @@ static wchar_t *mx_wide(const moxi_allocator *a, const char *path)
     int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
     wchar_t *wide = n > 0 ? (wchar_t *)mx_alloc(a, (uint64_t)n * sizeof *wide) : NULL;
     if (wide != NULL) MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, n);
-    else errno = ENOENT;
+    else errno = n > 0 ? ENOMEM : ENOENT;
     return wide;
 }
 #endif
@@ -2684,6 +2684,10 @@ int moxi_open_path(const char *path, const moxi_open_options *options, moxi_file
     f = mx_new_file(options);
     if (f == NULL) return MOXI_E_NOMEM;
     if (mx_open_read(&f->al, path, &f->fd, &f->src.size) != 0) {
+        if (errno == ENOMEM) { /* Windows needs memory for the path */
+            moxi_close(f);
+            return MOXI_E_NOMEM;
+        }
         if (options != NULL && options->errbuf != NULL && options->errbuf_size > 0)
             mx_trim(options->errbuf, options->errbuf_size,
                     snprintf(options->errbuf, options->errbuf_size, "cannot open %.*s", mx_cut(path, 200), path));
