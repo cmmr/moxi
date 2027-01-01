@@ -933,7 +933,8 @@ for v in "--matrix x" "--axis x" "--fields x" --feature --not-feature --samples-
 done
 
 # --features
-refuses 2 "--features $P/clusters.nwk: this is a tree; read it with --tree, or with --results" create $N --features "$P/clusters.nwk"
+# (no paths in what is expected: Windows writes them in its own form, and long ones are cut)
+refuses 2 ": this is a tree; read it with --tree, or with --results" create $N --features "$P/clusters.nwk"
 refuses 1 "subjects.tsv:2: 'f' is not a number (column 'sex'); --features reads numbers, and --metadata a table with columns of text" create $N $K --features "$P/subjects.tsv"
 # an axis that --metadata made is not one of features until --features uses it, in the same command or later
 create turned $K --metadata "$P/genes.tsv" --features "$P/expression.tsv"
@@ -981,7 +982,7 @@ refuses 2 "there are no samples yet, so this table is about them, and --name say
 refuses 2 "there are no samples yet, so this table is about them, and --on says otherwise" create $N --metadata "$P/genes.tsv" --on genes
 refuses 2 "there is an axis \`asvs\` already; --on adds fields to it, and --name gives a new one another name" create $N $K --metadata "$(cp "$P/genes.tsv" "$P/asvs.tsv"; echo "$P/asvs.tsv")"
 refuses 2 "and none of its identifiers is one of them; --on samples says that it is about them" create $N $K --metadata "$(mkdir "$P/x"; cp "$P/genes.tsv" "$P/x/samples.tsv"; echo "$P/x/samples.tsv")"
-refuses 2 "--metadata $P/clusters.nwk: this is a tree" create $N $K --metadata "$P/clusters.nwk"
+refuses 2 ": this is a tree" create $N $K --metadata "$P/clusters.nwk"
 "$MOXI" create "$T/piped.moxi" $K --metadata - --name genes < "$P/genes.tsv" 2> "$T/piped.said" || bad "--metadata -: $(cat "$T/piped.said")"
 says "--metadata -" "standard input: a new axis \`genes\` (2)" piped
 "$MOXI" create "$N" $K --metadata - < "$P/clusters.nwk" > /dev/null 2> "$T/err"
@@ -999,7 +1000,7 @@ says "results: --rows and --cols" "$P/model.tsv: a matrix; rows are a new axis \
 create turnedresult $K --results "$D/turned.tsv" --rows loadings
 says "results: the samples are in the columns" "$D/turned.tsv: a matrix; rows are a new axis \`loadings\` (2), columns are the samples (2 of 3)" turnedresult
 has "results: and are stored in the rows" "turned                 2 x 2 (samples x loadings)" "$T/turnedresult.info"
-refuses 2 "--results $P/model.tsv: its rows ('day' ...) are on no axis; say what they are with --rows" create $N $K --results "$P/model.tsv" --cols x
+refuses 2 ": its rows ('day' ...) are on no axis; say what they are with --rows" create $N $K --results "$P/model.tsv" --cols x
 refuses 1 "partly.tsv: 1 of its 2 rows is not on the axis \`samples\`: 's9' (line 3). For a new axis, give its name with --rows" create $N $K --results "$D/partly.tsv" --cols x
 refuses 1 "'day' is not a number (column 'term'); each side of this table has an axis, so it is read as a matrix" create $N $K --results "$P/terms.tsv" --rows r --cols c
 refuses 2 "this is a matrix, since its rows and its columns each have an axis, and --tag is not an option for one" create $N $K --results "$P/bray.tsv" --tag x
@@ -1041,16 +1042,16 @@ refuses 2 "the first column has no name; give it one in the header" create $N $K
 create numeric --features "$(printf 'sample\t101\t102\ns1\t1\t2\n' > "$P/taxids.tsv"; echo "$P/taxids.tsv")" --results "$(printf 'taxon\tlfc\n101\t1\n102\t2\n' > "$P/taxtest.tsv"; echo "$P/taxtest.tsv")"
 says "results: names that are numbers, in a column called taxon" "$P/taxtest.tsv: a table; a new axis \`taxtest\` (2); \`taxtest.taxon\` refers to \`taxids\`" numeric
 refuses 2 "its columns ('lfc' ...) are on no axis, so this is a table, and --rows is for a matrix. --ref COLUMN AXIS says what a column refers to" create $N $K --results "$P/tests.tsv" --rows asvs
-refuses 2 "results in a table get an axis of their own, and add no fields to another one; for that, use --metadata $P/alpha.tsv --on samples" create $N $K --results "$P/alpha.tsv" --on samples
+refuses 2 "results in a table get an axis of their own, and add no fields to another one; for that, use --metadata " create $N $K --results "$P/alpha.tsv" --on samples
 refuses 2 "this is a table, and --store is not an option for one" create $N $K --results "$P/tests.tsv" --store dense
 refuses 2 "this is a table, and --prune is not an option for one" create $N $K --results "$P/tests.tsv" --prune
 refuses 2 "there is an axis \`asvs\` already; give this one another name with --name" create $N $K --results "$P/tests.tsv" --name asvs
 refuses 2 "results get an axis of their own, and \`samples\` is that of the samples" create $N $K --results "$P/samples.tsv"
 refuses 1 "tests2.tsv:1: two columns are called 'p'" create $N $K --results "$(printf 'p\tp\nx\t1\n' > "$P/tests2.tsv"; echo "$P/tests2.tsv")"
 refuses 2 "--results biom_rich.json: this is a BIOM table" create $N $K --results biom_rich.json
-refuses 2 "--results $D/both.tsv: its 3 rows and its 2 columns are both on the axis \`samples\`; say what they are with --rows and --cols" create $N $K --results "$D/both.tsv"
+refuses 2 ": its 3 rows and its 2 columns are both on the axis \`samples\`; say what they are with --rows and --cols" create $N $K --results "$D/both.tsv"
 create partlymatrix $K --results "$(printf 'x\ts1\ts9\ns1\t0\t1\ns9\t1\t0\n' > "$P/partly.tsv"; echo "$P/partly.tsv")" --name b
-has "results: a table that looks like a matrix" "warning: $P/partly.tsv: some of its rows and of its columns are identifiers of axes, but not all, so it is read as a table" "$T/partlymatrix.said"
+has "results: a table that looks like a matrix" ": some of its rows and of its columns are identifiers of axes, but not all, so it is read as a table" "$T/partlymatrix.said"
 "$MOXI" create "$T/pipedtests.moxi" $K --results - --name tests < "$P/tests.tsv" 2> "$T/pipedtests.said" || bad "--results -: $(cat "$T/pipedtests.said")"
 says "results: from a pipe" "standard input: a table; a new axis \`tests\` (2); \`tests.asv\` refers to \`asvs\`" pipedtests
 
