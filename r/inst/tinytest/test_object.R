@@ -67,7 +67,11 @@ expect_equal(b[c("time", "tool", "version", "action", "duration", "Tool")], s$hi
 b <- round_trip(steps(citations = I(list(NULL, NULL)), duration = 1:2))$history # nothing is known of one
 expect_equal(unclass(b$citations), list(NULL, NULL))
 expect_identical(b$duration, 1:2)
-wrong <- function (match, ...) expect_error(round_trip(steps(...)), match, fixed = TRUE)
+# (Not expect_error(fixed = TRUE): tinytest before 1.4 passes nothing on to grepl().)
+wrong <- function (match, ...) {
+  said <- tryCatch({ round_trip(steps(...)); NA_character_ }, error = conditionMessage)
+  expect_true(!is.na(said) && grepl(match, said, fixed = TRUE), info = said)
+}
 wrong("history, field 'tool': the format wants a character vector", tool = factor("x"))
 wrong("history, field 'version': the format wants a character vector", version = 1.2)
 wrong("history, field 'action': the format wants a character vector", action = NA)
