@@ -181,10 +181,10 @@ The functions of the R and the Python package keep their names and lose the argu
 The reference implementation follows the format. The README builds its example in seven steps, each with
 the input file, the command and what `moxi info` then shows, and ends with the single command above.
 
-## 5. Revision: actions by purpose (proposed 2027-01-01, not yet approved, nothing implemented)
+## 5. Revision: actions by purpose (design agreed with the owner 2027-01-01; not implemented)
 
-The actions of section 3 describe shapes (`--matrix`, `--fields`, `--axis`). The owner wants them to
-describe purposes, in words that users already have, and wants the rule that guesses feature axes gone.
+The actions of section 3 describe shapes (`--matrix`, `--fields`, `--axis`). They are to describe
+purposes, in words that users already have, and the rule that guesses feature axes goes.
 
 ### Actions
 
@@ -204,38 +204,59 @@ Gone: `--matrix`, `--axis`, `--fields`, `--feature`, `--not-feature`, `--samples
 
 ### `--results`
 
+`--results` never adds fields to an axis that exists; that is what `--metadata` is for (alpha
+diversity is `--metadata alpha.tsv --tag result`).
+
 - Newick text: a tree, as `--tree` makes it, over the axis that its tips match.
-- `--rows` or `--cols` names an axis: a matrix. A new axis that is made so is not a feature axis. An
-  ordination is `--results pcoa.tsv --cols pcs`.
-- Both sides match axes of the file: a matrix over them; a table of distances needs no option.
-- No `--cols`, and the columns match no axis: as a table of metadata for the axis that the rows match.
-- `--on AXIS`: as a table of metadata for that axis, whatever the columns are.
-- Rows that match no axis are an error, unless `--rows` names a new axis. (`--metadata` makes an axis
-  there; a result about entries that the file lacks is nearly always a mistake.)
-- `--ref COLUMN AXIS` and the other types of columns work as for `--metadata`.
+- **A matrix**, when `--cols AXIS` is given or both sides match axes of the file. `--rows` and `--cols`
+  mean what they mean for `--features`. A new axis that is made so is not a feature axis. An ordination
+  is `--results pcoa.tsv --cols pcs`; a table of distances needs no option.
+- **A table**, otherwise ([U6](../spec/standard-usage.md#u6-results)): a new axis, not a feature axis,
+  called after the file or by `--name`, with an entry for each row and the columns as its fields.
+  - The first column becomes a ref when all its values are on one axis of the file; the field keeps
+    the header of the column as its name. When they are on none, the column is only the identifiers of
+    the new axis (a table with a row for each term of a model).
+  - `--rows AXIS` says which axis the first column refers to, and is an error when a value is not on it.
+  - The identifiers of the new axis are the values of the first column when they are unique, and the
+    numbers of the rows when they are not (a row for each feature and term).
+  - `--ref COLUMN AXIS` and the other types of columns work as for `--metadata`.
+- The line that every action prints says which of these it was.
 
-### Options that change
+Nothing marks a result as one. The user says it with `--tag`, or with `--attr` (`computed_from`,
+`method`).
 
-- `--prefix TEXT`, for every action that adds fields to an axis (`--metadata`, `--results`, `--from`):
-  the text is put before each name of a column, with nothing between. `--prefix deseq2_` gives
-  `asvs.deseq2_p_value`.
+### Options that are new or change
+
+- `--tag KEY [VALUE]`, for `--metadata` and for tables of `--results`: every field that the action adds
+  gets this attribute. Without VALUE it is the boolean true. Repeatable. (Two arguments, not
+  `KEY=VALUE`: every value is an argument of its own.)
+- `--prefix TEXT`, for every action that adds fields (`--metadata`, `--results`, `--from`): the text is
+  put before each name of a column, with nothing between. `--prefix deseq2_` gives `deseq2_p_value`.
 - A field whose name the axis already has is an error that says to rename the column or to give
   `--prefix`.
 - The feature flag of an axis in a file may change once, from not a feature axis to a feature axis,
   when `--features` uses the axis. (Today it cannot change.)
 
-### Open
+### The example
 
-1. **Tables of results, against U6.** [U6](../spec/standard-usage.md#u6-results) keeps a table of
-   tests as an axis of its own, with a ref that says which feature or sample each row is about. The
-   rule above puts its columns on the axis of the features or samples instead. One of the two has to
-   give way.
-2. **What marks a result.** The format has no single mark. U6 has `computed_from`, `method`,
-   the `value_type`s `distance` and `coordinate`, and the `feature_type` `component`. What does
-   `--results` set when the user says nothing of the inputs?
+```sh
+moxi create study.moxi \
+    --features counts.tsv --name 16s --cols asvs \
+    --metadata samples.tsv \
+    --metadata taxonomy.tsv \
+    --hierarchy Domain Phylum Family Genus \
+    --tree tree.nwk \
+    --metadata subjects.tsv \
+    --link subject --to subjects \
+    --features proteins.tsv \
+    --metadata runs.tsv --ref sample samples \
+    --features metabolite_runs.tsv --cols metabolites \
+    --features metabolites.tsv
+```
 
 ### What follows in the code
 
 The program (`c/cli/create.c`, `build.c`, help, `run_tests.sh`), the README and its example,
-`docs/modelling-a-study.md`, `moxi help actions`. The library needs the one change of the feature
-flag. R and Python keep their functions, which name objects of the file.
+`docs/modelling-a-study.md`, `moxi help actions`, and `moxi export` where it names these options. The
+library needs the one change of the feature flag. R and Python keep their functions, which name objects
+of the file. mieco does not call the program.
