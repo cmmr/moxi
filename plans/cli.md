@@ -233,10 +233,17 @@ settled at the end of the command, so the order of the actions does not matter: 
 --metadata subjects.tsv` links `samples.subject` to `subjects`. The samples win over another axis;
 several other axes are an error that names `--ref`. The line that the action prints names each ref.
 
-- `--no-refs` on an action turns it off for the columns of that action.
+A field of text that the file had before the command becomes a ref as well, but only to an axis that
+the command makes: `moxi add study.moxi --metadata subjects.tsv` links the `samples.subject` of the file
+to the new axis `subjects`. Such a field is never linked to an axis that the file already had; that was
+settled when the later of the two came. When a field of the file matches several new axes, it is left
+as it is, and a note names `--link`.
+
+- `--no-refs` on an action turns both off for that action: its own columns stay text, and no field of
+  the file is linked to an axis that it makes.
 - `--ref COLUMN AXIS` says it outright, with or without `--no-refs`.
-- A field that the file had before the command is never changed by itself. The note at the end still
-  suggests `--link` for it.
+- `--link FIELD --to AXIS` stays, for what was left as text.
+- The line that the action prints names each ref that was made, those of fields of the file too.
 
 (This replaces the rule of section 3 that links are only suggested.)
 
