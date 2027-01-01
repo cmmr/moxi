@@ -180,3 +180,62 @@ The functions of the R and the Python package keep their names and lose the argu
 
 The reference implementation follows the format. The README builds its example in seven steps, each with
 the input file, the command and what `moxi info` then shows, and ends with the single command above.
+
+## 5. Revision: actions by purpose (proposed 2027-01-01, not yet approved, nothing implemented)
+
+The actions of section 3 describe shapes (`--matrix`, `--fields`, `--axis`). The owner wants them to
+describe purposes, in words that users already have, and wants the rule that guesses feature axes gone.
+
+### Actions
+
+| Action | What the file is | What it becomes |
+|---|---|---|
+| `--features FILE` | a table of measurements | a matrix. An axis that it makes is a feature axis |
+| `--metadata FILE` | a table about entries | fields of the axis that its identifiers match; a new axis, not a feature axis, when they match none; an error when they match only in part. `--on AXIS` and `--name N` say it outright |
+| `--tree FILE` | a tree that is data, such as a phylogeny | a tree |
+| `--results FILE` | what was computed: a table or a tree, which moxi tells apart | see below |
+
+`--hierarchy`, `--link`, `--attr`, `--from` and `--history` stay as they are.
+
+Gone: `--matrix`, `--axis`, `--fields`, `--feature`, `--not-feature`, `--samples-in-rows` and
+`--samples-in-columns` (write `--rows samples` or `--cols samples`).
+
+`--features` refuses a tree (use `--tree`) and a table with columns of text (use `--metadata`).
+
+### `--results`
+
+- Newick text: a tree, as `--tree` makes it, over the axis that its tips match.
+- `--rows` or `--cols` names an axis: a matrix. A new axis that is made so is not a feature axis. An
+  ordination is `--results pcoa.tsv --cols pcs`.
+- Both sides match axes of the file: a matrix over them; a table of distances needs no option.
+- No `--cols`, and the columns match no axis: as a table of metadata for the axis that the rows match.
+- `--on AXIS`: as a table of metadata for that axis, whatever the columns are.
+- Rows that match no axis are an error, unless `--rows` names a new axis. (`--metadata` makes an axis
+  there; a result about entries that the file lacks is nearly always a mistake.)
+- `--ref COLUMN AXIS` and the other types of columns work as for `--metadata`.
+
+### Options that change
+
+- `--prefix TEXT`, for every action that adds fields to an axis (`--metadata`, `--results`, `--from`):
+  the text is put before each name of a column, with nothing between. `--prefix deseq2_` gives
+  `asvs.deseq2_p_value`.
+- A field whose name the axis already has is an error that says to rename the column or to give
+  `--prefix`.
+- The feature flag of an axis in a file may change once, from not a feature axis to a feature axis,
+  when `--features` uses the axis. (Today it cannot change.)
+
+### Open
+
+1. **Tables of results, against U6.** [U6](../spec/standard-usage.md#u6-results) keeps a table of
+   tests as an axis of its own, with a ref that says which feature or sample each row is about. The
+   rule above puts its columns on the axis of the features or samples instead. One of the two has to
+   give way.
+2. **What marks a result.** The format has no single mark. U6 has `computed_from`, `method`,
+   the `value_type`s `distance` and `coordinate`, and the `feature_type` `component`. What does
+   `--results` set when the user says nothing of the inputs?
+
+### What follows in the code
+
+The program (`c/cli/create.c`, `build.c`, help, `run_tests.sh`), the README and its example,
+`docs/modelling-a-study.md`, `moxi help actions`. The library needs the one change of the feature
+flag. R and Python keep their functions, which name objects of the file.
