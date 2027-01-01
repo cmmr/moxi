@@ -159,6 +159,16 @@ class Enum:
         return f"Enum({_short(self.to_numpy())}, levels: {levels}{more})"
 
 
+SAMPLES = "samples"  # the name of the first axis of every file
+_LOWER = {c: c + 32 for c in range(ord("A"), ord("Z") + 1)}
+
+
+def axis_name(name: Any) -> Any:
+    """What the caller means by the name of an axis: ``sample`` and ``samples``, in any letter
+    case, are the samples. Any other name is itself."""
+    return SAMPLES if isinstance(name, str) and name.translate(_LOWER) in ("sample", SAMPLES) else name
+
+
 class Ref:
     """Entries of an axis.
 
@@ -175,7 +185,7 @@ class Ref:
             raise UsageError("an entry of a ref is beyond the end of any axis")
         data = data.astype(np.uint32)
         self.index = with_mask(data, missing)
-        self.axis = axis
+        self.axis = axis_name(axis)
 
     @property
     def ndim(self) -> int:

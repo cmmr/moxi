@@ -27,7 +27,7 @@ library.
 import moxi
 
 moxi.info("hmp50.moxi")
-# <moxi> hmp50.moxi, 45,336 bytes, format version 0.3
+# <moxi> hmp50.moxi, 45,344 bytes, format version 0.3
 # title: Human Microbiome Project - 50 Sample Demo
 # identifier: hmp50
 # file_written: 2023-09-22 00:39:26 UTC
@@ -37,7 +37,7 @@ moxi.info("hmp50.moxi")
 #   sample  sample   50 entries, 4 fields
 #   16s     feature  490 entries, 7 fields
 # matrices:
-#   16s  50 x 490  (sample x 16s), uint16, sparse
+#   16s  50 x 490  (samples x 16s), uint16, sparse
 # trees:
 #   phylogeny  on 16s, 489 internal nodes
 # hierarchies:
@@ -152,7 +152,7 @@ have the hash of the file as it was before. `step` says more: what to cite, whic
 files were read, the environment and how long it took.
 
 ```python
-moxi.add_matrix("example.moxi", "bray", distances, col_axis="sample",
+moxi.add_matrix("example.moxi", "bray", distances, col_axis="samples",
                 step={"citations": ["10.2307/1942268"], "duration": 0.2})
 ```
 

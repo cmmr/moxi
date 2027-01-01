@@ -274,7 +274,7 @@ class TestBytes(Base):
         out = bytes.fromhex("894d4f58490d0a1a0a") + b"\0\3" + bytes(5)
         out += offsets + text + bytes(5) + eight + b"test 1.0" + when
         tables = {
-            1: (1, 27, b"s\0file_writer\0file_written\0"),
+            1: (1, 33, b"samples\0file_writer\0file_written\0"),
             2: (32, 5, desc(16, offsets) + desc(40, text) + desc(48, eight) +
                 desc(64, b"test 1.0") + desc(72, when)),
             3: (40, 3,
@@ -301,7 +301,7 @@ class TestBytes(Base):
         out += digest.digest()
         self.assertEqual(len(out), 80 + len(head + body) + 80)
         model = base()
-        model["axes"][0].update(name="s", ids=["a", "bc"])
+        model["axes"][0].update(ids=["a", "bc"])
         self.assertEqual(self.load(out, canonical=True), model)
         self.assertEqual(mx.dumps(model, codec="none"), out)
         text = mx.loads(out)["sha256"]
@@ -385,7 +385,7 @@ class TestRoundTrip(Base):
         data = ["", E_ACUTE, KANJI + EMOJI, None, 'q"\\\n\t\x01\x7f', "a" * 999]
         m = base(6, fields=[field(KANJI, array("string", data))])
         m["axes"][0]["ids"][2] = EMOJI
-        m["axes"][0]["name"] = E_ACUTE
+        m["axes"].append(axis(E_ACUTE, 1))
         self.rt(m)
         self.assertEqual(json.loads(mx.to_json(m))["fields"][0]["values"]
                          ["data"], data)
@@ -1347,6 +1347,16 @@ class TestInvalidModels(Base):
         self.refuse_build(m, "model", "'yes'")
         m["axes"][1] = axis("samples", 1)
         self.refuse(m, "D8.1", "repeated")
+        for name in ("sample", "Samples", "SAMPLE"):
+            m["axes"][1] = axis(name, 1)
+            self.refuse(m, "D8.1", "only axis 0")
+        self.rt({**base(2), "axes": [base(2)["axes"][0], axis("sampl\u0130", 1)]})
+        for name in ("sample", "Samples", "S"):
+            m = base(2)
+            m["axes"][0]["name"] = name
+            self.refuse(m, "D8.1", "not 'samples'")
+        m = base(2)
+        m["axes"].append(axis("f", 1))
         m["axes"][1] = axis("", 1)
         self.refuse(m, "D8.1", "empty")
         p = Patch(base(2))
@@ -1753,10 +1763,10 @@ class TestInvalidModels(Base):
         m = self.rt(model("ab", attr("default", text)))
         self.assertEqual(mx.default_matrix(m)["name"], "b")
         self.assertEqual(mx.default_matrix(model("a"))["name"], "a")
-        for names in ("", "ab"):
-            with self.assertRaises(MoxiError) as e:
-                mx.default_matrix(model(names))
-            self.assertEqual(e.exception.section, "D17.4")
+        self.assertEqual(mx.default_matrix(model("ab"))["name"], "a")
+        with self.assertRaises(MoxiError) as e:
+            mx.default_matrix(model(""))
+        self.assertEqual(e.exception.section, "D17.4")
         self.refuse(model("a", attr("default", text)), "D15.2", "no matrix")
         self.refuse(model("", attr("default", text)), "D15.2", "no matrix")
         self.refuse(model("ab", attr("default", array("string", [None]))),

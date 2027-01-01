@@ -10,7 +10,8 @@
 #' \describe{
 #'   \item{`file`, `file_size`}{name, and size in bytes}
 #'   \item{`version`, `sha256`}{version of the format, and hash of the file}
-#'   \item{`default`}{name of the default matrix, see [moxi_matrix()], or `NA`}
+#'   \item{`default`}{name of the matrix that [moxi_matrix()] returns when none is named, or `NA`
+#'     when there is no matrix}
 #'   \item{`attributes`}{the attributes of the file}
 #'   \item{`history`}{names of the columns of the history table}
 #'   \item{`axes`}{data frame: `name`, `feature`, `length`, `n_fields`}
@@ -82,7 +83,7 @@ summary.moxi <- function (object, ...) {
   n_rows  <- function (a) nrow(a$fields)
   matrix  <- x$matrices
   default <- x$attributes[["default", exact = TRUE]]
-  if (is.null(default)) default <- if (length(matrix) == 1L) names(matrix) else NA_character_
+  if (is.null(default)) default <- if (length(matrix) > 0L) names(matrix)[[1L]] else NA_character_
   tree_n  <- vapply(x$trees, function (t) length(t$parent) - nrow(x$axes[[t$axis]]$fields), 0L)
   new_info(
     file = NA_character_, file_size = NA_real_, history = as.character(names(x$history)), version = x$version,
@@ -137,7 +138,7 @@ format.moxi_info <- function (x, width = getOption("width"), ...) {
     section("matrices", paste0(pad(mx$name), "  ", each(mx, function (r) {
       paste0(num(r$n_rows), " x ", num(r$n_cols), "  (", r$row_axis, " x ", r$col_axis, ")",
              if (!is.na(r$type)) paste0(", ", r$type), if (!is.na(r$layout)) paste0(", ", r$layout),
-             if (identical(r$implicit, "missing")) ", implicit missing", if (r$symmetric) ", symmetric", if (nrow(mx) > 1L && identical(r$name, x$default)) ", default")
+             if (identical(r$implicit, "missing")) ", implicit missing", if (r$symmetric) ", symmetric", if (nrow(mx) > 1L && identical(r$name, a[["default", exact = TRUE]])) ", default")
     }))[seq_len(nrow(mx))]),
     section("trees", paste0(pad(tr$name), "  ", each(tr, function (r) {
       paste0("on ", r$axis, ", ", some(r$n_internal, "internal node"), if (!r$rooted) ", unrooted")

@@ -192,7 +192,8 @@ char *keep(builder *b, const char *s, size_t n);
 
 /* ---- build.c --------------------------------------------------------------- */
 
-/* The number of the axis, or n_axes when there is none. */
+/* The number of the axis, or n_axes when there is none. `sample`, `samples`, `Samples` and the like
+ * are the axis of the samples. */
 size_t find_axis(const builder *b, const char *name, size_t len);
 /* Adds an axis unless it exists. */
 size_t add_axis(builder *b, const char *name, int is_feature);

@@ -845,6 +845,11 @@ class _Reader:
             name = self.name(T_AXIS, i, what + ": name")
             _need(name, "D8.1", "%s: the name is empty", what)
             self.unique(names, name, "D8.1", what + ": name %r" % name)
+            _need(i > 0 or name == "samples", "D8.1", "axis 0 is the sample "
+                  "axis, and its name is %r and not 'samples'", name)
+            _need(i == 0 or not means_samples(name), "D8.1", "%s: only axis 0 "
+                  "can be called 'sample' or 'samples', in any letter case, "
+                  "and this is %r", what, name)
             _need(flags <= 1, "D8.1", "%s: bits 1 to 7 of the flags must be "
                   "zero, and the flags are 0x%02x", what, flags)
             _need(i > 0 or not flags, "D8.1", "axis 0 is the sample axis, and "
@@ -1968,16 +1973,22 @@ def make_matrix(name, row_axis, col_axis, cells, elem_type, *, n_cols=None,
             "implicit_missing": implicit_missing, "symmetric": symmetric, "chunks": chunks}
 
 
+def means_samples(name):
+    """Whether a name that a user gives means the sample axis. ASCII letters
+    only: str.lower() would also change others."""
+    return name.translate({c: c + 32 for c in range(65, 91)}) in (
+        "sample", "samples")
+
+
 def default_matrix(model):
     """The matrix to use when the caller names none (section D17.4)."""
     for t in model["attributes"]:
         if t["owner_type"] == "file" and t["key"] == "default":
             name = t["value"]["data"][0]
             return next(m for m in model["matrices"] if m["name"] == name)
-    if len(model["matrices"]) == 1:
+    if model["matrices"]:
         return model["matrices"][0]
-    raise MoxiError("D17.4", "the file has %d matrices and names no default; "
-                    "say which one you want" % len(model["matrices"]))
+    raise MoxiError("D17.4", "the file has no matrix")
 
 
 def matrix_cells(m):

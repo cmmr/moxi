@@ -9,7 +9,7 @@ moxi_write(full, file, file_written = fixed_time)
 old  <- moxi_read(file)
 
 # what the same calls make of an object is what is in the file
-more  <- matrix(c(1.5, 2, NA, 4), 2, dimnames = list(row.names(old$axes$sample$fields)[c(3, 1)], c("m1", "m2")))
+more  <- matrix(c(1.5, 2, NA, 4), 2, dimnames = list(row.names(old$axes$samples$fields)[c(3, 1)], c("m1", "m2")))
 steps <- list(
   function (x) moxi_add_matrix(x, "metabolites", more, attributes = list(value_type = "intensity")),
   function (x) moxi_add_axis(x, "site", data.frame(depth = 1:2, row.names = c("p", "q")), feature = FALSE),
@@ -88,7 +88,7 @@ people <- data.frame(born = c(1975, 1980, 1990), row.names = c("ben", "anna", "c
 text <- function () {
   s <- data.frame(who = c("anna", NA, "ben"), site = factor(c("gut", "skin", "gut"), c("oral", "gut", "skin")), n = 1:3, row.names = c("s1", "s2", "s3"))
   x <- moxi_new(samples = s)
-  x$axes$sample$field_info$who <- list(attributes = list(note = "x"))
+  x$axes$samples$field_info$who <- list(attributes = list(note = "x"))
   moxi_write(x, file)
   moxi_read(file)
 }
@@ -106,18 +106,18 @@ for (to in c("person", "place")) {
   expect_identical(y$sha256, sha)
   expect_identical(y$axes, x$axes)
   expect_equal(last("action"), "moxi_add_ref")
-  expect_equal(last("parameters"), paste0("{\"linked\":{\"sample.", field, "\":\"", to, "\"}}"))
+  expect_equal(last("parameters"), paste0("{\"linked\":{\"samples.", field, "\":\"", to, "\"}}"))
 }
 expect_identical(moxi_fields(x)$site, c("gut", "skin", "gut"))
 for (to in list(x, file)) {
-  expect_error(moxi_add_ref(to, "who", "person"), "the field 'sample.who' refers to the axis 'person' already")
-  expect_error(moxi_add_ref(to, "n", "person"), "the field 'sample.n' is neither text nor a factor")
-  expect_error(moxi_add_ref(to, "nothing", "person"), "axis 'sample' has no field 'nothing'")
+  expect_error(moxi_add_ref(to, "who", "person"), "the field 'samples.who' refers to the axis 'person' already")
+  expect_error(moxi_add_ref(to, "n", "person"), "the field 'samples.n' is neither text nor a factor")
+  expect_error(moxi_add_ref(to, "nothing", "person"), "axis 'samples' has no field 'nothing'")
   expect_error(moxi_add_ref(to, "who", "nowhere"), "there is no axis named 'nowhere'")
 }
 x <- text()
 sha <- moxi_add_axis(file, "person", people["ben", , drop = FALSE], feature = FALSE)
-expect_error(moxi_add_ref(file, "who", "person"), "'anna', a value of the field 'sample.who', is not on the axis 'person'")
+expect_error(moxi_add_ref(file, "who", "person"), "'anna', a value of the field 'samples.who', is not on the axis 'person'")
 expect_equal(moxi_info(file)$sha256, sha)
 
 # the default matrix, in an object and in a file

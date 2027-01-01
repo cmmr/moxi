@@ -200,7 +200,7 @@ add_array <- function (out, d) {
 add_numbers <- function (out, x) .Call(C_moxi_r_add_values, out$ptr, x, store_codes[["uint32"]], 0L, NA)
 
 axis_number <- function (axes, name, what) {
-  no <- if (is.character(name) && length(name) == 1L) match(name, axes) else NA
+  no <- if (is.character(name) && length(name) == 1L) match(axis_name(name), axes) else NA
   if (is.na(no)) fail(what, ": there is no axis named '", paste(name, collapse = ", "), "'")
   no - 1L
 }

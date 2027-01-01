@@ -6,8 +6,8 @@ file is laid out ([file-format.md](../spec/file-format.md), sections F1 to F14),
 writers must do ([development.md](../spec/development.md), D1 to D20) and the recommended names and
 usage ([standard-usage.md](../spec/standard-usage.md), U1 to U9). Where the specification and this
 document differ, the specification is right. The functions of the library are documented in
-[c/moxi.h](../c/moxi.h). A field is written here as there: `sample.treatment` is a field of the axis
-`sample`, and `counts.sample.depth` one of that side of the matrix `counts`.
+[c/moxi.h](../c/moxi.h). A field is written here as there: `samples.treatment` is a field of the axis
+`samples`, and `counts.samples.depth` one of that side of the matrix `counts`.
 
 1. [Goals and scope](#1-goals-and-scope)
 2. [Data model](#2-data-model)
@@ -79,8 +79,14 @@ axis are features, which is what is measured in samples, such as ASVs, genes, pr
 metabolites. It is clear for everything else: subjects, components, tests, terms, medications,
 readings, drugs, diagnoses.
 
-- **The sample axis is known by its position,** so there is nothing to look up and nothing that
-  could contradict it.
+- **The sample axis is the first, and its name is always `samples`.** A program finds it by its position
+  or by its name, and one rule makes the two agree. A name that differs from file to file (`sample`,
+  `Samples`, `SampleID`) would tell a reader nothing, and every example would have to explain it. No
+  other axis can have a name that looks like it. Programs are lenient with what people type, so that
+  `sample` and `SAMPLES` mean the same axis, and strict about what they write, so that no reader has to
+  deal with spellings.
+- **Why the plural.** An axis is a table, like one in a database, and holds many samples. A field holds
+  one value for each entry, and has a name in the singular. So `samples.subject` refers to `subjects`.
 - **The flag is of the axis, not of a matrix.** A matrix of runs and the matrix of its samples are
   over the same feature axis. Whether values are raw or derived is said by the matrix's
   `value_type`, `transform` and `normalization`.
@@ -96,9 +102,9 @@ readings, drugs, diagnoses.
 ### 2.2 Fields
 
 A field is a named column with one value for each entry of its owner. An axis has fields, such as
-`sample.age`, `sample.treatment`, `taxon.sequence` and `taxon.genus`. So does each side of a matrix,
-for metadata that belong to one assay only, such as `counts.sample.run`, `counts.sample.depth` and
-`intensity.sample.injection_order`. MuData has such fields; phyloseq and BIOM do not.
+`samples.age`, `samples.treatment`, `taxa.sequence` and `taxa.genus`. So does each side of a matrix,
+for metadata that belong to one assay only, such as `counts.samples.run`, `counts.samples.depth` and
+`intensity.samples.injection_order`. MuData has such fields; phyloseq and BIOM do not.
 
 Three kinds of columns go beyond numbers and text:
 
@@ -123,7 +129,7 @@ has many or none.
 Each kind of thing is an axis with its fields, and a field of type ref ties one table to another.
 This needs nothing beyond what axes, refs and lists offer anyway. Each table is a data frame in R
 and in pandas, and a biopsy that belongs to a subject *and* to a sample has two refs,
-`biopsy.subject` and `biopsy.sample`. Specification, section U7.2.
+`biopsies.subject` and `biopsies.sample`. Specification, section U7.2.
 
 ### 2.4 Subjects, times and batches
 
@@ -165,7 +171,8 @@ Attributes with fixed vocabularies say what the numbers are: `value_type`, `unit
 `normalization`. Other formats do not say whether a table holds raw counts. `companion_of` and
 `companion_role` mark a matrix that describes the values of another: imputed or below-detection
 flags, standard errors, confidence. The file attribute `default` names the matrix that a reader uses
-when a request needs one and names none.
+when a request needs one and names none. Without it, that is the first matrix of the file, so that no
+program has to ask, and no writer has to set an attribute that its user did not think of.
 
 ### 2.6 Three ways to store a matrix
 

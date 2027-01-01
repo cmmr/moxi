@@ -48,10 +48,10 @@ with `--`; what the user chose stands there as it is. The one reserved name is `
 | Action | Value | Options | When they are left out |
 |---|---|---|---|
 | `--matrix FILE` | a table of numbers | `--name N`, `--rows AXIS`, `--cols AXIS`, `--samples-in-rows`, `--samples-in-columns`, `--feature`, `--not-feature`, `--store WORD...`, `--keep-nan` | the name is that of the file without its extensions; the axes are [detected](#detection) |
-| `--fields FILE` | columns for an axis that exists | `--on AXIS`, types of columns, `--ranks NAME...`; `--on-rows MATRIX`, `--on-cols MATRIX` for the rows or columns of one matrix | the axis is detected |
+| `--fields FILE` | columns for an axis that exists | `--on AXIS`, types of columns, `--ranks NAME...`; `--on-matrix-side MATRIX SIDE` for the rows or the columns of one matrix | the axis is detected |
 | `--axis FILE` | a new axis: its identifiers are the first column | `--name N`, `--feature`, types of columns, `--ranks NAME...` | the name is that of the file; not a feature axis |
 | `--tree FILE` | Newick text or a table of nodes | `--on AXIS`, `--name N`, `--prune`, `--rooted`, `--unrooted`, `--node-labels WORD`, `--underscores-as-blanks` | the only feature axis; `phylogeny` |
-| `--hierarchy LEVEL...` | fields, from broad to narrow | `--on AXIS`, `--name N`, `--confidence LEVEL FIELD`, `--clean-names` | the only feature axis; `taxonomy` |
+| `--hierarchy LEVEL...` | fields, from broad to narrow | `--on AXIS`, `--name N`, `--level-confidence LEVEL FIELD`, `--clean-names` | the only feature axis; `taxonomy` |
 | `--link FIELD` | a field of text or an enum that becomes a ref | `--to AXIS` (needed), `--on AXIS` | the only axis that has a field of that name |
 | `--attr KEY VALUE...` | one value, or several for a sequence | [what it is for](#what-an-attribute-is-for), `--as TYPE`, `--sequence` | of the file; the type is the registered one, or text |
 | `--from PATH` | a BIOM table (JSON or classic text), or a folder that `export --all` wrote | `--name N`, `--cols AXIS`, `--store WORD...`, `--ranks NAME...` for BIOM; `--reencode` for a folder | as for `--matrix` |
@@ -76,7 +76,11 @@ Without an option, `--attr` is for the file. Three kinds of options name somethi
 |---|---|---|
 | `--on NAME` | everything that can have an attribute: matrices, axes, fields, trees and hierarchies | `--attr unit umol/L --on metabolites` |
 | `--on-matrix NAME`, `--on-axis NAME`, `--on-field NAME`, `--on-tree NAME`, `--on-hierarchy NAME` | things of one kind. `--on-field` looks at the fields of every axis and of the rows and columns of every matrix | `--attr unit years --on-field age` |
-| `--on-axis-field AXIS FIELD`, `--on-matrix-field MATRIX AXIS FIELD`, `--on-axis-tree AXIS NAME`, `--on-axis-hierarchy AXIS NAME`, `--on-history-field FIELD` | nothing: they say where it is | `--attr unit days --on-axis-field samples day` |
+| `--on-axis-field AXIS FIELD`, `--on-matrix-axis-field MATRIX AXIS FIELD`, `--on-matrix-side-field MATRIX SIDE FIELD`, `--on-axis-tree AXIS NAME`, `--on-axis-hierarchy AXIS NAME`, `--on-history-field FIELD` | nothing: they say where it is | `--attr unit days --on-axis-field samples day` |
+
+The name of an option says what its values are, in order. SIDE is `rows` or `cols`. It is for a matrix
+with the same axis on both sides, such as one of distances, where the axis does not say which side is
+meant.
 
 The first two must find exactly one thing. When they find several, the error lists each of them with the
 shortest option that selects it. When they find none, the error says what was searched.

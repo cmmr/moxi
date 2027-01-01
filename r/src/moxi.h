@@ -342,6 +342,13 @@ typedef struct moxi_array_info {
     uint64_t length, null_count;
 } moxi_array_info;
 
+/* The name of the sample axis, which is axis 0 of every file (spec D8.1). */
+#define MOXI_SAMPLES "samples"
+/* Whether a name that somebody gives means the sample axis: `sample` or `samples`, in any letter
+ * case. In a file, only axis 0 has such a name, and it is always MOXI_SAMPLES. This is for
+ * programs that take names from their users; moxi_find_axis compares names as they are. */
+int moxi_means_samples(const char *name, size_t name_len);
+
 /* Axis 0 is the sample axis. */
 typedef struct moxi_axis {
     moxi_str name;
@@ -421,8 +428,8 @@ uint32_t moxi_find_field(const moxi_file *file, uint8_t owner_type, uint32_t own
 uint32_t moxi_find_attr(const moxi_file *file, uint8_t owner_type, uint32_t owner,
                         const char *key, size_t key_len);
 /* The matrix to use when a caller needs one and names none (spec D17.4): the
- * one the file attribute `default` names; without that attribute, the only
- * matrix when there is exactly one. Otherwise MOXI_E_ARG. */
+ * one the file attribute `default` names; without that attribute, the first
+ * matrix. MOXI_E_ARG when the file has no matrix. */
 int moxi_default_matrix(moxi_file *file, uint32_t *matrix_no);
 /* The run of FIELD records that belong to one owner: first number and count. */
 void moxi_fields_of(const moxi_file *file, uint8_t owner_type, uint32_t owner,
@@ -725,7 +732,8 @@ int moxi_stored_type(const moxi_values *values, uint64_t n, uint8_t *type);
 
 /* ---- objects ------------------------------------------------------------- */
 
-/* The first axis added is the sample axis. is_feature says whether the entries are features:
+/* The first axis added is the sample axis, with the name MOXI_SAMPLES. No other axis can have a
+ * name that means the samples (moxi_means_samples). is_feature says whether the entries are features:
  * what is measured in samples, such as taxa, genes or metabolites. It is 0 for the samples. */
 int moxi_add_axis(moxi_writer *writer, const char *name, size_t name_len, int is_feature,
                   uint32_t ids_array, uint32_t *axis_no);

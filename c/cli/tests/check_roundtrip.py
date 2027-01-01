@@ -291,7 +291,8 @@ class Maker:
     def model(self):
         r = self.r
         n_axes = r.randint(1, 4)
-        for i, name in enumerate(self.names(n_axes, "axis")):
+        names = self.names(n_axes, "axis")
+        for i, name in enumerate(["samples", *names[1:]]):
             self.axes.append({
                 "name": name,
                 "feature": i > 0 and r.random() < 0.5,

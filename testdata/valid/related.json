@@ -1,24 +1,24 @@
 {
   "version": [0,3],
-  "sha256": "0832042f79538424b69091c43feb39b87d97c777a0825429a314560afc5cc07f",
+  "sha256": "088da2797e49469b132a597f620533c651ae68be14b12bacdc977d6093f90803",
   "axes": [
     {
-      "name": "sample",
+      "name": "samples",
       "feature": false,
       "ids": ["S1","S2","S3","S4"]
     },
     {
-      "name": "subject",
+      "name": "subjects",
       "feature": false,
       "ids": ["anna","ben"]
     },
     {
-      "name": "medication",
+      "name": "medications",
       "feature": false,
       "ids": ["medication:1","medication:2","medication:3"]
     },
     {
-      "name": "drug",
+      "name": "drugs",
       "feature": false,
       "ids": ["D1","D2"]
     }

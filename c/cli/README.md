@@ -43,16 +43,16 @@ moxi create -o study.moxi --matrix 16s=16s.tsv --matrix its=its.tsv \
 moxi create -o study.moxi table.tsv --samples metadata.tsv \
     --type 'site=enum(gut;skin;oral)' --type 'severity=ordered(low;high)' \
     --attr matrix/matrix/value_type=count --attr matrix/matrix/run_date=2026-01-31 \
-    --attr field/sample/age/unit=years
+    --attr field/samples/age/unit=years
 
 # distances between samples, and an ordination
 moxi create -o derived.moxi --axis component:other \
-    --matrix bray:sample,sample=bray.tsv --matrix pcoa:sample,component=pcoa.tsv \
+    --matrix bray:samples,samples=bray.tsv --matrix pcoa:sample,component=pcoa.tsv \
     --derived-from study.moxi
 
-# subjects, and what is known of them: `sample.subject` refers to them
+# subjects, and what is known of them: `samples.subject` refers to them
 moxi create -o study.moxi table.tsv --samples metadata.tsv \
-    --table subject=patients.tsv --type 'field/sample/subject=ref(subject)'
+    --table subject=patients.tsv --type 'field/samples/subject=ref(subject)'
 
 # more of the same study, later: another assay, and more columns for the samples
 moxi add study.moxi --matrix metabolites=metabolites.tsv --samples more.tsv
@@ -100,7 +100,7 @@ What the file has can change in two ways. A column of text, or an enum, can beco
 axis. `--type` says so for any column:
 
 ```sh
-moxi add study.moxi --table specimen=specimens.tsv --type 'field/sample/specimen=ref(specimen)'
+moxi add study.moxi --table specimen=specimens.tsv --type 'field/samples/specimen=ref(specimen)'
 ```
 
 The axis can be one that the file has already. Each value must be an identifier of it, or nothing
@@ -217,11 +217,11 @@ says what each file is:
 ```
 moxi-text	version=1
 original	sha256=a233...	file=original.tsv
-axis	name=sample	feature=no	file=axis_sample.tsv
-axis	name=asv	feature=yes	file=axis_asv.tsv
-matrix	name=counts	rows=sample	cols=asv	type=uint32	layout=sparse	implicit=zero	symmetric=no	file=matrix_counts.tsv
-tree	axis=asv	name=phylogeny	rooted=yes	file=tree_asv_phylogeny.nwk
-hierarchy	axis=asv	name=taxonomy	level=Kingdom	confidence=Kingdom conf.	level=Genus
+axis	name=samples	feature=no	file=axis_samples.tsv
+axis	name=asvs	feature=yes	file=axis_asvs.tsv
+matrix	name=counts	rows=samples	cols=asvs	type=uint32	layout=sparse	implicit=zero	symmetric=no	file=matrix_counts.tsv
+tree	axis=asvs	name=phylogeny	rooted=yes	file=tree_asvs_phylogeny.nwk
+hierarchy	axis=asvs	name=taxonomy	level=Kingdom	confidence=Kingdom conf.	level=Genus
 history	file=history.tsv
 attributes	file=attributes.tsv
 ```

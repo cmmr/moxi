@@ -19,7 +19,7 @@
 #' x <- moxi_add_axis(
 #'   x, "drug", data.frame(class = c("antibiotic", "biguanide"), row.names = c("D1", "D2")),
 #'   feature = FALSE)
-#' x$axes$sample$fields$given <- moxi_ref("D2", "drug")
+#' x$axes$samples$fields$given <- moxi_ref("D2", "drug")
 #' moxi_fields(x)
 moxi_ref <- function (x, axis) {
   if (!is.character(axis) || length(axis) != 1L || is.na(axis)) fail("`axis` must be the name of one axis")
@@ -27,7 +27,7 @@ moxi_ref <- function (x, axis) {
     x[] <- lapply(x, function (e) if (is.null(e)) e else moxi_ref(e, axis))
     return(x)
   }
-  structure(as_ids(x, "a reference"), moxi_ref = axis)
+  structure(as_ids(x, "a reference"), moxi_ref = axis_name(axis))
 }
 
 

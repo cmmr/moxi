@@ -24,7 +24,7 @@ moxi info study.moxi
 
 # 5. subjects: the text becomes a ref to them
 moxi add study.moxi --table subject=subjects.tsv \
-    --type 'field/sample/subject=ref(subject)'
+    --type 'field/samples/subject=ref(subject)'
 moxi info study.moxi
 
 # 6. a proteomics matrix
@@ -34,7 +34,7 @@ moxi add study.moxi --matrix protein:sample,protein=proteins.tsv \
 moxi info study.moxi
 
 # 7. three runs of a metabolite panel for each sample
-moxi add study.moxi --axis run:other=runs.tsv --type 'field/run/sample=ref(sample)' \
+moxi add study.moxi --axis run:other=runs.tsv --type 'field/run/sample=ref(samples)' \
     --matrix metabolite_runs:run,metabolite=metabolite_runs.tsv \
     --matrix metabolite:sample,metabolite=metabolite_means.tsv \
     --attr matrix/metabolite_runs/unit=umol/L --attr matrix/metabolite/unit=umol/L \

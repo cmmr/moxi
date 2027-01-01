@@ -107,11 +107,11 @@ int main(int argc, char **argv)
     atexit(close_writer);
 
     OK(moxi_add_strings(w, samples, NULL, NS, &a));
-    OK(moxi_add_axis(w, "sample", 6, 0, a, &sample_axis));
+    OK(moxi_add_axis(w, "samples", 7, 0, a, &sample_axis));
     OK(moxi_add_strings(w, features, NULL, NF, &a));
-    OK(moxi_add_axis(w, "asv", 3, 1, a, &feature_axis));
+    OK(moxi_add_axis(w, "asvs", 4, 1, a, &feature_axis));
     OK(moxi_add_strings(w, comps, NULL, NC, &a));
-    OK(moxi_add_axis(w, "pcoa component", 14, 0, a, &comp_axis));
+    OK(moxi_add_axis(w, "components", 10, 0, a, &comp_axis));
 
     /* feature fields and a hierarchy with a confidence field */
     {

@@ -355,12 +355,7 @@ int cmd_export(int argc, char **argv)
     /* Find what is asked for before the output file is touched. */
     m = open_moxi(path);
     if (what == DEFAULT) {
-        if (moxi_default_matrix(m, &no) != MOXI_OK) {
-            moxi_info info;
-            moxi_get_info(m, &info);
-            if (info.n_matrices == 0) die("%s: the file has no matrix", path);
-            die("%s: the file has %u matrices and no default; choose one with --matrix", path, (unsigned)info.n_matrices);
-        }
+        if (moxi_default_matrix(m, &no) != MOXI_OK) die("%s: %s", path, moxi_errmsg(m));
     } else if (what == MATRIX || what == ROWS || what == COLS) {
         no = need_matrix(m, path, name);
     } else if (what == FIELDS) {

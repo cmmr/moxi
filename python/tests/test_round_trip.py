@@ -174,7 +174,7 @@ def test_matrices(tmp_path, dtype, density, missing, symmetric):
     if symmetric:
         r, c = np.tril_indices(n)
         v[c, r] = v[r, c]
-        ds.add_matrix("m", v, "sample")
+        ds.add_matrix("m", v, "samples")
     else:
         ds.add_matrix("m", v, col_ids=[f"f{i}" for i in range(m)])
     assert ds.matrix().symmetric == symmetric
@@ -305,10 +305,10 @@ def test_zeros_never_become_missing(tmp_path):
 def test_implicit_missing_is_symmetric_or_not():
     ds = moxi.Dataset(samples=["a", "b", "c"])
     one = moxi.CSR([0], [1], [0, 1, 1, 1], (3, 3))  # a zero whose mirror image is not stored
-    assert ds.add_matrix("zero", one, "sample").symmetric
-    assert not ds.add_matrix("missing", one, "sample", implicit="missing").symmetric
+    assert ds.add_matrix("zero", one, "samples").symmetric
+    assert not ds.add_matrix("missing", one, "samples", implicit="missing").symmetric
     two = moxi.CSR([0, 0], [1, 0], [0, 1, 2, 2], (3, 3))
-    assert ds.add_matrix("both", two, "sample", implicit="missing").symmetric
+    assert ds.add_matrix("both", two, "samples", implicit="missing").symmetric
 
 
 def test_three_ways():
@@ -505,7 +505,7 @@ def test_some_rows_of_a_symmetric_matrix(tmp_path):
     path = tmp_path / "x.moxi"
     d = np.array([[0, 1, 0, 0], [1, 5, 0, 2 ** 60 + 1], [0, 0, 7, 3], [0, 2 ** 60 + 1, 3, 0]])
     ds = moxi.Dataset(samples=list("abcd"))
-    ds.add_matrix("d", d, "sample")
+    ds.add_matrix("d", d, "samples")
     moxi.write(ds, path, chunk_entries=3)
     assert moxi.read_matrix(path).symmetric
     for sparse in (False, True):

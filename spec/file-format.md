@@ -32,9 +32,9 @@ BIOM, pandas and AnnData use it, for the labels along one side of a matrix, and 
 the numeric axis of a plot: an axis holds identifiers, never numbers to compute with.
 
 **Naming a field.** The documentation of moxi writes a field of an axis as `axis.field`,
-for example `sample.treatment`, and a field of the rows or columns of a matrix as
-`matrix.axis.field`, for example `counts.sample.depth`: of the side of `counts` that is
-over the axis `sample`. Where both sides are over one axis, as in a matrix of distances
+for example `samples.treatment`, and a field of the rows or columns of a matrix as
+`matrix.axis.field`, for example `counts.samples.depth`: of the side of `counts` that is
+over the axis `samples`. Where both sides are over one axis, as in a matrix of distances
 between samples, the text says which side is meant. This is a notation for reading only:
 names in a file may hold spaces and periods, so it is not a syntax that any program
 parses.
@@ -339,7 +339,7 @@ child, and those have the levels as theirs.
 
 - `ids_array` is a string array of `length` identifiers. The order of entries is
   significant and is preserved.
-- AXIS record 0 is the **sample axis**, by its position. Every file has it.
+- AXIS record 0 is the **sample axis**, and its name is `samples`. Every file has it.
 - The feature flag says that the entries of the axis are features: what is measured in
   samples, such as taxa, genes or metabolites. It is clear on an axis of anything else:
   the samples, the subjects that samples are taken from, ordination components, tests,

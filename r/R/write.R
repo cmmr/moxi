@@ -123,6 +123,10 @@ write_content <- function (out, x) {
   check_names(names(x$trees), length(x$trees), "a tree", unique = FALSE)
   check_names(names(x$hierarchies), length(x$hierarchies), "a hierarchy", unique = FALSE)
   if (length(x$axes) == 0L) fail("there is no sample axis")
+  means <- vapply(names(x$axes), axis_name, "") == "samples"
+  if (names(x$axes)[[1L]] != "samples" || any(means[-1L]))
+    fail("the first axis holds the samples and is called 'samples', and no other can have such a name; there is ",
+         paste0("'", names(x$axes), "'", collapse = ", "))
 
   default <- x$attributes[["default", exact = TRUE]]
   if (!is.null(default) && !(is.character(default) && length(default) == 1L && default %in% names(x$matrices)))

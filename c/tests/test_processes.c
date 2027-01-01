@@ -178,7 +178,7 @@ static int write_count(moxi_writer *w, long count)
     c.values.type = MOXI_FLOAT64;
     v.data = &n;
     v.type = MOXI_INT64;
-    if ((rc = moxi_add_strings(w, ids, NULL, 200, &a)) != MOXI_OK || (rc = moxi_add_axis(w, "sample", 6, 0, a, NULL)) != MOXI_OK ||
+    if ((rc = moxi_add_strings(w, ids, NULL, 200, &a)) != MOXI_OK || (rc = moxi_add_axis(w, "samples", 7, 0, a, NULL)) != MOXI_OK ||
         (rc = moxi_add_strings(w, ids, NULL, 50, &a)) != MOXI_OK || (rc = moxi_add_axis(w, "asv", 3, 1, a, NULL)) != MOXI_OK ||
         (rc = moxi_write_matrix(w, &ms, &c, NULL)) != MOXI_OK || (rc = moxi_add_values(w, &v, 1, MOXI_L_NONE, 0, &a)) != MOXI_OK ||
         (rc = moxi_add_attr(w, MOXI_OWNER_FILE, 0, COUNTER, strlen(COUNTER), a, 1)) != MOXI_OK)

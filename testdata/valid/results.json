@@ -1,9 +1,9 @@
 {
   "version": [0,3],
-  "sha256": "a814e97edcbba78bd2e34f2a45388b50a00a59f40461260f5514f1525147a986",
+  "sha256": "6005403a7b12f9fdd8c6b4bf0973be62e6363477f53fbec55acc892e68791ffb",
   "axes": [
     {
-      "name": "sample",
+      "name": "samples",
       "feature": false,
       "ids": ["S1","S2","S3","S4"]
     },
@@ -13,12 +13,12 @@
       "ids": ["F1","F2","F3"]
     },
     {
-      "name": "pcoa",
+      "name": "components",
       "feature": false,
       "ids": ["PC1","PC2"]
     },
     {
-      "name": "wilcoxon",
+      "name": "tests",
       "feature": false,
       "ids": ["F2","F3"]
     }

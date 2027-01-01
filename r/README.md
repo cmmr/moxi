@@ -25,7 +25,7 @@ library(moxi)
 file <- system.file("extdata", "hmp50.moxi", package = "moxi")
 
 moxi_info(file)
-#> <moxi> hmp50.moxi, 45,336 bytes, format version 0.3
+#> <moxi> hmp50.moxi, 45,344 bytes, format version 0.3
 #> file_writer: moxiref build_fixtures 0.3
 #> file_written: 2023-09-22 00:39:26 UTC
 #> identifier: hmp50
@@ -75,7 +75,7 @@ x <- moxi_new(
   taxonomy   = c("Phylum", "Genus"),
   attributes = list(title = "An example", data_license = "CC-BY-4.0"))
 
-x$axes$sample$field_info$age$attributes$unit <- "years"
+x$axes$samples$field_info$age$attributes$unit <- "years"
 
 moxi_write(x, "example.moxi")
 ```

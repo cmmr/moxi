@@ -58,7 +58,7 @@ full_object <- function () {
     dose       = factor(c("low", NA, "high", "low", "mid", "mid"), levels = c("low", "mid", "high"), ordered = TRUE),
     day        = as.Date(c("1969-12-31", NA, "2026-02-28", "1970-01-01", "0001-01-01", "9999-12-31")),
     moment     = as.POSIXct(c(-0.000001, NA, 1767322245.678901, 0, 253402300, -1e9), origin = "1970-01-01", tz = "UTC"),
-    twin       = structure(c(2L, NA, 1L, 4L, 4L, 6L), moxi_ref = "sample"),
+    twin       = structure(c(2L, NA, 1L, 4L, 4L, 6L), moxi_ref = "samples"),
     best       = structure(c(5L, NA, 1L, 2L, 2L, 5L), moxi_ref = "asv"),
     tags       = list(c("a", NA), NULL, character(), "b", paste0(clef, "\""), "c"),
     numbers    = list(1:3, NULL, integer(), NA, 300L, 5L),
@@ -91,8 +91,8 @@ full_object <- function () {
     history = data.frame(
       time = fixed_time + 0:1, tool = c("dada2", NA), version = c("1.30", "2"), action = c("denoise", "tree"),
       parameters = c("{\"maxEE\":2}", NA), stringsAsFactors = FALSE))
-  x$axes$sample$attributes  <- list(description = "the samples", `test:size` = 6L)
-  x$axes$sample$field_info  <- list(
+  x$axes$samples$attributes  <- list(description = "the samples", `test:size` = 6L)
+  x$axes$samples$field_info  <- list(
     int8   = list(reason = why, attributes = list(unit = "years", description = "age", `test:range` = c(-128L, 127L))),
     moment = list(attributes = list(tz = "America/Chicago")))
   x$history_info <- list(tool = list(reason = factor(c(NA, "not_provided")), attributes = list(description = "program")))
@@ -106,7 +106,7 @@ full_object <- function () {
     edge = matrix(c(4L, 4L, 5L, 5L, 5L, 3L, 1L, 2L), ncol = 2L), Nnode = 2L, tip.label = ids[c(4, 1, 2)],
     node.support = c(NA, 0.75)), class = "phylo")
   dendro$edge <- matrix(c(4L, 4L, 5L, 5L, 5L, 3L, 1L, 2L), ncol = 2L)
-  x <- moxi_add_tree(x, dendro, name = "clusters", axis = "sample", rooted = FALSE)
+  x <- moxi_add_tree(x, dendro, name = "clusters", axis = "samples", rooted = FALSE)
 
   counts <- matrix(0L, 4L, 5L, dimnames = list(ids[c(6, 1, 3, 4)], letters[1:5]))
   counts[cbind(c(1, 2, 2, 4), c(5, 1, 3, 2))] <- c(9L, 70000L, NA, 1L)
@@ -126,9 +126,9 @@ full_object <- function () {
   x <- moxi_add_matrix(x, "member_na", member, col_axis = "asv")
   d <- as.matrix(dist(cbind(1:6, c(2, 2, 9, 9, 1, 0))))
   dimnames(d) <- NULL
-  x <- moxi_add_matrix(x, "distance", d, col_axis = "sample")
+  x <- moxi_add_matrix(x, "distance", d, col_axis = "samples")
   d <- diag(c(1L, NA, 3L, 4L))[4:1, 4:1]
   dimnames(d) <- list(ids[c(5, 2, 3, 1)], ids[c(5, 2, 3, 1)])
-  x <- moxi_add_matrix(x, "symmetric_part", d, col_axis = "sample")
+  x <- moxi_add_matrix(x, "symmetric_part", d, col_axis = "samples")
   x
 }

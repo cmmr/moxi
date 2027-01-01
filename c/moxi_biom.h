@@ -63,8 +63,8 @@ typedef struct moxi_biom_options {
 
     /* ---- for moxi_read_biom */
 
-    /* The names of the matrix and the axes: "counts", "feature" and "sample". */
-    const char *matrix_name, *feature_axis, *sample_axis;
+    /* The names of the matrix and of the axis of its features: "counts" and "features". */
+    const char *matrix_name, *feature_axis;
     /* What to store the cells as, as in moxi_values. With 0, they are integers when JSON says
      * so in matrix_element_type, and in a table when no cell has a decimal point or an
      * exponent. `biom convert` writes counts as 5.0, and as "float": MOXI_INTEGER makes

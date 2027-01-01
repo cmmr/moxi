@@ -26,7 +26,7 @@ def test_types(tmp_path):
     assert f["dose"].cat.ordered and list(f["group"].cat.categories) == ["b", "a", "unused"]
     assert types["day"] == "datetime64[s]" and types["moment"] == "datetime64[us]"
     assert info["day"].type == "date" and info["numbers"].type == ("list", "integer") and "wide" not in info
-    assert (info["twin"].ref, info["best"].ref) == ("sample", "asv")
+    assert (info["twin"].ref, info["best"].ref) == ("samples", "asv")
     assert f["text"].isna().tolist() == [False, True, False, False, False, False]
     assert f["na_text"].isna().tolist() == [False, True, False, True, False, False]
     assert f["int64"].iloc[2] == 2 ** 63 - 1 and f["int64"].iloc[1] is pd.NA
@@ -64,7 +64,7 @@ def test_new_from_frames(tmp_path):
     assert f["ok"].tolist() == [True, None, False]
     assert f["text"].tolist() == ["a", None, "b"]
     assert f["obj"].tolist() == [1, None, 3]
-    assert list(x.axes) == ["sample", "asv", "metabolite"]
+    assert list(x.axes) == ["samples", "asv", "metabolite"]
     assert x.matrices["metabolite"].row_ids.tolist() == ["s3", "s1"]
     assert x.matrices["metabolite"].values[1, 0] is np.ma.masked  # NaN in a DataFrame is missing
     assert x.hierarchy()["Genus"].tolist() == ["Blautia", None, None]
@@ -73,7 +73,7 @@ def test_new_from_frames(tmp_path):
     y = moxi.Dataset({"asv": counts, "metabolite": other})
     assert y.samples.ids.tolist() == ["s1", "s2", "s3"]
     one = moxi.Dataset(counts, features=features, taxonomy=["Phylum", "Genus"])
-    assert (list(one.axes), list(one.matrices)) == (["sample", "feature"], ["matrix"])
+    assert (list(one.axes), list(one.matrices)) == (["samples", "features"], ["matrix"])
     pd.testing.assert_frame_equal(round_trip(one, tmp_path, pandas=True).matrix().to_dataframe(), counts, check_dtype=False)
 
 

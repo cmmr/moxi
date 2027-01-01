@@ -1,9 +1,9 @@
 {
   "version": [0,3],
-  "sha256": "e72be04a2d857db97be095f6bd0fcc85870617b327bd4bccc023505d175b588f",
+  "sha256": "c00265ac51b2c87534ab92149c36bfa616de674577a51cccf90140a11b93f65c",
   "axes": [
     {
-      "name": "sample",
+      "name": "samples",
       "feature": false,
       "ids": ["S1","S2","S3"]
     },

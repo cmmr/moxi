@@ -56,11 +56,11 @@ what the file holds:
 $ moxi info study.moxi
 ...
 axes
-  sample                 4 samples
+  samples                4 samples
   asv                    3 features
 
 matrices
-  16s                    4 x 3 (sample x asv), uint8, dense
+  16s                    4 x 3 (samples x asv), uint8, dense
     value_type           count
 ```
 
@@ -79,14 +79,14 @@ s4      ben     14      drug
 moxi add study.moxi --samples samples.tsv
 ```
 
-This file defines three **fields** for the axis `sample`: `subject`, the name of the person;
+This file defines three **fields** for the axis `samples`: `subject`, the name of the person;
 `day`, when the sample was taken; and `treatment`, what the person received. The first column
 says which sample each row is about. From here on, a field is written together with its axis,
-as in `sample.day`.
+as in `samples.day`.
 
 ```console
 axes
-  sample                 4 samples
+  samples                4 samples
     fields:
       subject                string
       day                    uint8
@@ -161,18 +161,18 @@ ben     male    1975
 
 ```sh
 moxi add study.moxi --table subject=subjects.tsv \
-    --type 'field/sample/subject=ref(subject)'
+    --type 'field/samples/subject=ref(subject)'
 ```
 
 This file defines a new axis, `subject`, with a row for each person and the fields `sex` and
 `birth_year`. What is known about a person is stored here once, and not again for each sample.
 
-`sample.subject` was text until now. This command turned it into a **ref**: each value now
+`samples.subject` was text until now. This command turned it into a **ref**: each value now
 points to a row of the axis `subject`. SQL calls this a foreign key.
 
 ```console
 axes
-  sample                 4 samples
+  samples                4 samples
     fields:
       subject                entries of axis 'subject'
       day                    uint8
@@ -203,16 +203,16 @@ moxi add study.moxi --matrix protein:sample,protein=proteins.tsv \
     --default 16s
 ```
 
-This file defines a second matrix. Its rows are on the axis `sample`, which it shares with the
+This file defines a second matrix. Its rows are on the axis `samples`, which it shares with the
 16S counts, and its columns on a new axis, `protein`. It has rows for three of the four
 samples, which `moxi info` shows as `part of 4 x 2`. The file now has two matrices, and
 `--default 16s` says which one a program should use when the user names none.
 
 ```console
 matrices
-  16s                    4 x 3 (sample x asv), uint8, dense, default
+  16s                    4 x 3 (samples x asv), uint8, dense, default
     value_type           count
-  protein                3 x 2 (sample x protein), float64, dense, part of 4 x 2
+  protein                3 x 2 (samples x protein), float64, dense, part of 4 x 2
     transform            log2
     value_type           intensity
 ```
@@ -245,7 +245,7 @@ s4      41.7    4.0
 ```
 
 ```sh
-moxi add study.moxi --axis run:other=runs.tsv --type 'field/run/sample=ref(sample)' \
+moxi add study.moxi --axis run:other=runs.tsv --type 'field/run/sample=ref(samples)' \
     --matrix metabolite_runs:run,metabolite=metabolite_runs.tsv \
     --matrix metabolite:sample,metabolite=metabolite_means.tsv \
     --attr matrix/metabolite_runs/unit=umol/L --attr matrix/metabolite/unit=umol/L \
@@ -263,7 +263,7 @@ axes
   ...
   run                    12 entries
     fields:
-      sample                 entries of axis 'sample'
+      sample                 entries of axis 'samples'
       replicate              uint8
   metabolite             2 features
 
@@ -271,7 +271,7 @@ matrices
   ...
   metabolite_runs        12 x 2 (run x metabolite), float64, dense
     unit                 umol/L
-  metabolite             4 x 2 (sample x metabolite), float64, dense
+  metabolite             4 x 2 (samples x metabolite), float64, dense
     computed_from        metabolite_runs
     unit                 umol/L
 ```
@@ -290,7 +290,7 @@ study.moxi
   file_written           2027-01-01T02:21:36Z
 
 axes
-  sample                 4 samples
+  samples                4 samples
     fields:
       subject                entries of axis 'subject'
       day                    uint8
@@ -308,19 +308,19 @@ axes
   protein                2 features
   run                    12 entries
     fields:
-      sample                 entries of axis 'sample'
+      sample                 entries of axis 'samples'
       replicate              uint8
   metabolite             2 features
 
 matrices
-  16s                    4 x 3 (sample x asv), uint8, dense, default
+  16s                    4 x 3 (samples x asv), uint8, dense, default
     value_type           count
-  protein                3 x 2 (sample x protein), float64, dense, part of 4 x 2
+  protein                3 x 2 (samples x protein), float64, dense, part of 4 x 2
     transform            log2
     value_type           intensity
   metabolite_runs        12 x 2 (run x metabolite), float64, dense
     unit                 umol/L
-  metabolite             4 x 2 (sample x metabolite), float64, dense
+  metabolite             4 x 2 (samples x metabolite), float64, dense
     computed_from        metabolite_runs
     unit                 umol/L
 
@@ -359,7 +359,7 @@ import moxi
 
 ds = moxi.read("study.moxi")
 counts = ds.matrix("16s").to_dataframe()    # a data frame with the samples as rows
-samples = ds.table("sample")                # a data frame of the sample metadata
+samples = ds.table("samples")                # a data frame of the sample metadata
 ```
 
 ## What else a file can hold

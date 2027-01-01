@@ -117,7 +117,7 @@ def sample_fields():
         "day": np.array(["1969-12-31", "NaT", "2026-02-28", "1970-01-01", "0001-01-01", "9999-12-31"], "M8[D]"),
         "moment": np.array(["1969-12-31T23:59:59.999999", "NaT", "2026-01-02T03:04:05.678901", "1970-01-01",
                             "0001-01-01", "9999-12-31T23:59:59.999999"], "M8[us]"),
-        "twin": R([1, -1, 0, 3, 3, 5], "sample"),
+        "twin": R([1, -1, 0, 3, 3, 5], "samples"),
         "best": R(masked([4, 0, 0, 1, 1, 4], np.uint64), "asv"),
         "large": masked([2 ** 31, 0, -2 ** 31 - 1, 70000, 2, 3], np.int64),
         "tags": lists(lists("a", na), na, lists(), lists("b"), lists(CLEF + '"'), lists("c")),
@@ -172,7 +172,7 @@ def full_dataset():
     #  ((a,b)x,(c,d)y); e is not in the tree
     ds.add_tree([5, 5, 6, 6, 8, 7, 7, 8], length=masked([0.1, 0.25, 0, 2, 0, 0.5, 1.5, 0.75], float, 6), label=["x", None, "root"],
                 attributes={"method": "FastTree"})
-    ds.add_tree([8, 6, 6, 8, 8, 8, 7, 8], name="clusters", axis="sample", rooted=False,
+    ds.add_tree([8, 6, 6, 8, 8, 8, 7, 8], name="clusters", axis="samples", rooted=False,
                 support=np.ma.masked_array(np.array([0, 0.75], np.float32), mask=[True, False]))
 
     counts = np.ma.zeros((4, 5), dtype=np.int64)
@@ -195,10 +195,10 @@ def full_dataset():
     ds.add_matrix("member", member, "asv")
     ds.add_matrix("member_na", np.ma.masked_array(member, mask=np.arange(30).reshape(6, 5) == 12), "asv")
     p = np.array([[1, 2], [2, 2], [3, 9], [4, 9], [5, 1], [6, 0.0]])
-    ds.add_matrix("distance", np.sqrt(((p[:, None] - p[None]) ** 2).sum(2)), "sample")
+    ds.add_matrix("distance", np.sqrt(((p[:, None] - p[None]) ** 2).sum(2)), "samples")
     d = np.ma.masked_array(np.diag([4, 3, 1, 1]), mask=np.diag([0, 0, 1, 0]))
     some = [SAMPLES[i] for i in (4, 1, 2, 0)]
-    ds.add_matrix("symmetric_part", d, "sample", row_ids=some, col_ids=some)
+    ds.add_matrix("symmetric_part", d, "samples", row_ids=some, col_ids=some)
     big = np.zeros((6, 5), dtype=np.uint64)
     big[2, 3] = 2 ** 64 - 1
     ds.add_matrix("big", big, "asv")

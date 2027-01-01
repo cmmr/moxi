@@ -80,7 +80,7 @@ def test_failures_change_nothing(tmp_path):
     ds = moxi.Dataset(samples=moxi.Axis(["s"], {"who": ["a"]}))
     sha256 = moxi.write(ds, path)
     for match, call in {
-            "already": lambda: moxi.add_axis(path, "sample", ["x"]),
+            "already": lambda: moxi.add_axis(path, "samples", ["x"]),
             "not on the axis": lambda: moxi.add_matrix(path, "m", np.ones((1, 1)), row_ids=["nobody"], col_ids=["f"])}.items():
         with pytest.raises(moxi.UsageError, match=match):
             call()
@@ -115,26 +115,26 @@ def test_add_ref(tmp_path):
         now.add_ref(field, name)
         got = moxi.read(path, pandas=False)
         assert got.sha256 == sha256 and plain(got.axes) == plain(round_trip(now, tmp_path).axes)
-        assert _last(path, "action") == "add_ref" and _last(path, "parameters") == f'{{"linked": {{"sample.{field}": "{name}"}}}}'
-    assert list(now.table("sample")["site"]) == ["gut", "skin", "gut"]
-    for match, args in {"refers to the axis 'person' already": ("who", "person"), "'sample.n' is neither text nor an enum": ("n", "person"),
-                        "axis 'sample' has no field 'x'": ("x", "person"), "there is no axis 'nowhere'": ("who", "nowhere")}.items():
+        assert _last(path, "action") == "add_ref" and _last(path, "parameters") == f'{{"linked": {{"samples.{field}": "{name}"}}}}'
+    assert list(now.table("samples")["site"]) == ["gut", "skin", "gut"]
+    for match, args in {"refers to the axis 'person' already": ("who", "person"), "'samples.n' is neither text nor an enum": ("n", "person"),
+                        "axis 'samples' has no field 'x'": ("x", "person"), "there is no axis 'nowhere'": ("who", "nowhere")}.items():
         for call in (now.add_ref, lambda *a: moxi.add_ref(path, *a)):
             with pytest.raises(moxi.UsageError, match=match):
                 call(*args)
     assert moxi.info(path).sha256 == sha256
     _text(path)
     sha256 = moxi.add_axis(path, "person", ["ben"], feature=False)
-    with pytest.raises(moxi.UsageError, match="'anna', a value of the field 'sample.who', is not on the axis 'person'"):
+    with pytest.raises(moxi.UsageError, match="'anna', a value of the field 'samples.who', is not on the axis 'person'"):
         moxi.add_ref(path, "who", "person")
     assert moxi.info(path).sha256 == sha256
     if importlib.util.find_spec("pandas"):
         ds = moxi.read(path)
         ds.axes["person"] = moxi.Axis(["ben", "anna"])
-        ds.add_ref("who", "person", axis="sample")
+        ds.add_ref("who", "person", axis="samples")
         ds.add_axis("place", ["skin", "gut"], feature=False)
         ds.add_ref("site", "place")
-        assert list(round_trip(ds, tmp_path).table("sample")["site"]) == ["gut", "skin", "gut"]
+        assert list(round_trip(ds, tmp_path).table("samples")["site"]) == ["gut", "skin", "gut"]
 
 
 def test_set_default(tmp_path):

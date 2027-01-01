@@ -107,7 +107,7 @@ model = mx.loads(data)
   more than the caller allows (section D17.2).
 - `array()` and `make_matrix()` help to build models. `matrix_cells()` expands
   a matrix model to full rows. `default_matrix(model)` returns the matrix to use
-  when none is named, by the three steps of section D17.4, or raises `MoxiError`.
+  when none is named, by the rule of section D17.4, or raises `MoxiError`.
 
 The writer stores what the model says. It does not narrow integers, turn floats
 into integers or change a layout; the SHOULD rules of sections D16.3 and D16.4 are

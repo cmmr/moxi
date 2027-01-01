@@ -12,8 +12,8 @@ What makes a file valid is in [development.md](development.md), and what its byt
 in [file-format.md](file-format.md). An **axis** is a named, ordered list of
 identifiers: the row names or column names of the matrices that use it, or the row names
 of a table of its own. A field of an axis is written `axis.field` here, as
-`sample.treatment`, and a field of the rows or columns of a matrix `matrix.axis.field`,
-as `counts.sample.depth`; [F1](file-format.md#f1-overview) says more of both.
+`samples.treatment`, and a field of the rows or columns of a matrix `matrix.axis.field`,
+as `counts.samples.depth`; [F1](file-format.md#f1-overview) says more of both.
 
 The key words SHOULD, SHOULD NOT and MAY are used as in RFC 2119.
 
@@ -66,7 +66,7 @@ Any other key is your own, with a value of any type.
 | `file_writer` | string | program that wrote this file, with its version; required ([D15.1](development.md#d151-file_written-and-file_writer)) |
 | `file_author` | string, sequence | people who made this file |
 | `derived_from` | string, sequence | hash ([F4.1](file-format.md#f41-the-file-hash)), in text form, of each file this one was made from directly (U4.5) |
-| `default` | string | name of the matrix to use when none is named ([D15.2](development.md#d152-default)) |
+| `default` | string | name of the matrix to use when none is named. Without it, that is the first matrix of the file ([D15.2](development.md#d152-default)) |
 
 ### U2.3 Of an axis
 
@@ -129,10 +129,13 @@ Any other key is your own, with a value of any type.
 
 ### U3.1 Axes and matrices
 
-No names are recommended for axes and matrices, nor for the fields that tie one axis to
-another. A reader finds the sample axis by its position, axes of features by their flag,
-and the ties by the refs. Names such as `sample`, `subject` and `counts` in these
-documents are examples.
+The axis of the samples is called `samples`. That is the one name that the format
+reserves ([D8.1](development.md#d81-axis-record)). All other names are your choice. A
+reader finds axes of features by their flag, and the ties between axes by the refs.
+
+Names of axes SHOULD be in the plural, and names of fields in the singular: `subjects`,
+`runs`, `asvs` and `proteins` are axes. The field `samples.subject` refers to the axis
+`subjects`, and `runs.sample` to the axis `samples`. Nothing enforces this.
 
 A matrix that was made by combining the rows of another SHOULD have a name that says
 what it is of and how it was made, as `intensity_mean` for `intensity`.
@@ -245,11 +248,11 @@ written, with a different answer for each assay. It is recorded on the matrix, a
 
 When the samples of one matrix were run on different days, `run_date` is left off the
 matrix and given as a field of the same name on the side of the matrix that holds the
-samples, such as `counts.sample.run_date`, next to fields such as the run or batch.
+samples, such as `counts.samples.run_date`, next to fields such as the run or batch.
 [D15.3](development.md#d153-run_date) has the rules for it.
 
 When each sample was collected is a field of the sample axis, such as
-`sample.collection_date`, and the time of each processing step is in the history table
+`samples.collection_date`, and the time of each processing step is in the history table
 (U3.6).
 
 ### U4.5 Where a dataset comes from
@@ -307,7 +310,7 @@ subject, the time or the batch of a row, so a program that needs one asks its us
 the name.
 
 - A field SHOULD have the same name on every axis where it holds the same property, so
-  that `sample.date` and `medication.date` are both dates of the same kind.
+  that `samples.date` and `medications.date` are both dates of the same kind.
 - A time that is a number (a day of the study, an age, the position in a series) SHOULD
   have the field attribute `unit` (U4.1) when it has one. An enum that serves as a time
   SHOULD have ordered levels.
@@ -328,10 +331,10 @@ the tables are tied together by fields of type ref
 
 | Axis | One entry for each | Fields, for example |
 |---|---|---|
-| `sample` | sample | `sample.subject` (ref to axis `subject`), `sample.date` |
-| `subject` | individual or site | `subject.country_of_birth`, `subject.countries_visited` (a list), `subject.sex` |
-| `medication` | administration | `medication.subject` (ref to axis `subject`), `medication.drug` (ref to axis `drug`), `medication.date`, `medication.dose` |
-| `drug` | substance | `drug.name`, `drug.class` |
+| `samples` | sample | `samples.subject` (ref to axis `subjects`), `samples.date` |
+| `subjects` | individual or site | `subjects.country_of_birth`, `subjects.countries_visited` (a list), `subjects.sex` |
+| `medications` | administration | `medications.subject` (ref to axis `subjects`), `medications.drug` (ref to axis `drugs`), `medications.date`, `medications.dose` |
+| `drugs` | substance | `drugs.name`, `drugs.class` |
 
 - Which medications go with which sample is a join by subject and time, made by the
   program that asks. Nothing of samples by medications is stored.
@@ -376,11 +379,11 @@ field of type ref says which sample each belongs to:
 
 | Object | Content |
 |---|---|
-| axis `sample` | `S1`, `S2` |
-| axis `run` | `S1_a`, `S1_b`, `S2_a` |
-| field `run.sample` | ref to axis `sample`: 0, 0, 1 |
-| axis `metabolite`, with the feature flag | the features |
-| matrix `intensity` | rows: axis `run`; columns: axis `metabolite` |
+| axis `samples` | `S1`, `S2` |
+| axis `runs` | `S1_a`, `S1_b`, `S2_a` |
+| field `runs.sample` | ref to axis `samples`: 0, 0, 1 |
+| axis `metabolites`, with the feature flag | the features |
+| matrix `intensity` | rows: axis `runs`; columns: axis `metabolites` |
 
 Another matrix of the same file can hold one row per sample, for example the means of
 the replicates.
@@ -392,16 +395,16 @@ goes through proteomics three times:
 
 | Object | Content |
 |---|---|
-| axis `sample` | `B1_plasma`, `B1_cells`, `B2_plasma`, `B2_cells` |
-| field `sample.fraction` | plasma, cells, plasma, cells |
-| axis `draw`, above the samples | `B1`, `B2` |
-| field `sample.draw` | ref to axis `draw`: 0, 0, 1, 1 |
-| axis `proteomics_run`, below the samples | `B1_plasma_1`, `B1_plasma_2`, `B1_plasma_3`, ... (12 entries) |
-| field `proteomics_run.sample` | ref to axis `sample`: 0, 0, 0, 1, ... |
-| axes `taxon` and `protein`, with the feature flag | the features |
-| matrix `counts` | rows: axis `sample`; columns: axis `taxon` |
-| matrix `intensity` | rows: axis `proteomics_run`; columns: axis `protein` |
-| matrix `intensity_mean` | rows: axis `sample`; columns: axis `protein` |
+| axis `samples` | `B1_plasma`, `B1_cells`, `B2_plasma`, `B2_cells` |
+| field `samples.fraction` | plasma, cells, plasma, cells |
+| axis `draws`, above the samples | `B1`, `B2` |
+| field `samples.draw` | ref to axis `draws`: 0, 0, 1, 1 |
+| axis `proteomics_runs`, below the samples | `B1_plasma_1`, `B1_plasma_2`, `B1_plasma_3`, ... (12 entries) |
+| field `proteomics_runs.sample` | ref to axis `samples`: 0, 0, 0, 1, ... |
+| axes `taxa` and `proteins`, with the feature flag | the features |
+| matrix `counts` | rows: axis `samples`; columns: axis `taxa` |
+| matrix `intensity` | rows: axis `proteomics_runs`; columns: axis `proteins` |
+| matrix `intensity_mean` | rows: axis `samples`; columns: axis `proteins` |
 
 ## U9. Not specified
 

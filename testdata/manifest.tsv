@@ -140,6 +140,9 @@ invalid/axis_flag.moxi	invalid	D8.1	bit 1 of the flags of an axis
 invalid/axis_flag_7.moxi	invalid	D8.1	bit 7 of the flags of an axis
 invalid/axis_name_empty.moxi	invalid	D8.1	the name of an axis is empty
 invalid/axis_name_repeated.moxi	invalid	D8.1	two axes have the same name
+invalid/samples_by_another_name.moxi	invalid	D8.1	axis 0 is called `sample`
+invalid/samples_in_capitals.moxi	invalid	D8.1	axis 0 is called `Samples`
+invalid/another_axis_sample.moxi	invalid	D8.1	axis 1 is called `Sample`
 invalid/id_repeated.moxi	invalid	D8.1	two identifiers are the same
 invalid/id_empty.moxi	invalid	D8.1	an identifier is empty
 invalid/id_missing.moxi	invalid	D8.1	an identifier is missing

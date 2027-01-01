@@ -138,7 +138,8 @@ static void put_summary(moxi_file *m, const char *path)
     }
 
     if (n.n_matrices > 0) printf("\nmatrices\n");
-    if (moxi_default_matrix(m, &chosen) != MOXI_OK) chosen = MOXI_NONE;
+    /* what the file says, and not that the first one is taken when it says nothing */
+    if (moxi_find_attr(m, MOXI_OWNER_FILE, 0, "default", 7) == MOXI_NONE || moxi_default_matrix(m, &chosen) != MOXI_OK) chosen = MOXI_NONE;
     for (i = 0; i < n.n_matrices; i++) {
         moxi_matrix x;
         moxi_axis ax;

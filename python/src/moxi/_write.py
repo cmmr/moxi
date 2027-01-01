@@ -18,7 +18,7 @@ from ._core import MoxiError, UsageError
 from ._dataset import Axis, Dataset, FieldInfo, Matrix, check_feature, check_implicit, entry_map, to_ids
 from ._refs import make_ref
 from ._tree import file_parents, parent_array
-from ._types import INTEGER_TYPES, NONE, OWNER_CODES, Ref, quoted, with_mask
+from ._types import INTEGER_TYPES, NONE, OWNER_CODES, SAMPLES, Ref, axis_name, quoted, with_mask
 from ._version import __version__
 
 
@@ -132,6 +132,9 @@ class _Writing:
                 _check_name(name, what)
         if not ds.axes:
             raise UsageError("there is no sample axis")
+        for i, name in enumerate(ds.axes):
+            if (name == SAMPLES) != (i == 0) or (i > 0 and axis_name(name) == SAMPLES):
+                raise UsageError(f"the first axis holds the samples and is called 'samples', and no other can have such a name; axis {i + 1} is '{name}'")
         default = ds.attributes.get("default")
         if "default" in ds.attributes and not (isinstance(default, str) and default in ds.matrices):
             raise UsageError("the attribute 'default' must be the name of a matrix")
@@ -168,6 +171,7 @@ class _Writing:
         self.attributes("file", 0, {k: v for k, v in ds.attributes.items() if k not in ("file_written", "file_writer")}, "file")
 
     def axis(self, name: str, what: str) -> int:
+        name = axis_name(name)
         if name not in self.axes:
             raise UsageError(f"{what}: there is no axis '{name}'")
         return self.axes.index(name)
@@ -191,11 +195,12 @@ class _Writing:
             if not isinstance(info, FieldInfo):
                 raise UsageError(f"{where}: its entry in the field info must be a FieldInfo")
             c = history_column(name, v, where, info.type) if owner_type == "history" else to_column(v, where, info.type)
-            if info.ref is not None and c.logical == "none" and c.type in INTEGER_TYPES:
-                c = to_column(Ref(with_mask(c.data, c.missing), info.ref), where, info.type)
-            elif info.ref is not None and c.type == "string":
-                self.axis(info.ref, where)
-                c = to_column(make_ref(c.data, self.ids[info.ref], info.ref, where), where)
+            to = axis_name(info.ref)
+            if to is not None and c.logical == "none" and c.type in INTEGER_TYPES:
+                c = to_column(Ref(with_mask(c.data, c.missing), to), where, info.type)
+            elif to is not None and c.type == "string":
+                self.axis(to, where)
+                c = to_column(make_ref(c.data, self.ids[to], to, where), where)
             array = add_column(self.w, c, self.axes, where)
             reason = NONE
             if info.reason is not None:
@@ -231,6 +236,7 @@ class _Writing:
         sides = []
         for ids, axis, n, side in ((m.row_ids, m.row_axis, cells.shape[0], "rows"), (m.col_ids, m.col_axis, cells.shape[1], "columns")):
             where = f"{what}, {side}"
+            axis = axis_name(axis)
             if ids is not self.ds.axes[axis].ids:
                 ids = to_ids(ids, where)
             if len(ids) != n:
@@ -259,7 +265,7 @@ class _Writing:
         _check_name(t.name, "a tree")
         axis = self.axis(t.axis, what)
         parent = parent_array(t.parent, what)
-        n_nodes, n = len(parent), len(self.ids[t.axis])
+        n_nodes, n = len(parent), len(self.ids[self.axes[axis]])
         if n_nodes < n:
             raise UsageError(f"{what}: `parent` must have at least one node per entry of the axis")
 
@@ -286,7 +292,7 @@ class _Writing:
             raise UsageError(f"{what}: it has no levels")
         if len(confidence) != len(h.levels):
             raise UsageError(f"{what}: `confidence` must have one element per level")
-        here = numbers[h.axis]
+        here = numbers[self.axes[axis]]
         absent = [f for f in list(h.levels) + [c for c in confidence if c is not None] if f not in here]
         if absent:
             raise UsageError(f"{what}: axis '{h.axis}' has no field {quoted(absent)}")

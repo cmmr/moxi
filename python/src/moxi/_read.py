@@ -60,7 +60,7 @@ def read_matrix(path: Any, name: Optional[str] = None, *, rows: Any = None, spar
     """Reads one matrix of a file, and nothing else.
 
     Without ``name`` it is the matrix that the file attribute ``default`` names,
-    or else the only one there is. The file is not verified. See read() for the
+    or else the first one. The file is not verified. See read() for the
     other arguments.
 
     ``rows`` are the rows to return: a slice, or a sequence of positions from 0 or
@@ -80,8 +80,8 @@ def info(path: Any) -> Info:
     """Lists what is in a file, without reading the data or verifying it.
 
     The result has the attributes ``path``, ``file_size``, ``version``,
-    ``sha256``, ``default`` (name of the default matrix), ``attributes``,
-    ``axes``, ``matrices``, ``trees``, ``hierarchies`` (lists of named tuples)
+    ``sha256``, ``default`` (name of the matrix to use when none is named),
+    ``attributes``, ``axes``, ``matrices``, ``trees``, ``hierarchies`` (lists of named tuples)
     and ``history`` (names of columns).
     """
     with _open(path) as file:

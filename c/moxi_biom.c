@@ -1253,8 +1253,8 @@ static int bm_add_all(bm *b, moxi_writer *w, const bm_table *t, const char *end,
         if (t->side[k].n_col > 0 && t->side[k].n > (((uint64_t)(end - b->begin) << 4) + (1u << 22)) / t->side[k].n_col)
             return bm_fail(b, MOXI_E_LIMIT, "%" PRIu64 " columns of metadata for %" PRIu64 " entries, and most of them empty", (uint64_t)t->side[k].n_col,
                            (uint64_t)t->side[k].n);
-    names[0] = o->sample_axis != NULL ? o->sample_axis : "sample";
-    names[1] = o->feature_axis != NULL ? o->feature_axis : "feature";
+    names[0] = MOXI_SAMPLES;
+    names[1] = o->feature_axis != NULL ? o->feature_axis : "features";
     for (k = 0; k < 2; k++) {
         const bm_side *s = &t->side[!k];
         if (bm_add_strings(b, w, s->id, s->n, &a) != MOXI_OK) return b->rc;

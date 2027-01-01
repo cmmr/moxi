@@ -258,7 +258,7 @@ static void test_json(void)
     moxi_hierarchy h;
     if (f == NULL) return;
     CHECK(moxi_get_matrix(f, 0, &m) == MOXI_OK && m.n_rows == 3 && m.n_cols == 2 && m.elem_type == MOXI_INT8 && bm_is(m.name, "counts"));
-    CHECK(moxi_get_axis(f, 0, &x) == MOXI_OK && bm_is(x.name, "sample") && moxi_get_axis(f, 1, &x) == MOXI_OK && bm_is(x.name, "feature"));
+    CHECK(moxi_get_axis(f, 0, &x) == MOXI_OK && bm_is(x.name, "samples") && moxi_get_axis(f, 1, &x) == MOXI_OK && bm_is(x.name, "features"));
     CHECK(type_of(f, 0, "age") == MOXI_UINT8 && type_of(f, 0, "ph") == MOXI_FLOAT64 && type_of(f, 0, "ok") == MOXI_BOOL && type_of(f, 0, "tags") == MOXI_LIST &&
           type_of(f, 0, "mix") == MOXI_STRING && type_of(f, 0, "n") == MOXI_LIST && type_of(f, 1, "Kingdom") == MOXI_STRING && type_of(f, 1, "taxonomy") == 0);
     CHECK(moxi_get_hierarchy(f, 0, &h) == MOXI_OK && h.n_levels == 2 && bm_is(h.name, "taxonomy"));
@@ -276,13 +276,13 @@ static void test_json(void)
 
     /* names, no taxonomy, a type for the cells */
     o = defaults();
-    o.matrix_name = "asv", o.feature_axis = "bug", o.sample_axis = "swab";
+    o.matrix_name = "asv", o.feature_axis = "bug";
     o.taxonomy = "";
     o.store = MOXI_FLOAT32;
     f = read_text(RICH, &o);
     if (f == NULL) return;
     CHECK(moxi_get_matrix(f, 0, &m) == MOXI_OK && m.elem_type == MOXI_FLOAT32 && moxi_find_matrix(f, "asv", 3) == 0 && moxi_find_axis(f, "bug", 3) == 1 &&
-          moxi_find_axis(f, "swab", 4) == 0);
+          moxi_find_axis(f, MOXI_SAMPLES, 7) == 0);
     CHECK(type_of(f, 1, "taxonomy") == MOXI_STRING && moxi_get_hierarchy(f, 0, &h) == MOXI_E_ARG);
     moxi_close(f);
 }
@@ -346,7 +346,7 @@ static void test_other_types(void)
         const uint8_t there[1] = {0x07};
         CHECK(moxi_writer_open_dataset(NULL, &w) == MOXI_OK);
         moxi_add_strings(w, samples, NULL, 2, &a);
-        moxi_add_axis(w, "sample", 6, 0, a, NULL);
+        moxi_add_axis(w, "samples", 7, 0, a, NULL);
         moxi_add_strings(w, features, NULL, 2, &a);
         moxi_add_axis(w, "asv", 3, 1, a, NULL);
         memset(&ms, 0, sizeof ms);
@@ -374,7 +374,7 @@ static void test_other_types(void)
     for (transposed = 0; transposed < 2; transposed++) {
         CHECK(moxi_writer_open_dataset(NULL, &w) == MOXI_OK);
         moxi_add_strings(w, samples, NULL, 3, &a);
-        moxi_add_axis(w, "sample", 6, 0, a, NULL);
+        moxi_add_axis(w, "samples", 7, 0, a, NULL);
         moxi_add_strings(w, features, NULL, 2, &a);
         moxi_add_axis(w, "asv", 3, 1, a, NULL);
 #define FIELD(kind, own, name, d, t, n, logical)                                         \

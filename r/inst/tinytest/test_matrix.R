@@ -105,35 +105,35 @@ expect_identical(trip(fill(1L)[, 0, drop = FALSE])$values, matrix(0L, 9, 0, dimn
 # symmetric matrices
 d <- as.matrix(dist(cbind(sin(1:9), cos(1:9)^2)))
 dimnames(d) <- list(ids, ids)
-got <- trip(d, col_axis = "sample")
+got <- trip(d, col_axis = "samples")
 expect_identical(got$values, d)
 expect_equal(got$stored, 45)
 expect_true(moxi_info(got$file)$matrices$symmetric)
-expect_identical(trip(d, col_axis = "sample", chunk_entries = 4)$values, d)
+expect_identical(trip(d, col_axis = "samples", chunk_entries = 4)$values, d)
 band <- diag(9L)
 band[cbind(c(1, 2, 5, 9), c(2, 1, 9, 5))] <- c(3, 3, NA, NA)
 band <- band * 100000 # integers of 4 bytes, so that the sparse form is the smaller one
 storage.mode(band) <- "integer"
 dimnames(band) <- list(ids, ids)
 for (chunk in list(NULL, 1, 3)) {
-  got <- trip(band[9:1, 9:1], col_axis = "sample", chunk_entries = chunk)
+  got <- trip(band[9:1, 9:1], col_axis = "samples", chunk_entries = chunk)
   expect_equal(got$layout, "sparse")
   expect_identical(got$values, band[9:1, 9:1])
   expect_equal(got$stored, 11)
-  expect_identical(trip(band[9:2, 9:2], col_axis = "sample", chunk_entries = chunk)$values, band[9:2, 9:2])
+  expect_identical(trip(band[9:2, 9:2], col_axis = "samples", chunk_entries = chunk)$values, band[9:2, 9:2])
 }
-got <- trip(d, col_axis = "sample", symmetric = FALSE)
+got <- trip(d, col_axis = "samples", symmetric = FALSE)
 expect_equal(got$stored, 81)
 expect_error(trip(fill(1:63)[1:7, ], col_axis = "f", symmetric = TRUE), "not symmetric")
-x <- trip(d, col_axis = "sample")$object
+x <- trip(d, col_axis = "samples")$object
 x$matrices$m$values[1, 2] <- 100
 expect_error(moxi_write(x, temp_moxi()), "marked as symmetric")
 x <- moxi_add_matrix(base, "m", dist(`rownames<-`(cbind(1:9), ids)))
-expect_equal(c(x$matrices$m$row_axis, x$matrices$m$col_axis), c("sample", "sample"))
+expect_equal(c(x$matrices$m$row_axis, x$matrices$m$col_axis), c("samples", "samples"))
 
 # the same results in the memory layout of the file, and as compressed rows
 for (v in list(d, band)) for (chunk in list(NULL, 4)) {
-  file <- trip(v, col_axis = "sample", chunk_entries = chunk)$file
+  file <- trip(v, col_axis = "samples", chunk_entries = chunk)$file
   expect_identical(.Call(moxi:::C_moxi_r_matrix, file, 0L, 1L), t(unname(v)))
 }
 for (v in list(fill(cases$uint16), fill(1:63), fill(cases$bool), fill(sqrt(1:63)))) for (chunk in list(NULL, 10)) {
@@ -164,7 +164,7 @@ expect_identical(got$values, v)
 
 # some rows, from a file and from an object
 for (v in list(d, band)) {
-  got <- trip(v, col_axis = "sample", chunk_entries = 4)
+  got <- trip(v, col_axis = "samples", chunk_entries = 4)
   for (rows in list(1:9, 3:5, 9, c(7, 2, 9), c("s8", "s3"), integer())) {
     expect_identical(moxi_matrix(got$file, rows = rows), v[rows, , drop = FALSE])
     expect_identical(moxi_matrix(got$object, rows = rows), v[rows, , drop = FALSE])
@@ -193,11 +193,14 @@ counts <- fill(1:63)
 x <- moxi_add_matrix(base, "one", counts, col_axis = "f")
 expect_identical(moxi_matrix(x), counts)
 x <- moxi_add_matrix(x, "two", counts + 1L, col_axis = "f")
-expect_error(moxi_matrix(x), "2 matrices and no default")
 file <- temp_moxi()
-moxi_write(x, file)
-expect_error(moxi_matrix(file), "2 matrices and no default")
-expect_true(is.na(moxi_info(file)$default))
+moxi_write(x, file) # which does not set a default of its own: the first matrix is taken
+expect_null(moxi_read(file)$attributes$default)
+expect_identical(moxi_matrix(x), counts)
+expect_identical(moxi_matrix(file), counts)
+expect_equal(moxi_info(file)$default, "one")
+expect_equal(summary(x)$default, "one")
+expect_false(any(grepl(", default", c(format(x), format(moxi_info(file))), fixed = TRUE)))
 expect_identical(moxi_matrix(file, "two"), counts + 1L)
 expect_error(moxi_matrix(file, "three"), "no matrix 'three'")
 x$attributes$default <- "two"
@@ -205,6 +208,7 @@ moxi_write(x, file)
 expect_identical(moxi_matrix(x), counts + 1L)
 expect_identical(moxi_matrix(file), counts + 1L)
 expect_equal(moxi_info(file)$default, "two")
+expect_equal(sum(grepl(", default", format(moxi_info(file)), fixed = TRUE)), 1L)
 x$attributes$default <- "three"
 expect_error(moxi_write(x, file), "name of a matrix")
 expect_error(moxi_matrix(base), "no matrices")
@@ -232,7 +236,7 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
   l <- fill(cases$bool)
   expect_identical(trip(Matrix::Matrix(l, sparse = TRUE))$values, l)
   s <- Matrix::forceSymmetric(Matrix::Matrix(band * 1.0, sparse = TRUE))
-  got <- trip(s, col_axis = "sample", type = "integer")
+  got <- trip(s, col_axis = "samples", type = "integer")
   expect_identical(got$values, band)
   expect_equal(got$stored, 11)
   # an explicit zero is not stored
@@ -251,7 +255,7 @@ if (requireNamespace("Matrix", quietly = TRUE)) {
   expect_equal(got@x, c(NA, 2))
   expect_equal(sum(is.na(trip(Matrix::sparseMatrix(i = 1:3, j = 1:3, x = rep(0, 3), dims = c(9, 7), dimnames = list(ids, fts)))$values)), 0)
   # some rows
-  got <- trip(s, col_axis = "sample", type = "integer", chunk_entries = 3)
+  got <- trip(s, col_axis = "samples", type = "integer", chunk_entries = 3)
   part <- moxi_matrix(got$file, sparse = TRUE, rows = c(5, 9, 2))
   expect_inherits(part, "dgCMatrix")
   expect_equal(as.matrix(part), band[c(5, 9, 2), ])

@@ -3,9 +3,7 @@
 #' @param x      An object of class `"moxi"`, or the name of a file. From a
 #'               file, only this matrix is decoded.
 #' @param name   Name of the matrix. When it is `NULL`, the matrix is the one
-#'               that the file attribute `default` names, or else the only one
-#'               there is. If there are several and no `default`, that is an
-#'               error.
+#'               that the file attribute `default` names, or else the first one.
 #' @param sparse When `x` is the name of a file: return the matrix as a sparse
 #'               matrix of the Matrix package if it is stored as sparse. See
 #'               [moxi_read()].
@@ -64,9 +62,8 @@ pick_matrix <- function (names, name, default) {
   listing <- paste0("'", names, "'", collapse = ", ")
   if (is.null(name)) name <- default
   if (is.null(name)) {
-    if (length(names) == 1L) return(1L)
     if (length(names) == 0L) fail("there are no matrices")
-    fail("there are ", length(names), " matrices and no default; name one of ", listing)
+    return(1L)
   }
   no <- match(name, names)
   if (is.na(no)) fail("there is no matrix '", name, "'", if (length(names) > 0L) paste0("; there is ", listing))
@@ -113,7 +110,15 @@ show_ids <- function (x, v) {
 
 check_moxi <- function (x) if (!inherits(x, "moxi")) fail("`x` must be an object of class \"moxi\"")
 
+# What the caller means by the name of an axis: `sample` and `samples`, in any letter case, are the
+# samples, the first axis. Any other name is itself. (tolower() depends on the locale.)
+axis_name <- function (name) {
+  if (is.character(name) && length(name) == 1L &&
+      chartr("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", name) %in% c("sample", "samples")) "samples" else name
+}
+
 check_axis <- function (x, axis) {
+  axis <- axis_name(axis)
   if (!is.character(axis) || length(axis) != 1L || !(axis %in% names(x$axes)))
     fail("there is no axis named '", paste(axis, collapse = ", "), "'; there is ", paste0("'", names(x$axes), "'", collapse = ", "))
   axis
@@ -171,7 +176,7 @@ pick_on_axis <- function (x, objects, name, axis, what) {
 #' @export
 #' @examples
 #' x <- moxi_read(system.file("extdata", "hmp50.moxi", package = "moxi"))
-#' x$axes$sample$fields$BMI <- NULL
+#' x$axes$samples$fields$BMI <- NULL
 #' y <- moxi_derive(x)
 #' y$attributes$derived_from
 moxi_derive <- function (x, from = x) {

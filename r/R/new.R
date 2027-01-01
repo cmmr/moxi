@@ -11,7 +11,7 @@
 #'                   do. The row names say which samples a matrix covers; they
 #'                   need not be all, nor in the same order. Each matrix gets a
 #'                   feature axis with its own name (`"matrix"` and
-#'                   `"feature"` for a matrix without a name).
+#'                   `"features"` for a matrix without a name).
 #' @param samples    A data frame with sample metadata and the sample
 #'                   identifiers as row names, or a vector of identifiers. When
 #'                   it is left out, the samples are those of the matrices.
@@ -53,7 +53,7 @@ moxi_new <- function (matrices = list(), samples = NULL, features = NULL, trees 
                       attributes = list(), history = NULL) {
   if (is.data.frame(matrices) || !is.list(matrices)) {
     matrices <- list(matrix = matrices)
-    axis <- "feature"
+    axis <- "features"
   } else {
     check_names(names(matrices), length(matrices), "a matrix")
     axis <- names(matrices)
@@ -68,7 +68,7 @@ moxi_new <- function (matrices = list(), samples = NULL, features = NULL, trees 
       return(structure(list(v), names = axis))
     }
     if (is.list(v) && !is.null(names(v))) {
-      if (length(axis) == 1L && identical(axis, "feature") && identical(names(v), "matrix")) names(v) <- axis
+      if (length(axis) == 1L && identical(axis, "features") && identical(names(v), "matrix")) names(v) <- axis
       if (all(names(v) %in% axis)) return(v)
     }
     fail("the names of the list `", what, "` must be names of matrices")
@@ -87,7 +87,7 @@ moxi_new <- function (matrices = list(), samples = NULL, features = NULL, trees 
     list(version = "0.3", sha256 = NULL, attributes = list(), axes = list(), matrices = list(),
          trees = list(), hierarchies = list(), history = history, history_info = list()),
     class = "moxi")
-  x <- moxi_add_axis(x, "sample", samples, feature = FALSE)
+  x <- moxi_add_axis(x, "samples", samples, feature = FALSE)
 
   for (i in seq_along(matrices)) {
     f <- features[[axis[[i]]]]
@@ -110,7 +110,9 @@ moxi_new <- function (matrices = list(), samples = NULL, features = NULL, trees 
 #'
 #' @param x          An object of class `"moxi"`, or the name of a file to add
 #'                   to; see *Adding to a file*.
-#' @param name       Name of the new axis.
+#' @param name       Name of the new axis. The first axis of an object is called `"samples"`.
+#'                   That is the one name that moxi reserves: `"sample"`, `"samples"` and other
+#'                   letter cases mean the samples wherever a function takes the name of an axis.
 #' @param entries    A data frame with the metadata and the identifiers as row
 #'                   names, or a character vector of identifiers.
 #' @param feature    `TRUE` when the entries are features: what was measured in the
@@ -145,7 +147,9 @@ moxi_add_axis <- function (x, name, entries, feature = TRUE, attributes = list()
   no_step(step)
   check_moxi(x)
   if (!isTRUE(feature) && !isFALSE(feature)) fail("`feature` must be TRUE or FALSE")
+  name <- axis_name(name)
   check_new_name(name, x$axes, "an axis")
+  if (length(x$axes) == 0L && name != "samples") fail("the first axis holds the samples, so its name is 'samples' and not '", name, "'")
   if (length(x$axes) == 0L && feature) fail("the first axis holds the samples, so `feature` must be FALSE")
   if (is.character(entries) || is.factor(entries)) {
     entries <- as.character(entries)
@@ -269,8 +273,9 @@ moxi_add_matrix <- function (x, name, values, col_axis = NULL, row_axis = names(
   check_moxi(x)
   what <- paste0("matrix '", name, "'")
   check_new_name(name, x$matrices, "a matrix")
-  check_axis(x, row_axis)
+  row_axis <- check_axis(x, row_axis)
   if (is.null(col_axis)) col_axis <- if (inherits(values, "dist")) row_axis else name
+  col_axis <- axis_name(col_axis)
   if (!is.null(implicit) && !is_sparse(values))
     fail(what, ": `implicit` is about cells without an entry, which only a sparse matrix has; a missing cell of another one is NA")
   implicit <- implicit_of(list(implicit = implicit, values = values), what)

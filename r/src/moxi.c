@@ -726,7 +726,7 @@ static const moxi_key MX_FILE_KEYS[] = {
     {"file_writer", "string", "program that wrote this file, with its version; every file has it"},
     {"file_author", "strings", "people who made this file"},
     {"derived_from", "strings", "hash of each file this one was made from directly"},
-    {"default", "string", "name of the matrix to use when none is named"},
+    {"default", "string", "name of the matrix to use when none is named; without it, that is the first"},
     {NULL, NULL, NULL}};
 static const moxi_key MX_AXIS_KEYS[] = {
     {"description", "string", "what the axis holds"},
@@ -1009,6 +1009,18 @@ static int mx_check_name(moxi_str s, mx_err *e, const char *what, uint32_t no)
     return MOXI_OK;
 }
 
+/* ASCII letters only, whatever the locale is. */
+int moxi_means_samples(const char *name, size_t name_len)
+{
+    size_t i;
+    if (name == NULL || (name_len != 6 && name_len != 7)) return 0;
+    for (i = 0; i < name_len; i++) {
+        const char c = name[i] >= 'A' && name[i] <= 'Z' ? (char)(name[i] + ('a' - 'A')) : name[i];
+        if (c != MOXI_SAMPLES[i]) return 0;
+    }
+    return 1;
+}
+
 static int mx_check_axes(const mx_model *m, mx_key *keys, mx_err *e)
 {
     uint32_t i;
@@ -1018,6 +1030,10 @@ static int mx_check_axes(const mx_model *m, mx_key *keys, mx_err *e)
         const moxi_axis *x = &m->axes[i];
         const moxi_array_info *ids = mx_arr(m, x->ids_array);
         if ((rc = mx_check_name(x->name, e, "axis", i)) != MOXI_OK) return rc;
+        if (i == 0 && !mx_str_eq(x->name, MOXI_SAMPLES, 7))
+            return mx_fail(e, MOXI_E_FORMAT, "axis 0 is the sample axis, and its name is not `samples` (D8.1)");
+        if (i > 0 && moxi_means_samples(x->name.ptr, x->name.len))
+            return mx_fail(e, MOXI_E_FORMAT, "axis %u: only axis 0 can be called `sample` or `samples`, in any letter case (D8.1)", i);
         if (x->is_feature > MOXI_AXIS_FEATURE) return mx_fail(e, MOXI_E_FORMAT, "axis %u: unknown flags (D8.1)", i);
         if (x->length > MX_MAX_ENTRIES)
             return mx_fail(e, MOXI_E_FORMAT, "axis %u: it has more than 2^32 - 2 entries (D8.1)", i);
@@ -3678,8 +3694,7 @@ static int mx_default_matrix(const moxi_file *f, mx_call *call, uint32_t *matrix
     const mx_texts t = mx_texts_of(&ft, f, call);
     const int rc = mx_named_matrix(&f->m, &t, matrix_no, &call->err);
     if (rc != MOXI_OK || *matrix_no != MOXI_NONE) return rc;
-    if (f->m.n_matrices != 1)
-        return mx_fail(&call->err, MOXI_E_ARG, "the file has %u matrices and no `default` attribute; name the matrix", f->m.n_matrices);
+    if (f->m.n_matrices == 0) return mx_fail(&call->err, MOXI_E_ARG, "the file has no matrix");
     *matrix_no = 0;
     return MOXI_OK;
 }
@@ -5097,6 +5112,10 @@ int moxi_add_axis(moxi_writer *w, const char *name, size_t name_len, int is_feat
     if ((rc = mx_w_ready(w)) != MOXI_OK) return rc;
     if (ids_array >= w->n_arrays) return mx_w_fail(w, MOXI_E_ARG, "ids_array does not exist yet");
     if (w->n_axes == 0 && is_feature) return mx_w_fail(w, MOXI_E_ARG, "the first axis is the sample axis, so its entries are not features");
+    if (w->n_axes == 0 && (name == NULL || name_len != 7 || memcmp(name, MOXI_SAMPLES, 7) != 0))
+        return mx_w_fail(w, MOXI_E_ARG, "the first axis is the sample axis, and its name must be `samples` (D8.1)");
+    if (w->n_axes > 0 && moxi_means_samples(name, name_len))
+        return mx_w_fail(w, MOXI_E_ARG, "only the first axis can be called `sample` or `samples`, in any letter case (D8.1)");
     memset(&x, 0, sizeof x);
     if ((rc = MX_PUSH(w, axes, n_axes, c_axes)) != MOXI_OK) return rc;
     if ((rc = mx_w_name(w, name, name_len, &x.name)) != MOXI_OK) return rc;

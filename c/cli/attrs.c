@@ -65,6 +65,7 @@ void read_owner(builder *b, const char **p, owner *o, int bare, const char *path
         if (name.n == 0) bad_input(path, line, "'%s' lacks a name; the owner is written as %s/%s", show(*p), OWNERS[i].word,
                                    OWNERS[i].n_names == 2 ? "NAME/NAME" : "NAME");
         o->name[k] = keep(b, name.p, name.n);
+        if (k == 0 && (i == OWN_AXIS || i == OWN_FIELD || i == OWN_TREE || i == OWN_HIERARCHY) && moxi_means_samples(name.p, name.n)) o->name[k] = MOXI_SAMPLES;
         free(name.p);
     }
     if (bare ? *s != '\0' : *s != '/') bad_input(path, line, "'%s' does not fit the form %s/%s%s", show(*p), OWNERS[i].word,

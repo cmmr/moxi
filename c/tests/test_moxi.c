@@ -204,7 +204,7 @@ static void build(membuf *m, int codec, uint64_t chunk_entries)
     uint8_t type;
 
     CHECK_OK(moxi_add_strings(w, SAMPLES, NULL, NS, &ids));
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, ids, &sample_axis));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, ids, &sample_axis));
     CHECK_OK(moxi_add_strings(w, FEATURES, NULL, NF, &ids));
     CHECK_OK(moxi_add_axis(w, "asv", 3, 1, ids, &feature_axis));
     CHECK(sample_axis == 0 && feature_axis == 1);
@@ -360,7 +360,7 @@ static void verify(const membuf *m)
     CHECK(info.minor == MOXI_FORMAT_MINOR && info.n_attrs == 8 && info.n_fields == 8 && info.n_levels == 2 && info.file_size == m->n && m->n % 8 == 0);
 
     CHECK_OK(moxi_get_axis(f, 0, &ax));
-    CHECK(str_is(ax.name, "sample") && ax.is_feature == 0 && ax.length == NS);
+    CHECK(str_is(ax.name, "samples") && ax.is_feature == 0 && ax.length == NS);
     CHECK_OK(moxi_read_array(f, ax.ids_array, &a));
     CHECK_OK(moxi_array_string(&a, 4, &s));
     CHECK(str_is(s, SAMPLES[4]));
@@ -504,7 +504,7 @@ static void test_types(void)
     int64_t i64[3];
 
     CHECK_OK(moxi_add_strings(w, one, NULL, 1, &ids));
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, ids, NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, ids, NULL));
     /* integers take the narrowest type; doubles stay doubles, also whole ones */
     CHECK_OK(add_integers(w, some_neg, 3, NULL, &no[0], &type));
     CHECK(type == MOXI_INT32);
@@ -616,7 +616,7 @@ static void test_matrices(void)
     x[3] = -0.0;
 
     CHECK_OK(moxi_add_strings(w, rows, NULL, R, &ids));
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, ids, NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, ids, NULL));
     CHECK_OK(moxi_add_strings(w, cols, NULL, C, &cid));
     CHECK_OK(moxi_add_axis(w, "metabolite", 10, 1, cid, NULL));
 
@@ -697,8 +697,8 @@ static void test_matrices(void)
         CHECK_OK(moxi_get_matrix(f, 3, &mx));
         CHECK(mx.elem_type == MOXI_FLOAT64);
 
-        /* four matrices and no `default` attribute */
-        CHECK(moxi_default_matrix(f, &no) == MOXI_E_ARG && no == MOXI_NONE);
+        /* four matrices and no `default` attribute: the first */
+        CHECK(moxi_default_matrix(f, &no) == MOXI_OK && no == 0);
         moxi_close(f);
     }
     free(m.p);
@@ -728,7 +728,7 @@ static void test_symmetric_sparse(void)
     full[39 * N + 0] = full[0 * N + 39] = -1;
     full[20 * N + 20] = 4;
     CHECK_OK(moxi_add_strings(w, ptrs, NULL, N, &ids));
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, ids, NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, ids, NULL));
     memset(&ms, 0, sizeof ms);
     ms.name = "network";
     ms.name_len = 7;
@@ -784,7 +784,7 @@ static void test_implicit_missing(void)
     uint32_t ids, no, v, ix, of;
     int i;
     CHECK_OK(moxi_add_strings(w, names, NULL, 3, &ids));
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, ids, NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, ids, NULL));
     memset(&ms, 0, sizeof ms);
     ms.name = "m";
     ms.name_len = 1;
@@ -856,7 +856,7 @@ static void test_implicit_missing(void)
         const double two[2] = {i == 0 ? 0 : 1, 0};
         w = open_writer(&m, MOXI_CODEC_NONE, 0);
         CHECK_OK(moxi_add_strings(w, names, NULL, 2, &ids));
-        CHECK_OK(moxi_add_axis(w, "sample", 6, 0, ids, NULL));
+        CHECK_OK(moxi_add_axis(w, "samples", 7, 0, ids, NULL));
         memset(&as, 0, sizeof as);
         as.child_array = MOXI_NONE;
         as.type = MOXI_FLOAT64;
@@ -921,7 +921,7 @@ static void test_three_ways(void)
                     missing += kind == 2;
                 }
                 CHECK_OK(moxi_add_strings(w, ptrs, NULL, N, &ids));
-                CHECK_OK(moxi_add_axis(w, "sample", 6, 0, ids, NULL));
+                CHECK_OK(moxi_add_axis(w, "samples", 7, 0, ids, NULL));
                 memset(&ms, 0, sizeof ms);
                 ms.name_len = 1;
                 ms.row_map = ms.col_map = MOXI_NONE;
@@ -1135,7 +1135,7 @@ static void test_any_matrix(void)
         int rc, i, implicit;
 
         CHECK_OK(moxi_add_strings(w, names, NULL, nr, &ids));
-        CHECK_OK(moxi_add_axis(w, "sample", 6, 0, ids, NULL));
+        CHECK_OK(moxi_add_axis(w, "samples", 7, 0, ids, NULL));
         CHECK_OK(moxi_add_strings(w, names, NULL, nc, &ids));
         CHECK_OK(moxi_add_axis(w, "f", 1, 1, ids, NULL));
 
@@ -1302,7 +1302,7 @@ static void test_exact(void)
     uint8_t type;
     int i;
     CHECK_OK(moxi_add_strings(w, ids4, NULL, 4, &ids));
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, ids, NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, ids, NULL));
     CHECK_OK(moxi_add_strings(w, one, NULL, 1, &ids));
     CHECK_OK(moxi_add_axis(w, "f", 1, 1, ids, NULL));
     memset(&ms, 0, sizeof ms);
@@ -1506,7 +1506,7 @@ static void tiny_file(membuf *m, int64_t stamp, uint8_t sha[32])
     moxi_writer *w = open_writer(m, -1, 0);
     uint32_t ids;
     CHECK_OK(moxi_add_strings(w, one, NULL, 1, &ids));
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, ids, NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, ids, NULL));
     if (stamp != 0) CHECK_OK(moxi_set_file_written(w, stamp));
     CHECK(moxi_writer_sha256(w, sha) == MOXI_E_ARG); /* not finished yet */
     CHECK_OK(moxi_writer_finish(w));
@@ -1579,7 +1579,7 @@ static void test_identity(void)
         const char *const one[1] = {"only"};
         moxi_writer *w = open_writer(&m4, -1, 0);
         CHECK_OK(moxi_add_strings(w, one, NULL, 1, &a));
-        CHECK_OK(moxi_add_axis(w, "sample", 6, 0, a, NULL));
+        CHECK_OK(moxi_add_axis(w, "samples", 7, 0, a, NULL));
         CHECK_OK(moxi_add_strings(w, &bad, NULL, 1, &a));
         CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "sha256", 6, a, 1));
         CHECK(moxi_writer_finish(w) == MOXI_E_ARG);
@@ -1610,7 +1610,7 @@ static void test_derive(const membuf *parent_bytes)
     moxi_sha256_text(pinfo.sha256, text);
     w = open_writer(&m, -1, 0);
     CHECK_OK(moxi_add_strings(w, one, NULL, 1, &ids));
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, ids, NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, ids, NULL));
     CHECK_OK(moxi_derive_from(w, &parent, 1));
     CHECK(moxi_derive_from(w, &parent, 1) == MOXI_E_ARG); /* twice */
     CHECK_OK(moxi_writer_finish(w));
@@ -1646,7 +1646,7 @@ static void test_writer_refusals(void)
     /* `identifier` takes any text the user likes */
     w = open_writer(&m, -1, 0);
     CHECK_OK(moxi_add_strings(w, two, NULL, 2, &ids));
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, ids, NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, ids, NULL));
     add_str_attr(w, MOXI_OWNER_FILE, 0, "identifier", "PRJ-42 / anything at all");
     CHECK_OK(moxi_writer_finish(w));
     moxi_writer_close(w);
@@ -1664,7 +1664,7 @@ static void test_writer_refusals(void)
     w = open_writer(&m, -1, 0);
     CHECK_OK(moxi_add_strings(w, two, NULL, 2, &ids));
     CHECK(moxi_add_axis(w, "f", 1, 1, ids, NULL) == MOXI_E_ARG); /* the first holds the samples */
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, ids, NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, ids, NULL));
     CHECK_OK(moxi_add_strings(w, three, NULL, 3, &a));
     CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 0, "wrong length", 12, a, MOXI_NONE, NULL));
     CHECK(moxi_writer_finish(w) == MOXI_E_ARG);
@@ -1673,7 +1673,7 @@ static void test_writer_refusals(void)
 
     w = open_writer(&m, -1, 0);
     CHECK_OK(moxi_add_strings(w, two, NULL, 2, &ids));
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, ids, NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, ids, NULL));
     CHECK_OK(moxi_add_strings(w, two, NULL, 2, &a));
     CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "Bad\tKey", 7, a, 0));
     CHECK(moxi_writer_finish(w) == MOXI_E_ARG);
@@ -1683,7 +1683,7 @@ static void test_writer_refusals(void)
 
     w = open_writer(&m, -1, 0);
     CHECK_OK(moxi_add_strings(w, two, NULL, 2, &ids));
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, ids, NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, ids, NULL));
     CHECK_OK(moxi_add_strings(w, two, NULL, 2, &a));
     CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "title", 5, a, 0));
     CHECK_OK(moxi_add_strings(w, two, NULL, 2, &a));
@@ -1696,7 +1696,7 @@ static void test_writer_refusals(void)
     /* one array in two places */
     w = open_writer(&m, -1, 0);
     CHECK_OK(moxi_add_strings(w, two, NULL, 2, &ids));
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, ids, NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, ids, NULL));
     CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "titles", 6, ids, 0));
     CHECK(moxi_writer_finish(w) == MOXI_E_ARG);
     CHECK(strstr(moxi_writer_errmsg(w), "used elsewhere") != NULL);
@@ -1707,7 +1707,7 @@ static void test_writer_refusals(void)
      * last offset says that there are no entries */
     w = open_writer(&m, -1, 0);
     CHECK_OK(moxi_add_strings(w, two, NULL, 2, &ids));
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, ids, NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, ids, NULL));
     {
         const uint64_t offs[3] = {0, 1, 2}, none[3] = {0, 0, 0}, falling[3] = {0, 1, 0};
         const uint32_t idx[2] = {0, 1};
@@ -1789,7 +1789,7 @@ static void test_byte_order(void)
     uint64_t k;
 
     CHECK_OK(moxi_add_strings(w, one, NULL, 1, &ids));
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, ids, NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, ids, NULL));
     for (t = 0; t < 12; t++) {
         uint8_t before[24];
         memset(&as, 0, sizeof as);
@@ -1853,7 +1853,7 @@ static void test_byte_order(void)
 static void test_same_bytes(void)
 {
     enum { R = 150, C = 400 };
-    static const char *const want[2] = {"44d54b9572cabd65dcbe1c50ac0902d4f9ffad13e42a95988f66d8d61fb69d13", "4caeb7cd00795b3241c0b3db2f443193234bc449da59b2c43b24f26b770e2e8b"};
+    static const char *const want[2] = {"9a62fdbd1ebf366580a002d89eee5b6c23e34823739c12bae885f96372b1b6a5", "5568450b286f563e65a18c75daf98ed0a6bfacbd79df306c74a1ef8c671b869f"};
     static double counts[R * C], abund[R * C], back[R * C];
     static char names[C][8];
     const char *ptrs[C];
@@ -1887,7 +1887,7 @@ static void test_same_bytes(void)
         uint8_t sha[32];
         char text[65];
         CHECK_OK(moxi_add_strings(w, ptrs, NULL, C, &ids));
-        CHECK_OK(moxi_add_axis(w, "sample", 6, 0, ids, NULL));
+        CHECK_OK(moxi_add_axis(w, "samples", 7, 0, ids, NULL));
         CHECK_OK(moxi_add_strings(w, ptrs, NULL, C, &ids));
         CHECK_OK(moxi_add_axis(w, "asv", 3, 1, ids, NULL));
         memset(&as, 0, sizeof as);
@@ -2174,7 +2174,7 @@ static void test_many_rows(void)
     int32_t whole;
     int k;
     CHECK_OK(moxi_add_strings(w, one, NULL, 1, &ids));
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, ids, NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, ids, NULL));
     CHECK_OK(moxi_add_strings(w, NULL, NULL, 0, &none));
     CHECK_OK(moxi_add_axis(w, "nothing", 7, 1, none, NULL));
     memset(&ms, 0, sizeof ms);
@@ -2362,7 +2362,18 @@ static void test_feature_axes(void)
     int i;
     for (i = 0; i < 4; i++) CHECK_OK(moxi_add_strings(w, ids, NULL, 2, &a[i]));
     CHECK(moxi_add_axis(w, "asv", 3, 1, a[0], NULL) == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), "the first axis is the sample axis") != NULL);
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, a[0], NULL));
+    for (i = 0; i < 4; i++) { /* the name of the first axis is `samples`, and no other is like it */
+        static const char *const names[4] = {"sample", "Samples", "subject", ""};
+        CHECK(moxi_add_axis(w, names[i], strlen(names[i]), 0, a[0], NULL) == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), "its name must be `samples`") != NULL);
+    }
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, a[0], NULL));
+    for (i = 0; i < 4; i++) {
+        static const char *const names[4] = {"sample", "samples", "SAMPLE", "sAmPlEs"};
+        CHECK(moxi_add_axis(w, names[i], strlen(names[i]), 1, a[1], NULL) == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), "only the first axis can be called") != NULL);
+        CHECK(moxi_means_samples(names[i], strlen(names[i])));
+    }
+    CHECK(!moxi_means_samples("sampl", 5) && !moxi_means_samples("samplez", 7) && !moxi_means_samples("sampless", 8) && !moxi_means_samples("s\xC3\xA4mple", 7) &&
+          !moxi_means_samples(NULL, 0) && !moxi_means_samples("", 0));
     CHECK_OK(moxi_add_axis(w, "asv", 3, 1, a[1], NULL));
     CHECK_OK(moxi_add_axis(w, "subject", 7, 0, a[2], NULL));
     CHECK_OK(moxi_add_axis(w, "gene", 4, 256, a[3], NULL)); /* any number but 0 is yes */
@@ -2396,7 +2407,7 @@ static int finish_with_default(membuf *m, int n, const char *name, char *err, si
     moxi_writer *w = open_writer(m, MOXI_CODEC_NONE, 0);
     uint32_t a;
     int i, rc;
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, add_strs(w, ids, 2), NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, add_strs(w, ids, 2), NULL));
     for (i = 0; i < n; i++) {
         moxi_matrix_spec ms;
         moxi_cells c;
@@ -2428,7 +2439,7 @@ static void test_default_matrix(void)
         const char *name;
         uint32_t no; /* MOXI_NONE: there is none */
         const char *error;
-    } cases[] = {{1, NULL, 0, NULL}, {0, NULL, MOXI_NONE, NULL}, {3, "b", 1, NULL}, {3, "a", 0, NULL},
+    } cases[] = {{1, NULL, 0, NULL}, {0, NULL, MOXI_NONE, NULL}, {3, "b", 1, NULL}, {3, "a", 0, NULL}, {3, NULL, 0, NULL},
                  {3, "d", 0, "names a matrix that does not exist (D15.2)"}, {3, "", 0, "`default` of the file must be one string, and is one value of type uint8 (D13.1)"}};
     size_t i;
     for (i = 0; i < MX_COUNT(cases); i++) {
@@ -2522,7 +2533,7 @@ static void add_all_kinds(moxi_writer *w)
     moxi_tree_spec ts;
     const uint32_t level = 0, none = MOXI_NONE;
     int i;
-    CHECK_OK(moxi_add_axis(w, "m", 1, 0, add_strs(w, (const char *const[1]){"m"}, 1), NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, add_strs(w, (const char *const[1]){"m"}, 1), NULL));
     for (i = 0; i < 4; i++) CHECK_OK(moxi_add_field(w, field_of[i], 0, "m", 1, add_one_value(w, V_ENUM, 0), MOXI_NONE, NULL));
     memset(&ms, 0, sizeof ms);
     ms.name = "m";
@@ -2665,7 +2676,7 @@ static void test_hashes(void)
                     int rc;
                     if (memory) CHECK_OK(moxi_writer_open_dataset(NULL, &w));
                     else w = open_writer(&m, -1, 0);
-                    CHECK_OK(moxi_add_axis(w, "m", 1, 0, add_strs(w, (const char *const[1]){"m"}, 1), NULL));
+                    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, add_strs(w, (const char *const[1]){"m"}, 1), NULL));
                     for (k = 0; k < 2; k++) { /* it says so at once, and goes on after a mistake */
                         const int good = lists[i].good || !named || k == 1;
                         no = add_strs(w, lists[k == 0 ? i : 0].text, k == 0 ? lists[i].n : 3);
@@ -2741,7 +2752,7 @@ static int read_frame(const char *frame, size_t n)
     uint8_t *rec;
     int rc;
     CHECK_OK(moxi_add_strings(w, one, NULL, 1, &ids));
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, ids, NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, ids, NULL));
     memset(&as, 0, sizeof as);
     as.type = MOXI_UINT8;
     as.child_array = MOXI_NONE;
@@ -2841,7 +2852,7 @@ static moxi_writer *start_path(const char *path, int validate, int bad)
     CHECK_OK(moxi_writer_open_path(path, &o, &w));
     if (w == NULL) return NULL;
     CHECK_OK(moxi_add_strings(w, ids, NULL, 2, &a));
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, a, NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, a, NULL));
     return w;
 }
 

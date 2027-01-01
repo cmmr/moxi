@@ -83,7 +83,7 @@ def check_metadata(c, model, info):
     head, rows = c.tsv("samples.tsv")
     c.same_list(model["axes"][0]["ids"], [r[".sample"] for r in rows],
                 "sample ids")
-    c.same(model["axes"][0]["name"], "sample", "sample axis name")
+    c.same(model["axes"][0]["name"], "samples", "sample axis name")
     c.same(model["axes"][0]["feature"], False, "sample axis: feature")
     fields = [f for f in model["fields"]
               if (f["owner_type"], f["owner"]) == ("axis", 0)]

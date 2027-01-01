@@ -9,7 +9,7 @@ import numpy as np
 
 from ._columns import to_column, to_integers
 from ._core import UsageError
-from ._types import FLOAT_TYPES, INTEGER_TYPES, Ref, object_array
+from ._types import FLOAT_TYPES, INTEGER_TYPES, Ref, axis_name, object_array
 
 
 def identifiers(values: Any, what: str) -> List[Optional[str]]:
@@ -41,7 +41,7 @@ def refer(ds: Any, a: Any, column: str, ids: List[Optional[str]], to: str) -> No
 def target(a: Any, column: str) -> Optional[str]:
     """The axis that a column refers to, or None."""
     v, info = a.fields[column], (a.field_info or {}).get(column)
-    return v.axis if isinstance(v, Ref) else getattr(info, "ref", None)
+    return v.axis if isinstance(v, Ref) else axis_name(getattr(info, "ref", None))
 
 
 def _known(ids: Any, there: Any, what: str, axis: str) -> np.ndarray:

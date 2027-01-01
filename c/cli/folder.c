@@ -352,7 +352,9 @@ static void from_axis(builder *b, const char *path, const char *dir, entry *e)
     const char *name = need(path, e, "name"), *file = file_in(b, path, e, dir, need(path, e, "file"));
     const int is_feature = yes_or_no(path, e, "feature") == 1;
     if (b->n_axes == 0 && is_feature) die_at(path, e->line, "the first axis holds the samples, so it cannot have feature=yes");
-    if (find_axis(b, name, strlen(name)) < b->n_axes) die_at(path, e->line, "two axes are called '%s'", show(name));
+    if (b->n_axes == 0 && !moxi_means_samples(name, strlen(name)))
+        die_at(path, e->line, "the first axis holds the samples, so its name is `samples`, and not '%s'", show(name));
+    if (b->n_axes > 0 && find_axis(b, name, strlen(name)) < b->n_axes) die_at(path, e->line, "two axes are called '%s'", show(name));
     add_axis(b, name, is_feature);
     read_axis_fields(b, file, b->n_axes - 1);
 }

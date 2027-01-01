@@ -70,30 +70,23 @@ static void step_option(builder *b, const char *opt, const char *value)
 
 /* ---- names on the command line -------------------------------------------- */
 
-/* --axis NAME[:KIND][=FILE], where KIND is feature, other or, to rename the first axis, sample */
+/* --axis NAME[:KIND][=FILE], where KIND is feature or other */
 static void axis_option(builder *b, const char *text, const char **path)
 {
     const char *eq = strchr(text, '=');
     size_t len = eq != NULL ? (size_t)(eq - text) : strlen(text);
     const char *colon = (const char *)memchr(text, ':', len);
     char *name = keep(b, text, colon != NULL ? (size_t)(colon - text) : len), *word = NULL;
-    int is_feature = 1, is_sample = 0;
+    int is_feature = 1;
     size_t no;
     *path = eq != NULL ? eq + 1 : NULL;
     if (name[0] == '\0' || (eq != NULL && eq[1] == '\0')) die_usage(b->command, "--axis needs NAME, NAME:KIND or NAME:KIND=FILE, not '%s'", show(text));
     if (colon != NULL) {
         word = keep(b, colon + 1, (size_t)(text + len - colon - 1));
         is_feature = strcmp(word, "feature") == 0;
-        is_sample = strcmp(word, "sample") == 0;
-        if (!is_feature && !is_sample && strcmp(word, "other") != 0) die_usage(b->command, "--axis: '%s' is not one of feature, other and sample", show(word));
+        if (!is_feature && strcmp(word, "other") != 0) die_usage(b->command, "--axis: '%s' is not one of feature and other", show(word));
     }
     no = find_axis(b, name, strlen(name));
-    if (is_sample) {
-        if (b->adding) die_usage(b->command, "the axis of the samples keeps its name, '%s'", show(b->axes[0].name));
-        if (no < b->n_axes && no != 0) die_usage(b->command, "two axes are called '%s'", show(name));
-        b->axes[0].name = name;
-        return;
-    }
     if (no == 0 && word == NULL) return; /* the samples, with a file */
     if (no < b->n_axes) die_usage(b->command, "two axes are called '%s'", show(name));
     add_axis(b, name, is_feature);
@@ -429,7 +422,7 @@ static int run_create(int argc, char **argv, int adding)
 
     builder_init(&b);
     b.command = a.command;
-    add_axis(&b, "sample", 0);
+    add_axis(&b, MOXI_SAMPLES, 0);
     a.argc = argc;
     a.argv = argv;
     while ((opt = next_arg(&a, &operand)) != NULL || operand != NULL) {
@@ -545,7 +538,7 @@ static int run_create(int argc, char **argv, int adding)
         make_objects(&b, reqs, n_reqs, axis_file);
         if (table_path != NULL) {
             if (b.n_mats > 0) die_usage(a.command, "use either a plain TABLE or --matrix, not both");
-            add_matrix(&b, "matrix", table_path, 0, add_axis(&b, "feature", 1))->flip = 1;
+            add_matrix(&b, "matrix", table_path, 0, add_axis(&b, "features", 1))->flip = 1;
         }
         make_tables(&b, reqs, n_reqs);
         for (i = 0; i < n_reqs; i++) any_input |= reqs[i].kind == R_SAMPLES || (reqs[i].kind == R_AXIS && strchr(reqs[i].text, '=') != NULL);

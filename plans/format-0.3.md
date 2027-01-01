@@ -10,7 +10,7 @@ existing file, which was a plan of its own (`docs/design.md`, section 7.5).
 
 ## The rules, all implemented (each makes a file invalid when broken)
 
-1. Axis 0 is the sample axis, by its position. The first byte of an AXIS record is flags:
+1. Axis 0 is the sample axis, and its name is `samples` (2027-01-01). The first byte of an AXIS record is flags:
    bit 0 says that the entries are features, and is clear for axis 0. Any other bit is
    invalid (section D8.1 of the specification).
 2. Every registered key has its registered type (the owner, 2026-12-31; section D13.1 of

@@ -1,19 +1,19 @@
 {
   "version": [0,3],
-  "sha256": "e7378649434a8d7c30a431ef13fedf1da96d59a2a43f0db80457b4e84cd1fbc8",
+  "sha256": "bb38719bf655a861088318776b35b2b8796990b12436fcea7a1b433ac77eee9a",
   "axes": [
     {
-      "name": "sample",
+      "name": "samples",
       "feature": false,
       "ids": ["S1","S2"]
     },
     {
-      "name": "run",
+      "name": "runs",
       "feature": false,
       "ids": ["S1_a","S1_b","S2_a"]
     },
     {
-      "name": "metabolite",
+      "name": "metabolites",
       "feature": true,
       "ids": ["M1","M2"]
     }

@@ -54,7 +54,7 @@ def base(n=3, **parts):
     """A sample axis with n entries, what every file has, and the given
     parts."""
     m = {"version": list(mx.VERSION),
-         "axes": [axis("sample", n, False, "S")],
+         "axes": [axis("samples", n, False, "S")],
          "fields": [], "matrices": [], "trees": [], "hierarchies": [],
          "attributes": identity()}
     m.update(parts)
@@ -658,9 +658,9 @@ def make_valid():
           "`citations` of which none is known", m)
 
     m = {**base(2), "axes": [
-        {"name": "sample", "feature": False, "ids": ["S1", "S2"]},
-        {"name": "run", "feature": False, "ids": ["S1_a", "S1_b", "S2_a"]},
-        axis("metabolite", 2, stem="M")]}
+        {"name": "samples", "feature": False, "ids": ["S1", "S2"]},
+        {"name": "runs", "feature": False, "ids": ["S1_a", "S1_b", "S2_a"]},
+        axis("metabolites", 2, stem="M")]}
     m["fields"] = [field("sample", ref([0, 0, 1], 0), owner=1)]
     m["matrices"] = [
         mx.make_matrix("intensity", 1, 2, [[1.5, 2], [1.25, 2.5], [0, 3]],
@@ -672,8 +672,8 @@ def make_valid():
     m = base(4)
     m["axes"] += [
         axis("asv", 3),
-        {"name": "pcoa", "feature": False, "ids": ["PC1", "PC2"]},
-        {"name": "wilcoxon", "feature": False, "ids": ["F2", "F3"]}]
+        {"name": "components", "feature": False, "ids": ["PC1", "PC2"]},
+        {"name": "tests", "feature": False, "ids": ["F2", "F3"]}]
     m["fields"] = [
         field("variance_explained", array("float64", [0.75, 0.125]), owner=2),
         field("eigenvalue", array("float64", [1.5, 0.25]), owner=2),
@@ -807,9 +807,9 @@ def related():
         return array("int32", data, "date")
     m = base(4)
     m["axes"] += [
-        {"name": "subject", "feature": False, "ids": ["anna", "ben"]},
-        {"name": "medication", "feature": False, "ids": ids("medication", 3)},
-        {"name": "drug", "feature": False, "ids": ["D1", "D2"]}]
+        {"name": "subjects", "feature": False, "ids": ["anna", "ben"]},
+        {"name": "medications", "feature": False, "ids": ids("medication", 3)},
+        {"name": "drugs", "feature": False, "ids": ["D1", "D2"]}]
     m["fields"] = [
         field("subject", ref([0, 0, 1, 1], 1)),
         field("date", days(20000, 20030, 20001, None)),
@@ -836,9 +836,9 @@ def make_related():
 
     m = base(3)
     m["axes"] += [
-        {"name": "person", "feature": False, "ids": ["anna", "ben"]},
-        {"name": "site", "feature": False, "ids": ["pond", "well"]},
-        axis("symptom", 2, False, "E"), axis("rain", 3, False, "R")]
+        {"name": "people", "feature": False, "ids": ["anna", "ben"]},
+        {"name": "sites", "feature": False, "ids": ["pond", "well"]},
+        axis("symptoms", 2, False, "E"), axis("rain", 3, False, "R")]
     m["fields"] = [
         field("subject", ref([0, 1, 1], 1)),
         field("site", ref([0, 0, 1], 2)),
@@ -1201,7 +1201,7 @@ def make_object_errors():
     p = Patch(base())
     invalid("no_axis", "D8.1", "there is no axis", p.fewer(AXIS, 0))
     invalid("samples_are_features", "D8.1", "the feature flag of axis 0, the "
-            "sample axis, is set", {**base(), "axes": [axis("asv", 2)]})
+            "sample axis, is set", {**base(), "axes": [axis("samples", 2)]})
     rec("axis_flag", "D8.1", "bit 1 of the flags of an axis",
         (AXIS, 1, 0, "B", 1 | 2))
     rec("axis_flag_7", "D8.1", "bit 7 of the flags of an axis",
@@ -1209,7 +1209,13 @@ def make_object_errors():
     go("axis_name_empty", "D8.1", "the name of an axis is empty",
        put("axes", 1, "name", ""))
     go("axis_name_repeated", "D8.1", "two axes have the same name",
-       put("axes", 1, "name", "sample"))
+       put("axes", 1, "name", "samples"))
+    go("samples_by_another_name", "D8.1", "axis 0 is called `sample`",
+       put("axes", 0, "name", "sample"))
+    go("samples_in_capitals", "D8.1", "axis 0 is called `Samples`",
+       put("axes", 0, "name", "Samples"))
+    go("another_axis_sample", "D8.1", "axis 1 is called `Sample`",
+       put("axes", 1, "name", "Sample"))
     for name, what, ids in (("id_repeated", "two identifiers are the same",
                              ["a", "b", "a"]),
                             ("id_empty", "an identifier is empty",

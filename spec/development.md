@@ -214,8 +214,13 @@ ends with one. It is empty when there are no such records.
   refs (section D7.4), sparse indices, row maps and trees, and not of this field, which
   is a `u64` for the record's alignment and so that a later version of the format can
   lift the limit without another record. A file with a greater `length` is invalid.
-- AXIS record 0 is the sample axis. Every file has it, and its feature flag MUST be
-  clear.
+- AXIS record 0 is the sample axis. Every file has it. Its name MUST be `samples`, and
+  its feature flag MUST be clear.
+- No other axis may be called `sample` or `samples`, in any combination of upper-case and
+  lower-case letters. A file with such an axis is invalid. A reader compares names as
+  they are, and has no other spelling to look for.
+- A program that takes the name of an axis from a person SHOULD take `sample` and
+  `samples`, in any letter case, for axis 0. It always writes `samples`.
 - Bits 1 to 7 of `flags` MUST be zero. A file in which one is set is invalid.
 - Axis names MUST be non-empty and unique within the file.
 - `ids_array` is a string array of `length` elements with logical type none. It MUST
@@ -445,13 +450,15 @@ file is, when it was written and by what.
 ### D15.2 `default`
 
 The file attribute `default` names the matrix to use when none is named (section D17.4).
-It MUST be the name of a matrix in the file, and MUST NOT be missing.
+It MUST be the name of a matrix in the file, and MUST NOT be missing. A file need not
+have it: without it, the first matrix is used. A writer SHOULD set it only when its user
+says which matrix is the default.
 
 ### D15.3 `run_date`
 
 `run_date` says when the instrument run that produced the data of a matrix took place
 ([U4.4](standard-usage.md#u44-when-the-data-were-produced)). It is an attribute of the
-matrix, or a field of its rows or columns, such as `counts.sample.run_date`. The field
+matrix, or a field of its rows or columns, such as `counts.samples.run_date`. The field
 MUST be a date or a datetime. A matrix MUST NOT have both the field and an attribute
 with the key `run_date`, also when the value of the attribute is missing.
 
@@ -664,8 +671,8 @@ chose:
   example "the counts of this file". A reader answers them as follows.
 
   1. When the file has the attribute `default`, the reader uses the matrix it names.
-  2. Otherwise, when the file has exactly one matrix, the reader uses that one.
-  3. Otherwise the request is an error, and the caller must name a matrix.
+  2. Otherwise the reader uses the first matrix, MATRIX record 0.
+  3. A file without a matrix has no default matrix, and the request is an error.
 
 ### D17.5 Numbers in the host language
 

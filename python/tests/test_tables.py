@@ -24,7 +24,7 @@ def test_related_tables(tmp_path):
     ds.add_axis("medications", ["M1", "M2", "M3"], feature=False, fields={
         "subject": ds.ref(["anna", "ben", "anna"], "subjects"), "drug": ds.ref(["D2", "D1", None], "drugs"),
         "dose": [0.5, 250, 1]})
-    features = {"sample": False, "subjects": False, "drugs": False, "medications": False}
+    features = {"samples": False, "subjects": False, "drugs": False, "medications": False}
     assert {n: a.feature for n, a in ds.axes.items()} == features
     out = round_trip(ds, tmp_path)
     assert {n: a.feature for n, a in out.axes.items()} == features
@@ -73,7 +73,7 @@ def test_refused(tmp_path):
     refuse("must be True or False", lambda ds: setattr(ds.axes["subjects"], "feature", "yes"))
     with pytest.raises(moxi.UsageError, match="must be True or False"):
         study().add_axis("x", ["a"], feature=1)
-    with pytest.raises(moxi.UsageError, match="'dora', a value of the field 'sample.who', is not on the axis 'subjects'"):
+    with pytest.raises(moxi.UsageError, match="'dora', a value of the field 'samples.who', is not on the axis 'subjects'"):
         ds = study()
         ds.samples.fields["who"] = ["dora", "anna", "ben", None]
         ds.add_ref("who", "subjects")

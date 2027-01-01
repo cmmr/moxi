@@ -123,7 +123,7 @@ expect_equal(kind(.Call(moxi:::C_moxi_r_matrix_rows, file, 0L, 0L, 51, 1)), is_a
 expect_equal(kind(.Call(moxi:::C_moxi_r_directory, tempfile(), TRUE, 2L)), is_a("io"))
 expect_equal(kind(.Call(moxi:::C_moxi_r_directory, 1, TRUE, 2L)), is_a("usage"))
 expect_equal(attr(.Call(moxi:::C_moxi_r_validate, tempfile()), "result"), "io")
-expect_equal(kind(moxi_add_axis(moxi_new(samples = "a"), "sample", "b")), is_a("usage"))
+expect_equal(kind(moxi_add_axis(moxi_new(samples = "a"), "samples", "b")), is_a("usage"))
 # the message is that of the library, and the writer is closed after an error
 expect_error(.Call(moxi:::C_moxi_r_writer_open, folder, 9L, 1, TRUE, FALSE), "cannot create")
 

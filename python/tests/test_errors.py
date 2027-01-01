@@ -235,7 +235,7 @@ def test_arguments(tmp_path):
     ([[[1], [2]], []], "no lists of lists"),
     (np.array([2 ** 40, 0], "M8[D]"), "out of range"), ([np.zeros((1, 1)), None], "vector"),
     ([moxi.Enum([0], ["a"]), moxi.Enum([0], ["b"])], "same levels"), ([moxi.Ref([0], "a"), moxi.Ref([0], "b")], "same axis"),
-    (moxi.Ref([0, 2], "sample"), "out of range"), (moxi.Ref([0, 1], "nothing"), "does not exist"), (["a\0", "b"], "UTF-8|zero"),
+    (moxi.Ref([0, 2], "samples"), "out of range"), (moxi.Ref([0, 1], "nothing"), "does not exist"), (["a\0", "b"], "UTF-8|zero"),
     (["\ud800", "b"], "surrogate"), ({1, 2}, "vector|element"), ([{1: 2}, {}], "dict")], ids=repr)
 def test_fields(tmp_path, values, match):
     ds = small()

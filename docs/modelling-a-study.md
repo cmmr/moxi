@@ -59,12 +59,12 @@ moxi create -o study.moxi counts.tsv --samples samples.tsv
 
 In moxi, the table of counts is a **matrix** defined by two **axes**: the samples, and the ASVs,
 which get the name `feature` here because the command gives none. `samples.tsv` defines three
-**fields** for the axis `sample`: `subject`, `day` and `treatment`. A field is written together
-with its axis, as in `sample.day`.
+**fields** for the axis `samples`: `subject`, `day` and `treatment`. A field is written together
+with its axis, as in `samples.day`.
 
 ```console
 axes
-  sample                 4 samples
+  samples                4 samples
     fields:
       subject                string
       day                    uint8
@@ -76,7 +76,7 @@ axes
       Genus                  string, 1 missing
 
 matrices
-  matrix                 4 x 3 (sample x feature), uint8, dense
+  matrix                 4 x 3 (samples x feature), uint8, dense
 
 hierarchies
   taxonomy               over feature: Domain, Phylum, Genus
@@ -87,7 +87,7 @@ missing value. Add `--tree tree.nwk` for a phylogeny of the ASVs.
 
 ## 2. Subjects, times and batches
 
-Here `sample.subject` is only a label. When you know more about your subjects, give them a
+Here `samples.subject` is only a label. When you know more about your subjects, give them a
 table of their own, so that each fact is stored once:
 
 ```text
@@ -103,12 +103,12 @@ ben     male    1975
 
 ```sh
 moxi create -o study.moxi counts.tsv --samples samples.tsv \
-    --table subject=subjects.tsv --type 'field/sample/subject=ref(subject)'
+    --table subject=subjects.tsv --type 'field/samples/subject=ref(subject)'
 ```
 
 ```console
 axes
-  sample                 4 samples
+  samples                4 samples
     fields:
       subject                entries of axis 'subject'
       day                    uint8
@@ -120,16 +120,16 @@ axes
       birth_year             uint16
 ```
 
-The axis `subject` has a row for each person, and `sample.subject` is a **ref** now: each value
+The axis `subject` has a row for each person, and `samples.subject` is a **ref** now: each value
 points to one of these rows. In SQL, it is a foreign key to `subject`.
 
-The time and the batch of a sample are ordinary fields, such as `sample.day`.
+The time and the batch of a sample are ordinary fields, such as `samples.day`.
 
 The table of subjects can also come later. For the file of section 1, in which
-`sample.subject` is text, this command adds the table and turns the field into the same ref:
+`samples.subject` is text, this command adds the table and turns the field into the same ref:
 
 ```sh
-moxi add study.moxi --table subject=subjects.tsv --type 'field/sample/subject=ref(subject)'
+moxi add study.moxi --table subject=subjects.tsv --type 'field/samples/subject=ref(subject)'
 ```
 
 If you know SQL, this table shows what corresponds to what. moxi has no query language.
@@ -169,17 +169,17 @@ acetate     40.2        38.8        35.1        41.7
 
 ```sh
 moxi create -o study.moxi --samples samples.tsv \
-    --table subject=subjects.tsv --type 'field/sample/subject=ref(subject)' \
+    --table subject=subjects.tsv --type 'field/samples/subject=ref(subject)' \
     -m 16s=counts.tsv -m protein=proteins.tsv -m metabolite=metabolites.tsv \
     --default 16s --attr matrix/16s/value_type=count --attr matrix/metabolite/unit=umol/L
 ```
 
 ```console
 matrices
-  16s                    4 x 3 (sample x 16s), uint8, dense, default
+  16s                    4 x 3 (samples x 16s), uint8, dense, default
     value_type           count
-  protein                3 x 2 (sample x protein), float64, dense, part of 4 x 2
-  metabolite             4 x 2 (sample x metabolite), float64, dense
+  protein                3 x 2 (samples x protein), float64, dense, part of 4 x 2
+  metabolite             4 x 2 (samples x metabolite), float64, dense
     unit                 umol/L
 ```
 
@@ -216,12 +216,12 @@ B2        ben       2026-01-06
 
 ```sh
 moxi create -o fractions.moxi --samples fractions.tsv --table specimen=draws.tsv \
-    --type 'field/sample/specimen=ref(specimen)'
+    --type 'field/samples/specimen=ref(specimen)'
 ```
 
 ```console
 axes
-  sample                 4 samples
+  samples                4 samples
     fields:
       specimen               entries of axis 'specimen'
       fraction               string
@@ -233,7 +233,7 @@ axes
 
 `--table` makes an axis from any table, and `--type` says that a column points to it. The
 name `specimen` is your choice: `draw` or `biopsy` works as well. With `moxi add`, the same
-two options add the table to a file that has `sample.specimen` as text, and link it.
+two options add the table to a file that has `samples.specimen` as text, and link it.
 
 ## 5. Technical replicates
 
@@ -273,23 +273,23 @@ P01023  15.2    14.8
 
 ```sh
 moxi create -o runs.moxi --axis run:other=runs.tsv \
-    --type 'field/run/sample=ref(sample)' \
+    --type 'field/run/sample=ref(samples)' \
     -m intensity:run,protein=intensity.tsv -m intensity_mean:protein=mean.tsv \
     --default intensity_mean --attr matrix/intensity_mean/computed_from=intensity
 ```
 
 ```console
 axes
-  sample                 2 samples
+  samples                2 samples
   run                    4 entries
     fields:
-      sample                 entries of axis 'sample'
+      sample                 entries of axis 'samples'
       plate                  string
   protein                2 features
 
 matrices
   intensity              4 x 2 (run x protein), float64, dense
-  intensity_mean         2 x 2 (sample x protein), float64, dense, default
+  intensity_mean         2 x 2 (samples x protein), float64, dense, default
     computed_from        intensity
 ```
 
@@ -333,12 +333,12 @@ asv2    5       64
 ```sh
 moxi create -o pooled.moxi pool_counts.tsv --samples pooled.tsv \
     --table specimen=specimens.tsv --attr field/specimen/biomass_ng/unit=ng \
-    --type 'field/sample/parents=list(ref(specimen))'
+    --type 'field/samples/parents=list(ref(specimen))'
 ```
 
 ```console
 axes
-  sample                 2 samples
+  samples                2 samples
     fields:
       parents                lists of entries of axis 'specimen'
       treatment              string
@@ -381,7 +381,7 @@ omeprazole  proton pump inhibitor
 
 ```sh
 moxi create -o medication.moxi counts.tsv --samples samples.tsv \
-    --table subject=subjects.tsv --type 'field/sample/subject=ref(subject)' \
+    --table subject=subjects.tsv --type 'field/samples/subject=ref(subject)' \
     --table medication=medication.tsv --table drug=drugs.tsv \
     --type 'field/medication/drug=ref(drug)' --type 'field/medication/subject=ref(subject)' \
     --attr field/medication/dose/unit=mg
@@ -429,13 +429,13 @@ s4      0.8     0.7     0.9     0
 ```
 
 ```sh
-moxi add study.moxi -m bray:sample,sample=bray.tsv \
+moxi add study.moxi -m bray:samples,samples=bray.tsv \
     --attr matrix/bray/value_type=distance --attr matrix/bray/method=bray_curtis \
     --attr matrix/bray/computed_from=16s
 ```
 
 ```console
-  bray                   4 x 4 (sample x sample), float64, symmetric, dense
+  bray                   4 x 4 (samples x samples), float64, symmetric, dense
     computed_from        16s
     method               bray_curtis
     value_type           distance

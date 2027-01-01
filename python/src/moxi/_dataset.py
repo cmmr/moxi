@@ -13,7 +13,7 @@ from ._columns import Type, fits, pandas_or_none, table_columns, to_column
 from ._core import UsageError
 from ._refs import identifiers, make_ref, refer, show_ids, target
 from ._tree import check_parents, parent_array, to_newick
-from ._types import CSR, IMPLICIT, Ref, object_array, quoted
+from ._types import CSR, IMPLICIT, SAMPLES, Ref, axis_name, object_array, quoted
 
 
 @dataclass
@@ -215,7 +215,7 @@ class Dataset:
     features:
 
     matrices:     a dict of matrices by name, or one matrix. Each gets a
-                  feature axis with its own name (``"matrix"`` and ``"feature"``
+                  feature axis with its own name (``"matrix"`` and ``"features"``
                   for one without a name). See add_matrix() for what can be a
                   matrix.
     samples:      a DataFrame with metadata and the identifiers as index, an
@@ -244,7 +244,7 @@ class Dataset:
         if isinstance(matrices, dict):
             axis_of = {name: name for name in matrices}
         else:
-            matrices, axis_of = {"matrix": matrices}, {"matrix": "feature"}
+            matrices, axis_of = {"matrix": matrices}, {"matrix": "features"}
 
         def by_matrix(v, what):
             if v is None:
@@ -267,7 +267,7 @@ class Dataset:
                     raise UsageError(f"matrix '{name}': without row names, `samples` must give the identifiers")
                 samples.update(dict.fromkeys(ids))
             samples = list(samples)
-        self.add_axis("sample", samples, feature=False)
+        self.add_axis(SAMPLES, samples, feature=False)
         for name, values in matrices.items():
             axis = axis_of[name]
             entries = features.get(name)
@@ -296,8 +296,13 @@ class Dataset:
         samples, such as taxa, genes or metabolites. It is False for anything else: the
         individuals or sites that samples are taken from, ordination components, the
         medications of subjects, or drugs that other tables refer to. The first axis of a
-        dataset holds the samples, and has False.
+        dataset holds the samples, and has False. Its name is ``"samples"``, the one name that
+        moxi reserves; ``"sample"`` and other letter cases mean the same wherever a method
+        takes the name of an axis.
         """
+        name = axis_name(name)
+        if not self.axes and name != SAMPLES:
+            raise UsageError(f"the first axis holds the samples, so its name is 'samples' and not {name!r}")
         self._new_name(name, self.axes, "an axis")
         what = f"axis '{name}'"
         pd = pandas_or_none()
@@ -347,8 +352,7 @@ class Dataset:
         if not self.axes:
             raise UsageError(f"{what}: there is no axis yet")
         row_axis = next(iter(self.axes)) if row_axis is None else self._axis(row_axis)
-        if col_axis is None:
-            col_axis = name
+        col_axis = axis_name(name if col_axis is None else col_axis)
         check_implicit(implicit, what)
         cells = to_cells(values, what)
         if implicit == "missing" and not cells.is_sparse:
@@ -429,7 +433,7 @@ class Dataset:
     def ref(self, ids: Any, axis: str) -> Ref:
         """A column that refers to entries of an axis, from their identifiers, with None
         for a missing one: the drug of a medication, or the feature that a test is about."""
-        return make_ref(ids, self.axes[self._axis(axis)].ids, axis, "a reference")
+        return make_ref(ids, self.axes[self._axis(axis)].ids, axis_name(axis), "a reference")
 
     def add_ref(self, field: str, to: str, *, axis: Optional[str] = None) -> None:
         """Makes a column of text that a table has already, or an enum, refer to the entries of
@@ -444,7 +448,8 @@ class Dataset:
         For a column of a new table there is ref().
         """
         axis = next(iter(self.axes)) if axis is None else self._axis(axis)
-        a, there = self.axes[axis], self.axes[self._axis(to)].ids
+        to = self._axis(to)
+        a, there = self.axes[axis], self.axes[to].ids
         if field not in list(a.fields):
             raise UsageError(f"axis '{axis}' has no field '{field}'")
         what = f"the field '{axis}.{field}'"
@@ -511,7 +516,7 @@ class Dataset:
 
     def matrix(self, name: Optional[str] = None) -> Matrix:
         """One matrix. Without a name, it is the one that the attribute
-        ``default`` names, or else the only one there is."""
+        ``default`` names, or else the first one."""
         return self.matrices[pick_matrix(list(self.matrices), name, self.attributes.get("default"))]
 
     def tree(self, name: Optional[str] = None, axis: Optional[str] = None) -> Tree:
@@ -555,6 +560,7 @@ class Dataset:
             raise UsageError(f"there already is {what} named '{name}'")
 
     def _axis(self, name: str) -> str:
+        name = axis_name(name)
         if name not in self.axes:
             raise UsageError(f"there is no axis '{name}'; there is {quoted(self.axes)}")
         return name
@@ -581,7 +587,7 @@ class Dataset:
 
     def _pick(self, objects: list, name: Optional[str], axis: Optional[str], what: str) -> Any:
         if axis is not None:
-            self._axis(axis)
+            axis = self._axis(axis)
         hits = [x for x in objects if (name is None or x.name == name) and (axis is None or x.axis == axis)]
         if len(hits) == 1:
             return hits[0]
@@ -626,11 +632,9 @@ def pick_matrix(names: List[str], name: Optional[str], default: Optional[str]) -
     if name is None:
         name = default
     if name is None:
-        if len(names) == 1:
-            return names[0]
         if not names:
             raise UsageError("there are no matrices")
-        raise UsageError(f"there are {len(names)} matrices and no default; name one of {quoted(names)}")
+        return names[0]
     if name not in names:
         raise UsageError(f"there is no matrix '{name}'" + (f"; there is {quoted(names)}" if names else ""))
     return name

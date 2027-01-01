@@ -51,6 +51,7 @@ static int is_name(const char *name, const char *s, size_t len) { return strlen(
 size_t find_axis(const builder *b, const char *name, size_t len)
 {
     size_t i;
+    if (moxi_means_samples(name, len)) return 0;
     for (i = 0; i < b->n_axes && !is_name(b->axes[i].name, name, len); i++) {}
     return i;
 }
@@ -61,7 +62,7 @@ size_t add_axis(builder *b, const char *name, int is_feature)
     if (i < b->n_axes) return i;
     GROW(b->axes, b->cap_axes, b->n_axes + 1);
     memset(&b->axes[i], 0, sizeof b->axes[i]);
-    b->axes[i].name = KEEP(b, name);
+    b->axes[i].name = i == 0 ? MOXI_SAMPLES : KEEP(b, name);
     b->axes[i].is_feature = is_feature;
     return b->n_axes++;
 }

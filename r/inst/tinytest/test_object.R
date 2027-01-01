@@ -9,7 +9,7 @@ hash <- moxi_write(counts, file)
 x <- moxi_read(file)
 expect_equal(hash, x$sha256)
 expect_identical(moxi_matrix(x), counts)
-expect_equal(names(x$axes), c("sample", "feature"))
+expect_equal(names(x$axes), c("samples", "features"))
 expect_true(grepl("^moxi \\(R\\) [0-9.]+ \\(moxi-c [0-9.]+\\)$", x$attributes$file_writer))
 expect_true(abs(as.numeric(x$attributes$file_written) - as.numeric(Sys.time())) < 600)
 
@@ -87,7 +87,7 @@ wrong("history, field 'duration': the format wants numbers", duration = "1 s")
 x <- full_object()
 y <- round_trip(x)
 owned <- function (x) list(
-  x$attributes, x$axes$sample$attributes, x$axes$asv$attributes, x$axes$sample$field_info$int8$attributes,
+  x$attributes, x$axes$samples$attributes, x$axes$asv$attributes, x$axes$samples$field_info$int8$attributes,
   x$history_info$tool$attributes, x$matrices$counts$row_field_info$run$attributes, x$matrices$counts$attributes,
   x$matrices$intensity$attributes, x$trees$phylogeny$attributes, x$hierarchies$taxonomy$attributes)
 before <- owned(x)
@@ -96,7 +96,7 @@ after[[1L]]$file_written <- after[[1L]]$file_writer <- NULL
 for (i in seq_along(before)) expect_identical(after[[i]], before[[i]][order(names(before[[i]]), method = "radix")], info = i)
 expect_identical(y$attributes$data_owner, "One Lab")
 expect_inherits(y$attributes$`test:one`, "AsIs")
-expect_identical(y$axes$sample$field_info$int8$reason, x$axes$sample$field_info$int8$reason)
+expect_identical(y$axes$samples$field_info$int8$reason, x$axes$samples$field_info$int8$reason)
 expect_identical(y$history, x$history)
 expect_identical(y$history_info, x$history_info)
 expect_identical(y$matrices$counts$row_fields$run_date, x$matrices$counts$row_fields$run_date)
@@ -159,12 +159,37 @@ expect_error(moxi_add_axis(x, "b", c("u", "u")), "unique")
 expect_error(moxi_add_axis(x, "b", c("u", "")), "unique")
 expect_error(moxi_add_axis(x, "b", "u", feature = NA), "`feature` must be TRUE or FALSE")
 expect_error(moxi_add_axis(x, "b", "u", feature = "yes"), "`feature` must be TRUE or FALSE")
-x$axes$sample$fields$age <- c(1L, NA)
-x$axes$sample$field_info$age$reason <- factor(c("not_provided", NA))
+x$axes$samples$fields$age <- c(1L, NA)
+x$axes$samples$field_info$age$reason <- factor(c("not_provided", NA))
 refuse(x, "not missing")
-x$axes$sample$field_info$age$reason <- factor("not_provided")
+x$axes$samples$field_info$age$reason <- factor("not_provided")
 refuse(x, "one element per row")
-x$axes$sample$field_info$age$reason <- factor(c(NA, "not_provided"))
-expect_identical(round_trip(x)$axes$sample$field_info, x$axes$sample$field_info)
-x$axes$sample$fields$age <- NULL # what was said about the column is ignored
-expect_equal(length(round_trip(x)$axes$sample$field_info), 0L)
+x$axes$samples$field_info$age$reason <- factor(c(NA, "not_provided"))
+expect_identical(round_trip(x)$axes$samples$field_info, x$axes$samples$field_info)
+x$axes$samples$fields$age <- NULL # what was said about the column is ignored
+expect_equal(length(round_trip(x)$axes$samples$field_info), 0L)
+
+# the name of the first axis, and what else means the samples
+x <- moxi_new(samples = data.frame(age = 1:2, row.names = c("s1", "s2")))
+expect_equal(names(x$axes), "samples")
+for (name in c("sample", "samples", "Samples", "SAMPLE")) {
+  expect_equal(moxi_fields(x, name)$age, 1:2)
+  expect_error(moxi_add_axis(x, name, "a"), "there already is an axis named 'samples'")
+}
+y <- moxi_add_axis(x, "runs", data.frame(sample = c("s2", "s2"), row.names = c("r1", "r2"), stringsAsFactors = FALSE), feature = FALSE)
+y <- moxi_add_ref(y, "sample", to = "Sample", axis = "runs")
+y <- moxi_add_matrix(y, "d", matrix(c(0, 1, 1, 0), 2), row_axis = "SAMPLES", col_axis = "sample")
+expect_equal(unlist(y$matrices$d[c("row_axis", "col_axis")], use.names = FALSE), c("samples", "samples"))
+y$axes$runs$fields$again <- moxi_ref(c("s1", NA), "sample")
+y$matrices$d$row_axis <- "Sample" # also what is changed in the object
+z <- round_trip(y)
+expect_equal(z$matrices$d$row_axis, "samples")
+expect_equal(moxi_fields(z, "runs")[c("sample", "again")], data.frame(sample = c("s2", "s2"), again = c("s1", NA), row.names = c("r1", "r2"), stringsAsFactors = FALSE))
+file <- temp_moxi()
+moxi_write(x, file)
+moxi_add_axis(file, "runs", "r1", feature = FALSE)
+expect_error(moxi_add_axis(file, "Sample", "a"), "there already is an axis named 'samples'")
+names(y$axes)[[1L]] <- "Samples"
+expect_error(moxi_write(y, temp_moxi()), "is called 'samples'")
+names(y$axes) <- c("samples", "SAMPLE")
+expect_error(moxi_write(y, temp_moxi()), "no other can have such a name")

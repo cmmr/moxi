@@ -206,7 +206,7 @@ def build_study(study):
     samples = info["samples"]
     assert head == [".sample"] + [c["name"] for c in info["metadata"]]
     assert columns[0] == samples
-    axes = [{"name": "sample", "feature": False, "ids": samples}]
+    axes = [{"name": "samples", "feature": False, "ids": samples}]
     fields = [field(c["name"], 0, metadata_array(c, v))
               for c, v in zip(info["metadata"], columns[1:])]
     matrices, trees, hierarchies, attributes = [], [], [], []

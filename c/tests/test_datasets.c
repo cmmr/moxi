@@ -666,7 +666,7 @@ static void put_things(moxi_writer *w, int lend)
     for (i = 0; i < NS; i++)
         for (k = 0; k < NS; k++) dist[i * NS + k] = i == k ? 0 : 0.125 * (double)(i + k) + (double)(i * k);
     ids = strings(w, samples, NS);
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, ids, NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, ids, NULL));
     ids = strings(w, features, NF);
     CHECK_OK(moxi_add_axis(w, "asv", 3, 1, ids, NULL));
 
@@ -826,7 +826,7 @@ static void test_shared(void)
     v.data = codes;
     v.type = MOXI_UINT8;
     i = strings(w, ids, 3);
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, i, NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, i, NULL));
     CHECK_OK(moxi_add_axis(w, "asv", 3, 1, i, NULL));
     lv = strings(w, levels, 2);
     CHECK_OK(moxi_add_enum(w, &v, 3, lv, 0, &a));
@@ -972,7 +972,7 @@ static moxi_file *with_subjects(void)
     static const uint32_t of[3] = {1, 0, 1};
     moxi_writer *w = dataset_writer();
     moxi_file *f = NULL;
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, strings(w, ids, 3), NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, strings(w, ids, 3), NULL));
     CHECK_OK(moxi_add_axis(w, "subject", 7, 0, strings(w, ids, 2), NULL));
     CHECK_OK(moxi_add_axis(w, "pain", 4, 0, strings(w, ids, 3), NULL));
     CHECK_OK(moxi_add_axis(w, "remedy", 6, 0, strings(w, ids, 3), NULL));
@@ -1038,7 +1038,7 @@ static moxi_file *with_people(const char *fourth)
     moxi_values v;
     uint32_t a, reasons, no;
     who[0] = "anna", who[1] = NULL, who[2] = "ben", who[3] = fourth;
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, strings(w, ids, 4), NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, strings(w, ids, 4), NULL));
     CHECK_OK(moxi_add_axis(w, "subject", 7, 0, strings(w, people, 3), NULL));
     memset(&v, 0, sizeof v);
     v.type = MOXI_UINT8;
@@ -1073,8 +1073,8 @@ static int is_ref_to(moxi_file *f, uint32_t no, uint32_t e0, uint32_t e2, uint32
 
 static void test_link(void)
 {
-    static const char *const why[6] = {"there is no field 9", "there is no axis 2", "'sample.age' is neither text nor an enum", "'dora', a value of the field 'sample.who', is not on the axis 'subject'",
-                                       "'anna', a value of the field 'sample.who', is not on the axis 'sample'", "'ben', a value of the field 'sample.site', is not on the axis 'sample'"};
+    static const char *const why[6] = {"there is no field 9", "there is no axis 2", "'samples.age' is neither text nor an enum", "'dora', a value of the field 'samples.who', is not on the axis 'subject'",
+                                       "'anna', a value of the field 'samples.who', is not on the axis 'samples'", "'ben', a value of the field 'samples.site', is not on the axis 'samples'"};
     static const uint32_t what[6][2] = {{9, 1}, {0, 2}, {2, 1}, {0, 1}, {0, 0}, {1, 0}};
     int from_file, k, rc;
     long at;
@@ -1312,7 +1312,7 @@ static moxi_file *with_step(moxi_file *from, const moxi_step *one, const moxi_st
     if (from != NULL) CHECK_OK(moxi_add_dataset(w, from, NULL));
     else {
         static const char *const id = "s";
-        CHECK_OK(moxi_add_axis(w, "sample", 6, 0, strings(w, &id, 1), NULL));
+        CHECK_OK(moxi_add_axis(w, "samples", 7, 0, strings(w, &id, 1), NULL));
     }
     CHECK_OK(moxi_add_step(w, one));
     if (two != NULL) CHECK_OK(moxi_add_step(w, two));
@@ -1389,7 +1389,7 @@ static void test_steps(void)
         static const char *const id = "s", *const why[1] = {"free"};
         static const uint8_t ok[1] = {1}, not_ok[1] = {2}, code[2] = {0, 0};
         uint32_t lv, reason;
-        CHECK_OK(moxi_add_axis(w, "sample", 6, 0, strings(w, &id, 1), NULL));
+        CHECK_OK(moxi_add_axis(w, "samples", 7, 0, strings(w, &id, 1), NULL));
         memset(&v, 0, sizeof v);
         v.data = cost, v.type = MOXI_INT32, v.validity = ok;
         CHECK_OK(moxi_add_values(w, &v, 2, MOXI_L_NONE, 0, &no));
@@ -1442,7 +1442,7 @@ static void test_steps(void)
         static const char *const lists[2] = {"citations", "inputs"};
         moxi_array_spec s;
         int i;
-        CHECK_OK(moxi_add_axis(w, "sample", 6, 0, strings(w, &id, 1), NULL));
+        CHECK_OK(moxi_add_axis(w, "samples", 7, 0, strings(w, &id, 1), NULL));
         for (i = 0; i < 2; i++) {
             memset(&s, 0, sizeof s);
             s.type = MOXI_LIST;
@@ -1529,7 +1529,7 @@ static moxi_file *with_duration(const void *seconds, uint8_t type)
     moxi_file *f = NULL;
     moxi_values v;
     uint32_t no;
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, strings(w, &id, 1), NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, strings(w, &id, 1), NULL));
     memset(&v, 0, sizeof v);
     v.data = seconds, v.type = v.store = type;
     CHECK_OK(moxi_add_values(w, &v, 1, MOXI_L_NONE, 0, &no));
@@ -1808,7 +1808,7 @@ static void test_no_copies(void)
     /* a file with one matrix that can be used where it is, and others that cannot */
     CHECK_OK(moxi_writer_open(&sink, &o, &w));
     i = strings(w, ids, R);
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, i, NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, i, NULL));
     i = strings(w, ids, C);
     CHECK_OK(moxi_add_axis(w, "asv", 3, 1, i, NULL));
     CHECK(moxi_writer_set_codec(w, 7) == MOXI_E_ARG);
@@ -1910,7 +1910,7 @@ static void test_no_copies(void)
     /* the caller's own matrix, lent to a dataset, comes back as it is */
     CHECK_OK(moxi_writer_open_dataset(&o, &w));
     i = strings(w, ids, R);
-    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, i, NULL));
+    CHECK_OK(moxi_add_axis(w, "samples", 7, 0, i, NULL));
     i = strings(w, ids, C);
     CHECK_OK(moxi_add_axis(w, "asv", 3, 1, i, NULL));
     c.values.release = give_back;

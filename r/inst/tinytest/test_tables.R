@@ -17,8 +17,8 @@ x <- moxi_add_axis(x, "subjects", ids(data.frame(sex = factor(c("f", "m", NA))),
 x <- moxi_add_ref(x, "subject", to = "subjects")
 x <- moxi_add_axis(x, "medications", meds, feature = FALSE)
 x <- moxi_add_axis(x, "drugs", drugs, feature = FALSE)
-expect_equal(vapply(x$axes, `[[`, NA, "feature"), c(sample = FALSE, subjects = FALSE, medications = FALSE, drugs = FALSE))
-expect_identical(x$axes$sample$fields$subject, structure(c(2L, 2L, 1L, NA), moxi_ref = "subjects"))
+expect_equal(vapply(x$axes, `[[`, NA, "feature"), c(samples = FALSE, subjects = FALSE, medications = FALSE, drugs = FALSE))
+expect_identical(x$axes$samples$fields$subject, structure(c(2L, 2L, 1L, NA), moxi_ref = "subjects"))
 expect_equal(moxi_fields(x)$subject, samples$subject)
 expect_equal(moxi_fields(x, "medications")$drug, c("D2", "D1", NA))
 
@@ -34,21 +34,21 @@ expect_equal(moxi_info(local({ f <- temp_moxi(); moxi_write(x, f); f }))$axes$fe
 
 # subject_key and the like are names that the format does not register
 x <- moxi_new(samples = samples, attributes = list(subject_key = "nothing", time_key = c(1.5, 2)))
-x$axes$sample$attributes$batch_key <- 7L
+x$axes$samples$attributes$batch_key <- 7L
 y <- round_trip(x)
 expect_equal(y$attributes[c("subject_key", "time_key")], x$attributes[c("subject_key", "time_key")])
-expect_equal(y$axes$sample$attributes, list(batch_key = 7L))
-expect_equal(y$axes$sample$fields$subject, samples$subject)
+expect_equal(y$axes$samples$attributes, list(batch_key = 7L))
+expect_equal(y$axes$samples$fields$subject, samples$subject)
 
 # references of any kind
 x <- moxi_new(samples = c("a", "b"))
 x <- moxi_add_axis(x, "tag", c("t1", "t2"), feature = FALSE)
-x$axes$sample$fields$tags <- moxi_ref(list(c("t2", "t1"), NULL), "tag")
+x$axes$samples$fields$tags <- moxi_ref(list(c("t2", "t1"), NULL), "tag")
 y <- round_trip(x)
-expect_identical(y$axes$sample$fields$tags, list(structure(2:1, moxi_ref = "tag"), NULL))
+expect_identical(y$axes$samples$fields$tags, list(structure(2:1, moxi_ref = "tag"), NULL))
 expect_identical(moxi_fields(y)$tags, list(c("t2", "t1"), NULL))
 expect_identical(moxi_fields(x)$tags, list(c("t2", "t1"), NULL))
-x$axes$sample$fields$tags <- moxi_ref(c("t2", "t9"), "tag")
+x$axes$samples$fields$tags <- moxi_ref(c("t2", "t9"), "tag")
 expect_error(moxi_write(x, temp_moxi()), "'t9' is not on the axis 'tag'")
 expect_error(moxi_ref(1.5, "tag"), "whole numbers")
 expect_error(moxi_ref("a", NA), "one axis")
@@ -57,8 +57,8 @@ expect_error(moxi_ref("a", NA), "one axis")
 refuse <- function (x, message) expect_error(moxi_write(x, temp_moxi()), message, class = "moxi_usage")
 x <- moxi_add_axis(moxi_new(samples = "a"), "subjects", "b", feature = FALSE); x$axes$subjects$feature <- "yes"
 refuse(x, "`feature` must be TRUE or FALSE")
-x <- moxi_new(samples = samples); x$axes$sample$feature <- TRUE
+x <- moxi_new(samples = samples); x$axes$samples$feature <- TRUE
 refuse(x, "the first axis holds the samples")
-x <- moxi_new(samples = samples); x$axes$sample$fields$subject <- moxi_ref(samples$subject, "nowhere")
+x <- moxi_new(samples = samples); x$axes$samples$fields$subject <- moxi_ref(samples$subject, "nowhere")
 refuse(x, "nowhere")
 expect_error(moxi_add_axis(moxi_new(samples = "a"), "medications", "b", role = "other"))

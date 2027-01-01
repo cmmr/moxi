@@ -15,7 +15,7 @@ def test_readme_example(tmp_path):
         taxonomy=["Phylum", "Genus"], attributes={"title": "An example", "data_license": "CC-BY-4.0"})
     ds.samples.field_info["age"] = moxi.FieldInfo(attributes={"unit": "years"})
     x = round_trip(ds, tmp_path)
-    assert list(x.axes) == ["sample", "16s"]
+    assert list(x.axes) == ["samples", "16s"]
     assert x.matrix().values.tolist() == counts.tolist()
     assert x.samples.field_info["age"].attributes == {"unit": "years"}
     assert x.hierarchy()["Genus"].tolist() == ["Blautia", None, None]
@@ -54,10 +54,10 @@ def test_new_axis_from_a_matrix():
     m = ds.add_matrix("m", np.eye(2), col_ids=["x", "y"])
     assert ds.axes["m"].ids.tolist() == ["x", "y"] and ds.axes["m"].feature is True
     assert not m.symmetric
-    s = ds.add_matrix("d", np.eye(2), "sample")
+    s = ds.add_matrix("d", np.eye(2), "samples")
     assert s.symmetric
-    assert not ds.add_matrix("e", np.eye(2), "sample", symmetric=False).symmetric
-    assert not ds.add_matrix("f", np.eye(2), "sample", col_ids=["b", "a"]).symmetric
+    assert not ds.add_matrix("e", np.eye(2), "samples", symmetric=False).symmetric
+    assert not ds.add_matrix("f", np.eye(2), "samples", col_ids=["b", "a"]).symmetric
 
 
 def test_default_matrix(tmp_path):
@@ -65,13 +65,14 @@ def test_default_matrix(tmp_path):
     ds = moxi.Dataset(samples=["a"])
     with pytest.raises(moxi.MoxiError, match="no matrices"):
         ds.matrix()
-    ds.add_matrix("m", [[1]], "sample")
+    ds.add_matrix("m", [[1]], "samples")
     assert ds.matrix() is ds.matrices["m"]
-    ds.add_matrix("n", [[2]], "sample")
+    ds.add_matrix("n", [[2]], "samples")
     moxi.write(ds, path)
+    assert "default" not in moxi.read(path).attributes and moxi.info(path).default == "m"  # the first
+    assert ", default" not in repr(ds) and ", default" not in repr(moxi.info(path))
     for f in (ds.matrix, lambda *a: moxi.read_matrix(path, *a)):
-        with pytest.raises(moxi.MoxiError, match="2 matrices and no default"):
-            f()
+        assert f().values.tolist() == [[1]]
         with pytest.raises(moxi.MoxiError, match="no matrix 'q'"):
             f("q")
         assert f("n").values.tolist() == [[2]]
@@ -79,7 +80,33 @@ def test_default_matrix(tmp_path):
     moxi.write(ds, path)
     assert ds.matrix() is ds.matrices["n"]
     assert moxi.read_matrix(path).values.tolist() == [[2]]
-    assert moxi.info(path).default == "n"
+    assert moxi.info(path).default == "n" and repr(moxi.info(path)).count(", default") == 1
+
+
+def test_the_name_of_the_samples(tmp_path):
+    """The first axis is called ``samples``, and some other spellings mean it."""
+    path = tmp_path / "x.moxi"
+    ds = moxi.Dataset(samples=moxi.Axis(["s1", "s2"], {"age": [1, 2]}))
+    assert list(ds.axes) == ["samples"]
+    for name in ("sample", "samples", "Samples", "SAMPLE"):
+        assert list(ds.table(name)["age"]) == [1, 2]
+        with pytest.raises(moxi.UsageError, match="already is an axis named 'samples'"):
+            ds.add_axis(name, ["a"])
+    with pytest.raises(moxi.UsageError, match="its name is 'samples' and not 'people'"):
+        ds.axes, axes = {}, ds.axes
+        ds.add_axis("people", ["a"], feature=False)
+    ds.axes = axes
+    ds.add_axis("runs", ["r1", "r2"], feature=False, fields={"sample": ["s2", "s2"], "twin": moxi.Ref([0, -1], "Sample")})
+    ds.add_ref("sample", "SAMPLE", axis="runs")
+    ds.add_matrix("d", [[0, 1], [1, 0]], "sample", row_axis="Samples")
+    ds.matrices["d"].row_axis = "Sample"
+    out = round_trip(ds, tmp_path)
+    assert (out.matrices["d"].row_axis, out.matrices["d"].col_axis) == ("samples", "samples")
+    assert list(out.table("runs")["sample"]) == ["s2", "s2"] and list(out.table("runs")["twin"]) == ["s1", None]
+    for names in (["sample", "runs"], ["samples", "Sample"], ["runs", "samples"]):
+        ds.axes = dict(zip(names, ds.axes.values()))
+        with pytest.raises(moxi.UsageError, match="is called 'samples'"):
+            moxi.write(ds, path)
 
 
 def test_read_matrix_is_that_of_read(tmp_path):
@@ -110,9 +137,9 @@ def test_derive(tmp_path):
 
 def test_newick():
     ds = moxi.Dataset(samples=["a b", "c'd", "e_f", "g"])
-    ds.add_tree([5, 4, 4, 7, 5, 6, 7], axis="sample", label=["", "x:y", None], length=[1, 1e-7, 0.1, 0, 2, 3, np.nan])
+    ds.add_tree([5, 4, 4, 7, 5, 6, 7], axis="samples", label=["", "x:y", None], length=[1, 1e-7, 0.1, 0, 2, 3, np.nan])
     assert ds.newick() == "(('a b':1,('c''d':1e-07,'e_f':0.1):2)'x:y':3);"
-    ds.add_tree([4] * 4 + [5], name="star", axis="sample", length=np.array([0.1, 0.2, 0.3, 0.4, 0], np.float32), support=[0.5])
+    ds.add_tree([4] * 4 + [5], name="star", axis="samples", length=np.array([0.1, 0.2, 0.3, 0.4, 0], np.float32), support=[0.5])
     assert ds.newick("star") == "[&R] ('a b':0.1,'c''d':0.2,'e_f':0.3,g:0.4)0.5:0;"
     ds.tree("star").rooted = False
     assert ds.newick("star").startswith("('a b'")
@@ -121,7 +148,7 @@ def test_newick():
     ds.tree("star").support = None
     ds.tree("star").label = ["95"]
     assert ds.newick("star").endswith(")'95':0;")
-    ds.add_tree([4] * 4, name="none", axis="sample")
+    ds.add_tree([4] * 4, name="none", axis="samples")
     with pytest.raises(moxi.MoxiError, match="no entry"):
         ds.newick("none")
     with pytest.raises(moxi.MoxiError, match="more than one tree"):
@@ -133,7 +160,7 @@ def test_newick_deep():
     n = 20000
     parent = np.r_[n, np.arange(n, 2 * n - 1), np.arange(n + 1, 2 * n)]
     ds = moxi.Dataset(samples=[f"t{i}" for i in range(n)])
-    ds.add_tree(parent, axis="sample")
+    ds.add_tree(parent, axis="samples")
     text = ds.newick()
     assert text.count("(") == n - 1 and text.startswith(f"(t{n - 1},(") and text.endswith(")));")
 
@@ -163,18 +190,18 @@ def test_info(tmp_path):
     assert info.sha256 == sha256 and info.version == "0.3" and info.file_size == path.stat().st_size
     assert info.axes[1] == ("asv", True, 5, 4)
     m = {m.name: m for m in info.matrices}
-    assert m["counts"][1:7] == ("sample", "asv", 4, 5, "uint32", "sparse")
+    assert m["counts"][1:7] == ("samples", "asv", 4, 5, "uint32", "sparse")
     assert m["distance"].symmetric and m["distance"].n_stored == 21
     assert info.trees[0] == ("phylogeny", "asv", True, 3)
     assert info.hierarchies[0].levels == ["Kingdom", "Phylum"]
     assert info.history == ["time", "tool", "version", "action", "parameters"]
     text = repr(info)
     for part in ("<moxi> x.moxi, ", "format version 0.3", "title: Everything", "file_written: 2026-01-02 03:04:05 UTC",
-                 "asv        5 features, 4 fields", "counts          4 x 5  (sample x asv), uint32, sparse, default",
-                 "clusters   on sample, 2 internal nodes, unrooted", "taxonomy  on asv: Kingdom > Phylum",
+                 "asv        5 features, 4 fields", "counts          4 x 5  (samples x asv), uint32, sparse, default",
+                 "clusters   on samples, 2 internal nodes, unrooted", "taxonomy  on asv: Kingdom > Phylum",
                  "history: time, tool, version, action, parameters"):
         assert part in text
-    assert "title: Everything" in repr(moxi.read(path)) and "4 x 5  (sample x asv), int64" in repr(moxi.read(path))
+    assert "title: Everything" in repr(moxi.read(path)) and "4 x 5  (samples x asv), int64" in repr(moxi.read(path))
     assert repr(full_dataset())
     x = moxi.read(path, sparse=True)
     for part in [x.samples, *x.matrices.values(), *x.trees, *x.hierarchies]:
@@ -183,7 +210,7 @@ def test_info(tmp_path):
 
 @pytest.mark.skipif(not HMP50.exists(), reason="no sample file")
 def test_info_of_the_sample_file():
-    assert "16s  50 x 490  (sample x 16s), uint16, sparse" in repr(moxi.info(HMP50))
+    assert "16s  50 x 490  (samples x 16s), uint16, sparse" in repr(moxi.info(HMP50))
 
 
 def test_names():

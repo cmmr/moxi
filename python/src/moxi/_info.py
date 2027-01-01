@@ -54,7 +54,7 @@ class Info:
     file_size: Optional[int]
     version: str
     sha256: Optional[str]
-    default: Optional[str]      # the matrix to use when none is named
+    default: Optional[str]      # the matrix to use when none is named: the one of the attribute, or the first
     attributes: Dict[str, Any]
     axes: List[AxisInfo]
     matrices: List[MatrixInfo]
@@ -92,7 +92,7 @@ class Info:
             f"{m.n_rows:,} x {m.n_cols:,}  ({m.row_axis} x {m.col_axis})"
             + "".join(f", {v}" for v in (m.type, m.layout) if v) + (", implicit missing" if m.implicit == "missing" else "")
             + (", symmetric" if m.symmetric else "")
-            + (", default" if len(self.matrices) > 1 and m.name == self.default else "") for m in self.matrices])
+            + (", default" if len(self.matrices) > 1 and m.name == self.attributes.get("default") else "") for m in self.matrices])
         section("trees", [t.name for t in self.trees], [
             f"on {t.axis}, {some(t.n_internal, 'internal node')}{'' if t.rooted else ', unrooted'}" for t in self.trees])
         section("hierarchies", [h.name for h in self.hierarchies],
@@ -115,7 +115,7 @@ def _text(v: Any) -> str:
 def summary(ds: Any) -> Info:
     """The Info of a Dataset. None stands for what only a file has."""
     default = ds.attributes.get("default")
-    if default is None and len(ds.matrices) == 1:
+    if default is None and ds.matrices:
         default = next(iter(ds.matrices))
     return Info(
         path=None, file_size=None, version=ds.version, sha256=ds.sha256, default=default,
