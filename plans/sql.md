@@ -39,22 +39,7 @@ and mieco do not get it unless they ask.
 
 ## 2. What else could be a file of its own
 
-The rule that `moxi_biom.c` already follows: **a part can be a file of its own when it needs only the
-public functions of `moxi.h`.** A part that needs the inside of `moxi.c` stays there, behind a
-switch like `MOXI_NO_WRITER`, since a shared private header would be one more thing to copy and to keep
-in step.
-
-To be looked into when this task starts (sizes are of `moxi.c` at 0.8.0, about 7,500 lines):
-
-| Part | Lines, about | Today | Could become |
-|---|---|---|---|
-| BIOM | 1,900 | `moxi_biom.c` | stays; it is the model |
-| a dataset changed and written again: rows, columns and tips that move, a field that becomes a ref | 1,100 | in `moxi.c`, under the writer | `moxi_edit.c` if the public functions suffice; else a switch `MOXI_NO_EDIT`. A reader that vendors moxi, and a writer that only writes new files, need none of it |
-| full validation | 300 | in `moxi.c`, in the reader | a switch `MOXI_NO_VALIDATE`; it walks the inside of a file and cannot move out |
-| Newick, tables of text, the folder of `export --all` | 2,600 | in the program (`c/cli`), so no one but the program has them | `moxi_text.c`, if the R and Python packages would use it in place of their own readers. To be checked: what they do today |
-| the lock between writers | small | `MOXI_NO_LOCK` | stays |
-| zstd | — | `MOXI_NO_ZSTD`, and the decoder alone for readers | stays |
-
-For each candidate, the work begins with a count: how many lines leave `moxi.c`, what a copy without
-the part loses, and which tests show that both builds work. A part moves only when that count is
-worth a second file.
+See [modules.md](modules.md), which measured it. In short: `moxi_sql.c` is an add-on on `moxi.h`
+alone, as planned here. The editing of a dataset cannot be one, since it needs the inside of `moxi.c`;
+it can be a file that `moxi.c` includes. Validation, the lock and the text tables of the program are
+not worth a file.
