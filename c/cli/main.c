@@ -23,231 +23,274 @@ static const char HELP[] =
     "\n"
     "Work with moxi files, which hold multi-omics datasets.\n"
     "\n"
-    "  create     build a moxi file from tables, metadata and trees\n"
-    "  add        add tables, metadata and trees to a file\n"
+    "  create     make a moxi file from tables, trees and BIOM files\n"
+    "  add        add more of these to a moxi file\n"
     "  export     write a part of a file, or all of it, as text\n"
     "  info       summarize a file\n"
     "  validate   check files completely\n"
     "  dump       print everything in a file as JSON\n"
     "\n"
     "  moxi help COMMAND     more about a command\n"
+    "  moxi help actions     all options of the actions of `create` and `add`\n"
     "  moxi help types       the types of columns and attributes\n"
     "  moxi help keys        the attributes and the columns of the history that the\n"
     "                        format defines\n"
     "  moxi --version        version of this program\n";
 
 static const char HELP_CREATE[] =
-    "usage: moxi create -o OUT.moxi [options] [TABLE]\n"
-    "       moxi create -o OUT.moxi --from DIR [--reencode]\n"
+    "usage: moxi create FILE ACTION...     make FILE, which must not exist yet\n"
     "\n"
-    "Tables of numbers\n"
-    "  TABLE                          the only matrix; it is called `matrix`, and\n"
-    "                                 its feature axis `features`\n"
-    "  -m, --matrix NAME[:AXIS]=FILE  a matrix with a name. AXIS names its feature\n"
-    "                                 axis and is NAME when left out; matrices with\n"
-    "                                 the same AXIS share their features. Repeatable\n"
-    "  -m, --matrix NAME:ROWS,COLUMNS=FILE\n"
-    "                                 a matrix over any two axes, for example\n"
-    "                                 samples,samples for distances. Its table is read\n"
-    "                                 as it is\n"
-    "      --samples-in-rows[=NAME,...]\n"
-    "                                 samples are the rows of every table, or of\n"
-    "                                 those named. The default is features in rows\n"
-    "      --store [NAME=]WORD,...    how to store a matrix: a type (integer, bool,\n"
-    "                                 int8 to uint64, float32, float64), dense or\n"
-    "                                 sparse, symmetric or full. The program chooses\n"
-    "                                 what is left out. A sparse matrix does not store\n"
-    "                                 its zeros (implicit-zero) or its missing cells\n"
-    "                                 (implicit-missing). A matrix in which a number\n"
-    "                                 has a decimal point is stored as float64, also\n"
-    "                                 when all are whole; `integer` changes that\n"
-    "      --default NAME             the matrix to use when none is named\n"
-    "      --keep-nan                 NaN in a table is a value and not missing\n"
-    "Axes and metadata\n"
-    "      --axis NAME[:KIND][=FILE]  declares an axis. KIND is feature (the default):\n"
-    "                                 its entries are measured in samples, as taxa and\n"
-    "                                 genes are; other: anything else, such as the\n"
-    "                                 components of an ordination. The metadata in FILE\n"
-    "                                 set the order of the entries. Repeatable\n"
-    "  -s, --samples FILE             table of sample metadata. Repeatable\n"
-    "  -f, --features [AXIS=]FILE     table of metadata of another axis. Repeatable\n"
-    "      --matrix-rows [NAME=]FILE  metadata of the rows of one matrix only, which\n"
-    "                                 are its samples unless both axes were named\n"
-    "      --matrix-cols [NAME=]FILE  the same for its columns\n"
-    "      --history FILE             table of processing steps, oldest first. The\n"
-    "                                 first column numbers them. `moxi help keys` lists\n"
-    "                                 the columns that the format defines. `create`\n"
-    "                                 adds no step of its own\n"
-    "      --type [OWNER/]COLUMN=TYPE the type of a column; see `moxi help types`.\n"
-    "                                 OWNER is field/AXIS, row-field/MATRIX,\n"
-    "                                 col-field/MATRIX or history-field. Repeatable\n"
-    "      --taxonomy [AXIS=]COL,...  the columns of the feature metadata that form\n"
-    "                                 the taxonomy, from broad to narrow. Rank\n"
-    "                                 prefixes and placeholders are dropped\n"
-    "      --ranks [AXIS=]NAME,...    names for the levels of a lineage column\n"
-    "      --hierarchy [AXIS:]NAME=COL,...\n"
-    "                                 any other hierarchy, its columns taken as they\n"
-    "                                 are. COL(CONF) names a column with confidences.\n"
-    "                                 Repeatable\n";
-
-static const char HELP_CREATE_TABLES[] =
-    "Other tables\n"
-    "      --table NAME=FILE          any other table, for example of subjects or\n"
-    "                                 drugs, which columns of type ref(NAME) refer to.\n"
-    "                                 Its first column has identifiers. Repeatable\n"
-    "Trees\n"
-    "  -t, --tree [AXIS[:NAME]=]FILE  a tree over an axis, in Newick format or as a\n"
-    "                                 table of nodes. The name is `phylogeny` when\n"
-    "                                 left out. Repeatable\n"
-    "      --prune-trees              drop tips that are not on the axis; without\n"
-    "                                 this they are an error\n"
-    "      --underscores-as-blanks    a tip a_b without quotes also means `a b`\n"
-    "      --node-labels auto|name|support\n"
-    "                                 what labels of internal nodes are. With auto,\n"
-    "                                 numbers are support values when all of them lie\n"
-    "                                 from 0 to 100, and other labels are names\n"
-    "      --rooted[=TREE,...], --unrooted[=TREE,...]\n"
-    "                                 for all trees or for some, given as AXIS or\n"
-    "                                 AXIS:NAME. Without this, [&R] or [&U] says it,\n"
-    "                                 or else a root with two children or fewer\n";
-
-static const char HELP_CREATE_2[] =
-    "Attributes\n"
-    "      --title TEXT, --description TEXT, --identifier TEXT, --data-license ID\n"
-    "      --data-owner TEXT, --data-citation TEXT, --file-author TEXT  (repeatable)\n"
-    "      --attr [OWNER/]KEY=VALUE   any attribute, as in project=X1 or\n"
-    "                                 matrix/16s/value_type=count. OWNER is one of\n"
-    "                                 axis/AXIS, matrix/MATRIX, field/AXIS/COLUMN,\n"
-    "                                 tree/AXIS/TREE, hierarchy/AXIS/HIERARCHY,\n"
-    "                                 row-field/MATRIX/COLUMN, col-field/... or\n"
-    "                                 history-field/COLUMN; the file without it. A\n"
-    "                                 type can follow the key, as in cycles(uint8)=7.\n"
-    "                                 KEY[]=VALUE adds to a sequence. In a key, one of\n"
-    "                                 = ( [ / needs a backslash before it\n"
-    "      --attributes FILE          table with the columns owner, key, type, value\n"
-    "      --derived-from FILE.moxi   a file that this one is made from: its hash goes\n"
-    "                                 into the attribute `derived_from`. Repeatable\n"
-    "      --file-written TIME        YYYY-MM-DDThh:mm:ssZ; now when left out\n"
-    "A folder\n"
-    "      --from DIR                 build the file from a folder that `moxi export\n"
-    "                                 --all` wrote, instead of from single tables\n"
-    "      --reencode                 nothing in the folder was changed: keep\n"
-    "                                 file_written, file_writer, file_author and\n"
-    "                                 derived_from of the original. Without this, the\n"
-    "                                 new file names the original in derived_from\n"
-    "Reading and writing\n"
-    "  -o, --output FILE              the file to write; `-` is standard output\n"
-    "      --no-wait                  fail when another program is writing that file;\n"
-    "                                 without this, wait until it is done\n"
-    "      --compression none|zstd[:LEVEL]\n"
-    "                                 zstd:9 when left out; levels are 1 to 22\n"
-    "      --chunk-cells N            divide matrices after about N stored cells;\n"
-    "                                 4194304 when left out\n"
-    "      --sep CHAR                 tab, comma, semicolon or a character. When left\n"
-    "                                 out, tab or comma by what the header line holds\n"
-    "      --no-quotes                quote marks in tables are plain text\n"
-    "      --strict                   all files must name the same samples, and the\n"
-    "                                 same features for each axis. Without this, an\n"
-    "                                 axis holds all identifiers that any table names\n"
+    "  moxi create study.moxi --matrix counts.tsv\n"
     "\n"
-    "AXIS= may be left out when there is one feature axis, and NAME= when there is\n"
-    "one matrix. The sample axis is called `samples`. An input file `-` is standard\n"
-    "input.\n"
+    "  moxi create study.moxi \\\n"
+    "      --matrix counts.tsv --name 16s --cols asvs \\\n"
+    "      --fields samples.tsv \\\n"
+    "      --fields taxonomy.tsv \\\n"
+    "      --hierarchy Domain Phylum Family Genus \\\n"
+    "      --tree tree.nwk\n"
     "\n"
-    "BIOM tables are read as they are, in JSON (`biom convert --to-json`) with the\n"
-    "metadata that they hold, and as classic tables (`--to-tsv`). In a table, a last\n"
-    "column called taxonomy, ConsensusLineage or similar, and a metadata column\n"
-    "called Taxon or similar, is split at semicolons into the levels of a taxonomy.\n"
-    "Rank prefixes (`g__`) are dropped, and names such as `unclassified` become\n"
-    "missing values. Empty cells and NA are missing; so is NaN in a matrix.\n";
+    "  moxi create study.moxi --from table.biom.json --fields samples.tsv\n";
 
 static const char HELP_ADD[] =
-    "usage: moxi add FILE.moxi [options]\n"
+    "usage: moxi add FILE ACTION...        add to FILE, which must exist\n"
     "\n"
-    "Add matrices, tables and trees to a file, with the options of `moxi create`:\n"
+    "  moxi add study.moxi --matrix proteins.tsv\n"
     "\n"
-    "  -m, --matrix NAME[:AXIS]=FILE  a matrix. AXIS can be one that the file has\n"
-    "  -s, --samples FILE             more columns for the samples\n"
-    "  -f, --features AXIS=FILE       more columns for an axis that the file has, or\n"
-    "                                 that --matrix or --axis adds in this call. For a\n"
-    "                                 new table: --table NAME=FILE\n"
-    "      --table NAME=FILE, --axis NAME[:KIND]=FILE\n"
-    "  -t, --tree AXIS[:NAME]=FILE    a tree\n"
-    "      --default NAME             the matrix to use when none is named, in place of\n"
-    "                                 the one that the file says: one of the file or of\n"
-    "                                 this call\n"
+    "  moxi add study.moxi \\\n"
+    "      --axis subjects.tsv \\\n"
+    "      --link subject --to subjects\n"
     "\n"
-    "and all that say how to read these and what they are; see `moxi help create`.\n"
+    "  moxi add study.moxi --attr unit umol/L --on-matrix metabolites\n";
+
+static const char HELP_SHORT[] =
     "\n"
-    "A column that the file has as text, or as an enum, can become a reference to an\n"
-    "axis of the file or to one that is added in the same call:\n"
+    "The actions are carried out from left to right, and each can use what those before it\n"
+    "have made. An action begins with its flag, and its options follow. Every value is an\n"
+    "argument of its own, so put quotes around one that has blanks. The file is written at\n"
+    "the end, and an error leaves everything as it was.\n"
     "\n"
-    "      --type field/AXIS/COLUMN=ref(AXIS)\n"
-    "                                 every value must be an identifier of that axis.\n"
-    "                                 Missing values stay missing\n"
+    "Actions, with the options that are needed most; `moxi help actions` has all of them\n"
+    "  --matrix FILE [--name NAME] [--rows AXIS] [--cols AXIS]\n"
+    "                                 a table of numbers\n"
+    "  --fields FILE [--on AXIS]      columns for an axis that is there\n"
+    "  --axis FILE [--name NAME]      a new axis with its columns, such as subjects or runs\n"
+    "  --tree FILE [--on AXIS]        a tree, in Newick format\n"
+    "  --hierarchy LEVEL... [--on AXIS]\n"
+    "                                 fields that are the ranks of a taxonomy, or another\n"
+    "                                 classification, from broad to narrow\n"
+    "  --link FIELD --to AXIS         a field of text becomes a ref to another axis\n"
+    "  --attr KEY VALUE... [--on NAME]\n"
+    "                                 an attribute of the file, or of something in it\n"
+    "  --from PATH                    a BIOM table (JSON or classic text), or a folder that\n"
+    "                                 `moxi export --all` wrote\n"
     "\n"
-    "Every call adds a row to the history, with the time, this program, what was added\n"
-    "and, in `inputs`, the hash of FILE.moxi as it was before. These go into the same\n"
-    "row, and a column without one has a missing value:\n"
+    "Axes\n"
+    "  A matrix has an axis of rows and an axis of columns. `samples` is the axis of the\n"
+    "  samples. It is the one name that moxi reserves, and `sample` means the same. All other\n"
+    "  names are yours.\n"
     "\n"
-    "      --step-citation TEXT       what to cite for the step: a DOI or a full\n"
-    "                                 reference. Repeatable\n"
-    "      --step-input FILE.moxi     another moxi file that the step read. Its hash\n"
-    "                                 goes into `inputs`, too. Repeatable\n"
-    "      --step-environment TEXT    platform and versions of packages, preferably as\n"
-    "                                 a JSON object\n"
-    "      --step-duration SECONDS    how long the step took\n"
+    "  moxi compares the identifiers of a table with the axes that are there. Rows or columns\n"
+    "  that are all on an axis are that axis, also when they are only some of it. Others make\n"
+    "  a new axis, called after the matrix or by --rows or --cols. moxi prints what it has\n"
+    "  found. An axis gets its entries from the action that makes it, and no more later.\n";
+
+static const char HELP_CREATE_ONLY[] =
     "\n"
-    "The options -o, --from, --reencode, --history and --derived-from are for `create`\n"
-    "alone.\n"
+    "  The first action must supply the samples: --matrix, --fields or --from. In the first\n"
+    "  matrix, the rows are the samples unless --samples-in-columns is given. When your\n"
+    "  tables have different samples, begin with a table that lists all of them.\n";
+
+static const char HELP_TARGETS[] =
     "\n"
-    "Everything else in the file stays as it is and is not compressed again: axes get\n"
-    "no new entries, so every identifier of a table for such an axis must be there. The\n"
-    "older file is replaced when the new one is complete and has been checked. The new\n"
-    "one names the older one in `derived_from`.\n";
+    "What an attribute is for\n"
+    "  --on 16s                       the only thing with that name: a matrix, an axis, a\n"
+    "                                 field, a tree or a hierarchy\n"
+    "  --on-matrix metabolites        the only matrix with that name. --on-axis, --on-field,\n"
+    "                                 --on-tree and --on-hierarchy are like it\n"
+    "  --on-axis-field samples age    the field `age` of the axis `samples`; `moxi help\n"
+    "                                 actions` has such options for the rest\n"
+    "  Without them, it is for the file. `--attr default NAME` sets the matrix that is used\n"
+    "  when a program names none. Without it, that is the first matrix of the file.\n";
+
+static const char HELP_ACTIONS[] =
+    "The actions of `moxi create` and `moxi add`, with all their options\n"
+    "\n"
+    "A value cannot begin with `--`. Names that do can be read with --from, from a folder.\n"
+    "\n"
+    "--matrix FILE            a table of numbers\n"
+    "    --name NAME              the name of the matrix; that of the file when left out\n"
+    "    --rows AXIS              what the rows are, and the columns. Without these options,\n"
+    "    --cols AXIS              moxi looks at the identifiers\n"
+    "    --samples-in-rows        the same as --rows samples\n"
+    "    --samples-in-columns     the same as --cols samples\n"
+    "    --feature                the new axis is one of features, or is not. Without these,\n"
+    "    --not-feature            it is one when the other side is the samples, or refers to\n"
+    "                             the samples, as runs do\n"
+    "    --store WORD...          how to store it: integer, bool, float32, float64, int8 to\n"
+    "                             uint64; dense or sparse; symmetric or full. A sparse matrix\n"
+    "                             leaves out its zeros (implicit-zero) or its missing cells\n"
+    "                             (implicit-missing). moxi chooses what is left open. A\n"
+    "                             matrix in which a number has a decimal point is stored as\n"
+    "                             float64, also when all are whole; `integer` changes that\n"
+    "    --keep-nan               NaN is a value and not missing\n"
+    "--fields FILE            columns for an axis that is there\n"
+    "    --on AXIS                the axis. Without it, moxi looks at the identifiers\n"
+    "    --on-matrix-side MATRIX SIDE\n"
+    "                             for the `rows` or `cols` of one matrix only\n"
+    "    --prune                  leave out rows about entries that are not there\n"
+    "--axis FILE              a new axis. The first column has its identifiers\n"
+    "    --name NAME              the name of the axis; that of the file when left out\n"
+    "    --feature                its entries are features. A matrix over the samples and\n"
+    "                             this axis makes them features, too, unless --not-feature is\n"
+    "                             given\n"
+    "--tree FILE              a tree, in Newick format or as a table of nodes\n"
+    "    --on AXIS                the axis of its tips; the only feature axis when left out\n"
+    "    --name NAME              `phylogeny` when left out\n"
+    "    --prune                  leave out tips that are not on the axis\n"
+    "    --rooted, --unrooted     what the tree is, when it does not say it itself\n"
+    "    --node-labels WORD       what the labels of internal nodes are: name, support, or\n"
+    "                             auto: numbers are support values when all lie from 0 to 100\n"
+    "    --underscores-as-blanks  a tip a_b without quotes also means `a b`\n";
+
+static const char HELP_ACTIONS_2[] =
+    "--hierarchy LEVEL...     fields that are the levels of a classification, broad to narrow\n"
+    "    --on AXIS                the only feature axis when left out\n"
+    "    --name NAME              `taxonomy` when left out\n"
+    "    --level-confidence LEVEL FIELD\n"
+    "                             the field that has the confidence of a level\n"
+    "    --clean-names            drop rank prefixes (g__), and make names such as\n"
+    "                             `unclassified` missing values\n"
+    "--link FIELD             a field of text, or an enum, becomes a ref to another axis\n"
+    "    --to AXIS                the axis whose identifiers it has\n"
+    "    --on AXIS                the axis that has the field, when several have one\n"
+    "--attr KEY VALUE...      an attribute: one value, or several for a sequence\n"
+    "    --on NAME                the only matrix, axis, field, tree or hierarchy so called\n"
+    "    --on-matrix NAME, --on-axis NAME, --on-field NAME, --on-tree NAME,\n"
+    "    --on-hierarchy NAME      the only one of that kind\n"
+    "    --on-axis-field AXIS FIELD\n"
+    "    --on-axis-tree AXIS NAME\n"
+    "    --on-axis-hierarchy AXIS NAME\n"
+    "    --on-matrix-axis-field MATRIX AXIS FIELD\n"
+    "    --on-matrix-side-field MATRIX SIDE FIELD     SIDE is rows or cols\n"
+    "    --on-history-field FIELD\n"
+    "    --as TYPE                its type, such as uint16; text when left out\n"
+    "    --sequence               one value is a sequence, too\n"
+    "--from PATH              a BIOM table with its metadata and taxonomy, or a folder\n"
+    "    --name, --cols, --store, --keep-nan\n"
+    "                             for BIOM, as for --matrix; --cols names the axis of the\n"
+    "                             features\n"
+    "    --reencode               for a folder in which nothing was changed: make the same\n"
+    "                             file again, with the same attributes about it\n"
+    "--history FILE           for `create`: a table of processing steps, oldest first. The\n"
+    "                         first column numbers them\n"
+    "\n"
+    "Types of columns, for --fields and --axis; see `moxi help types`\n"
+    "    --type COLUMN TYPE       such as date, integer or string\n"
+    "    --ref COLUMN AXIS        the column has identifiers of an axis\n"
+    "    --ref-list COLUMN AXIS   it has several in a cell, as in a;b;c\n"
+    "    --enum COLUMN LEVEL...   its values are these levels\n"
+    "    --ordered COLUMN LEVEL...\n"
+    "                             and the levels are ranked from low to high\n"
+    "    --reason COLUMN FIELD    the column says why values of a field are missing\n"
+    "    --ranks NAME...          names for the levels of a column of lineages, also for\n"
+    "                             --from. Such a column is called `taxonomy`, `Taxon` or\n"
+    "                             similar, and is split at semicolons\n"
+    "\n"
+    "For every table\n"
+    "    --sep CHAR               tab, comma, semicolon or a character. Without it, tab or\n"
+    "                             comma by what the header line holds\n"
+    "    --no-quotes              quote marks are plain text\n"
+    "\n"
+    "Empty cells and NA are missing, and so is NaN in a matrix. A file `-` is standard input.\n";
+
+static const char HELP_CREATE_2[] =
+    "\n"
+    "Options of the command, anywhere after FILE\n"
+    "  --strict                 every table must name all entries of its axes\n"
+    "  --compression none, or zstd [LEVEL]\n"
+    "                           zstd 9 when left out; levels are 1 to 22\n"
+    "  --chunk-cells N          divide matrices after about N stored cells; 4194304 when left\n"
+    "                           out\n"
+    "  --file-written TIME      YYYY-MM-DDThh:mm:ssZ; now when left out\n"
+    "  --no-wait                fail, and do not wait, when another program is writing FILE\n"
+    "  --derived-from FILE      a moxi file that this one is made from. Repeatable\n"
+    "  --step-citation, --step-input, --step-environment, --step-duration\n"
+    "                           the file gets a history with one step for this command; see\n"
+    "                           `moxi help add`. Without them, it has none\n";
+
+static const char HELP_ADD_2[] =
+    "\n"
+    "Options of the command, anywhere after FILE\n"
+    "  --strict                 every table must name all entries of its axes\n"
+    "  --compression none, or zstd [LEVEL]\n"
+    "                           zstd 9 when left out; levels are 1 to 22\n"
+    "  --chunk-cells N          divide matrices after about N stored cells; 4194304 when left\n"
+    "                           out\n"
+    "  --file-written TIME      YYYY-MM-DDThh:mm:ssZ; now when left out\n"
+    "  --no-wait                fail, and do not wait, when another program is writing FILE\n"
+    "\n"
+    "The step for the history\n"
+    "  Every command adds one step to the history of the file. It has the time, this program,\n"
+    "  the actions and, in `inputs`, the hash of the file as it was before. These options say\n"
+    "  more:\n"
+    "\n"
+    "  --step-citation TEXT     what to cite: a DOI or a full reference. Repeatable\n"
+    "  --step-input FILE        another moxi file that the step has read. Repeatable\n"
+    "  --step-environment TEXT  platform and versions of packages, preferably as JSON\n"
+    "  --step-duration SECONDS  how long it took\n"
+    "\n"
+    "What the file has stays as it is, but for three things: an axis can get more fields, a\n"
+    "field can become a ref (--link), and an attribute can get another value (--attr). The\n"
+    "older file is replaced when the new one is complete and has been checked. The new one\n"
+    "names the older one in `derived_from`.\n";
 
 static const char HELP_EXPORT[] =
-    "usage: moxi export FILE [what] [options]\n"
-    "       moxi export FILE --all DIR\n"
+    "usage: moxi export FILE [WHAT] [options]\n"
     "\n"
-    "What to write; when it is left out, the default matrix of the file, or the first\n"
+    "  moxi export study.moxi --matrix 16s --output 16s.tsv\n"
+    "  moxi export study.moxi --fields --on asvs\n"
+    "  moxi export study.moxi --all folder\n"
+    "\n"
+    "What to write. When it is left out, it is the default matrix of the file, or the first\n"
     "matrix when the file names no default\n"
-    "  -m, --matrix NAME         a matrix, with features in rows\n"
-    "  -s, --samples             the metadata of the samples\n"
-    "  -f, --features AXIS       the metadata of an axis\n"
-    "      --matrix-rows NAME    the metadata of the rows of one matrix\n"
-    "      --matrix-cols NAME    the metadata of its columns\n"
-    "      --history             the processing steps\n"
-    "  -t, --tree AXIS[:NAME]    a tree, in Newick format. NAME may be left out when\n"
-    "                            the axis has one tree\n"
-    "      --attributes          all attributes of the data, as a table. Those of the\n"
-    "                            file itself (file_..., derived_from) are left out;\n"
-    "                            `moxi info` shows them\n"
-    "      --all DIR             everything, as text files in a new folder with a\n"
-    "                            manifest, which `moxi create --from` reads\n"
+    "  --matrix NAME            a matrix, with the samples in rows\n"
+    "  --fields                 a table of fields: of the samples, or\n"
+    "      --on AXIS                of another axis, or\n"
+    "      --on-matrix-side MATRIX SIDE\n"
+    "                               of the `rows` or `cols` of one matrix\n"
+    "  --tree [NAME]            a tree, in Newick format\n"
+    "      --on AXIS                its axis, when several have such a tree\n"
+    "  --history                the processing steps\n"
+    "  --attributes             all attributes of the data, as a table. Those about the file\n"
+    "                           itself (file_..., derived_from) are left out; `moxi info`\n"
+    "                           shows them\n"
+    "  --all DIR                everything, as text files in a new folder with a manifest,\n"
+    "                           which `moxi create FILE --from DIR` reads\n"
     "Options\n"
-    "  -o, --output FILE         where to write; standard output when left out\n"
-    "      --biom[=table]        a matrix as a classic BIOM table, with a taxonomy\n"
-    "                            column when its features have a taxonomy\n"
-    "      --biom=json           a matrix as BIOM 1.0, with the metadata of its\n"
-    "                            samples and features\n"
-    "      --samples-in-rows     a matrix with samples in rows\n"
-    "      --rows FROM-TO        only these rows of a matrix as it is stored, counted\n"
-    "                            from 1. They are the samples, also where the text has\n"
-    "                            them in columns, unless both axes are something else\n"
-    "      --types               metadata with a line of types, `#moxi:types`, and\n"
-    "                            the reasons for missing values, so that nothing is\n"
-    "                            lost. QIIME 2 takes the line for a comment\n"
-    "      --types=q2            with a `#q2:types` line instead\n"
-    "      --nodes               a tree as a table of nodes, which holds everything\n"
-    "      --sep CHAR            tab (the default), comma, semicolon or a character\n"
+    "  --output FILE            where to write; standard output when left out\n"
+    "  --samples-in-columns     a matrix with the samples in columns\n"
+    "  --rows FIRST [LAST]      only these rows of a matrix as it is stored, counted from 1.\n"
+    "                           They are the samples in a matrix over samples\n"
+    "  --biom [table]           a matrix as a classic BIOM table, with a column for the\n"
+    "                           taxonomy of its features\n"
+    "  --biom json              a matrix as BIOM 1.0, with the metadata of its samples and\n"
+    "                           features\n"
+    "  --types                  fields with a line of types, `#moxi:types`, and the reasons\n"
+    "                           for missing values, so that nothing is lost\n"
+    "  --types q2               with a `#q2:types` line for QIIME 2 instead\n"
+    "  --nodes                  a tree as a table of nodes, which holds everything\n"
+    "  --sep CHAR               tab (the default), comma, semicolon or a character\n"
     "\n"
-    "Missing values are written as NA in a matrix and as empty cells in metadata.\n"
-    "Text that would be read back as something else is written in double quotes.\n";
+    "Missing values are written as NA in a matrix and as empty cells among fields. Text that\n"
+    "would be read back as something else is written in double quotes.\n";
 
 static const char HELP_TYPES[] =
-    "Types of columns and attributes, for --type, --attr, tables of attributes, and\n"
-    "for a line in a table of metadata that begins with `#moxi:types`:\n"
+    "Types of columns and attributes\n"
+    "\n"
+    "  moxi create study.moxi --fields samples.tsv --type visit date --type plate string\n"
+    "  moxi create study.moxi --fields samples.tsv --ordered grade low middle high\n"
+    "\n"
+    "The TYPE of `--type COLUMN TYPE` and of `--attr KEY VALUE --as TYPE` is one of these:\n"
     "\n"
     "  auto                the first of these that fits all values: bool, integer,\n"
     "                      number, date, datetime, string. The same as no type\n"
@@ -260,25 +303,31 @@ static const char HELP_TYPES[] =
     "  int8 int16 int32 int64 uint8 uint16 uint32 uint64 float32 float64\n"
     "  date, datetime      YYYY-MM-DD, YYYY-MM-DDThh:mm:ssZ\n"
     "  enum                text with levels (a factor), in order of first appearance\n"
-    "  enum(a;b;c)         the same with these levels, in this order\n"
+    "\n"
+    "Other types have options of their own, in which every name is an argument: --enum,\n"
+    "--ordered, --ref, --ref-list and --reason; see `moxi help create`.\n"
+    "\n"
+    "With auto, too, a column is an integer only when no value has a decimal point or an\n"
+    "exponent. Text is never turned into an enum or a ref unless an option says so.\n"
+    "\n"
+    "A table can also say its types itself, in a line that begins with `#moxi:types`. There,\n"
+    "and in --type, the other types are written with parentheses:\n"
+    "\n"
+    "  enum(a;b;c)         text with these levels\n"
     "  ordered(a;b;c)      the same, ranked from low to high\n"
     "  ref(AXIS)           identifiers of entries of an axis\n"
     "  list(TYPE)          a list in every cell, as in a;b;c or [a;b;c]\n"
-    "  reason(COLUMN)      not a field, but why values of another column are missing,\n"
-    "                      as in not_collected. An enum type may follow the name:\n"
-    "                      reason(age;enum(not_collected;not_provided))\n"
+    "  reason(FIELD)       not a field, but why values of another one are missing. An enum\n"
+    "                      may follow: reason(age;enum(not_collected;not_provided))\n"
     "\n"
-    "With auto, too, a column is an integer only when no value has a decimal point or\n"
-    "an exponent. Text is never turned into an enum unless a type says so. enum16 or\n"
-    "ordered32 fix the width of the codes. There are no lists of lists. The words of\n"
-    "QIIME 2, categorical and numeric, mean string and number.\n"
-    "\n"
-    "In lists, levels and names in parentheses, a backslash before a semicolon, a\n"
-    "bracket or another mark makes it an ordinary character. In a list, NA and an\n"
-    "empty item are missing, and \"\" is an empty text.\n";
+    "enum16 or ordered32 fix the width of the codes. There are no lists of lists. In lists,\n"
+    "and in names and levels in parentheses, a backslash before a semicolon, a bracket or\n"
+    "another mark makes it an ordinary character. In a list, NA and an empty item are\n"
+    "missing, and \"\" is an empty text. The words of QIIME 2, categorical and numeric, mean\n"
+    "string and number.\n";
 
 static const char HELP_INFO[] =
-    "usage: moxi info [--json] FILE\n"
+    "usage: moxi info FILE [--json]\n"
     "\n"
     "Summarize a file: attributes, axes and their fields, matrices, trees and\n"
     "hierarchies, the history, and how much is compressed. The data are not checked;\n"
@@ -300,10 +349,17 @@ static const char HELP_DUMP[] =
     "Validate a file and print everything in it as JSON. Row numbers, codes and\n"
     "references are printed as they are stored.\n";
 
+/* The pages that belong to a command, one after the other. */
 static const struct {
-    const char *name, *help, *more, *last;
-} COMMANDS[] = {{"create", HELP_CREATE, HELP_CREATE_TABLES, HELP_CREATE_2}, {"add", HELP_ADD, "", ""}, {"export", HELP_EXPORT, "", ""}, {"info", HELP_INFO, "", ""},
-                {"validate", HELP_VALIDATE, "", ""}, {"dump", HELP_DUMP, "", ""}, {"types", HELP_TYPES, "", ""}};
+    const char *name, *page[5];
+} COMMANDS[] = {{"create", {HELP_CREATE, HELP_SHORT, HELP_CREATE_ONLY, HELP_TARGETS, HELP_CREATE_2}},
+                {"add", {HELP_ADD, HELP_SHORT, HELP_TARGETS, HELP_ADD_2, NULL}},
+                {"actions", {HELP_ACTIONS, HELP_ACTIONS_2, NULL, NULL, NULL}},
+                {"export", {HELP_EXPORT, NULL, NULL, NULL, NULL}},
+                {"info", {HELP_INFO, NULL, NULL, NULL, NULL}},
+                {"validate", {HELP_VALIDATE, NULL, NULL, NULL, NULL}},
+                {"dump", {HELP_DUMP, NULL, NULL, NULL, NULL}},
+                {"types", {HELP_TYPES, NULL, NULL, NULL, NULL}}};
 
 static void print_owner(uint8_t owner)
 {
@@ -317,10 +373,14 @@ static void print_keys(void)
 {
     static const char *const owners[6] = {"the file", "an axis", "a field", "a matrix", "a tree", "a hierarchy"};
     uint8_t owner;
-    fputs("Attributes that the format defines, and the type that each has: a file in which one\n"
-          "has another type is invalid. `strings` is a sequence of text, and `time` a date or a\n"
-          "datetime. Any other key is your own, also one that is listed for another kind of\n"
-          "owner, and is text unless a type is given.\n", stdout);
+    fputs("Attributes that the format defines, and the type that each has\n"
+          "\n"
+          "  moxi add study.moxi --attr title \"Diet and the gut\"\n"
+          "  moxi add study.moxi --attr value_type count --on 16s\n"
+          "\n"
+          "A file in which one of them has another type is invalid. `strings` is a sequence of\n"
+          "text, and `time` a date or a datetime. Any other key is your own, also one that is\n"
+          "listed for another kind of thing, and is text unless --as gives a type.\n", stdout);
     for (owner = 0; owner < 6; owner++) {
         printf("\nof %s\n", owners[owner]);
         print_owner(owner);
@@ -340,9 +400,8 @@ static int print_help(const char *command)
     }
     for (i = 0; i < sizeof COMMANDS / sizeof COMMANDS[0]; i++)
         if (strcmp(command, COMMANDS[i].name) == 0) {
-            fputs(COMMANDS[i].help, stdout);
-            fputs(COMMANDS[i].more, stdout);
-            fputs(COMMANDS[i].last, stdout);
+            size_t k;
+            for (k = 0; k < 5 && COMMANDS[i].page[k] != NULL; k++) fputs(COMMANDS[i].page[k], stdout);
             return 0;
         }
     if (strcmp(command, "keys") == 0) {
@@ -361,18 +420,15 @@ static const char *verdict(int rc)
 
 static int cmd_validate(int argc, char **argv)
 {
-    args a = {"validate", 0, 0, NULL, 0, NULL, {NULL, 0, 0}};
-    const char *opt, *path;
+    cmdline l;
     char err[256];
-    int n = 0, bad = 0;
-    a.argc = argc;
-    a.argv = argv;
-    while ((opt = next_arg(&a, &path)) != NULL || path != NULL) {
+    int i, bad = 0;
+    split_line(&l, "validate", argc, argv);
+    if (l.n_flags > 0) die_usage("validate", "unknown option '%s'", show(l.flags[0].name));
+    for (i = 0; i < l.n_operands; i++) {
+        const char *path = l.operand[i];
         moxi_file *f = NULL;
-        int rc;
-        if (opt != NULL) die_usage("validate", "unknown option '%s'", show(opt));
-        n++;
-        rc = try_open_moxi(path, &f, err, sizeof err);
+        int rc = try_open_moxi(path, &f, err, sizeof err);
         if (rc == MOXI_OK && (rc = moxi_validate(f)) != MOXI_OK) snprintf(err, sizeof err, "%s", moxi_errmsg(f));
         if (rc != MOXI_OK) {
             fprintf(stderr, "moxi: %s: %s%s%s\n", path, verdict(rc), *verdict(rc) != '\0' ? ": " : "", err);
@@ -382,32 +438,27 @@ static int cmd_validate(int argc, char **argv)
         }
         moxi_close(f);
     }
-    if (n == 0) die_usage("validate", "no file given");
-    free(a.name.p);
+    if (l.n_operands == 0) die_usage("validate", "no file given");
     close_output(stdout, NULL);
     return bad;
 }
 
 static int cmd_dump(int argc, char **argv)
 {
-    args a = {"dump", 0, 0, NULL, 0, NULL, {NULL, 0, 0}};
-    const char *opt, *path, *file = NULL;
+    cmdline l;
+    const char *file;
     moxi_file *f;
     int bad;
-    a.argc = argc;
-    a.argv = argv;
-    while ((opt = next_arg(&a, &path)) != NULL || path != NULL) {
-        if (opt != NULL) die_usage("dump", "unknown option '%s'", show(opt));
-        if (file != NULL) die_usage("dump", "one file at a time, please");
-        file = path;
-    }
-    if (file == NULL) die_usage("dump", "no file given");
+    split_line(&l, "dump", argc, argv);
+    if (l.n_flags > 0) die_usage("dump", "unknown option '%s'", show(l.flags[0].name));
+    if (l.n_operands == 0) die_usage("dump", "no file given");
+    if (l.n_operands > 1) die_usage("dump", "one file at a time, please");
+    file = l.operand[0];
     f = open_moxi(file);
     if (moxi_validate(f) != MOXI_OK) die("%s: %s", file, moxi_errmsg(f));
     open_output(NULL);
     bad = cli_dump(f);
     moxi_close(f);
-    free(a.name.p);
     close_output(stdout, NULL);
     return bad;
 }

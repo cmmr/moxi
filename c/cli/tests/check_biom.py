@@ -4,7 +4,7 @@
 
 For each matrix of the studies in testdata/moxi:
 
-  1. `moxi export --biom=json` writes it, and what Python reads in that is compared with
+  1. `moxi export --biom json` writes it, and what Python reads in that is compared with
      testdata/source, which was made from the published BIOM files by other programs:
      identifiers, counts, metadata of the samples, and taxonomy;
   2. `moxi create` makes a file of it, and that is exported again, as JSON and as a
@@ -69,7 +69,7 @@ def expected(text):
 def check(moxi, study, table, tmp):
     path = os.path.join(ROOT, "testdata", "moxi", study + ".moxi")
     name = table["name"]
-    first = run(moxi, "export", path, "--matrix", name, "--biom=json")
+    first = run(moxi, "export", path, "--matrix", name, "--biom", "json")
     biom = json.loads(first)
     bad = []
 
@@ -119,8 +119,9 @@ def check(moxi, study, table, tmp):
     moxi_path = os.path.join(tmp, "t.moxi")
     with open(json_path, "wb") as f:
         f.write(first)
-    run(moxi, "create", "-o", moxi_path, "-m", "%s:x=%s" % (name, json_path))
-    if expected(run(moxi, "export", moxi_path, "--biom=json")) != \
+    run(moxi, "create", moxi_path, "--from", json_path, "--name", name,
+        "--cols", "x")
+    if expected(run(moxi, "export", moxi_path, "--biom", "json")) != \
             expected(first):
         bad.append("the JSON of the second file")
     if run(moxi, "export", moxi_path, "--biom") != \
@@ -137,14 +138,14 @@ def check(moxi, study, table, tmp):
 def main():
     moxi = os.path.abspath(sys.argv[1])
     ok = True
-    with tempfile.TemporaryDirectory() as tmp:
-        for study in sorted(os.listdir(SOURCE)):
-            path = os.path.join(SOURCE, study, "study.json")
-            if not os.path.exists(path):
-                continue
-            with open(path, encoding="utf-8") as f:
-                tables = json.load(f)["tables"]
-            for table in tables:
+    for study in sorted(os.listdir(SOURCE)):
+        path = os.path.join(SOURCE, study, "study.json")
+        if not os.path.exists(path):
+            continue
+        with open(path, encoding="utf-8") as f:
+            tables = json.load(f)["tables"]
+        for table in tables:
+            with tempfile.TemporaryDirectory() as tmp:
                 ok = check(moxi, study, table, tmp) and ok
     sys.exit(0 if ok else 1)
 

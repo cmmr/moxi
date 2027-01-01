@@ -2,24 +2,24 @@
  * attrs.c - attributes: their owners, keys, types and values; and the types of
  * the columns of the history.
  *
- * An attribute belongs to the file or to an object in it. The owner is
- * written as a path:
+ * An attribute belongs to the file or to an object in it. The actions of `create` and `add`
+ * name the object with options (find_target). A table of attributes, which a folder of
+ * `moxi export --all` has, writes the owner as a path:
  *
  *   axis/AXIS          field/AXIS/FIELD        row-field/MATRIX/FIELD
  *   matrix/MATRIX      tree/AXIS/TREE          col-field/MATRIX/FIELD
  *   hierarchy/AXIS/HIERARCHY                   history-field/FIELD
  *
- * and is left out for the file. In a name, \/ stands for a slash, \= for an
- * equals sign and \\ for a backslash; in a key also \( and \[ for brackets.
+ * and leaves it out for the file. In a name, \/ stands for a slash and \\ for a backslash.
  *
  * A key that the format registers for this kind of owner (spec U2) has a value
  * of the type listed there; a file with another is invalid (spec D13.1), so another
  * is refused here. Any other key is the user's own, and is text unless a type is
- * given. An attribute with [] after its type is a sequence of values, even when
- * there is only one.
+ * given.
  *
- * A table of attributes has the columns owner, key, type and value. A
- * sequence is written like a list, [a;b;c].
+ * A table of attributes has the columns owner, key, type and value. A type with [] after
+ * it is a sequence of values, even when there is only one, and is written like a list,
+ * [a;b;c].
  *
  * SPDX-License-Identifier: MIT
  */
@@ -38,39 +38,213 @@ static const struct {
               {"row-field", "a field", 2},      {"col-field", "a field", 2},     {"history-field", "a field", 1}};
 enum { N_OWNERS = sizeof OWNERS / sizeof OWNERS[0] };
 
-void read_owner(builder *b, const char **p, owner *o, int bare, const char *path, uint64_t line)
+void read_owner(builder *b, const char *s, owner *o, const char *path, uint64_t line)
 {
-    const char *s = *p;
+    const char *all = s;
     size_t n = strspn(s, "abcdefghijklmnopqrstuvwxyz-");
     int i, k;
     memset(o, 0, sizeof *o);
-    if (bare && *s == '\0') return;
+    if (*s == '\0') return;
     for (i = 0; i < N_OWNERS && (strlen(OWNERS[i].word) != n || memcmp(OWNERS[i].word, s, n) != 0); i++) {}
-    if (i == N_OWNERS || (s[n] != '/' && !(bare && s[n] == '\0'))) {
-        if (bare || (n > 0 && s[n] == '/'))
-            bad_input(path, line, "'%s' is not an owner; use axis/NAME, matrix/NAME, field/AXIS/NAME, tree/AXIS/NAME, hierarchy/AXIS/NAME, "
-                      "row-field/MATRIX/NAME, col-field/MATRIX/NAME or history-field/NAME", show(s));
-        return;
-    }
+    if (i == N_OWNERS || (s[n] != '/' && s[n] != '\0'))
+        bad_input(path, line, "'%s' is not an owner; use axis/NAME, matrix/NAME, field/AXIS/NAME, tree/AXIS/NAME, hierarchy/AXIS/NAME, "
+                  "row-field/MATRIX/NAME, col-field/MATRIX/NAME or history-field/NAME", show(s));
     o->kind = i;
     s += n;
     for (k = 0; k < OWNERS[i].n_names; k++) {
         strbuf name = {NULL, 0, 0};
         buf_put(&name, "", 0);
         if (*s == '/')
-            for (s++; *s != '\0' && *s != '/' && (bare || *s != '='); s++) {
+            for (s++; *s != '\0' && *s != '/'; s++) {
                 if (*s == '\\' && s[1] != '\0') s++;
                 buf_char(&name, *s);
             }
-        if (name.n == 0) bad_input(path, line, "'%s' lacks a name; the owner is written as %s/%s", show(*p), OWNERS[i].word,
+        if (name.n == 0) bad_input(path, line, "'%s' lacks a name; the owner is written as %s/%s", show(all), OWNERS[i].word,
                                    OWNERS[i].n_names == 2 ? "NAME/NAME" : "NAME");
         o->name[k] = keep(b, name.p, name.n);
         if (k == 0 && (i == OWN_AXIS || i == OWN_FIELD || i == OWN_TREE || i == OWN_HIERARCHY) && moxi_means_samples(name.p, name.n)) o->name[k] = MOXI_SAMPLES;
         free(name.p);
     }
-    if (bare ? *s != '\0' : *s != '/') bad_input(path, line, "'%s' does not fit the form %s/%s%s", show(*p), OWNERS[i].word,
-                                                 OWNERS[i].n_names == 2 ? "NAME/NAME" : OWNERS[i].n_names == 1 ? "NAME" : "", bare ? "" : "/...");
-    *p = bare ? s : s + 1;
+    if (*s != '\0') bad_input(path, line, "'%s' does not fit the form %s/%s", show(all), OWNERS[i].word,
+                              OWNERS[i].n_names == 2 ? "NAME/NAME" : OWNERS[i].n_names == 1 ? "NAME" : "");
+}
+
+/* ---- what --on means -------------------------------------------------------- */
+
+/* The kinds of things that a name is looked for among. Fields of all owners are one. */
+enum { K_MATRIX = 1, K_AXIS = 2, K_FIELD = 4, K_TREE = 8, K_HIERARCHY = 16, K_ALL = 31 };
+
+typedef struct target_list {
+    owner *own;
+    size_t n, cap;
+} target_list;
+
+static int kind_of(const owner *o)
+{
+    return o->kind == OWN_MATRIX ? K_MATRIX : o->kind == OWN_AXIS ? K_AXIS : o->kind == OWN_TREE ? K_TREE : o->kind == OWN_HIERARCHY ? K_HIERARCHY : K_FIELD;
+}
+
+static void add_target(target_list *l, int kind, const char *first, const char *second)
+{
+    GROW(l->own, l->cap, l->n + 1);
+    l->own[l->n].kind = kind;
+    l->own[l->n].name[0] = first;
+    l->own[l->n++].name[1] = second;
+}
+
+/* The matrix of that number, old ones first: its name, its axes and its fields. */
+static const char *matrix_at(const builder *b, size_t i, size_t axes[2], const fieldset *fields[2])
+{
+    const size_t old = b->old_mats.n;
+    int k;
+    for (k = 0; k < 2; k++) {
+        axes[k] = i < old ? b->old_mat[i].axis[k] : b->mats[i - old].side[k].axis;
+        fields[k] = i < old ? &b->old_mat[i].fields[k] : &b->mats[i - old].side[k].fields;
+    }
+    return i < old ? b->old_mats.id[i] : b->mats[i - old].name;
+}
+
+static target_list find_named(const builder *b, int kinds, const char *name)
+{
+    target_list l = {NULL, 0, 0};
+    const fieldset *fields[2];
+    size_t axes[2], i;
+    int k;
+    for (i = 0; (kinds & (K_MATRIX | K_FIELD)) != 0 && i < b->old_mats.n + b->n_mats; i++) {
+        const char *m = matrix_at(b, i, axes, fields);
+        if ((kinds & K_MATRIX) != 0 && strcmp(m, name) == 0) add_target(&l, OWN_MATRIX, m, NULL);
+    }
+    i = find_axis(b, name, strlen(name));
+    if ((kinds & K_AXIS) != 0 && i < b->n_axes) add_target(&l, OWN_AXIS, b->axes[i].name, NULL);
+    for (i = 0; (kinds & K_FIELD) != 0 && i < b->n_axes; i++)
+        if (has_field(&b->axes[i].fields, name)) add_target(&l, OWN_FIELD, b->axes[i].name, name);
+    for (i = 0; (kinds & K_FIELD) != 0 && i < b->old_mats.n + b->n_mats; i++) {
+        const char *m = matrix_at(b, i, axes, fields);
+        for (k = 0; k < 2; k++)
+            if (has_field(fields[k], name)) add_target(&l, k == 0 ? OWN_ROW_FIELD : OWN_COL_FIELD, m, name);
+    }
+    if ((kinds & K_FIELD) != 0 && has_field(&b->history, name)) add_target(&l, OWN_HISTORY_FIELD, name, NULL);
+    for (i = 0; (kinds & K_TREE) != 0 && i < b->n_old_trees; i++)
+        if (strcmp(b->old_trees[i].name, name) == 0) add_target(&l, OWN_TREE, b->axes[b->old_trees[i].axis].name, name);
+    for (i = 0; (kinds & K_TREE) != 0 && i < b->n_trees; i++)
+        if (strcmp(b->trees[i].name, name) == 0) add_target(&l, OWN_TREE, b->axes[b->trees[i].axis].name, name);
+    for (i = 0; (kinds & K_HIERARCHY) != 0 && i < b->n_old_hiers; i++)
+        if (strcmp(b->old_hiers[i].name, name) == 0) add_target(&l, OWN_HIERARCHY, b->axes[b->old_hiers[i].axis].name, name);
+    for (i = 0; (kinds & K_HIERARCHY) != 0 && i < b->n_hiers; i++)
+        if (strcmp(b->hiers[i].name, name) == 0) add_target(&l, OWN_HIERARCHY, b->axes[b->hiers[i].axis].name, name);
+    return l;
+}
+
+/* The shortest option that means this one of the things with its name. */
+static void put_option(const builder *b, strbuf *to, const target_list *l, size_t which)
+{
+    static const struct { int kind; const char *option; } SHORT[] = {{K_MATRIX, "--on-matrix"}, {K_AXIS, "--on-axis"}, {K_FIELD, "--on-field"}, {K_TREE, "--on-tree"}, {K_HIERARCHY, "--on-hierarchy"}};
+    const owner *o = &l->own[which];
+    const int kind = kind_of(o);
+    const char *name = o->name[1] != NULL ? o->name[1] : o->name[0], *option = "--on-history-field", *first = NULL, *second = NULL;
+    size_t i, n = 0;
+    for (i = 0; i < l->n; i++) n += kind_of(&l->own[i]) == kind;
+    if (n == 1) {
+        for (i = 0; SHORT[i].kind != kind; i++) {}
+        option = SHORT[i].option;
+    } else if (o->kind == OWN_ROW_FIELD || o->kind == OWN_COL_FIELD) {
+        const int k = o->kind == OWN_COL_FIELD;
+        const fieldset *fields[2];
+        size_t axes[2] = {0, 0};
+        for (i = 0; strcmp(matrix_at(b, i, axes, fields), o->name[0]) != 0; i++) {}
+        option = axes[0] == axes[1] ? "--on-matrix-side-field" : "--on-matrix-axis-field";
+        first = o->name[0];
+        second = axes[0] != axes[1] ? b->axes[axes[k]].name : k ? "cols" : "rows";
+    } else if (o->kind != OWN_HISTORY_FIELD) {
+        option = o->kind == OWN_TREE ? "--on-axis-tree" : o->kind == OWN_HIERARCHY ? "--on-axis-hierarchy" : "--on-axis-field";
+        first = o->name[0];
+    }
+    buf_put(to, option, strlen(option));
+    for (i = 0; i < 3; i++) {
+        const char *v = i == 0 ? first : i == 1 ? second : name;
+        if (v == NULL) continue;
+        buf_char(to, ' ');
+        put_argument(to, v);
+    }
+}
+
+static owner one_named(const builder *b, const char *option, int kinds, const char *name)
+{
+    static const struct { int kind; const char *what; } WHAT[] = {{K_MATRIX, "matrix"}, {K_AXIS, "axis"}, {K_FIELD, "field"}, {K_TREE, "tree"}, {K_HIERARCHY, "hierarchy"}};
+    const target_list l = find_named(b, kinds, name);
+    strbuf list = {NULL, 0, 0};
+    size_t i;
+    if (l.n == 1) return l.own[0];
+    if (l.n == 0) {
+        if (kinds == K_ALL) die_usage(b->command, "%s: no matrix, axis, field, tree or hierarchy is called '%s'", option, show(name));
+        for (i = 0; WHAT[i].kind != kinds; i++) {}
+        die_usage(b->command, "%s: there is no %s called '%s'", option, WHAT[i].what, show(name));
+    }
+    for (i = 0; i < l.n; i++) {
+        buf_put(&list, i == 0 ? "" : ", ", i == 0 ? 0 : 2);
+        put_option(b, &list, &l, i);
+    }
+    die_usage(b->command, "%s: %lu things are called '%s'; use one of: %s", option, (unsigned long)l.n, show(name), list.p);
+}
+
+/* The axis that an option names. */
+static size_t axis_of_option(const builder *b, const char *option, const char *name)
+{
+    const size_t no = find_axis(b, name, strlen(name));
+    if (no == b->n_axes) die_usage(b->command, "%s: there is no axis `%s`", option, show(name));
+    return no;
+}
+
+static owner field_of_side(const builder *b, const char *option, char *const *value)
+{
+    const fieldset *fields[2] = {NULL, NULL};
+    size_t axes[2] = {0, 0}, i, axis_no = 0;
+    const size_t n = b->old_mats.n + b->n_mats;
+    const int by_side = strcmp(option, "--on-matrix-side-field") == 0;
+    const char *name = value[2];
+    int has[2], k;
+    owner o;
+    for (i = 0; i < n && strcmp(matrix_at(b, i, axes, fields), value[0]) != 0; i++) {}
+    if (i == n) die_usage(b->command, "%s: there is no matrix `%s`", option, show(value[0]));
+    if (by_side && strcmp(value[1], "rows") != 0 && strcmp(value[1], "cols") != 0) die_usage(b->command, "%s: the second value is `rows` or `cols`, and not '%s'", option, show(value[1]));
+    if (!by_side) {
+        axis_no = axis_of_option(b, option, value[1]);
+        if (axes[0] != axis_no && axes[1] != axis_no)
+            die_usage(b->command, "%s: the matrix `%s` is over `%s` and `%s`, and not over `%s`", option, show(value[0]), show(b->axes[axes[0]].name), show(b->axes[axes[1]].name), show(b->axes[axis_no].name));
+    }
+    for (k = 0; k < 2; k++) has[k] = (by_side ? strcmp(value[1], k == 0 ? "rows" : "cols") == 0 : axes[k] == axis_no) && has_field(fields[k], name);
+    if (has[0] && has[1])
+        die_usage(b->command, "%s: both sides of the matrix `%s` are over `%s` and have a field '%s'; use --on-matrix-side-field MATRIX SIDE FIELD, where SIDE is `rows` or `cols`", option,
+                  show(value[0]), show(b->axes[axis_no].name), show(name));
+    if (!has[0] && !has[1]) die_usage(b->command, "%s: there is no field '%s' there", option, show(name));
+    o.kind = has[0] ? OWN_ROW_FIELD : OWN_COL_FIELD;
+    o.name[0] = value[0];
+    o.name[1] = name;
+    return o;
+}
+
+owner find_target(builder *b, const char *option, char *const *value)
+{
+    static const struct { const char *option; int kinds; } SEARCH[] = {{"--on", K_ALL}, {"--on-matrix", K_MATRIX}, {"--on-axis", K_AXIS}, {"--on-field", K_FIELD}, {"--on-tree", K_TREE}, {"--on-hierarchy", K_HIERARCHY}};
+    owner o;
+    size_t i, no;
+    for (i = 0; i < sizeof SEARCH / sizeof SEARCH[0]; i++)
+        if (strcmp(option, SEARCH[i].option) == 0) return one_named(b, option, SEARCH[i].kinds, value[0]);
+    if (strncmp(option, "--on-matrix-", 12) == 0) return field_of_side(b, option, value);
+    memset(&o, 0, sizeof o);
+    if (strcmp(option, "--on-history-field") == 0) {
+        if (!has_field(&b->history, value[0])) die_usage(b->command, "%s: no table of this command gives the history a column '%s'", option, show(value[0]));
+        o.kind = OWN_HISTORY_FIELD;
+        o.name[0] = value[0];
+        return o;
+    }
+    no = axis_of_option(b, option, value[0]);
+    o.name[0] = b->axes[no].name;
+    o.name[1] = value[1];
+    o.kind = strcmp(option, "--on-axis-field") == 0 ? OWN_FIELD : strcmp(option, "--on-axis-tree") == 0 ? OWN_TREE : OWN_HIERARCHY;
+    if (o.kind == OWN_FIELD ? !has_field(&b->axes[no].fields, value[1]) : o.kind == OWN_TREE ? !has_tree(b, no, value[1]) : !has_hierarchy(b, no, value[1]))
+        die_usage(b->command, "%s: the axis `%s` has no %s called '%s'", option, show(o.name[0]), o.kind == OWN_FIELD ? "field" : o.kind == OWN_TREE ? "tree" : "hierarchy", show(value[1]));
+    return o;
 }
 
 static void put_path_name(strbuf *b, moxi_str s)
@@ -244,9 +418,11 @@ static void add_attribute(builder *b, const owner *o, const char *key, const vty
         b->n_attrs++;
     } else if (line != IN_ARGS && b->attrs[i].line == IN_ARGS) {
         return;
+    } else if (o->kind == OWN_FILE && strcmp(key, "derived_from") == 0) {
+        /* every file that this one is made from */
     } else if ((line == IN_ARGS && b->attrs[i].line != IN_ARGS) || b->attrs[i].line == 0) { /* 0: what a BIOM table says */
         b->attrs[i].n = 0;
-    } else if (scalar || line != IN_ARGS) {
+    } else {
         bad_input(path, line, "the attribute '%s' is given twice", show(key));
     }
     a = &b->attrs[i];
@@ -281,79 +457,22 @@ void attr_text(builder *b, const char *option, const char *key, const char *valu
     add_attribute(b, &o, key, NULL, 1, &c, 1, option, IN_ARGS);
 }
 
-void attr_option(builder *b, const char *text)
+void attr_action(builder *b, const owner *o, char *const *value, int n, const vtype *type, int sequence)
 {
-    static const char path[] = "create: --attr";
-    const char *s = text, *key;
-    vtype type;
-    int typed = 0, sequence = 0;
-    cell c;
-    owner o;
-    strbuf name = {NULL, 0, 0};
-    read_owner(b, &s, &o, 0, path, IN_ARGS);
-    buf_put(&name, "", 0);
-    for (; *s != '\0' && strchr("=([", *s) == NULL; s++) {
-        if (*s == '\\' && s[1] != '\0') s++;
-        buf_char(&name, *s);
+    static const char path[] = "--attr";
+    const char *key = value[0];
+    const moxi_key *k = known_key(o->kind, key);
+    cell *c = (cell *)cli_alloc((size_t)n, sizeof *c);
+    int i;
+    if (o->kind == OWN_FILE && strcmp(key, "file_written") == 0) bad_input(path, IN_ARGS, "use --file-written for the attribute 'file_written'");
+    if (o->kind == OWN_FILE && strcmp(key, "file_writer") == 0) bad_input(path, IN_ARGS, "`file_writer` names this program and cannot be set");
+    if (o->kind == OWN_FILE && strcmp(key, "default") == 0 && n == 2 && !has_matrix(b, value[1])) bad_input(path, IN_ARGS, "default: there is no matrix `%s`", show(value[1]));
+    for (i = 1; i < n; i++) {
+        c[i - 1] = given(value[i]);
+        if (type != NULL && !is_text_type(type)) c[i - 1].quoted = 0;
     }
-    if (*s == '\0') bad_input(path, IN_ARGS, "KEY=VALUE is needed, not '%s'", show(text));
-    key = keep(b, name.p, name.n);
-    free(name.p);
-    if (s[0] == '[' && s[1] == ']') sequence = 1, s += 2;
-    if (*s == '(') {
-        char err[256];
-        s++;
-        if (!parse_type(s, &type, &s, err)) bad_input(path, IN_ARGS, "%s", err);
-        if (type.kind == T_REASON) bad_input(path, IN_ARGS, "an attribute cannot be a reason");
-        if (*s++ != ')') bad_input(path, IN_ARGS, "the type in '%s' is never closed with ')'", show(text));
-        typed = 1;
-    }
-    if (*s != '=') bad_input(path, IN_ARGS, "KEY[](TYPE)=VALUE is needed, not '%s'", show(text));
-    if (o.kind == OWN_FILE && (strcmp(key, "file_written") == 0 || strcmp(key, "default") == 0))
-        bad_input(path, IN_ARGS, "use %s for the attribute '%s'", key[0] == 'd' ? "--default" : "--file-written", key);
-    if (o.kind == OWN_FILE && strcmp(key, "file_writer") == 0) bad_input(path, IN_ARGS, "`file_writer` names this program and cannot be set");
-    c = given(s + 1);
-    if (typed && !is_text_type(&type)) c.quoted = 0;
-    add_attribute(b, &o, key, typed ? &type : NULL, !sequence && !(typed && has_type(known_key(o.kind, key), "strings")), &c, 1, path, IN_ARGS);
-}
-
-void type_option(builder *b, const char *text)
-{
-    static const char path[] = "create: --type";
-    const char *s = text;
-    type_request *q;
-    char err[256];
-    size_t n;
-    GROW(b->types, b->cap_types, b->n_types + 1);
-    q = &b->types[b->n_types++];
-    memset(q, 0, sizeof *q);
-    n = strcspn(s, "/");
-    if (n == 5 || n == 9 || n == 13) { /* field/, row-field/, col-field/, history-field/ */
-        owner o;
-        const char *p = s;
-        if (strncmp(s, "field/", 6) == 0 || strncmp(s, "row-field/", 10) == 0 || strncmp(s, "col-field/", 10) == 0 ||
-            strncmp(s, "history-field/", 14) == 0) {
-            /* the path ends at the equals sign and not at a slash */
-            strbuf whole_path = {NULL, 0, 0};
-            for (n = 0; s[n] != '\0' && s[n] != '='; n++)
-                if (s[n] == '\\' && s[n + 1] != '\0') n++;
-            buf_put(&whole_path, s, n);
-            p = whole_path.p;
-            read_owner(b, &p, &o, 1, path, IN_ARGS);
-            q->own = o;
-            q->column = o.kind == OWN_HISTORY_FIELD ? o.name[0] : o.name[1];
-            if (o.kind == OWN_HISTORY_FIELD) q->own.name[0] = "";
-            free(whole_path.p);
-            s += n;
-        }
-    }
-    if (q->column == NULL) {
-        n = strcspn(s, "=");
-        q->column = keep(b, s, n);
-        s += n;
-    }
-    if (*s != '=' || q->column[0] == '\0') bad_input(path, IN_ARGS, "COLUMN=TYPE is needed, not '%s'", show(text));
-    if (!parse_type(s + 1, &q->type, NULL, err)) bad_input(path, IN_ARGS, "%s", err);
+    add_attribute(b, o, key, type, n == 2 && !sequence && !has_type(k, "strings"), c, (size_t)n - 1, path, IN_ARGS);
+    free(c);
 }
 
 /* ---- tables of attributes ------------------------------------------------------ */
@@ -362,7 +481,7 @@ void read_attrs_table(builder *b, const char *path, int sep, int quotes)
 {
     static const char *const names[] = {"owner", "key", "type", "value"};
     table t;
-    size_t at[4], j, k;
+    size_t at[4], j, k, n_left = 0;
     table_open(&t, path, sep, quotes);
     path = KEEP(b, t.path);
     for (k = 0; k < 4; k++) at[k] = 0;
@@ -374,7 +493,7 @@ void read_attrs_table(builder *b, const char *path, int sep, int quotes)
     }
     if (at[1] == 0 || at[3] == 0) die_at(path, 1, "a table of attributes needs the columns key and value");
     while (table_next(&t)) {
-        const char *part[4], *s, *key;
+        const char *part[4], *key;
         size_t len, n = 1;
         int typed = 0, scalar = 1;
         vtype type;
@@ -382,8 +501,7 @@ void read_attrs_table(builder *b, const char *path, int sep, int quotes)
         cell c, *values = &c;
         for (k = 0; k < 4; k++) part[k] = at[k] > 0 && at[k] <= t.n_cells ? CELL(&t, at[k] - 1) : "";
         if (!t.quoted[0] && CELL(&t, 0)[0] == '#') continue;
-        s = part[0];
-        read_owner(b, &s, &o, 1, path, t.line);
+        read_owner(b, part[0], &o, path, t.line);
         key = part[1];
         len = strlen(part[2]);
         if (len > 0) {
@@ -401,6 +519,10 @@ void read_attrs_table(builder *b, const char *path, int sep, int quotes)
         }
         if (!b->reencode && o.kind == OWN_FILE && (strcmp(key, "file_written") == 0 || strcmp(key, "file_writer") == 0))
             die_at(path, t.line, "every new file has its own `%s`; remove this row%s", key, key[8] == 't' ? " and use --file-written" : "");
+        if (b->adding && owner_is_old(b, &o)) { /* what the file has is not for the folder to change */
+            n_left++;
+            continue;
+        }
         c.text = at[3] <= t.n_cells ? part[3] : NULL;
         c.line = t.line;
         c.quoted = at[3] <= t.n_cells && t.quoted[at[3] - 1];
@@ -417,6 +539,7 @@ void read_attrs_table(builder *b, const char *path, int sep, int quotes)
         if (values != &c) free(values);
     }
     table_close(&t);
+    if (n_left > 0) warn("%s: %lu attributes of the file, and of what it has already, are left out", path, (unsigned long)n_left);
 }
 
 int is_about_file(const moxi_attr *t)
@@ -499,8 +622,8 @@ void write_attrs(builder *b)
                 bad_input(a->path, a->line, "the identifier is empty");
             if (strcmp(a->key, "default") == 0 &&
                 (a->value[0].text == NULL ||
-                 (find_matrix(b, a->value[0].text, strlen(a->value[0].text)) == b->n_mats && ids_find(&b->old_mats, a->value[0].text) == CLI_NONE)))
-                bad_input(a->path, a->line, "there is no matrix '%s'", a->value[0].text != NULL ? show(a->value[0].text) : "");
+                 !has_matrix(b, a->value[0].text)))
+                bad_input(a->path, a->line, "default: there is no matrix `%s`", a->value[0].text != NULL ? show(a->value[0].text) : "");
             for (k = 0; k < a->n && strcmp(a->key, "derived_from") == 0; k++)
                 if (a->value[k].text == NULL || !is_hash(a->value[k].text))
                     bad_input(a->path, a->line, "`derived_from` lists the SHA-256 of files, each as 64 digits from 0 to f; see --derived-from");

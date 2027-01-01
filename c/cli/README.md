@@ -24,95 +24,105 @@ cl /O2 /D_CRT_SECURE_NO_WARNINGS /Ic /Ic\vendor\zstd /Femoxi.exe c\cli\*.c c\mox
 
 ## Examples
 
+Every command names the moxi file first. Actions follow, and the options of an action stand
+after it. The file names, and the names of matrices, axes and fields, are yours, but for
+`samples`: that is always the axis of the samples.
+
 ```sh
-# a classic BIOM table with a taxonomy column, QIIME 2 metadata and a tree
-moxi create -o study.moxi table.tsv --store integer --samples metadata.tsv \
+# one table of counts, with the samples in its columns; metadata; and a tree
+moxi create study.moxi \
+    --matrix counts.tsv --samples-in-columns --rows asvs \
+    --fields metadata.tsv \
     --tree tree.nwk
 
-# BIOM in JSON, with the metadata that it holds, and back
+# a BIOM table in JSON, with the metadata and the taxonomy that it holds, and back
 biom convert --to-json -i study.biom -o study.json     # when it is HDF5
-moxi create -o study.moxi study.json --store integer
-moxi export study.moxi --biom=json -o again.json
+moxi create study.moxi --from study.json --store integer
+moxi export study.moxi --biom json --output again.json
 
-# two assays over the same samples
-moxi create -o study.moxi --matrix 16s=16s.tsv --matrix its=its.tsv \
-    --default 16s --samples metadata.tsv \
-    --features its=its_taxa.csv --taxonomy its=Kingdom,Phylum,Genus
+# two matrices over the same samples, and a taxonomy for the features of one
+moxi create study.moxi \
+    --matrix 16s.tsv \
+    --matrix its.tsv \
+    --fields its_taxa.csv --on its \
+    --hierarchy Kingdom Phylum Genus --on its
 
-# types and attributes
-moxi create -o study.moxi table.tsv --samples metadata.tsv \
-    --type 'site=enum(gut;skin;oral)' --type 'severity=ordered(low;high)' \
-    --attr matrix/matrix/value_type=count --attr matrix/matrix/run_date=2026-01-31 \
-    --attr field/samples/age/unit=years
+# types of columns, and attributes
+moxi create study.moxi \
+    --fields metadata.tsv --enum site gut skin oral --ordered severity low high \
+    --matrix counts.tsv \
+    --attr value_type count --on-matrix counts \
+    --attr run_date 2026-01-31 --on-matrix counts \
+    --attr unit years --on age
 
-# distances between samples, and an ordination
-moxi create -o derived.moxi --axis component:other \
-    --matrix bray:samples,samples=bray.tsv --matrix pcoa:sample,component=pcoa.tsv \
+# distances between samples, and an ordination, whose components are not features
+moxi create derived.moxi \
+    --matrix bray.tsv --rows samples --cols samples \
+    --matrix pcoa.tsv --cols components --not-feature \
     --derived-from study.moxi
 
-# subjects, and what is known of them: `samples.subject` refers to them
-moxi create -o study.moxi table.tsv --samples metadata.tsv \
-    --table subject=patients.tsv --type 'field/samples/subject=ref(subject)'
+# patients, and what is known of them: `samples.patient` refers to them
+moxi add study.moxi \
+    --axis patients.tsv \
+    --link patient --to patients
 
-# more of the same study, later: another assay, and more columns for the samples
-moxi add study.moxi --matrix metabolites=metabolites.tsv --samples more.tsv
+# a name with a blank or another special character is quoted, as for any program
+moxi add study.moxi --attr "sampling site" "Houston, TX"
 
 moxi info study.moxi
 moxi validate study.moxi
-moxi export study.moxi --matrix 16s --biom -o 16s.tsv
-moxi export study.moxi --matrix 16s --rows 1-10 -o first_samples.tsv
-moxi export study.moxi --samples --types -o metadata.tsv
-moxi export study.moxi --tree 16s -o tree.nwk
+moxi export study.moxi --matrix counts --biom --output counts.biom.tsv
+moxi export study.moxi --matrix counts --rows 1 10 --output first_samples.tsv
+moxi export study.moxi --fields --types --output metadata.tsv
+moxi export study.moxi --fields --on patients
+moxi export study.moxi --tree --output tree.nwk
 
 # everything as text, and back
 moxi export study.moxi --all study
-moxi create --from study -o study2.moxi
+moxi create study2.moxi --from study
 ```
 
-`moxi help COMMAND` lists all options, `moxi help types` the types, and `moxi help
-keys` the attributes that the format defines. The exit status is 0, 1 for an error
-in the data or the files, and 2 for a mistake in the arguments.
+`moxi help create` explains the actions, and `moxi help actions` lists all their options.
+`moxi help types` has the types, and `moxi help keys` the attributes that the format defines.
+The exit status is 0, 1 for an error in the data or the files, and 2 for a mistake in the
+arguments. [plans/cli.md](../../plans/cli.md) has the rules in full, with those by which moxi
+finds out what the rows and the columns of a table are.
 
-`moxi create` writes under a temporary name in the folder of the output, checks the
-file, and then gives it its name. When anything fails, nothing is left behind and an
-older file of that name is as it was. Programs that write the same file take turns: `create`
-waits for its turn, or fails with `--no-wait`. Standard output gets the file when it is
+Both commands write under a temporary name in the folder of the output, check the file, and then
+give it its name. When anything fails, nothing is left behind, and the file to which `add` was
+to add is as it was. Programs that write the same file take turns: each waits for its turn, or
+fails with `--no-wait`. With `-` as FILE, `create` writes to standard output when the file is
 complete.
 
-`moxi add` takes the options of `moxi create` for tables, metadata, trees and attributes. What
-the file has is copied without being compressed again. Its axes get no new entries, so an
-identifier that is not there is an error. The new
-file names the older one in `derived_from`, and a row of its history says what was added. The
-column `inputs` of that row has the hash of the file as it was before. To say more in the row,
-there are `--step-citation`, `--step-input` for other moxi files that the step read,
+## The history
+
+`moxi add` names the older file in `derived_from`, and adds one row to the history. It has the
+time, this program, the actions, and in `inputs` the hash of the file as it was before. To say more
+in the row, there are `--step-citation`, `--step-input` for other moxi files that the step read,
 `--step-environment` and `--step-duration`:
 
 ```sh
-moxi add study.moxi --matrix its=its.tsv \
-  --step-citation 10.1038/nmeth.3869 --step-duration 840
+moxi add study.moxi --matrix its.tsv \
+    --step-citation 10.1038/nmeth.3869 --step-duration 840
 ```
 
-`moxi create` writes no step of its own, also with `--from` and `--derived-from`, which set the
-attribute `derived_from`. The history of a new file is the table of `--history`, or that of the
-folder, and such a table can have the columns `citations`, `inputs`, `environment` and `duration`.
+`moxi create` writes such a row only when one of these options is given. The history of a new file
+is otherwise the table of `--history`, or that of the folder that `--from` reads. Such a table can
+have the columns `citations`, `inputs`, `environment` and `duration`.
 
-What the file has can change in two ways. A column of text, or an enum, can become a reference to an
-axis. `--type` says so for any column:
+## What `add` can change
 
-```sh
-moxi add study.moxi --table specimen=specimens.tsv --type 'field/samples/specimen=ref(specimen)'
-```
+What the file has is copied without being compressed again. Its axes get no new entries, so an
+identifier that is not on an axis is an error. Three things can change: an axis can get more
+fields; `--link` makes a field of text, or an enum, a ref to an axis; and `--attr` gives an
+attribute another value.
 
-The axis can be one that the file has already. Each value must be an identifier of it, or nothing
-is changed; missing values stay missing. The `parameters` of the step list
-the columns under `linked`.
+Every value of a linked field must be an identifier of the axis, or nothing is changed. Missing
+values stay missing. When a field could be linked, moxi says so and prints the command, and
+leaves the field as it is.
 
-`--default NAME` sets the matrix that programs use when none is named, or another one in its
-place. It can be the only option:
-
-```sh
-moxi add study.moxi --default 16s
-```
+Programs that are told no matrix use the first one of the file. `--attr default NAME` names
+another.
 
 ## How text is read
 
@@ -122,6 +132,7 @@ moxi add study.moxi --default 16s
 
 | Topic | File |
 |---|---|
+| The actions, what belongs to each, and how moxi finds the axes of a table | `create.c` |
 | How the files become one dataset | `build.c` |
 | Types of columns, and how lists and missing values are written | `values.c` |
 | What `create` decides about a matrix; the library does the rest | `matrix.c` |
@@ -133,13 +144,15 @@ moxi add study.moxi --default 16s
 
 In short:
 
-- An axis holds every identifier that any table or metadata file names, in
-  order of first appearance. A matrix that lacks some of them says so with a
-  map; missing samples are not zeros. `--strict` refuses files that differ.
+- An axis gets its entries from the action that makes it, in the order of the file.
+  Later tables may lack some of them, but may not have others. A matrix that lacks
+  some samples says so with a map; missing samples are not zeros. When your tables
+  have different samples, begin with one that lists all of them. `--strict` refuses
+  tables that lack entries.
 - In a matrix, an empty cell, `NA` and `NaN` are missing (`--keep-nan` keeps
   `NaN` as a value). In metadata, an empty cell and `NA` are missing, and a
   quoted `""` or `"NA"` in a column of text is an ordinary value.
-- A column of metadata has the type that fits its values, unless `--type` or a
+- A column of metadata has the type that fits its values, unless an option or a
   line `#moxi:types` below the header says another. Text columns stay strings;
   none is turned into an enum unless it is asked for.
 - Integers and floating-point numbers are told apart by how they are written,
@@ -147,24 +160,25 @@ In short:
   point or an exponent holds integers, in the narrowest type that fits. When one
   has, as in `3.0` or `1e3`, all are float64. That includes the tables of
   `biom convert --to-tsv`, which writes a count as `5.0`: `--store integer`
-  stores such a matrix as integers, and `--type COLUMN=integer` a column. The
+  stores such a matrix as integers, and `--type COLUMN integer` a column. The
   type `number` follows the same rule. Going the other way, `export` writes the
   shortest text, `5` for 5.0, so keep the types with `--types` or `--all`.
 - A matrix over the same entries on both sides is stored as symmetric when it
   is. `--store` overrides that, the number type and the layout.
 - The program stores a matrix in whichever way is the smallest: dense, sparse
   without its zeros, or sparse without its missing cells, which suits one that is mostly
-  unknown, as in proteomics or in tests of only some pairs. `--store NAME=sparse,implicit-zero`
-  or `--store NAME=sparse,implicit-missing` asks for one of the two. The cells read the same
+  unknown, as in proteomics or in tests of only some pairs. `--store sparse implicit-zero`
+  or `--store sparse implicit-missing` asks for one of the two. The cells read the same
   whichever it is. A BIOM table can leave out only zeros, so one of a matrix without
   its missing cells is written with every cell.
-- In a taxonomy, prefixes such as `g__` are dropped, and `unclassified`,
+- In a column of lineages, prefixes such as `g__` are dropped, and `unclassified`,
   `unassigned`, `unidentified`, `unknown`, `ambiguous_taxa`, `NA` and empty
-  names become missing values. `--hierarchy` takes columns as they are.
+  names become missing values. `--hierarchy` takes fields as they are, unless
+  `--clean-names` asks for the same.
 - Tips are matched to the axis by name, byte for byte: underscores are not
   turned into blanks, unless `--underscores-as-blanks` is given. Axis entries may
   be missing from the tree. Tips that are not on the axis are an error unless
-  `--prune-trees` is given, which leaves branch lengths and the nodes above other
+  `--prune` is given, which leaves branch lengths and the nodes above other
   tips alone.
 
 ## Labels and support values in Newick trees
@@ -187,22 +201,22 @@ nodes instead, which holds everything, and `create --tree` reads it.
 
 ## BIOM tables
 
-`create` takes a BIOM table wherever it takes a table of numbers. A classic one is text like
-any other. One in JSON (BIOM 1.0) is recognised by its first character, says itself which
-side are the samples, and brings metadata, which join those of `--samples` and
-`--features`; options for columns, such as `--type` and `--ranks`, work for them as well.
+`--from` reads a BIOM table, classic text or JSON (BIOM 1.0), and finds out which it is. The
+samples are the columns of a classic table; one in JSON says itself which side they are. The
+metadata in the JSON, and the taxonomy in the last column of a classic table, become fields and a
+hierarchy. Further actions add other metadata. `--matrix` does not read BIOM tables.
 
 | BIOM in JSON | moxi |
 |---|---|
 | ids and cells; `null` or `NaN` for a missing one | identifiers and matrix |
 | `matrix_element_type` | integers or float64. `biom convert` calls counts `float`; use `--store integer` |
 | metadata | fields: text, numbers, true and false, and lists of these. A column with texts and numbers becomes text. Objects, and lists of lists, are kept as their JSON text |
-| the metadata `taxonomy` of the features | the hierarchy `taxonomy`, by the same rules as in text |
+| the metadata `taxonomy` of the features | the hierarchy `taxonomy`, by the same rules as in text. `--ranks` names its levels |
 | `id`, `comment` | the attributes `identifier` and `comment` |
 | `type` | `feature_type` of the features, unless it is `OTU table` |
 | `generated_by`, `date`, `format` | not kept: they are about that file |
 
-`export --biom` writes a matrix as a classic table with its taxonomy, and `--biom=json` as BIOM
+`export --biom` writes a matrix as a classic table with its taxonomy, and `--biom json` as BIOM
 1.0 with the metadata of its samples and features. Not in it, because BIOM has no place for them:
 other matrices, trees, other hierarchies (their levels are ordinary metadata), the history,
 other attributes, and samples and features that the matrix does not cover. Enums are written as
@@ -230,7 +244,7 @@ attributes	file=attributes.tsv
 such as `type=` or a line of types, is chosen as for single tables.
 [tests/data/everything](tests/data/everything) has one of everything.
 
-`moxi create --from DIR` makes a new file, with a new `file_written` and
+`moxi create FILE --from DIR` makes a new file, with a new `file_written` and
 `file_writer`, and names the original in `derived_from`. When nothing in the
 folder was changed, `--reencode` keeps these attributes and `file_author` as they
 were, and `moxi dump` then prints the same for both files, but for the hash.

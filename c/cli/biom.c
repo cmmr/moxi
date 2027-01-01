@@ -1,10 +1,9 @@
 /*
  * biom.c - BIOM tables for `create` and `export`. moxi_biom.c reads and writes them; this
- * file puts what it has read next to what comes from other files.
+ * file hands on what it has read as tables, like those of other files.
  *
- * A BIOM table in JSON says which of its sides are the samples, what its metadata are, and
- * whether its numbers are integers. The classic table, which is one of the many forms of
- * delimited text, is read by build.c like any other table.
+ * A BIOM table in JSON says what its metadata are, and whether its numbers are integers. The
+ * classic table, which is delimited text, is read by build.c.
  *
  * SPDX-License-Identifier: MIT
  */
@@ -61,18 +60,29 @@ static const char *lineage_text(builder *b, const values *v, uint64_t i, strbuf 
     return keep(b, text->p, text->n);
 }
 
-/* Adds the fields of one axis of a dataset to the metadata of an axis; entry i of the one is
- * entry[i] of the other. */
-static void take_fields(builder *b, moxi_file *f, uint32_t from, axis *x, uint32_t *entry, const char *path, int with_lineages)
+/* The fields of one axis of a dataset as a table, with the identifiers. Lineages are one text each. */
+static void take_fields(builder *b, moxi_file *f, uint32_t from, frame *to, const char *path)
 {
-    fieldset *to = &x->fields;
     strbuf text = {NULL, 0, 0};
     uint32_t first, n, k;
-    int had_lineage = 0;
+    moxi_axis ax;
+    values ids;
+    uint64_t r;
+    int had_lineage = from == 0;
+    memset(to, 0, sizeof *to);
+    to->path = path;
+    moxi_get_axis(f, from, &ax);
+    values_open(f, ax.ids_array, &ids);
+    for (r = 0; r < ax.length; r++) {
+        const moxi_str id = values_str(&ids, r);
+        add_label(b, &to->ids, keep(b, id.ptr, id.len), 0);
+    }
+    values_close(f, &ids);
     moxi_fields_of(f, MOXI_OWNER_AXIS, from, &first, &n);
-    GROW(to->cols, to->cap, to->n + n + 1);
+    to->n_col = n;
+    to->col = (column *)cli_alloc(n, sizeof *to->col);
     for (k = 0; k < n; k++) {
-        column *c = &to->cols[to->n++];
+        column *c = &to->col[k];
         moxi_field rec;
         values v;
         char err[256];
@@ -80,13 +90,11 @@ static void take_fields(builder *b, moxi_file *f, uint32_t from, axis *x, uint32
         int lineage;
         moxi_get_field(f, first + k, &rec);
         values_open(f, rec.array, &v);
-        memset(c, 0, sizeof *c);
         c->name = keep(b, rec.name.ptr, rec.name.len);
         c->path = path;
         c->n = (size_t)v.a.length;
-        c->entry = entry;
         c->cells = (cell *)cli_alloc(c->n, sizeof *c->cells);
-        lineage = with_lineages && !had_lineage && is_lineage_name(c->name); /* as take_lineages has it */
+        lineage = !had_lineage && is_lineage_name(c->name); /* as split_taxonomy has it */
         had_lineage |= lineage;
         for (i = 0; i < c->n; i++) {
             text.n = 0;
@@ -107,7 +115,7 @@ static void take_fields(builder *b, moxi_file *f, uint32_t from, axis *x, uint32
     free(text.p);
 }
 
-/* Takes over a text attribute, unless the command line has it. */
+/* Takes over a text attribute, unless an earlier action or the file that is added to has it. */
 static void take_attr(builder *b, moxi_file *f, uint8_t type, uint32_t no, const char *key, const char *axis_name, const char *path)
 {
     moxi_attr t;
@@ -115,6 +123,7 @@ static void take_attr(builder *b, moxi_file *f, uint8_t type, uint32_t no, const
     attribute *a;
     size_t i;
     const char *own = axis_name != NULL ? axis_name : "";
+    if (b->adding && (axis_name == NULL || b->axes[find_axis(b, own, strlen(own))].is_old)) return;
     if (moxi_get_attr(f, moxi_find_attr(f, type, no, key, strlen(key)), &t) != MOXI_OK) return;
     for (i = 0; i < b->n_attrs; i++)
         if (b->attrs[i].own.kind == (axis_name != NULL ? OWN_AXIS : OWN_FILE) && strcmp(b->attrs[i].key, key) == 0 &&
@@ -138,55 +147,38 @@ static void take_attr(builder *b, moxi_file *f, uint8_t type, uint32_t no, const
     values_close(f, &v);
 }
 
-void read_biom(builder *b, matrix *m)
+/* What read_biom has read, until biom_attributes has looked at it. */
+static moxi_file *read_table = NULL;
+static const char *table_path;
+
+void read_biom(builder *b, matrix *m, frame meta[2])
 {
     strbuf bytes = {NULL, 0, 0};
     moxi_biom_options o;
     moxi_writer *w = NULL;
     moxi_file *f = NULL;
     moxi_sparse s;
-    moxi_axis ax;
     char err[300] = "out of memory";
     const char *path = KEEP(b, strcmp(m->path, "-") == 0 ? "standard input" : m->path);
-    side *part[2]; /* the samples and the features of the BIOM table */
-    uint32_t *entry[2];
     uint64_t r, i;
     int k, real;
-    if (!m->flip && !m->two_axes)
-        die_usage(b->command, "%s: a BIOM table in JSON says itself which are the samples; leave out --samples-in-rows for the matrix '%s'", show(path), show(m->name));
     read_bytes(m->path, &bytes);
     memset(&o, 0, sizeof o);
     o.errbuf = err;
     o.errbuf_size = sizeof err;
     o.form = MOXI_BIOM_JSON;
-    o.taxonomy = ""; /* lineages of several files are split together */
+    o.taxonomy = ""; /* split_taxonomy does that */
     if (moxi_writer_open_dataset(NULL, &w) != MOXI_OK || moxi_read_biom(bytes.p, bytes.n, &o, w) != MOXI_OK) die("%s: %s", path, err);
     if (moxi_writer_finish_dataset(w, &f) != MOXI_OK) die("%s: %s", path, moxi_writer_errmsg(w));
     moxi_writer_close(w);
     free(bytes.p);
 
-    part[0] = &m->side[m->flip ? 0 : 1]; /* its rows are the features, like those of a table */
-    part[1] = &m->side[m->flip ? 1 : 0];
-    for (k = 0; k < 2; k++) {
-        values ids;
-        size_t no = new_source(b, path, part[k]->axis);
-        moxi_get_axis(f, (uint32_t)k, &ax);
-        values_open(f, ax.ids_array, &ids);
-        entry[k] = (uint32_t *)cli_alloc((size_t)ax.length, sizeof **entry);
-        for (i = 0; i < ax.length; i++) {
-            const moxi_str id = values_str(&ids, i);
-            entry[k][i] = name_entry(b, no, keep(b, id.ptr, id.len), 0, 1);
-        }
-        values_close(f, &ids);
-        part[k]->entry = entry[k];
-        part[k]->n = part[k]->cap = (size_t)ax.length;
-    }
     memset(&s, 0, sizeof s);
     if (moxi_read_matrix_sparse(f, 0, 0, MOXI_ALL, &s) != MOXI_OK) die("%s: %s", path, moxi_errmsg(f));
     real = s.type == MOXI_FLOAT64;
     m->path = path;
     m->any_real |= real && s.n_entries > 0;
-    for (r = 0; r < s.n_rows; r++) {
+    for (r = 0; r < s.n_rows; r++) { /* its rows are the samples here */
         uint64_t c = 0;
         for (i = s.offsets[r]; i < s.offsets[r + 1]; i++) {
             uint8_t tag = V_MISSING;
@@ -211,11 +203,19 @@ void read_biom(builder *b, matrix *m)
         for (; s.implicit_missing && c < s.n_cols; c++) add_cell(m, (uint32_t)c, (uint32_t)r, V_MISSING, 0);
     }
     moxi_free_sparse(f, &s);
-    for (k = 0; k < 2; k++) take_fields(b, f, (uint32_t)k, &b->axes[part[k]->axis], entry[k], path, k == 1 && part[k]->axis != 0);
-    take_attr(b, f, MOXI_OWNER_FILE, 0, "identifier", NULL, path);
-    take_attr(b, f, MOXI_OWNER_FILE, 0, "comment", NULL, path);
-    take_attr(b, f, MOXI_OWNER_AXIS, 1, "feature_type", b->axes[part[1]->axis].name, path);
-    moxi_close(f);
+    for (k = 0; k < 2; k++) take_fields(b, f, (uint32_t)k, &meta[k], path);
+    read_table = f;
+    table_path = path;
+}
+
+void biom_attributes(builder *b, size_t feature_axis)
+{
+    if (read_table == NULL) return;
+    take_attr(b, read_table, MOXI_OWNER_FILE, 0, "identifier", NULL, table_path);
+    take_attr(b, read_table, MOXI_OWNER_FILE, 0, "comment", NULL, table_path);
+    take_attr(b, read_table, MOXI_OWNER_AXIS, 1, "feature_type", b->axes[feature_axis].name, table_path);
+    moxi_close(read_table);
+    read_table = NULL;
 }
 
 /* ---- writing --------------------------------------------------------------- */

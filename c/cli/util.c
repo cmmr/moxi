@@ -792,42 +792,40 @@ void read_array(moxi_file *f, uint32_t number, moxi_array *out)
 
 /* ---- options ------------------------------------------------------------- */
 
-const char *next_arg(args *a, const char **operand)
+void split_line(cmdline *l, const char *command, int argc, char **argv)
 {
-    const char *s, *eq;
-    *operand = NULL;
-    if (a->inline_value != NULL) die_usage(a->command, "option %s takes no value", a->name.p);
-    if (a->at >= a->argc) return NULL;
-    s = a->argv[a->at++];
-    if (a->only_operands || s[0] != '-' || s[1] == '\0') {
-        *operand = s;
-        return NULL;
+    size_t cap = 0;
+    int i;
+    memset(l, 0, sizeof *l);
+    l->command = command;
+    l->operand = argv;
+    for (i = 0; i < argc && strncmp(argv[i], "--", 2) != 0; i++) l->n_operands++;
+    for (; i < argc; i++) {
+        if (strncmp(argv[i], "--", 2) != 0) {
+            l->flags[l->n_flags - 1].n++;
+            continue;
+        }
+        GROW(l->flags, cap, l->n_flags + 1);
+        l->flags[l->n_flags].name = argv[i];
+        l->flags[l->n_flags].value = argv + i + 1;
+        l->flags[l->n_flags++].n = 0;
     }
-    if (strcmp(s, "--") == 0) {
-        a->only_operands = 1;
-        return next_arg(a, operand);
-    }
-    eq = s[1] == '-' ? strchr(s, '=') : NULL;
-    a->name.n = 0;
-    buf_put(&a->name, s, eq != NULL ? (size_t)(eq - s) : strlen(s));
-    a->inline_value = eq != NULL ? eq + 1 : NULL;
-    return a->name.p;
 }
 
-const char *arg_value(args *a)
+void check_values(const char *command, const flag *f, int min, int max)
 {
-    const char *v = a->inline_value;
-    a->inline_value = NULL;
-    if (v != NULL) return v;
-    if (a->at >= a->argc) die_usage(a->command, "option %s needs a value", a->name.p);
-    return a->argv[a->at++];
+    static const char *const numbers[4] = {"no value", "one value", "two values", "three values"};
+    if (f->n >= min && f->n <= max) return;
+    if (f->n < min && min == max) die_usage(command, "%s needs %s%s. A value cannot begin with `--`", f->name, numbers[min], f->n > 0 ? ", and has fewer" : "");
+    if (f->n < min) die_usage(command, "%s needs %s or more. A value cannot begin with `--`", f->name, numbers[min]);
+    die_usage(command, "%s takes %s, and '%s' is one too many; put quotes around a value that has blanks", f->name, numbers[max], show(f->value[max]));
 }
 
-int parse_separator(args *a, const char *v)
+int parse_separator(const char *command, const char *v)
 {
     if (strcmp(v, "tab") == 0 || strcmp(v, "\\t") == 0 || strcmp(v, "\t") == 0) return '\t';
     if (strcmp(v, "comma") == 0) return ',';
     if (strcmp(v, "semicolon") == 0) return ';';
     if (v[0] > ' ' && v[0] < 0x7F && v[1] == '\0' && v[0] != '"' && v[0] != '#') return v[0];
-    die_usage(a->command, "'%s' is not a separator; use tab, comma, semicolon or one character", show(v));
+    die_usage(command, "--sep: '%s' is not a separator; use tab, comma, semicolon or one character", show(v));
 }

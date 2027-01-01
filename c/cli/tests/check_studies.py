@@ -58,13 +58,14 @@ def write_rows(path, table):
 def run(moxi, *args):
     done = subprocess.run([moxi, *args], capture_output=True, text=True,
                           encoding="utf-8")
-    if done.returncode or done.stderr:
+    # `create` also says what it found in each file
+    if done.returncode or "moxi: " in done.stderr:
         sys.exit("moxi %s: %s" % (" ".join(args), done.stderr))
 
 
 def from_source(moxi, study, model, tmp):
     """The arguments of `create` for tables made from the text dump."""
-    args = ["--samples", os.path.join(tmp, "samples.tsv")]
+    args = ["--fields", os.path.join(tmp, "samples.tsv")]
     write_rows(args[1], rows(study, "samples.tsv"))
     for m in model["matrices"]:
         name = m["name"]
@@ -77,14 +78,14 @@ def from_source(moxi, study, model, tmp):
         write_rows(path + ".tsv", [["#OTU ID"] + samples] + [
             [f[0]] + r for f, r in zip(features[1:], table)])
         write_rows(path + "-features.tsv", features)
-        args += ["--matrix", "%s=%s.tsv" % (name, path)]
-        args += ["--features", "%s=%s-features.tsv" % (name, path)]
+        args += ["--from", path + ".tsv", "--name", name, "--cols", name]
+        args += ["--fields", path + "-features.tsv", "--on", name]
         ranks = [x for x in features[0][1:] if not x.startswith(".")]
         if ranks:
-            args += ["--taxonomy", "%s=%s" % (name, ",".join(ranks))]
+            args += ["--hierarchy", *ranks, "--on", name, "--clean-names"]
         tree = os.path.join(SOURCE, study, name, "tree.nwk")
         if os.path.exists(tree):
-            args += ["--tree", "%s=%s" % (name, tree)]
+            args += ["--tree", tree, "--on", name]
     return args
 
 
@@ -92,16 +93,18 @@ def from_export(moxi, study, model, tmp):
     """The arguments of `create` for what `export` writes. The taxonomy goes
     through the lineage column of a BIOM table."""
     old = os.path.join(ROOT, "testdata", "moxi", study + ".moxi")
-    args = ["--samples", os.path.join(tmp, "samples.tsv")]
-    run(moxi, "export", old, "--samples", "--types", "-o", args[1])
+    args = ["--fields", os.path.join(tmp, "samples.tsv")]
+    run(moxi, "export", old, "--fields", "--types", "--output", args[1])
     for m in model["matrices"]:
         name = m["name"]
         path = os.path.join(tmp, name)
-        run(moxi, "export", old, "-m", name, "--biom", "-o", path + ".tsv")
-        args += ["--matrix", "%s=%s.tsv" % (name, path)]
+        run(moxi, "export", old, "--matrix", name, "--biom", "--output",
+            path + ".tsv")
+        args += ["--from", path + ".tsv", "--name", name, "--cols", name]
         if any(t["axis"] == m["col_axis"] for t in model["trees"]):
-            run(moxi, "export", old, "-t", name, "-o", path + ".nwk")
-            args += ["--tree", "%s=%s.nwk" % (name, path)]
+            run(moxi, "export", old, "--tree", "--on", name, "--output",
+                path + ".nwk")
+            args += ["--tree", path + ".nwk", "--on", name]
     return args
 
 
@@ -249,7 +252,7 @@ def main():
         for how, inputs in ("source", from_source), ("export", from_export):
             with tempfile.TemporaryDirectory() as tmp:
                 out = os.path.join(tmp, "new.moxi")
-                run(moxi, "create", "-o", out, "--file-written", WRITTEN,
+                run(moxi, "create", out, "--file-written", WRITTEN,
                     *inputs(moxi, study, old, tmp))
                 run(moxi, "validate", out)
                 good &= check(study, old, mx.read(out), how)

@@ -3,8 +3,8 @@
     python c/cli/tests/fuzz_text.py MOXI [--count N] [--seed N]
 
 Changes bytes, cells and lines of the folder in tests/data/everything, of
-tables with a row of types, of BIOM tables in JSON, of Newick text, and of the values of options. The
-program must end with status 0, 1 or 2. With status 0, `moxi validate` must
+tables with a row of types, of BIOM tables in JSON, of Newick text, and of the
+values of options. The program must end with status 0, 1 or 2. With status 0, `moxi validate` must
 accept the file that it wrote; otherwise there is one line on standard error
 and no file.
 """
@@ -35,17 +35,33 @@ NEWICK = [b"((OTU_1:0.1,OTU_2:0.2)95:0.05[3],(OTU_3,OTU_4)'94.0:g__X':0.2)R;",
           b"node,parent,tip,length,label,support\n#moxi:types,uint64,string,"
           b"float32,string,float64\n0,4,OTU_1,1,,\n1,4,OTU_2,2,,\n"
           b"4,5,,3,x,95\n2,5,OTU_3,,,\n5,,,,,\n"]
-OPTIONS = [
-    ("--type", b"site=ordered(gut;skin)"), ("--type", b"tags=list(string)"),
-    ("--type", b"field/sample/why=reason(age;enum8(not_collected))"),
-    ("--attr", b"field/sample/age/lab:x[](date)=2020-01-01"),
-    ("--attr", b"matrix/m/value_type=count"),
-    ("--attr", b"lab:l(list(list(uint8)))=[[1;2];[]]"),
-    ("--hierarchy", b"samples:h=site(n),grade"), ("--store", b"m=uint8,dense"),
-    ("--axis", b"x:other"), ("--rooted", None), ("--unrooted", b"f"),
-    ("--node-labels", b"support"), ("--compression", b"zstd:3"),
-    ("--chunk-cells", b"2"), ("--samples-in-rows", None),
-    ("--taxonomy", b"Rank1"), ("--sep", b"comma"), ("--keep-nan", None)]
+TABLE = b"id\ta\tb\tc\nOTU_1\t5\t0\t2\nOTU_2\t0\t1\t0\nOTU_3\t0\t0\t9\nOTU_4\t1\t0\tNA\n"
+# Options of --fields, of --matrix, and actions and options of the command: the
+# values that are bytes can be damaged.
+OF_FIELDS = [
+    ["--type", b"site", b"ordered(gut;skin)"], ["--type", b"tags", b"list(string)"],
+    ["--type", b"why", b"reason(age;enum8(not_collected))"],
+    ["--enum", b"site", b"gut", b"skin"], ["--ordered", b"grade", b"a", b"b"],
+    ["--reason", b"why", b"age"], ["--ref", b"twin", b"samples"],
+    ["--sep", b"comma"], ["--no-quotes"], ["--on", b"samples"]]
+OF_MATRIX = [
+    ["--store", b"uint8", b"dense"], ["--store", b"sparse", b"implicit-missing"],
+    ["--keep-nan"], ["--name", b"m"], ["--rows", b"f"], ["--samples-in-columns"],
+    ["--not-feature"]]
+OF_TREE = [["--rooted"], ["--unrooted"], ["--node-labels", b"support"],
+           ["--name", b"t"], ["--prune"]]
+ACTIONS = [
+    ["--attr", b"lab:x", b"2020-01-01", b"2020-01-02", "--as", b"date", "--on", b"age"],
+    ["--attr", b"value_type", b"count", "--on-matrix", b"table"],
+    ["--attr", b"lab:l", b"[[1;2];[]]", "--as", b"list(list(uint8))"],
+    ["--attr", b"unit", b"years", "--on-axis-field", b"samples", b"age"],
+    ["--attr", b"default", b"table"],
+    ["--hierarchy", b"site", b"grade", "--on", b"samples", "--name", b"h",
+     "--level-confidence", b"site", b"n"],
+    ["--hierarchy", b"site", "--on", b"samples", "--clean-names"],
+    ["--link", b"twin", "--to", b"samples"]]
+COMMAND = [["--compression", b"zstd", b"3"], ["--chunk-cells", b"2"], ["--strict"],
+           ["--step-duration", b"1.5"], ["--step-citation", b"10.1/x"]]
 
 
 def damage(r, data):
@@ -89,7 +105,7 @@ def main():
 
             def spoilt(name, data):
                 with open(os.path.join(tmp, name), "wb") as f:
-                    f.write(damage(r, data))
+                    f.write(damage(r, data) if r.random() < 0.6 else data)
                 return os.path.join(tmp, name)
 
             def read(name):
@@ -107,33 +123,39 @@ def main():
                         f.write(data)
                 args = ["--from", folder] + ["--reencode"] * r.randrange(2)
             else:
-                table = os.path.join(DATA, "biom.tsv")
-                if r.random() < 0.2:
-                    table = spoilt("t.biom", read(r.choice(
-                        ["biom_rich.json", "biom_format.json"])))
-                args = ["-m", "m:f=" + table,
-                        "-s", spoilt("s.csv", read(r.choice(
-                            ["typed.csv", "typed_row.csv"])))]
-                if r.random() < 0.5:
-                    args += ["-t", spoilt("t.nwk", r.choice(NEWICK))]
+                def some(options, most):
+                    out = []
+                    for option in r.sample(options, r.randrange(most + 1)):
+                        for x in option:
+                            if isinstance(x, bytes):
+                                if r.random() < 0.15:
+                                    x = damage(r, x)
+                                x = x.replace(b"\0", b"").decode("utf-8", "ignore")
+                            out.append(x)
+                    return out
+                if r.random() < 0.3:
+                    args = ["--from", spoilt("t.biom", read(r.choice(
+                        ["biom_rich.json", "biom_format.json"])))]
+                    args += some(OF_MATRIX[:4], 2)
+                else:
+                    table = os.path.join(tmp, "table.tsv")
+                    with open(table, "wb") as f:
+                        f.write(TABLE if r.random() < 0.8 else damage(r, TABLE))
+                    args = ["--fields", spoilt("s.csv", read(r.choice(
+                        ["typed.csv", "typed_row.csv"]))), *some(OF_FIELDS, 2)]
+                    args += ["--matrix", table, *some(OF_MATRIX, 2)]
+                    if r.random() < 0.5:
+                        args += ["--tree", spoilt("t.nwk", r.choice(NEWICK))]
+                        args += some(OF_TREE, 1)
+                    args += some(ACTIONS, 2)
                 if r.random() < 0.3:
                     args += ["--history", spoilt("h", read("history.csv"))]
-                if r.random() < 0.3:
-                    args += ["--attributes", spoilt("a", read(
-                        "attributes.csv"))]
-                for name, value in r.sample(OPTIONS, r.randrange(4)):
-                    if value is None:
-                        args.append(name)
-                        continue
-                    if r.random() < 0.7:
-                        value = damage(r, value)
-                    value = value.replace(b"\0", b"").decode("utf-8", "ignore")
-                    args += [name, value]
-            args = [moxi, "create", "-o", out, *args]
+                args += some(COMMAND, 1)
+            args = [moxi, "create", out, *args]
             done = subprocess.run(args, capture_output=True, timeout=60)
             code, err = done.returncode, done.stderr
-            lines = [x for x in err.split(b"\n")
-                     if x and not x.startswith(b"moxi: warning: ")]
+            lines = [x for x in err.split(b"\n") if x.startswith(b"moxi: ")
+                     and not x.startswith(b"moxi: warning: ")]
             bad = None
             if code not in (0, 1, 2) or b"Sanitizer" in err or \
                     b"runtime error" in err:

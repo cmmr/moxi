@@ -219,23 +219,18 @@ static void put_summary(moxi_file *m, const char *path)
 
 int cmd_info(int argc, char **argv)
 {
-    args a = {"info", 0, 0, NULL, 0, NULL, {NULL, 0, 0}};
-    const char *opt, *path, *file = NULL;
+    cmdline l;
+    const char *file;
     moxi_file *m;
     int json = 0, bad = 0;
-    a.argc = argc;
-    a.argv = argv;
-    while ((opt = next_arg(&a, &path)) != NULL || path != NULL) {
-        if (opt != NULL && strcmp(opt, "--json") == 0) {
-            json = 1;
-        } else if (opt != NULL) {
-            die_usage("info", "unknown option '%s'", show(opt));
-        } else {
-            if (file != NULL) die_usage("info", "one file at a time, please");
-            file = path;
-        }
-    }
-    if (file == NULL) die_usage("info", "no file given");
+    split_line(&l, "info", argc, argv);
+    if (l.n_flags > 1 || (l.n_flags == 1 && strcmp(l.flags[0].name, "--json") != 0)) die_usage("info", "unknown option '%s'", show(l.flags[l.n_flags - 1].name));
+    json = l.n_flags == 1;
+    if (json && l.n_operands == 0 && l.flags[0].n == 1) l.operand = l.flags[0].value, l.n_operands = 1; /* the file after --json */
+    else if (json) check_values("info", &l.flags[0], 0, 0);
+    if (l.n_operands == 0) die_usage("info", "no file given");
+    if (l.n_operands > 1) die_usage("info", "one file at a time, please");
+    file = l.operand[0];
     m = open_moxi(file);
     if (json) {
         if (moxi_validate(m) != MOXI_OK) die("%s: %s", file, moxi_errmsg(m));
@@ -245,7 +240,7 @@ int cmd_info(int argc, char **argv)
         put_summary(m, file);
     }
     moxi_close(m);
-    free(a.name.p);
+    free(l.flags);
     close_output(stdout, NULL);
     return bad;
 }

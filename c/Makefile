@@ -135,8 +135,8 @@ $(B)/seeds: $(B)/moxi$(EXE) $(B)/moxi_example$(EXE) $(wildcard tests/fuzz/*.moxi
 	mkdir -p $@
 	$(B)/moxi_example$(EXE) $@/example.moxi
 	$(B)/moxi_example$(EXE) $@/example-none.moxi --none
-	ASAN_OPTIONS=detect_leaks=0 $(B)/moxi$(EXE) create --from cli/tests/data/everything --chunk-cells 5 -o $@/everything.moxi
-	ASAN_OPTIONS=detect_leaks=0 $(B)/moxi$(EXE) create --from cli/tests/data/everything --compression none -o $@/everything-none.moxi
+	ASAN_OPTIONS=detect_leaks=0 $(B)/moxi$(EXE) create $@/everything.moxi --from cli/tests/data/everything --chunk-cells 5
+	ASAN_OPTIONS=detect_leaks=0 $(B)/moxi$(EXE) create $@/everything-none.moxi --from cli/tests/data/everything --compression none
 	cp ../testdata/moxi/hmp50.moxi ../testdata/valid/*.moxi $(wildcard tests/fuzz/*.moxi) $@/
 
 $(B)/fuzz_moxi$(EXE): tests/fuzz/fuzz_moxi.c moxi.c moxi.h $(ZSTD) | $(B)

@@ -43,25 +43,29 @@ s4      8       12      0
 This command makes a moxi file from it:
 
 ```sh
-moxi create -o study.moxi --matrix 16s:sample,asv=counts.tsv \
-    --attr matrix/16s/value_type=count
+moxi create study.moxi --matrix counts.tsv --name 16s --cols asvs
 ```
 
 In moxi, this counts matrix is defined by two **axes**: the samples, which are its rows, and
-the ASVs, which are its columns. `16s:sample,asv` gives the matrix the name `16s` and the axes
-the names `sample` and `asv`. `--attr` records that the values are counts. `moxi info` lists
-what the file holds:
+the ASVs, which are its columns. `--name` and `--cols` give the matrix and the axis of its
+columns a name. The axis of the samples is always called `samples`. That is the one name that
+moxi reserves.
+
+moxi prints what it found in the file, and `moxi info` lists what the moxi file holds:
+
+```console
+counts.tsv: rows are the samples (4), columns are a new feature axis `asvs` (3)
+```
 
 ```console
 $ moxi info study.moxi
 ...
 axes
   samples                4 samples
-  asv                    3 features
+  asvs                   3 features
 
 matrices
-  16s                    4 x 3 (samples x asv), uint8, dense
-    value_type           count
+  16s                    4 x 3 (samples x asvs), uint8, dense
 ```
 
 ### 2. Sample metadata
@@ -76,12 +80,13 @@ s4      ben     14      drug
 ```
 
 ```sh
-moxi add study.moxi --samples samples.tsv
+moxi add study.moxi --fields samples.tsv
 ```
 
 This file defines three **fields** for the axis `samples`: `subject`, the name of the person;
 `day`, when the sample was taken; and `treatment`, what the person received. The first column
-says which sample each row is about. From here on, a field is written together with its axis,
+says which sample each row is about. moxi compares it with the axes of the file, so it knows
+that the table is about the samples. From here on, a field is written together with its axis,
 as in `samples.day`.
 
 ```console
@@ -106,11 +111,12 @@ asv3            Bacteria        Bacillota       Lachnospiraceae NA
 ```
 
 ```sh
-moxi add study.moxi --features asv=taxonomy.tsv \
-    --hierarchy asv:taxonomy=Domain,Phylum,Family,Genus
+moxi add study.moxi \
+    --fields taxonomy.tsv \
+    --hierarchy Domain Phylum Family Genus
 ```
 
-This file defines four fields for the axis `asv`, one for each rank. `--hierarchy` records that
+This file defines four fields for the axis `asvs`, one for each rank. `--hierarchy` records that
 they are the levels of one classification, from the broadest to the narrowest. moxi calls this
 a **hierarchy**, and this one is named `taxonomy`. A program that sums counts by family can find
 the ranks in the file. `NA` is stored as a missing value.
@@ -118,7 +124,7 @@ the ranks in the file. `NA` is stored as a missing value.
 ```console
 axes
   ...
-  asv                    3 features
+  asvs                   3 features
     fields:
       Domain                 string
       Phylum                 string
@@ -126,7 +132,7 @@ axes
       Genus                  string, 1 missing
 ...
 hierarchies
-  taxonomy               over asv: Domain, Phylum, Family, Genus
+  taxonomy               over asvs: Domain, Phylum, Family, Genus
 ```
 
 ### 4. A phylogenetic tree
@@ -137,17 +143,17 @@ $ cat tree.nwk
 ```
 
 ```sh
-moxi add study.moxi --tree asv=tree.nwk
+moxi add study.moxi --tree tree.nwk
 ```
 
-This file defines a tree whose tips are the three ASVs of the axis `asv`, with branch lengths
+This file defines a tree whose tips are the three ASVs of the axis `asvs`, with branch lengths
 and one support value. Measures such as UniFrac and Faith's phylogenetic diversity need it. A
-tip that is not on the axis is an error. If your tree is a larger reference tree,
-`--prune-trees` drops the tips that the file has no ASV for.
+tip that is not on the axis is an error. If your tree is a larger reference tree, add `--prune`
+to drop the tips that the file has no ASV for.
 
 ```console
 trees
-  phylogeny              over asv, rooted, 2 internal nodes, branch lengths, support values
+  phylogeny              over asvs, rooted, 2 internal nodes, branch lengths, support values
 ```
 
 ### 5. Subjects
@@ -160,25 +166,27 @@ ben     male    1975
 ```
 
 ```sh
-moxi add study.moxi --table subject=subjects.tsv \
-    --type 'field/samples/subject=ref(subject)'
+moxi add study.moxi \
+    --axis subjects.tsv \
+    --link subject --to subjects
 ```
 
-This file defines a new axis, `subject`, with a row for each person and the fields `sex` and
+This file defines a new axis, `subjects`, with a row for each person and the fields `sex` and
 `birth_year`. What is known about a person is stored here once, and not again for each sample.
+The axis has the name of the file, since the command gives no other.
 
-`samples.subject` was text until now. This command turned it into a **ref**: each value now
-points to a row of the axis `subject`. SQL calls this a foreign key.
+`samples.subject` was text until now. `--link` turned it into a **ref**: each value now
+points to a row of the axis `subjects`. SQL calls this a foreign key.
 
 ```console
 axes
   samples                4 samples
     fields:
-      subject                entries of axis 'subject'
+      subject                entries of axis 'subjects'
       day                    uint8
       treatment              string
   ...
-  subject                2 entries
+  subjects               2 entries
     fields:
       sex                    string
       birth_year             uint16
@@ -198,23 +206,17 @@ s4      18.4    14.8
 ```
 
 ```sh
-moxi add study.moxi --matrix protein:sample,protein=proteins.tsv \
-    --attr matrix/protein/value_type=intensity --attr matrix/protein/transform=log2 \
-    --default 16s
+moxi add study.moxi --matrix proteins.tsv
 ```
 
-This file defines a second matrix. Its rows are on the axis `samples`, which it shares with the
-16S counts, and its columns on a new axis, `protein`. It has rows for three of the four
-samples, which `moxi info` shows as `part of 4 x 2`. The file now has two matrices, and
-`--default 16s` says which one a program should use when the user names none.
+This file defines a second matrix. moxi finds the samples in its rows, and makes a new axis of its
+columns. Both the matrix and the new axis are called `proteins`, like the file. The matrix has
+rows for three of the four samples, which `moxi info` shows as `part of 4 x 2`.
 
 ```console
 matrices
-  16s                    4 x 3 (samples x asv), uint8, dense, default
-    value_type           count
-  protein                3 x 2 (samples x protein), float64, dense, part of 4 x 2
-    transform            log2
-    value_type           intensity
+  16s                    4 x 3 (samples x asvs), uint8, dense
+  proteins               3 x 2 (samples x proteins), float64, dense, part of 4 x 2
 ```
 
 ### 7. Three runs of a metabolite panel
@@ -236,7 +238,7 @@ s1_1    40.6    12.3
 s1_2    39.7    12.6
 s1_3    40.3    12.6
 s2_1    39.2    8.9
-$ cat metabolite_means.tsv
+$ cat metabolites.tsv
 sample  acetate butyrate
 s1      40.2    12.5
 s2      38.8    9.1
@@ -245,35 +247,51 @@ s4      41.7    4.0
 ```
 
 ```sh
-moxi add study.moxi --axis run:other=runs.tsv --type 'field/run/sample=ref(samples)' \
-    --matrix metabolite_runs:run,metabolite=metabolite_runs.tsv \
-    --matrix metabolite:sample,metabolite=metabolite_means.tsv \
-    --attr matrix/metabolite_runs/unit=umol/L --attr matrix/metabolite/unit=umol/L \
-    --attr matrix/metabolite/computed_from=metabolite_runs
+moxi add study.moxi \
+    --axis runs.tsv --ref sample samples \
+    --matrix metabolite_runs.tsv --cols metabolites \
+    --matrix metabolites.tsv
 ```
 
-`runs.tsv` defines an axis `run`. `--type` makes its field `run.sample` a ref to the sample that
-was measured. `run:other` says that the runs are neither samples nor something measured in
-samples, such as ASVs. The other two files define matrices. `metabolite_runs` has a row for each
-run and keeps every measurement. `metabolite` has a row for each sample, for analysis beside the
-16S counts and the proteins.
+`runs.tsv` defines an axis `runs`. `--ref sample samples` makes its column `sample` a ref to the
+samples, so `runs.sample` says which sample was measured. The other two files define matrices.
+`metabolite_runs` has a row for each run and keeps every measurement. `metabolites` has a row for
+each sample, for analysis beside the 16S counts and the proteins. Both are over one axis,
+`metabolites`.
 
 ```console
 axes
   ...
-  run                    12 entries
+  runs                   12 entries
     fields:
       sample                 entries of axis 'samples'
       replicate              uint8
-  metabolite             2 features
+  metabolites            2 features
 
 matrices
   ...
-  metabolite_runs        12 x 2 (run x metabolite), float64, dense
-    unit                 umol/L
-  metabolite             4 x 2 (samples x metabolite), float64, dense
-    computed_from        metabolite_runs
-    unit                 umol/L
+  metabolite_runs        12 x 2 (runs x metabolites), float64, dense
+  metabolites            4 x 2 (samples x metabolites), float64, dense
+```
+
+### All in one command
+
+`create` and `add` take any number of files. They are read from left to right. This command makes
+the same study in one go:
+
+```sh
+moxi create study2.moxi \
+    --matrix counts.tsv --name 16s --cols asvs \
+    --fields samples.tsv \
+    --fields taxonomy.tsv \
+    --hierarchy Domain Phylum Family Genus \
+    --tree tree.nwk \
+    --axis subjects.tsv \
+    --link subject --to subjects \
+    --matrix proteins.tsv \
+    --axis runs.tsv --ref sample samples \
+    --matrix metabolite_runs.tsv --cols metabolites \
+    --matrix metabolites.tsv
 ```
 
 ### The finished file
@@ -281,54 +299,47 @@ matrices
 ```console
 $ moxi info study.moxi
 study.moxi
-  format                 moxi 0.3, 3672 bytes
-  sha256                 82871d2cafda455ffd573574ce27673c5bc04cc05b2d84c33cd270732c516bf1
-  storage                zstd, 2580 bytes of data in 1725
-  default                16s
-  derived_from           7c6e2b3ab8fa71484568ff2c20e404805dedded8f7da35728e95f611ea17b16a
+  format                 moxi 0.3, 3304 bytes
+  sha256                 7b4537afb8fed4d254faccda4873cee95f4257c3ce7cdacc3d0a6be3c3354ea5
+  storage                zstd, 2830 bytes of data in 1669
+  derived_from           47fdb5412c70a8368cd4a6fbbb5e0ee20e693ef6059e21a1f3ac2d2bd7892915
   file_writer            moxi-cli 0.7.0
-  file_written           2027-01-01T02:21:36Z
+  file_written           2027-01-01T08:32:27Z
 
 axes
   samples                4 samples
     fields:
-      subject                entries of axis 'subject'
+      subject                entries of axis 'subjects'
       day                    uint8
       treatment              string
-  asv                    3 features
+  asvs                   3 features
     fields:
       Domain                 string
       Phylum                 string
       Family                 string
       Genus                  string, 1 missing
-  subject                2 entries
+  subjects               2 entries
     fields:
       sex                    string
       birth_year             uint16
-  protein                2 features
-  run                    12 entries
+  proteins               2 features
+  runs                   12 entries
     fields:
       sample                 entries of axis 'samples'
       replicate              uint8
-  metabolite             2 features
+  metabolites            2 features
 
 matrices
-  16s                    4 x 3 (samples x asv), uint8, dense, default
-    value_type           count
-  protein                3 x 2 (samples x protein), float64, dense, part of 4 x 2
-    transform            log2
-    value_type           intensity
-  metabolite_runs        12 x 2 (run x metabolite), float64, dense
-    unit                 umol/L
-  metabolite             4 x 2 (samples x metabolite), float64, dense
-    computed_from        metabolite_runs
-    unit                 umol/L
+  16s                    4 x 3 (samples x asvs), uint8, dense
+  proteins               3 x 2 (samples x proteins), float64, dense, part of 4 x 2
+  metabolite_runs        12 x 2 (runs x metabolites), float64, dense
+  metabolites            4 x 2 (samples x metabolites), float64, dense
 
 trees
-  phylogeny              over asv, rooted, 2 internal nodes, branch lengths, support values
+  phylogeny              over asvs, rooted, 2 internal nodes, branch lengths, support values
 
 hierarchies
-  taxonomy               over asv: Domain, Phylum, Family, Genus
+  taxonomy               over asvs: Domain, Phylum, Family, Genus
 
 history (6 steps)
   time                   datetime
@@ -371,13 +382,14 @@ samples = ds.table("samples")                # a data frame of the sample metada
   with a row for each test, and a dendrogram is a tree. The attribute `computed_from` names
   the matrices that a result was computed from. ([U6](spec/standard-usage.md#u6-results))
 - **Related tables.** Medications, diagnoses and visits are axes with a field that refers to
-  `subject`. A subject can have any number of them.
+  `subjects`. A subject can have any number of them.
   ([Modelling a study](docs/modelling-a-study.md#7-related-tables))
 - **Attributes.** The file and its axes, fields, matrices, trees and hierarchies can have
   attributes with names of your choice. The format registers some names, such as `title` and
   `feature_type`, and a registered attribute must have the registered type.
   ([U2](spec/standard-usage.md#u2-attributes))
-- **What the numbers are.** The attribute `unit` applies to a field or a matrix.
+- **What the numbers are.** The attribute `unit` applies to a field or a matrix, as in
+  `moxi add study.moxi --attr unit umol/L --on-matrix metabolites`.
   `value_type`, `transform` and `normalization` record whether a matrix holds counts,
   relative abundances or intensities, and how they were processed.
   ([U2.5](spec/standard-usage.md#u25-of-a-matrix))
@@ -414,15 +426,15 @@ moxi reads BIOM as JSON (BIOM 1.0) and as a classic text table. Convert an HDF5 
 
 ```sh
 biom convert --to-json -i hmp50.biom -o hmp50.json
-moxi create -o hmp50.moxi hmp50.json --store integer
+moxi create hmp50.moxi --from hmp50.json --store integer
 ```
 
 `biom convert` writes counts as decimal numbers, and `--store integer` turns them back into
 integers. To convert a moxi file to BIOM:
 
 ```sh
-moxi export hmp50.moxi --biom=json -o back.json    # BIOM 1.0
-moxi export hmp50.moxi --biom -o back.tsv          # classic text
+moxi export hmp50.moxi --biom json --output back.json    # BIOM 1.0
+moxi export hmp50.moxi --biom --output back.tsv          # classic text
 ```
 
 Identifiers, values, sample and feature metadata and the taxonomy are converted in both

@@ -359,7 +359,7 @@ def check(moxi, path, tmp):
     old = dump(moxi, path)
     run(moxi, "info", path)
     run(moxi, "export", path, "--all", at("one"))
-    run(moxi, "create", "--from", at("one"), "--reencode", "-o", at("a.moxi"))
+    run(moxi, "create", at("a.moxi"), "--from", at("one"), "--reencode")
     new = dump(moxi, at("a.moxi"))
     if new != old:
         where = next((i for i, (x, y) in enumerate(zip(old, new)) if x != y),
@@ -367,8 +367,8 @@ def check(moxi, path, tmp):
         raise Failure("the dumps differ at line %d:\n  %.300s\n  %.300s" % (
             where + 1, "".join(old[where:where + 1]),
             "".join(new[where:where + 1])))
-    run(moxi, "create", "--from", at("one"), "--compression", "none",
-        "--file-written", "2026-01-02T03:04:05Z", "-o", at("b.moxi"))
+    run(moxi, "create", at("b.moxi"), "--from", at("one"), "--compression",
+        "none", "--file-written", "2026-01-02T03:04:05Z")
     if without_file(dump(moxi, at("b.moxi"))) != without_file(old):
         raise Failure("the dumps differ without --reencode")
     mx.read(at("b.moxi"))     # the other implementation takes it as well

@@ -462,7 +462,7 @@ static uint32_t add_codes(builder *b, const vtype *t, const cell *c, size_t n, c
         SET_BIT(ok, i);
         k = t->kind == T_ENUM && !t->has_levels ? ids_add(&own, s) : ids_find(set, s);
         if (k == CLI_NONE && t->kind == T_REF)
-            bad_input(at->path, c[i].line, "'%s' is not on the axis '%s' (column '%s')", show(s), show(t->name), show(at->name));
+            bad_input(at->path, c[i].line, "'%s' is not on the axis `%s` (column '%s')", show(s), show(t->name), show(at->name));
         if (k == CLI_NONE)
             bad_input(at->path, c[i].line, "'%s' is not one of the %lu levels of the column '%s'; levels are separated by semicolons", show(s),
                       (unsigned long)t->n_levels, show(at->name));

@@ -806,7 +806,7 @@ void write_newick(FILE *f, moxi_file *m, uint32_t tree_no)
     size_t v, k, root_children = 0;
 
     tree_open(m, tree_no, &s);
-    if (s.total == s.n) die("the tree '%s' is empty; a table of nodes can hold it (--nodes)", show_n(s.t.name.ptr, s.t.name.len));
+    if (s.total == s.n) die("the tree `%s` is empty; a table of nodes can hold it (--nodes)", show_n(s.t.name.ptr, s.t.name.len));
     /* Say how the tree is rooted when its shape says otherwise. */
     for (k = s.child[s.total - 1]; k != CLI_NONE; k = s.sibling[k]) root_children++;
     if (((s.t.flags & MOXI_TREE_ROOTED) != 0) != (root_children <= 2)) fputs((s.t.flags & MOXI_TREE_ROOTED) != 0 ? "[&R] " : "[&U] ", f);

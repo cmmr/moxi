@@ -1,7 +1,7 @@
 # The text form: a folder of tables and a manifest
 
 A dataset can be written as a folder of text files and read back without
-loss. `moxi export --all` writes the folder and `moxi create --from` reads it.
+loss. `moxi export FILE --all DIR` writes the folder and `moxi create FILE --from DIR` reads it.
 The text form is for people and for programs that cannot read the binary file.
 It is not a second storage format and not part of the
 [specification](../../../spec/README.md) of the binary one. This page

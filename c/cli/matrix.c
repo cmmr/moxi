@@ -188,13 +188,13 @@ static const char *id_of(const builder *b, const matrix *m, int which, size_t fi
 
 /* Numbers the rows or columns in the order of the axis, or leaves them in the
  * order of the table. Returns whether they need a map. */
-static int order_side(const builder *b, side *s)
+static int order_side(const builder *b, side *s, int as_is)
 {
     size_t n_axis = b->axes[s->axis].ids.n, i, k = 0;
     uint32_t *at = (uint32_t *)cli_alloc(n_axis, sizeof *at);
     int all = s->n == n_axis;
     s->final = (uint32_t *)cli_alloc(s->n, sizeof *s->final);
-    if (b->from_folder) {
+    if (as_is) {
         for (i = 0; i < s->n; i++) {
             s->final[i] = (uint32_t)i;
             all &= s->entry[i] == i;
@@ -283,7 +283,7 @@ static void hold(const builder *b, const matrix *m, const grid *s, moxi_values *
         v->type = hold_wholes(w, ok, s->n, m->type, data, &bad);
         free(w);
         if (v->type == 0 && m->type != 0) bad_cell(b, m, s, bad, "does not fit the type ", moxi_type_name(m->type));
-        if (v->type == 0 && m->integers) die("%s: no integer type holds both the lowest and the highest value of the matrix '%s'", m->path, show(m->name));
+        if (v->type == 0 && m->integers) die("%s: no integer type holds both the lowest and the highest value of the matrix `%s`", m->path, show(m->name));
         real = v->type == 0; /* floating point has room for them, if perhaps not for every digit */
     }
     if (real) {
@@ -322,7 +322,7 @@ void write_matrix(builder *b, matrix *m)
     spec.name_len = strlen(m->name);
     spec.row_axis = (uint32_t)m->side[0].axis;
     spec.col_axis = (uint32_t)m->side[1].axis;
-    for (i = 0; i < 2; i++) need_map[i] = order_side(b, &m->side[i]);
+    for (i = 0; i < 2; i++) need_map[i] = order_side(b, &m->side[i], m->as_is);
     spec.n_rows = m->side[0].n;
     spec.n_cols = m->side[1].n;
     for (i = 0; i < m->n; i++) {
@@ -343,7 +343,7 @@ void write_matrix(builder *b, matrix *m)
             id_of(b, m, 1, bad[1]));
     for (i = 0; i < m->n_chunk_rows && m->chunk_rows[i] > 0 && m->chunk_rows[i] <= s.n_rows - total; i++) total += m->chunk_rows[i];
     if (m->n_chunk_rows > 0 && (i < m->n_chunk_rows || total != s.n_rows))
-        die("%s: `chunk_rows` in the manifest does not add up to the %lu rows of the matrix '%s'; leave it out to have them divided anew",
+        die("%s: `chunk_rows` in the manifest does not add up to the %lu rows of the matrix `%s`; leave it out to have them divided anew",
             m->path, (unsigned long)s.n_rows, show(m->name));
 
     memset(&c, 0, sizeof c);

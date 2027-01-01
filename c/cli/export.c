@@ -170,7 +170,7 @@ static void put_table(FILE *out, const sheet *s, const values *row_ids, const ui
     }
 }
 
-enum { AS_STORED = 0, FEATURES_IN_ROWS, SAMPLES_IN_ROWS, AS_BIOM, AS_BIOM_JSON };
+enum { AS_STORED = 0, SAMPLES_IN_COLUMNS, SAMPLES_IN_ROWS, AS_BIOM, AS_BIOM_JSON };
 
 /* Writes n rows of a matrix from `first` on. They are columns of the table when
  * that has the other orientation. */
@@ -220,133 +220,125 @@ void write_stored_matrix(moxi_file *m, FILE *out, uint32_t matrix_no, int sep) {
 
 /* ---- the command --------------------------------------------------------- */
 
-static uint32_t need_axis(moxi_file *m, const char *path, const char *name, size_t len)
+static uint32_t need_axis(moxi_file *m, const char *path, const char *name)
 {
-    uint32_t no = moxi_find_axis(m, name, len);
-    if (no == MOXI_NONE) die("%s: there is no axis '%s'", path, show_n(name, len));
+    uint32_t no = moxi_means_samples(name, strlen(name)) ? 0 : moxi_find_axis(m, name, strlen(name));
+    if (no == MOXI_NONE) die("%s: there is no axis `%s`", path, show(name));
     return no;
 }
 
-/* The tree that AXIS or AXIS:NAME stands for. */
-static uint32_t find_tree(moxi_file *m, const char *path, const char *text)
+/* The only tree with that name, and on that axis; either can be left open. */
+static uint32_t find_tree(moxi_file *m, const char *path, const char *name, const char *on)
 {
     moxi_info info;
     moxi_tree t;
-    uint32_t i, axis = moxi_find_axis(m, text, strlen(text)), found = MOXI_NONE, n = 0;
-    const char *name = NULL;
-    if (axis == MOXI_NONE) {
-        const char *colon = strchr(text, ':');
-        if (colon == NULL) need_axis(m, path, text, strlen(text));
-        else {
-            axis = need_axis(m, path, text, (size_t)(colon - text));
-            name = colon + 1;
-        }
-    }
+    moxi_axis x;
+    uint32_t i, axis = on != NULL ? need_axis(m, path, on) : MOXI_NONE, found = MOXI_NONE, n = 0;
+    strbuf list = {NULL, 0, 0};
     moxi_get_info(m, &info);
     for (i = 0; i < info.n_trees; i++) {
+        char text[600];
         moxi_get_tree(m, i, &t);
-        if (t.axis != axis) continue;
+        if (on != NULL && t.axis != axis) continue;
         if (name != NULL && (strlen(name) != t.name.len || memcmp(name, t.name.ptr, t.name.len) != 0)) continue;
         found = i;
-        n++;
+        moxi_get_axis(m, t.axis, &x);
+        snprintf(text, sizeof text, "%s`%s` on `%s`", n++ > 0 ? ", " : "", show_n(t.name.ptr, t.name.len), show_n(x.name.ptr, x.name.len));
+        buf_put(&list, text, strlen(text));
     }
-    if (n == 0) die("%s: there is no tree '%s'", path, show(text));
-    if (n > 1) die("%s: the axis '%s' has %u trees; name one as AXIS:NAME", path, show(text), (unsigned)n);
+    if (info.n_trees == 0) die("%s: the file has no tree", path);
+    if (n == 0) die("%s: there is no such tree", path);
+    if (n > 1) die("%s: there are %u such trees, %s; say which with --tree NAME and --on AXIS", path, (unsigned)n, list.p);
+    free(list.p);
     return found;
 }
 
 static uint32_t need_matrix(moxi_file *m, const char *path, const char *name)
 {
     uint32_t no = moxi_find_matrix(m, name, strlen(name));
-    if (no == MOXI_NONE) die("%s: there is no matrix '%s'", path, show(name));
+    if (no == MOXI_NONE) die("%s: there is no matrix `%s`", path, show(name));
     return no;
 }
 
-/* Rows of a matrix, FROM-TO or a single number, counted from 1. */
-static void parse_rows(const char *text, uint64_t *first, uint64_t *n)
+/* --rows FIRST [LAST], counted from 1. */
+static void parse_rows(const flag *f, uint64_t *first, uint64_t *n)
 {
-    char *from = join_path("", text), *dash = strchr(from, '-');
-    whole a = {0, 0}, b;
-    if (dash != NULL) *dash = '\0';
-    if (!parse_whole(from, &a) || a.neg || a.mag == 0 || (dash != NULL && (!parse_whole(dash + 1, &b) || b.neg || b.mag < a.mag)))
-        die_usage("export", "--rows needs numbers from 1 on, as in 1-20 or 7, not '%s'", show(text));
+    whole a = {0, 0}, b = {0, 0};
+    if (!parse_whole(f->value[0], &a) || a.neg || a.mag == 0 || (f->n == 2 && (!parse_whole(f->value[1], &b) || b.neg || b.mag < a.mag)))
+        die_usage("export", "--rows needs the numbers of the first and the last row, from 1 on, as in `--rows 1 20`, or one number, and not '%s'", show(f->value[f->n - 1]));
     *first = a.mag - 1;
-    *n = dash != NULL ? b.mag - a.mag + 1 : 1;
-    free(from);
+    *n = f->n == 2 ? b.mag - a.mag + 1 : 1;
 }
 
 int cmd_export(int argc, char **argv)
 {
-    args a = {"export", 0, 0, NULL, 0, NULL, {NULL, 0, 0}};
-    enum { DEFAULT, MATRIX, FIELDS, ROWS, COLS, HISTORY, TREE, ATTRS, ALL } what = DEFAULT;
-    const char *opt, *operand, *path = NULL, *to = NULL, *name = NULL;
-    int sep = 0, form = FEATURES_IN_ROWS, types = TYPES_NONE, nodes = 0, n_what = 0;
+    enum { DEFAULT, MATRIX, FIELDS, HISTORY, TREE, ATTRS, ALL } what = DEFAULT;
+    static const struct {
+        const char *name;
+        int min, max, what;
+    } FLAGS[] = {{"--matrix", 1, 1, MATRIX}, {"--fields", 0, 0, FIELDS}, {"--history", 0, 0, HISTORY}, {"--tree", 0, 1, TREE}, {"--attributes", 0, 0, ATTRS},
+                 {"--all", 1, 1, ALL}, {"--on", 1, 1, 0}, {"--on-matrix-side", 2, 2, 0}, {"--output", 1, 1, 0}, {"--sep", 1, 1, 0}, {"--biom", 0, 1, 0},
+                 {"--samples-in-columns", 0, 0, 0}, {"--rows", 1, 2, 0}, {"--types", 0, 1, 0}, {"--nodes", 0, 0, 0}};
+    enum { N_FLAGS = sizeof FLAGS / sizeof FLAGS[0] };
+    cmdline l;
+    const char *path, *to = NULL, *name = NULL, *on = NULL, *side_of = NULL, *side = NULL, *chosen = NULL;
+    int sep = 0, form = SAMPLES_IN_ROWS, types = TYPES_NONE, nodes = 0, owner = MOXI_OWNER_AXIS;
     uint64_t first_row = 0, n_rows = MOXI_ALL;
     uint32_t no = 0, first, n;
+    size_t i, k;
     moxi_file *m;
     FILE *out;
 
-    a.argc = argc;
-    a.argv = argv;
-    while ((opt = next_arg(&a, &operand)) != NULL || operand != NULL) {
-        if (opt == NULL) {
-            if (path != NULL) die_usage("export", "one file at a time, please");
-            path = operand;
-        } else if (strcmp(opt, "-m") == 0 || strcmp(opt, "--matrix") == 0) {
-            name = arg_value(&a), what = MATRIX, n_what++;
-        } else if (strcmp(opt, "-s") == 0 || strcmp(opt, "--samples") == 0) {
-            name = NULL, what = FIELDS, n_what++;
-        } else if (strcmp(opt, "-f") == 0 || strcmp(opt, "--features") == 0) {
-            name = arg_value(&a), what = FIELDS, n_what++;
-        } else if (strcmp(opt, "--matrix-rows") == 0) {
-            name = arg_value(&a), what = ROWS, n_what++;
-        } else if (strcmp(opt, "--matrix-cols") == 0) {
-            name = arg_value(&a), what = COLS, n_what++;
-        } else if (strcmp(opt, "--history") == 0) {
-            what = HISTORY, n_what++;
-        } else if (strcmp(opt, "-t") == 0 || strcmp(opt, "--tree") == 0) {
-            name = arg_value(&a), what = TREE, n_what++;
-        } else if (strcmp(opt, "--attributes") == 0) {
-            what = ATTRS, n_what++;
-        } else if (strcmp(opt, "--all") == 0) {
-            name = arg_value(&a), what = ALL, n_what++;
-        } else if (strcmp(opt, "-o") == 0 || strcmp(opt, "--output") == 0) {
-            to = arg_value(&a);
-        } else if (strcmp(opt, "--sep") == 0) {
-            sep = parse_separator(&a, arg_value(&a));
-        } else if (strcmp(opt, "--biom") == 0) {
-            if (form == SAMPLES_IN_ROWS) die_usage("export", "a BIOM table has features in rows");
-            form = AS_BIOM;
-            if (a.inline_value != NULL) {
-                const char *v = arg_value(&a);
-                if (strcmp(v, "json") == 0) form = AS_BIOM_JSON;
-                else if (strcmp(v, "table") != 0) die_usage("export", "--biom can be --biom, --biom=table or --biom=json, not '%s'", show(v));
-            }
-        } else if (strcmp(opt, "--samples-in-rows") == 0) {
-            if (form >= AS_BIOM) die_usage("export", "a BIOM table has features in rows");
-            form = SAMPLES_IN_ROWS;
-        } else if (strcmp(opt, "--rows") == 0) {
-            parse_rows(arg_value(&a), &first_row, &n_rows);
-        } else if (strcmp(opt, "--types") == 0) {
-            types = TYPES_MOXI;
-            if (a.inline_value != NULL) {
-                const char *v = arg_value(&a);
-                if (strcmp(v, "q2") != 0) die_usage("export", "--types can be --types or --types=q2, not '%s'", show(v));
-                types = TYPES_Q2;
-            }
-        } else if (strcmp(opt, "--nodes") == 0) {
-            nodes = 1;
+    split_line(&l, "export", argc, argv);
+    if (l.n_operands == 0) die_usage("export", "no file given; it comes first, as in `moxi export study.moxi --matrix 16s`");
+    if (l.n_operands > 1) die_usage("export", "unexpected argument '%s' after the file; options begin with two dashes", show(l.operand[1]));
+    path = l.operand[0];
+    for (i = 0; i < l.n_flags; i++) {
+        const flag *f = &l.flags[i];
+        const char *v = f->n > 0 ? f->value[0] : NULL;
+        for (k = 0; k < N_FLAGS && strcmp(FLAGS[k].name, f->name) != 0; k++) {}
+        if (k == N_FLAGS) die_usage("export", "unknown option '%s'", show(f->name));
+        check_values("export", f, FLAGS[k].min, FLAGS[k].max);
+        for (k = 0; k < i; k++)
+            if (strcmp(l.flags[k].name, f->name) == 0) die_usage("export", "%s is given twice", f->name);
+        for (k = 0; strcmp(FLAGS[k].name, f->name) != 0; k++) {}
+        if (FLAGS[k].what != 0) {
+            if (chosen != NULL) die_usage("export", "%s and %s: one thing at a time, or everything with --all", chosen, f->name);
+            chosen = f->name;
+            what = FLAGS[k].what;
+            name = v;
+        } else if (strcmp(f->name, "--on") == 0) {
+            on = v;
+        } else if (strcmp(f->name, "--on-matrix-side") == 0) {
+            side_of = v;
+            side = f->value[1];
+            if (strcmp(side, "rows") != 0 && strcmp(side, "cols") != 0) die_usage("export", "--on-matrix-side: the second value is `rows` or `cols`, and not '%s'", show(side));
+        } else if (strcmp(f->name, "--output") == 0) {
+            to = v;
+        } else if (strcmp(f->name, "--sep") == 0) {
+            sep = parse_separator("export", v);
+        } else if (strcmp(f->name, "--biom") == 0) {
+            if (form == SAMPLES_IN_COLUMNS) die_usage("export", "a BIOM table has the samples in columns anyway; leave out --samples-in-columns");
+            if (v != NULL && strcmp(v, "json") != 0 && strcmp(v, "table") != 0) die_usage("export", "--biom takes `json` or `table`, not '%s'", show(v));
+            form = v != NULL && strcmp(v, "json") == 0 ? AS_BIOM_JSON : AS_BIOM;
+        } else if (strcmp(f->name, "--samples-in-columns") == 0) {
+            if (form >= AS_BIOM) die_usage("export", "a BIOM table has the samples in columns anyway; leave out --samples-in-columns");
+            form = SAMPLES_IN_COLUMNS;
+        } else if (strcmp(f->name, "--rows") == 0) {
+            parse_rows(f, &first_row, &n_rows);
+        } else if (strcmp(f->name, "--types") == 0) {
+            if (v != NULL && strcmp(v, "q2") != 0) die_usage("export", "--types takes `q2` or nothing, not '%s'", show(v));
+            types = v != NULL ? TYPES_Q2 : TYPES_MOXI;
         } else {
-            die_usage("export", "unknown option '%s'", show(opt));
+            nodes = 1;
         }
     }
-    if (path == NULL) die_usage("export", "no file given");
-    if (n_what > 1) die_usage("export", "one matrix, table or tree at a time, please, or --all");
-    if (form != FEATURES_IN_ROWS && what != DEFAULT && what != MATRIX) die_usage("export", "--biom and --samples-in-rows are for a matrix");
+    if (form != SAMPLES_IN_ROWS && what != DEFAULT && what != MATRIX) die_usage("export", "--biom and --samples-in-columns are for a matrix");
     if (n_rows != MOXI_ALL && what != DEFAULT && what != MATRIX) die_usage("export", "--rows is for a matrix");
-    if (types != TYPES_NONE && what != FIELDS && what != ROWS && what != COLS && what != HISTORY)
-        die_usage("export", "--types is for metadata");
-    if (nodes && what != TREE) die_usage("export", "--nodes is for a tree");
+    if (types != TYPES_NONE && what != FIELDS && what != HISTORY) die_usage("export", "--types is for --fields and --history");
+    if (on != NULL && what != FIELDS && what != TREE) die_usage("export", "--on is for --fields and --tree");
+    if (side_of != NULL && (what != FIELDS || on != NULL)) die_usage("export", "--on-matrix-side is for --fields, in place of --on");
+    if (nodes && what != TREE) die_usage("export", "--nodes is for --tree");
     if (form == AS_BIOM && sep != 0 && sep != '\t') die_usage("export", "a BIOM table is separated by tabs");
     if (form == AS_BIOM_JSON && sep != 0) die_usage("export", "--sep has no meaning for JSON");
     if (what == ALL && (to != NULL || sep != 0)) die_usage("export", "--all writes into its folder and takes neither --output nor --sep");
@@ -356,15 +348,19 @@ int cmd_export(int argc, char **argv)
     m = open_moxi(path);
     if (what == DEFAULT) {
         if (moxi_default_matrix(m, &no) != MOXI_OK) die("%s: %s", path, moxi_errmsg(m));
-    } else if (what == MATRIX || what == ROWS || what == COLS) {
+    } else if (what == MATRIX) {
         no = need_matrix(m, path, name);
+    } else if (side_of != NULL) {
+        no = need_matrix(m, path, side_of);
+        owner = strcmp(side, "rows") == 0 ? MOXI_OWNER_MATRIX_ROWS : MOXI_OWNER_MATRIX_COLS;
     } else if (what == FIELDS) {
-        no = name == NULL ? 0 : need_axis(m, path, name, strlen(name));
+        no = on == NULL ? 0 : need_axis(m, path, on);
     } else if (what == HISTORY) {
+        owner = MOXI_OWNER_HISTORY;
         moxi_fields_of(m, MOXI_OWNER_HISTORY, 0, &first, &n);
         if (n == 0) die("%s: the file has no history", path);
     } else if (what == TREE) {
-        no = find_tree(m, path, name);
+        no = find_tree(m, path, name, on);
     }
     if (n_rows != MOXI_ALL) {
         moxi_matrix x;
@@ -381,12 +377,10 @@ int cmd_export(int argc, char **argv)
         else if (what == TREE) write_newick(out, m, no);
         else if (what == ATTRS) write_attrs_table(m, out, ATTRS_DATA, sep);
         else if (what == DEFAULT || what == MATRIX) export_matrix(m, out, no, sep, form, first_row, n_rows);
-        else
-            write_fields_table(m, out, what == FIELDS ? MOXI_OWNER_AXIS : what == ROWS ? MOXI_OWNER_MATRIX_ROWS
-                                       : what == COLS ? MOXI_OWNER_MATRIX_COLS : MOXI_OWNER_HISTORY, no, sep, types);
+        else write_fields_table(m, out, (uint8_t)owner, no, sep, types);
         close_output(out, to);
     }
     moxi_close(m);
-    free(a.name.p);
+    free(l.flags);
     return 0;
 }

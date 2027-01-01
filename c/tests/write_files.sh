@@ -25,7 +25,7 @@ for f in "$out/example.moxi" "$root"/testdata/moxi/*.moxi; do
     "$b/moxi_recode$exe" --raw --none "$f" "$n-raw.moxi" > /dev/null
     "$b/moxi$exe" export "$f" --all "$n-text"
     "$b/moxi$exe" dump "$f" > "$n.json"
-    "$b/moxi$exe" create --from "$n-text" --reencode -o "$n-create.moxi"
-    "$b/moxi$exe" create --from "$n-text" --reencode --compression none --chunk-cells 1000 -o "$n-chunks.moxi"
+    "$b/moxi$exe" create "$n-create.moxi" --from "$n-text" --reencode
+    "$b/moxi$exe" create "$n-chunks.moxi" --from "$n-text" --reencode --compression none --chunk-cells 1000
 done
 echo "$(ls "$out"/*.moxi | wc -l) files written"

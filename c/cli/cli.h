@@ -166,21 +166,24 @@ void read_array(moxi_file *f, uint32_t number, moxi_array *out);
 
 /* ---- options (util.c) ---------------------------------------------------- */
 
-/* Steps through the arguments of a command. */
-typedef struct args {
+/* An argument that begins with `--`, and the values after it, up to the next one. */
+typedef struct flag {
+    const char *name;
+    char **value;
+    int n;
+} flag;
+
+typedef struct cmdline {
     const char *command;
-    int argc, at;
-    char **argv;
-    int only_operands; /* "--" was seen */
-    const char *inline_value; /* the text after '=' in --name=value */
-    strbuf name;
-} args;
-/* The next option name, such as "--output", or NULL for an operand, which is
- * put in *operand. At the end both are NULL. */
-const char *next_arg(args *a, const char **operand);
-/* The value of the option just returned. */
-const char *arg_value(args *a);
-int parse_separator(args *a, const char *value);
+    char **operand; /* what stands before the first flag */
+    int n_operands;
+    flag *flags;
+    size_t n_flags;
+} cmdline;
+void split_line(cmdline *l, const char *command, int argc, char **argv);
+/* Dies unless a flag has from min to max values. */
+void check_values(const char *command, const flag *f, int min, int max);
+int parse_separator(const char *command, const char *value);
 
 /* ---- delimited text (table.c) -------------------------------------------- */
 

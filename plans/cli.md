@@ -48,7 +48,7 @@ with `--`; what the user chose stands there as it is. The one reserved name is `
 | Action | Value | Options | When they are left out |
 |---|---|---|---|
 | `--matrix FILE` | a table of numbers | `--name N`, `--rows AXIS`, `--cols AXIS`, `--samples-in-rows`, `--samples-in-columns`, `--feature`, `--not-feature`, `--store WORD...`, `--keep-nan` | the name is that of the file without its extensions; the axes are [detected](#detection) |
-| `--fields FILE` | columns for an axis that exists | `--on AXIS`, types of columns, `--ranks NAME...`; `--on-matrix-side MATRIX SIDE` for the rows or the columns of one matrix | the axis is detected |
+| `--fields FILE` | columns for an axis that exists | `--on AXIS`, types of columns, `--ranks NAME...`; `--on-matrix-side MATRIX SIDE` for the rows or the columns of one matrix; `--prune` leaves out rows about entries that are not there | the axis is detected |
 | `--axis FILE` | a new axis: its identifiers are the first column | `--name N`, `--feature`, types of columns, `--ranks NAME...` | the name is that of the file; not a feature axis |
 | `--tree FILE` | Newick text or a table of nodes | `--on AXIS`, `--name N`, `--prune`, `--rooted`, `--unrooted`, `--node-labels WORD`, `--underscores-as-blanks` | the only feature axis; `phylogeny` |
 | `--hierarchy LEVEL...` | fields, from broad to narrow | `--on AXIS`, `--name N`, `--level-confidence LEVEL FIELD`, `--clean-names` | the only feature axis; `taxonomy` |
@@ -74,8 +74,8 @@ Without an option, `--attr` is for the file. Three kinds of options name somethi
 
 | Option | What it searches | Example |
 |---|---|---|
-| `--on NAME` | everything that can have an attribute: matrices, axes, fields, trees and hierarchies | `--attr unit umol/L --on metabolites` |
-| `--on-matrix NAME`, `--on-axis NAME`, `--on-field NAME`, `--on-tree NAME`, `--on-hierarchy NAME` | things of one kind. `--on-field` looks at the fields of every axis and of the rows and columns of every matrix | `--attr unit years --on-field age` |
+| `--on NAME` | everything that can have an attribute: matrices, axes, fields, trees and hierarchies | `--attr value_type count --on 16s` |
+| `--on-matrix NAME`, `--on-axis NAME`, `--on-field NAME`, `--on-tree NAME`, `--on-hierarchy NAME` | things of one kind. `--on-field` looks at the fields of every axis and of the rows and columns of every matrix | `--attr unit umol/L --on-matrix metabolites`, where `metabolites` is an axis, too |
 | `--on-axis-field AXIS FIELD`, `--on-matrix-axis-field MATRIX AXIS FIELD`, `--on-matrix-side-field MATRIX SIDE FIELD`, `--on-axis-tree AXIS NAME`, `--on-axis-hierarchy AXIS NAME`, `--on-history-field FIELD` | nothing: they say where it is | `--attr unit days --on-axis-field samples day` |
 
 The name of an option says what its values are, in order. SIDE is `rows` or `cols`. It is for a matrix
@@ -141,7 +141,7 @@ user does (`--attr default NAME`). There is no option `--default`.
   writes none, unless a `--step-...` option is given.
 - A value cannot begin with `--`. Such a name goes into a folder for `create --from`, or through R or
   Python.
-- `export` follows: `moxi export FILE --matrix NAME`, `--fields --on AXIS`, `--tree --on AXIS --name N`.
+- `export` follows: `moxi export FILE --matrix NAME`, `--fields --on AXIS`, `--tree NAME --on AXIS`.
   It writes samples as rows, as `create` expects them, unless `--samples-in-columns` is given.
 - Messages name the action and the option at fault, and the file and line where a table is wrong.
 
