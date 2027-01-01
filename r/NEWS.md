@@ -1,3 +1,7 @@
+# moxi 0.9.0
+
+- Contains version 0.9.0 of the C library. The functions of the package are as they were.
+
 # moxi 0.8.0
 
 - The first axis of a file is called `"samples"`, always. Files in which it has another name are not

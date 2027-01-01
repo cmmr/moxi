@@ -296,6 +296,21 @@ data:
 | a table of tests | an axis, without the feature flag, with an entry for each row. The columns are its fields; one of type ref ([F7.4](file-format.md#f74-logical-types)) says which feature or sample each row is about |
 | a dendrogram | a tree |
 
+A value for each sample or feature, such as a measure of diversity, is a field of that axis. The format
+has no mark for results as such.
+
+The program `moxi` makes these objects with the following options of `moxi create` and `moxi add`:
+
+| Result | Command |
+|---|---|
+| distances | `--results bray.tsv`, a matrix, since the identifiers of its rows and columns are on an axis |
+| an ordination | `--results pcoa.tsv --cols pcs`, a matrix over the samples and a new axis `pcs` |
+| a table of tests | `--results deseq2.tsv`, an axis `deseq2`, with a ref to the feature or sample of each row |
+| a dendrogram | `--results clusters.nwk`, a tree over the axis of its tips |
+| a value for each sample | `--metadata alpha.tsv`; `--tag result` marks the new fields with an attribute |
+
+It sets no registered attribute. `--attr`, for example `--attr value_type distance --on bray`, adds them.
+
 `computed_from` lists the names of the matrices that were the direct input, in any order
 and none of them missing. Each is meant as the name of a matrix of the same file. A name
 that no matrix of the file has stands for one that was left out. Readers do not check

@@ -31,8 +31,8 @@ after it. The file names, and the names of matrices, axes and fields, are yours,
 ```sh
 # one table of counts, with the samples in its columns; metadata; and a tree
 moxi create study.moxi \
-    --matrix counts.tsv --samples-in-columns --rows asvs \
-    --fields metadata.tsv \
+    --features counts.tsv --cols samples --rows asvs \
+    --metadata metadata.tsv \
     --tree tree.nwk
 
 # a BIOM table in JSON, with the metadata and the taxonomy that it holds, and back
@@ -42,29 +42,33 @@ moxi export study.moxi --biom json --output again.json
 
 # two matrices over the same samples, and a taxonomy for the features of one
 moxi create study.moxi \
-    --matrix 16s.tsv \
-    --matrix its.tsv \
-    --fields its_taxa.csv --on its \
+    --features 16s.tsv \
+    --features its.tsv \
+    --metadata its_taxa.csv \
     --hierarchy Kingdom Phylum Genus --on its
 
 # types of columns, and attributes
 moxi create study.moxi \
-    --fields metadata.tsv --enum site gut skin oral --ordered severity low high \
-    --matrix counts.tsv \
+    --metadata metadata.tsv --enum site gut skin oral --ordered severity low high \
+    --features counts.tsv \
     --attr value_type count --on-matrix counts \
     --attr run_date 2026-01-31 --on-matrix counts \
     --attr unit years --on age
 
-# distances between samples, and an ordination, whose components are not features
-moxi create derived.moxi \
-    --matrix bray.tsv --rows samples --cols samples \
-    --matrix pcoa.tsv --cols components --not-feature \
-    --derived-from study.moxi
-
-# patients, and what is known of them: `samples.patient` refers to them
+# results: distances between samples, an ordination, a table of tests, a tree that clusters the
+# samples, and the diversity of each sample
 moxi add study.moxi \
-    --axis patients.tsv \
-    --link patient --to patients
+    --results bray.tsv \
+    --results pcoa.tsv --cols components \
+    --results deseq2.csv \
+    --results clusters.nwk \
+    --metadata alpha.tsv --tag result
+
+# patients, and what is known of them: `samples.patient` becomes a ref to them
+moxi add study.moxi --metadata patients.tsv
+
+# the same columns from another program
+moxi add study.moxi --metadata alpha2.tsv --prefix qiime2_
 
 # a name with a blank or another special character is quoted, as for any program
 moxi add study.moxi --attr "sampling site" "Houston, TX"
@@ -86,7 +90,8 @@ moxi create study2.moxi --from study
 `moxi help types` has the types, and `moxi help keys` the attributes that the format defines.
 The exit status is 0, 1 for an error in the data or the files, and 2 for a mistake in the
 arguments. [plans/cli.md](../../plans/cli.md) has the rules in full, with those by which moxi
-finds out what the rows and the columns of a table are.
+finds out what the rows and the columns of a table are, and which axis a column of text
+refers to.
 
 Both commands write under a temporary name in the folder of the output, check the file, and then
 give it its name. When anything fails, nothing is left behind, and the file to which `add` was
@@ -102,7 +107,7 @@ in the row, there are `--step-citation`, `--step-input` for other moxi files tha
 `--step-environment` and `--step-duration`:
 
 ```sh
-moxi add study.moxi --matrix its.tsv \
+moxi add study.moxi --features its.tsv \
     --step-citation 10.1038/nmeth.3869 --step-duration 840
 ```
 
@@ -113,13 +118,14 @@ have the columns `citations`, `inputs`, `environment` and `duration`.
 ## What `add` can change
 
 What the file has is copied without being compressed again. Its axes get no new entries, so an
-identifier that is not on an axis is an error. Three things can change: an axis can get more
-fields; `--link` makes a field of text, or an enum, a ref to an axis; and `--attr` gives an
-attribute another value.
+identifier that is not on an axis is an error. Four things can change: an axis can get more
+fields; it can become one of features, when a table of `--features` is over it; a field of text
+can become a ref to an axis; and `--attr` gives an attribute another value.
 
-Every value of a linked field must be an identifier of the axis, or nothing is changed. Missing
-values stay missing. When a field could be linked, moxi says so and prints the command, and
-leaves the field as it is.
+A field of text becomes a ref by itself when the command makes an axis that has all of its values.
+`--no-refs` on the action that makes the axis keeps the field as it is. moxi then says what could be
+linked, and prints the command: `--link` makes a ref of a field of text, or of an enum. Every value
+must be an identifier of the axis, or nothing is changed. Missing values stay missing.
 
 Programs that are told no matrix use the first one of the file. `--attr default NAME` names
 another.
@@ -134,6 +140,7 @@ another.
 |---|---|
 | The actions, what belongs to each, and how moxi finds the axes of a table | `create.c` |
 | How the files become one dataset | `build.c` |
+| Which axis a field of text refers to, and the lines that the actions print | `refs.c` |
 | Types of columns, and how lists and missing values are written | `values.c` |
 | What `create` decides about a matrix; the library does the rest | `matrix.c` |
 | Attributes: owners, keys, types | `attrs.c` |
@@ -153,8 +160,8 @@ In short:
   `NaN` as a value). In metadata, an empty cell and `NA` are missing, and a
   quoted `""` or `"NA"` in a column of text is an ordinary value.
 - A column of metadata has the type that fits its values, unless an option or a
-  line `#moxi:types` below the header says another. Text columns stay strings;
-  none is turned into an enum unless it is asked for.
+  line `#moxi:types` below the header says another. A column of text becomes a ref when all
+  of its values are identifiers of one axis. None is turned into an enum unless it is asked for.
 - Integers and floating-point numbers are told apart by how they are written,
   not by their values. A column or a matrix in which no number has a decimal
   point or an exponent holds integers, in the narrowest type that fits. When one
@@ -204,7 +211,7 @@ nodes instead, which holds everything, and `create --tree` reads it.
 `--from` reads a BIOM table, classic text or JSON (BIOM 1.0), and finds out which it is. The
 samples are the columns of a classic table; one in JSON says itself which side they are. The
 metadata in the JSON, and the taxonomy in the last column of a classic table, become fields and a
-hierarchy. Further actions add other metadata. `--matrix` does not read BIOM tables.
+hierarchy. Further actions add other metadata. `--features` does not read BIOM tables.
 
 | BIOM in JSON | moxi |
 |---|---|

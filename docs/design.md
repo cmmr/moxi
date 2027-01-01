@@ -95,8 +95,12 @@ readings, drugs, diagnoses.
   draw them or to give them a taxonomy, has to tell the two apart.
 - **Everything else is told by refs.** What is above or below a sample is said by who refers to whom
   (section 2.5).
-- A user fills in nothing for this in most cases: the columns of a matrix are features unless
-  somebody says otherwise.
+- A user fills in nothing for this in most cases. On the command line, the action says what a file is
+  for: an axis that `--features` makes is one of features, and one that `--metadata` or `--results` makes
+  is not. In R and Python, the columns of a matrix of samples are features unless the caller says
+  otherwise.
+- **The flag can be added later, and is not taken away.** A table of genes can come before their
+  counts. It makes an axis without the flag, which gets it from the matrix of counts.
 - An axis need not index a matrix. It can be a table by itself (section 2.3).
 
 ### 2.2 Fields
@@ -601,7 +605,7 @@ when the new one is complete. There is one call for it:
 
     moxi_add_matrix("study.moxi", "metabolites", m)              R
     moxi.add_matrix("study.moxi", "metabolites", m, col_ids=c)   Python
-    moxi add study.moxi --matrix metabolites.tsv                 command line
+    moxi add study.moxi --features metabolites.tsv               command line
 
 - A first argument that is a path, not a dataset, means: take the path as a writer, open the file,
   add, and write to the same path. The writer comes first, so that the file which is read is the one
@@ -618,16 +622,21 @@ when the new one is complete. There is one call for it:
 - What the file has stays as it is, but for the next point. Its axes get no new entries, since its
   matrices, trees and refs would have to follow. An addition that would change an axis, such as a
   medication of a subject whom the file does not have, is refused. New fields for an axis can be
-  added from the command line.
+  added from the command line, and an axis can get the flag of features (`moxi_set_feature_axis`).
 - A field of text, or an enum, can become a ref: a table of subjects or specimens often comes later
-  than the samples that name them. `moxi_link_field` does it in a dataset in memory, where no array is
-  on disk yet, and keeps the name, the place, the attributes and the reasons of the field. The command
-  line has `--link specimen --to specimens` for it, R `moxi_add_ref()` and Python
-  `add_ref()`. A value that is not on the axis is an error, and the file stays as it was.
+  than the samples that name them. `moxi_link_field` does it in a dataset in memory, where no array
+  is on disk yet, and keeps the name, the place, the attributes and the reasons of the field. The
+  command line does it by itself, as the next point says, or with `--link specimen --to specimens`.
+  R has `moxi_add_ref()` and Python has `add_ref()`. A value that is not on the axis is an error,
+  and the file stays as it was.
 
-- None of the three links a field by itself. When every value of a field of text is an identifier of
-  another axis, they say how to link it. Whether the text means that axis is for the user to decide:
-  a level `1` of a field can equal an identifier by chance.
+- On the command line, a field of text becomes a ref by itself when every value is an identifier of
+  one axis, and either the field or the axis is new in the command. A user of files would otherwise
+  have to name every link. A match can be chance, as when a level `1` of a field equals an
+  identifier, so moxi prints each ref that it makes, `--no-refs` turns this off, and several axes
+  with the values are an error. An enum stays an enum, and so does a level of a hierarchy. R and
+  Python link nothing by themselves, since a program can say it in one call; they say which call
+  links a field.
 - All three find the axes of a matrix by its identifiers, by the rules in
   [plans/cli.md](../plans/cli.md#detection). The command line can also make an axis of the rows. The
   packages do not: rows that are on no axis are an error there, since these are most often samples
