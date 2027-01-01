@@ -62,7 +62,8 @@ has() { if grep -qF -- "$2" "$3"; then good; else bad "$1: no '$2'"; fi; }
 
 # says LABEL TEXT NAME: a line that `create NAME` printed is exactly this.
 # (The temporary folder is written as T in both: MSYS on Windows turns /tmp/... into D:/...)
-plain() { sed "s|[^ \`']*$(basename "$T")|T|g"; }
+# (and without the quotes that the program puts around a path with `~`, as Windows' short names have)
+plain() { local b; b=$(basename "$T"); sed -e "s|'\\([^ ']*$b[^ ']*\\)'|\\1|g" -e "s|[^ \`']*$b|T|g"; }
 says() { if plain < "$T/$3.said" | grep -qxF -- "$(printf '%s\n' "$2" | plain)"; then good; else bad "$1: no '$2' in: $(cat "$T/$3.said")"; fi; }
 
 # refuses STATUS TEXT ARGS...: the program must fail with this status and with
