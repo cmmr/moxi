@@ -384,10 +384,9 @@ which it has another type is invalid. The words of the tables mean:
 - **One value or a sequence** is part of the type. A sequence of one string is not a
   string, and a string is not a sequence.
 - **A missing value has a type, too**, and it MUST be the registered one. A scalar key
-  with a missing value means the same as no key, with two exceptions. `file_written`,
-  `file_writer` and `default` MUST NOT be missing (sections D15.1 and D15.2). And a
-  structural key of an axis with a missing value says that the axis has no such key,
-  whatever that of the file is (section D15.3). Elements of a sequence MAY be missing.
+  with a missing value means the same as no key, except that `file_written`,
+  `file_writer` and `default` MUST NOT be missing (sections D15.1 and D15.2). Elements
+  of a sequence MAY be missing.
 - **The kind of owner counts.** The keys of a field hold for the fields of an axis, of
   one side of a matrix and of the history alike. On an owner of a kind for which it is
   not registered, a key is the user's own: `title` of a matrix can be a number.
@@ -448,37 +447,7 @@ file is, when it was written and by what.
 The file attribute `default` names the matrix to use when none is named (section D17.4).
 It MUST be the name of a matrix in the file, and MUST NOT be missing.
 
-### D15.3 The structural keys
-
-Three attributes say which field of a table plays a part that programs need to find:
-whom a row belongs to, when, and in which batch it was processed. Each is a string, the
-**name of a field**. The format names no such fields itself: a key says
-which field plays the part, whatever it is called.
-
-| Key | Names the field that holds | That field MUST be |
-|---|---|---|
-| `subject_key` | the individual or site that a row belongs to | an enum, a string, or a ref (section D7.4) to an axis |
-| `time_key` | when: of a sample, its collection | a date, a datetime, an integer, a float or an enum |
-| `batch_key` | which processing batch: the sequencing run, the extraction plate | an enum, a string, or a ref to an axis |
-
-- A key is an attribute of the file or of an axis. For an axis, the key is **the axis's
-  own when it has one; otherwise the file's, when the axis has a field of that name;
-  otherwise the axis has none.** When a file says `time_key = "date"`, that is
-  `sample.date` for the axis `sample` and `medication.date` for the axis `medication`.
-- An axis can say that it has no such key: its own attribute then has a **missing
-  value**, and the file's key does not apply to it, also when the axis has a field of
-  that name. On the file, a missing value is the same as no key.
-- A key on an axis MUST name a field of that axis. A key on the file MUST name a field
-  of at least one axis. Every field that a key names for an axis MUST have the type that
-  the table gives. A file that breaks one of these rules is invalid.
-- The subjects and the batches MAY be on any axis. In a file with several axes of
-  subjects, such as people and sites, the axis that the `subject_key` field of a table
-  points into says which one the table means.
-
-No offset, length or record number depends on these rules: a reader MAY check them only
-when it validates a file or when a key is asked for.
-
-### D15.4 `run_date`
+### D15.3 `run_date`
 
 `run_date` says when the instrument run that produced the data of a matrix took place
 ([U4.4](standard-usage.md#u44-when-the-data-were-produced)). It is an attribute of the
@@ -486,7 +455,7 @@ matrix, or a field of its rows or columns, such as `counts.sample.run_date`. The
 MUST be a date or a datetime. A matrix MUST NOT have both the field and an attribute
 with the key `run_date`, also when the value of the attribute is missing.
 
-### D15.5 `identifier`
+### D15.4 `identifier`
 
 The file attribute `identifier` is any identifier that the user gives the dataset
 ([U4.5](standard-usage.md#u45-where-a-dataset-comes-from)), as a string. The format puts
@@ -691,7 +660,6 @@ chose:
   ([F10.2](file-format.md#f102-layouts)).
 - **A `values_array` that is `NONE`** in a sparse bool matrix stands for entries that
   are all true.
-- **The structural keys of an axis** can be those of the file (section D15.3).
 - **The default matrix.** Some requests need one matrix and do not say which, for
   example "the counts of this file". A reader answers them as follows.
 

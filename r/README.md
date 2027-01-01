@@ -80,29 +80,28 @@ x$axes$sample$field_info$age$attributes$unit <- "years"
 moxi_write(x, "example.moxi")
 ```
 
-Subjects, and what is known of them, are tables of their own. The keys say which columns
-hold the subject and the time (and with `batch`, the processing batch), and the
-identifiers of subjects, here in the fields `sample.subject` and `medication.subject`,
-become references:
+Subjects, and what is known of them, are a table of their own. `moxi_add_ref()` makes the
+field `samples.subject`, which has the identifiers as text, refer to that table:
 
 ```r
-x <- moxi_new(
-  samples  = data.frame(subject = c("anna", "ben"), date = as.Date("2026-01-05") + 0:1,
-                        row.names = c("s1", "s2")),
-  subjects = data.frame(sex = c("female", "male"), row.names = c("anna", "ben")),
-  keys     = c(subject = "subject", time = "date"))
-
+x <- moxi_new(samples = data.frame(subject = c("anna", "ben"), row.names = c("s1", "s2")))
 x <- moxi_add_axis(
-  x, "medication", feature = FALSE,
-  entries = data.frame(subject = "ben", drug = "metformin", date = as.Date("2025-06-01"), row.names = "M1"))
+  x, "subjects", data.frame(sex = c("female", "male"), row.names = c("anna", "ben")), feature = FALSE)
+x <- moxi_add_ref(x, "subject", to = "subjects")
+```
 
-moxi_fields(x, "medication")
+`moxi_ref()` makes such a column for a new table:
+
+```r
+x <- moxi_add_axis(
+  x, "medications", feature = FALSE,
+  entries = data.frame(
+    subject = moxi_ref("ben", "subjects"), drug = "metformin", date = as.Date("2025-06-01"), row.names = "M1"))
+
+moxi_fields(x, "medications")
 #>    subject      drug       date
 #> M1     ben metformin 2025-06-01
 ```
-
-`moxi_ref()` makes a column that refers to any other table. A table whose column of that
-name is something else says so with `keys = c(subject = NA)`.
 
 With the name of a file in place of an object, `moxi_add_matrix()`, `moxi_add_axis()`,
 `moxi_add_tree()` and `moxi_add_hierarchy()` add to the file, without reading its matrices:

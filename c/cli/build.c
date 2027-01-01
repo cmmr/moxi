@@ -18,11 +18,8 @@
  *     a `#q2:types` line, categorical means string and numeric number. An
  *     empty cell and NA are missing. In a column of text, a quoted "" or "NA"
  *     is an ordinary value.
- *   - The structural keys say which columns hold subjects and times; keys.c
- *     turns the first into references.
  *   - `moxi add` leaves the columns that the file has as they are, but for those of text
- *     or enums that become references: by --type field/AXIS/COLUMN=ref(AXIS), or as the
- *     subjects when their table is added (keys.c).
+ *     or enums that become references by --type field/AXIS/COLUMN=ref(AXIS).
  * A folder that `moxi export --all` wrote is read as it stands: the files of
  * the axes name all identifiers, and rows and columns keep their order.
  *
@@ -451,6 +448,15 @@ void read_history(builder *b, const char *path)
 }
 
 /* ---- types of columns ----------------------------------------------------- */
+
+/* Makes field `no` of an axis of the file that is added to a ref to the axis `to`. */
+static void link_old(builder *b, size_t axis_no, size_t no, size_t to)
+{
+    old_field *o = &b->axes[axis_no].old[no];
+    o->is_linked = 1;
+    o->to = to;
+    if (o->kind == OLD_TEXT) o->kind = OLD_REF; /* (the library refuses another) */
+}
 
 /* --type for a column that the file which is added to has: text or an enum becomes a ref. Returns
  * the number of columns that the request can be about. */
@@ -922,36 +928,6 @@ static void open_out(builder *b, const char *path, strbuf *bytes)
     atexit(give_up);
 }
 
-/* The structural keys of the file and its axes, which say what new columns are. */
-static void old_key(builder *b, moxi_file *f, const moxi_attr *t)
-{
-    static const char *const keys[3] = {"subject_key", "time_key", "batch_key"};
-    attribute *a;
-    values v;
-    int k;
-    for (k = 0; k < 3 && (t->key.len != strlen(keys[k]) || memcmp(t->key.ptr, keys[k], t->key.len) != 0); k++) {}
-    if (k == 3 || (t->owner_type != MOXI_OWNER_FILE && t->owner_type != MOXI_OWNER_AXIS)) return;
-    values_open(f, t->array, &v);
-    if (v.a.type == MOXI_STRING && v.a.length == 1 && (MOXI_IS_VALID(&v.a, 0) || t->owner_type == MOXI_OWNER_AXIS)) {
-        GROW(b->attrs, b->cap_attrs, b->n_attrs + 1);
-        a = &b->attrs[b->n_attrs++];
-        memset(a, 0, sizeof *a);
-        a->own.kind = t->owner_type == MOXI_OWNER_AXIS ? OWN_AXIS : OWN_FILE;
-        if (a->own.kind == OWN_AXIS) a->own.name[0] = b->axes[t->owner].name;
-        a->key = keys[k];
-        a->scalar = a->is_old = 1;
-        GROW(a->value, a->cap, 1);
-        a->value[0].text = NULL; /* missing: the axis has no such key */
-        if (MOXI_IS_VALID(&v.a, 0)) {
-            const moxi_str s = values_str(&v, 0);
-            a->value[0].text = keep(b, s.ptr, s.len);
-        }
-        a->n = 1;
-        a->line = IN_ARGS;
-    }
-    values_close(f, &v);
-}
-
 void open_old(builder *b, const char *path)
 {
     moxi_file *f;
@@ -1003,11 +979,6 @@ void open_old(builder *b, const char *path)
         moxi_get_matrix(f, i, &x);
         ids_add(&b->old_mats, keep(b, x.name.ptr, x.name.len));
     }
-    for (i = 0; i < n.n_attrs; i++) {
-        moxi_attr t;
-        moxi_get_attr(f, i, &t);
-        old_key(b, f, &t);
-    }
     b->n_old_trees = n.n_trees;
     b->n_old_hiers = n.n_hierarchies;
     moxi_close(f);
@@ -1033,22 +1004,20 @@ static void put_json(strbuf *to, const char *name, const char *second)
     buf_char(to, '"');
 }
 
-/* The columns that the file has and that became refs, as "sample.subject":"subject"; or those that
- * `subject_key` names now and that stay text, as "sample.subject". */
-static void put_old_fields(const builder *b, strbuf *what, int linked)
+/* The columns that the file has and that became refs, as "sample.subject":"subject". */
+static void put_linked(const builder *b, strbuf *what)
 {
     size_t i, k, n = 0;
     for (i = 0; i < b->n_axes; i++)
         for (k = 0; k < b->axes[i].n_old; k++) {
             const old_field *o = &b->axes[i].old[k];
-            if (linked ? !o->is_linked : !o->not_linked) continue;
-            put_word(what, n++ > 0 ? "," : linked ? ",\"linked\":{" : ",\"not_linked\":[");
+            if (!o->is_linked) continue;
+            put_word(what, n++ > 0 ? "," : ",\"linked\":{");
             put_json(what, b->axes[i].name, b->axes[i].fields.names.id[k]);
-            if (!linked) continue;
             buf_char(what, ':');
             put_json(what, b->axes[o->to].name, NULL);
         }
-    if (n > 0) buf_char(what, linked ? '}' : ']');
+    if (n > 0) buf_char(what, '}');
 }
 
 static void add_new_axes(builder *b, moxi_writer *w)
@@ -1085,8 +1054,7 @@ static void carry_over(builder *b, const char *path)
             put_json(&what, kind == 0 ? b->axes[i].name : kind == 1 ? b->mats[i].name : b->trees[i].name, NULL);
         }
     buf_char(&what, ']');
-    put_old_fields(b, &what, 1);
-    put_old_fields(b, &what, 0);
+    put_linked(b, &what);
     for (i = 0; i < b->n_attrs; i++)
         if (b->attrs[i].own.kind == OWN_FILE && strcmp(b->attrs[i].key, "default") == 0 && b->attrs[i].n == 1) new_default = b->attrs[i].value[0].text;
     if (new_default != NULL) {
@@ -1134,7 +1102,6 @@ void build_file(builder *b, const char *path)
 
     apply_types(b);
     apply_history(b);
-    if (!b->from_folder) apply_keys(b);
     if (!b->from_folder)
         for (i = 1; i < b->n_axes; i++)
             if (b->axes[i].levels == NULL) take_lineages(&b->axes[i]);

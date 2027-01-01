@@ -22,7 +22,7 @@ def test_same_as_a_dataset(tmp_path):
         ("matrix", ["metabolites", more], dict(row_ids=[SAMPLES[2], SAMPLES[0]], col_ids=["m1", "m2"], attributes={"value_type": "intensity"})),
         ("axis", ["site", ["p", "q"]], dict(fields={"depth": [1, 2]}, feature=False)),
         ("axis", ["rain", ["r1", "r2"]], dict(fields={"at": moxi.Ref([1, 1], "site"), "day": np.array(["2026-01-01", "2026-01-02"], "M8[D]")},
-                                      feature=False, keys={"subject": "at", "time": "day"})),
+                                      feature=False)),
         ("tree", [[5] * 5 + [6]], dict(name="star", axis="asv")),
         ("hierarchy", [["Phylum"]], dict(name="short", axis="asv"))]
     for kind, args, options in steps:
@@ -77,12 +77,11 @@ def test_step(tmp_path):
 
 def test_failures_change_nothing(tmp_path):
     path = tmp_path / "x.moxi"
-    ds = moxi.Dataset(samples=moxi.Axis(["s"], {"who": ["a"]}), keys={"subject": "who"})
+    ds = moxi.Dataset(samples=moxi.Axis(["s"], {"who": ["a"]}))
     sha256 = moxi.write(ds, path)
     for match, call in {
             "already": lambda: moxi.add_axis(path, "sample", ["x"]),
-            "not on the axis": lambda: moxi.add_matrix(path, "m", np.ones((1, 1)), row_ids=["nobody"], col_ids=["f"]),
-            "changes the axis 'subject'": lambda: moxi.add_axis(path, "e", ["1"], feature=False, fields={"who": ["b"]})}.items():
+            "not on the axis": lambda: moxi.add_matrix(path, "m", np.ones((1, 1)), row_ids=["nobody"], col_ids=["f"])}.items():
         with pytest.raises(moxi.UsageError, match=match):
             call()
     with pytest.raises(FileNotFoundError):
@@ -94,20 +93,11 @@ def test_failures_change_nothing(tmp_path):
     assert "carried over" in inspect.getdoc(moxi.add_axis) and moxi.add_axis.__name__ == "add_axis"
 
 
-def _text(path, keys):
-    """A file whose samples have a subject as text. Only another program gives it the key
-    without an axis of subjects, since this package makes one."""
+def _text(path):
+    """A file whose samples have columns of text, of an enum and of numbers."""
     fields = {"who": np.array(["anna", None, "ben"], object), "site": moxi.Enum([1, 2, 1], ["oral", "gut", "skin"]), "n": [1, 2, 3]}
     ds = moxi.Dataset(samples=moxi.Axis(["s1", "s2", "s3"], fields, field_info={"who": moxi.FieldInfo(attributes={"note": "x"})}))
-    if os.path.exists(path):
-        os.remove(path)
     moxi.write(ds, path)
-    if keys:
-        writer, memory = moxi._core.open_writer(os.fspath(path), 9, True, 2 ** 22, True), moxi._core.open_dataset("x")
-        memory.add_file(os.fspath(path), 0, "t", "1", "a", "{}", None, None, None, None)
-        memory.add_attr(0, 0, "subject_key", memory.add_strings(["who"]), True)
-        writer.add_dataset(memory, False)
-        writer.finish(0, "test")
     return moxi.read(path, pandas=False)
 
 
@@ -115,38 +105,9 @@ def _last(path, column):
     return list(moxi.read(path, pandas=False).history[column])[-1]
 
 
-def test_subjects_that_are_text(tmp_path):
-    """A column that the file has as text becomes a reference when the subjects are added."""
-    path = tmp_path / "x.moxi"
-    people = dict(entries=["ben", "anna", "carla"], fields={"born": [1975, 1980, 1990]}, feature=False)
-    before = _text(path, True)
-    assert list(before.axes["sample"].fields["who"]) == ["anna", None, "ben"]
-    moxi.add_axis(path, "other", ["1"], feature=False)  # which has nothing to do with the subjects
-    assert list(moxi.read(path, pandas=False).axes["sample"].fields["who"]) == ["anna", None, "ben"]
-    assert _last(path, "parameters") == '{"name": "other"}'
-    moxi.add_axis(path, "subject", **people)
-    a = moxi.read(path, pandas=False).axes["sample"]
-    assert plain(a.fields["who"]) == plain(moxi.Ref([1, -1, 0], "subject")) and list(a.fields) == ["who", "site", "n"]
-    assert a.field_info["who"].attributes == {"note": "x"}
-    assert _last(path, "parameters") == '{"name": "subject", "linked": {"sample.who": "subject"}}'
-
-    # without such a table, a new column makes the axis, and the older one is part of it
-    _text(path, True)
-    moxi.add_axis(path, "visit", ["v1", "v2"], fields={"who": ["dora", "anna"]}, feature=False)
-    got = moxi.read(path, pandas=False)
-    assert list(got.axes["subject"].ids) == ["anna", "ben", "dora"]
-    assert list(got.table("sample")["who"]) == ["anna", None, "ben"] and list(got.table("visit")["who"]) == ["dora", "anna"]
-
-    # a subject who is not in the table
-    sha256 = _text(path, True).sha256
-    with pytest.raises(moxi.UsageError, match="'anna' is not on the axis 'subject'"):
-        moxi.add_axis(path, "subject", ["ben"], fields={"born": [1975]}, feature=False)
-    assert moxi.info(path).sha256 == sha256
-
-
 def test_add_ref(tmp_path):
     path = tmp_path / "x.moxi"
-    now = _text(path, False)
+    now = _text(path)
     for name, ids, field in (("person", ["ben", "anna", "carla"], "who"), ("place", ["skin", "gut"], "site")):
         moxi.add_axis(path, name, ids, fields={"k": list(range(len(ids)))}, feature=False)
         now.add_axis(name, ids, fields={"k": list(range(len(ids)))}, feature=False)
@@ -162,7 +123,7 @@ def test_add_ref(tmp_path):
             with pytest.raises(moxi.UsageError, match=match):
                 call(*args)
     assert moxi.info(path).sha256 == sha256
-    _text(path, False)
+    _text(path)
     sha256 = moxi.add_axis(path, "person", ["ben"], feature=False)
     with pytest.raises(moxi.UsageError, match="'anna', a value of the field 'sample.who', is not on the axis 'person'"):
         moxi.add_ref(path, "who", "person")
@@ -178,8 +139,8 @@ def test_add_ref(tmp_path):
 
 def test_set_default(tmp_path):
     path = tmp_path / "x.moxi"
-    ds = moxi.Dataset({"one": np.array([[1, 2]]), "two": np.array([[3, 4]])}, samples=moxi.Axis(["s"], {"who": ["p"]}), subjects=["p"],
-                      features={"one": ["a", "b"], "two": ["c", "d"]}, keys={"subject": "who"})
+    ds = moxi.Dataset({"one": np.array([[1, 2]]), "two": np.array([[3, 4]])}, samples=["s"],
+                      features={"one": ["a", "b"], "two": ["c", "d"]})
     moxi.write(ds, path)
     for name in ("one", "two", "two"):
         sha256 = moxi.set_default(path, name, step={"duration": 0})
@@ -187,7 +148,7 @@ def test_set_default(tmp_path):
         got = moxi.read(path, pandas=False)
         assert got.sha256 == sha256 and got.attributes["default"] == ds.attributes["default"] == name
         assert got.matrix().values.tolist() == ds.matrix().values.tolist() == ds.matrices[name].values.tolist()
-        assert got.attributes["subject_key"] == "who" and _last(path, "parameters") == f'{{"default": "{name}"}}'
+        assert _last(path, "parameters") == f'{{"default": "{name}"}}'
     moxi.add_matrix(path, "three", np.array([[5]]), col_ids=["e"])  # which leaves it as it is
     got = moxi.read(path, pandas=False)
     assert got.attributes["default"] == "two" and _last(path, "parameters") == '{"name": "three"}'

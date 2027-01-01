@@ -20,8 +20,7 @@ add_to_file <- function (fun, action, call, envir) {
   ptr <- open_writer(file, 9, 2^22, TRUE, "wait")
   on.exit(.Call(C_moxi_r_writer_close, ptr))
   old <- read_object(file, verify = FALSE, cells = FALSE)
-  attr(old, "in_file") <- names(old$axes) # for link_keys()
-  new <- link_keys(do.call(fun, c(list(old), args), quote = TRUE))
+  new <- do.call(fun, c(list(old), args), quote = TRUE)
   links <- list()
   for (axis in names(old$axes)) {
     a <- old$axes[[axis]]
@@ -85,10 +84,6 @@ json_text <- function (s) paste0("\"", gsub("([\"\\\\])", "\\\\\\1", gsub("[[:cn
 #' @param axis   Name of the axis that has the column. The default is the sample axis.
 #' @param step   When adding to a file: what else to say about it in its history; see
 #'               [moxi_add_matrix()].
-#'
-#' @details
-#' Columns that the key `"subject"` names need no call: they become references when an axis
-#' of subjects is added, also in a file; see [moxi_keys()].
 #'
 #' @return `x` with the column changed, or for a file its new hash, invisibly.
 #' @seealso [moxi_ref()] makes such a column for a new table.

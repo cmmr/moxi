@@ -36,7 +36,7 @@ static uint64_t mix(uint64_t h, const void *p, uint64_t n)
 static const unsigned WIDTH[12] = {0, 0, 1, 2, 4, 8, 1, 2, 4, 8, 4, 8};
 
 /* One thing to read, and what came out: a status and a digest. */
-enum { READ_ARRAY, READ_DENSE, READ_DENSE_BY_COLUMN, READ_SPARSE, READ_SPARSE_BY_COLUMN, READ_SOME_ROWS, READ_AS_INT8, READ_NOTHING, VALIDATE, AXIS_KEYS, DEFAULT_MATRIX };
+enum { READ_ARRAY, READ_DENSE, READ_DENSE_BY_COLUMN, READ_SPARSE, READ_SPARSE_BY_COLUMN, READ_SOME_ROWS, READ_AS_INT8, READ_NOTHING, VALIDATE, DEFAULT_MATRIX };
 
 typedef struct job {
     int what;
@@ -87,7 +87,7 @@ static int run_job(moxi_file *f, const job *j, uint64_t *h)
     moxi_array a;
     moxi_matrix m;
     uint32_t no;
-    int rc, k;
+    int rc;
     *h = 0xCBF29CE484222325u;
     switch (j->what) {
     case READ_ARRAY:
@@ -106,12 +106,6 @@ static int run_job(moxi_file *f, const job *j, uint64_t *h)
     case READ_AS_INT8: return read_dense(f, j->no, 0, MOXI_ALL, MOXI_INT8, 0, h); /* fails for most */
     case READ_NOTHING: return moxi_read_array(f, 1000000u + j->no, &a);           /* fails for all */
     case VALIDATE: return moxi_validate(f);
-    case AXIS_KEYS:
-        for (k = MOXI_KEY_SUBJECT, rc = MOXI_OK; k <= MOXI_KEY_BATCH && rc == MOXI_OK; k++) {
-            rc = moxi_axis_key(f, j->no, k, &no);
-            *h = mix(*h, &no, sizeof no);
-        }
-        return rc;
     default:
         rc = moxi_default_matrix(f, &no);
         *h = no;
@@ -154,7 +148,6 @@ static void test_file(moxi_file *f, const char *name)
     for (i = 0; i < info.n_matrices; i++)
         for (k = READ_DENSE; k <= READ_AS_INT8; k++) jobs[n].what = k, jobs[n++].no = i;
     for (i = 0; i < 3; i++) jobs[n].what = READ_NOTHING, jobs[n++].no = i;
-    for (i = 0; i < info.n_axes; i++) jobs[n].what = AXIS_KEYS, jobs[n++].no = i;
     if (info.file_size < 100000) jobs[n++].what = VALIDATE;
     jobs[n++].what = DEFAULT_MATRIX;
     for (k = 0; k < n; k++) {

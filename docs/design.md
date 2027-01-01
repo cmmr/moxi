@@ -56,7 +56,7 @@ package. An attribute, for example, is cheap to add later, since old files have 
 cheap to remove.
 
 A format should standardize only what a tool can act on without asking. For example, every tool that
-compares samples needs to know the subject and the time, so the format has keys for these. The
+reads counts needs to know which axis has the features, so the format has a flag for it. The
 features that this rule has kept out are in section 12.
 
 ## 2. Data model
@@ -87,8 +87,8 @@ readings, drugs, diagnoses.
 - **Why a flag at all.** Samples by taxa and samples by ordination components are both a matrix
   over the sample axis and another one. A program that looks for the features, to filter them, to
   draw them or to give them a taxonomy, has to tell the two apart.
-- **Everything else is told by refs.** Which axis has the subjects is said by the table's subject
-  field (section 2.4), and what is above or below a sample by who refers to whom (section 2.5).
+- **Everything else is told by refs.** What is above or below a sample is said by who refers to whom
+  (section 2.5).
 - A user fills in nothing for this in most cases: the columns of a matrix are features unless
   somebody says otherwise.
 - An axis need not index a matrix. It can be a table by itself (section 2.3).
@@ -125,37 +125,12 @@ This needs nothing beyond what axes, refs and lists offer anyway. Each table is 
 and in pandas, and a biopsy that belongs to a subject *and* to a sample has two refs,
 `biopsy.subject` and `biopsy.sample`. Specification, section U7.2.
 
-### 2.4 Structural keys
+### 2.4 Subjects, times and batches
 
-`subject_key`, `time_key` and `batch_key` each name the field of a table that holds the subject, the
-time, or the processing batch. They are attributes of the file or of an axis. The axis's key wins,
-and a file's key applies to every axis that has a field of that name. Users should set the keys on
-the file and use the same field names in every table. Specification, sections D15.3 and U7.1.
-
-The subject and the batch may each be an enum, a string or a ref to an axis. A ref is for a file
-that has a table of its subjects; an enum or a string is for one that only knows which rows are of
-the same subject, as a table read from a spreadsheet does.
-
-**What gets a key.** A key is for a fixed fact about how the study was done, with one answer for a
-file, that several functions need. The subject, the time and the batch are such facts. What an
-analysis chooses gets no key (section 12.2).
-
-**The subject**, when it is a ref, says which axis has the subjects, such as people or sites.
-
-**The batch** is the sequencing run or the extraction plate. Batch correction and the search for
-contaminants need it. The field is a name: an enum, a string, or a ref to a table of the batches.
-A number is refused, because the run number 3 is not three of
-anything, and a program that took it for a quantity would fit a slope.
-
-**An axis can opt out.** A key of an axis with a missing value says that the axis has no such key,
-although the file's names a field that it has. The file's key also reaches tables that a program
-adds later and that know nothing of it. A table of results with a column of text `result.subject` would
-otherwise make the file invalid, or its column would have to be renamed. Naming another field does
-not help such a table, since there is none to name. On the file, a missing value is the same as no
-key.
-
-The specification names no fields for the subject or the time. A key says which field plays the
-part, whatever it is called.
+The subject, the time and the batch of a sample are ordinary fields. A subject can be text, an enum
+or a ref to a table of subjects. The format does not say which field holds what. It had attributes for
+that, which were removed (section 12.2). A program that pairs the samples of a subject asks its user
+for the name of the field. Specification, section U7.1.
 
 ### 2.5 Matrices
 
@@ -643,43 +618,15 @@ when the new one is complete. There is one call for it:
   line has `--type field/sample/specimen=ref(specimen)` for it, R `moxi_add_ref()` and Python
   `add_ref()`. A value that is not on the axis is an error, and the file stays as it was.
 
-### 7.6 How the structural keys are read and checked
+### 7.6 How `default` is checked
 
-**When.** Opening a file does not decode arrays, and the value of a key is in one. So the rules of the
-keys are checked when a key is asked for (`moxi_axis_key`), by `moxi_validate`, and by a writer that
-finishes. Asking for one key checks all three of the axis and those of the file, so that nobody gets
-an answer from keys that contradict each other.
-
-**A writer can check them.** The arrays of a file are on disk when it is finished, and a sink cannot
-be read back. The writer therefore remembers the arrays that hold one string, which are the only ones
-that can name something. With the same means it refuses a `default` that names no matrix.
-
-**Leaving something out.** When `moxi_add_dataset` leaves out a field that a key names, or an axis of
-subjects and with it the refs to them, the key goes if no field that it names is left. An axis that
-has lost its own key would fall back to that of the file, which can name a field there that is
-something else, as "subject" can be a part of the body. So its key gets a missing value, by which it
-has none, and the file's key stays for the other tables. Who leaves out the attribute itself asks for
-the file's key, and gets it when the field can be one. The writer adds the missing value when it
-finishes, so that a caller can still add another key for the axis. Leaving something out of a valid
-dataset always gives a valid one.
-
-**Plain identifiers become references** in the command-line program and in the packages, and not in
-the library, which knows no table of a user. All three follow the same rules:
-
-- A column that `subject_key` names is turned into a ref, to the axis that such a column of another
-  table refers to, or to the one named `subject`. Without either, an axis `subject` is made of the
-  identifiers in the column, the samples first. When there are several such axes, the user has to
-  say which. A column whose type the user declared as enum or string stays that.
-- When something is added to a file, a field of subjects that the file has as text or as an enum
-  becomes a ref if the axis of the subjects is new: it is added in the same step, or made for a column
-  of a new table, and then it has the identifiers of the older field as well. Otherwise the field stays
-  as it is, since subjects with no table of their own are valid (section D15.3 of the specification),
-  and a step that only adds a matrix should not change it.
-- A table of subjects that somebody has given is complete: an identifier that is not in it is an
-  error, and most likely a mistake in writing. (In R and Python, where tables are added one after the
-  other, an axis that has nothing but identifiers still grows.)
-- In R and Python, whole numbers are identifiers, too, unless the column says that it is a reference.
-- The numbers in a column that `batch_key` names become text.
+Opening a file does not decode arrays, and the value of an attribute is in one. So the rule that the
+file attribute `default` names a matrix is checked when the default matrix is asked for, by
+`moxi_validate`, and by a writer that finishes. The arrays of a file are on disk when it is finished,
+and a sink cannot be read back. The writer therefore remembers the arrays that hold one string, which
+are the only ones that can name something. When `moxi_add_dataset` leaves out the matrix that
+`default` names, the attribute goes, too. Leaving something out of a valid dataset always gives a
+valid one.
 
 ## 8. Datasets in memory
 
@@ -864,18 +811,21 @@ These are decisions. *Deferred* marks what may come in a later version, by the r
 
 ### 12.2 Keys, tags and attributes
 
+- **`subject_key`, `time_key` and `batch_key`.** These attributes named the fields that hold the
+  subject, the time and the batch, for the file or for one axis. They were removed on 2027-01-01.
+  They were optional, so a program could not rely on them, and it would have been unwise to trust that
+  the ones it found had been set correctly. They had also brought rules with them that every reader and
+  writer had to follow.
 - **Keys for what an analysis chooses:** the groups to compare, the variable to split by, the strata to
   permute within. They differ from one question to the next.
 - **Keys for the DNA concentration, the microbial load and the location.** Few functions read them, and
   their names are conventions already (MIxS).
 - **A `control_key`.** Controls are found by a field's name and values (section 2.10).
 - **A key or attribute for the reference level of a factor.** It is the first level of the enum.
-- **The name `longitudinal_key`.** The key is called `time_key`.
-- **Preferred names for the fields of the subject and the time.** The keys say which fields they are.
-  What MIxS calls such fields is for the documentation. MIxS's `collection_date` and `host_subject_id`
+- **Preferred names for the fields of the subject and the time.** What MIxS calls such fields is for the documentation. MIxS's `collection_date` and `host_subject_id`
   are in the list of MIxS names that sample fields follow.
 - **Tags for the part a field plays in an analysis** (study factor, outcome, covariate, block, batch,
-  and others). The keys are already much to ask of most users, and nothing would read the tags.
+  and others). They are much to ask of most users, and nothing would read them.
   Any attribute is allowed, so a tool may carry its own; a list is registered when something
   uses it. Vocabulary to draw on then: "study factor" (ISA-Tab, the Experimental Factor Ontology), a
   blocking variable (STATO), exposure, outcome and confounder (epidemiology).

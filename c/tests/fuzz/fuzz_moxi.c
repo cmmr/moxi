@@ -279,7 +279,7 @@ static int use_all(moxi_file *f, size_t size)
 {
     moxi_info n;
     uint32_t i;
-    int rc, key;
+    int rc;
     if (moxi_get_info(f, &n) != MOXI_OK) DIE("a record is missing");
     rc = moxi_validate(f);
     if (rc != MOXI_OK && moxi_errmsg(f)[0] == '\0') DIE("no message");
@@ -327,15 +327,6 @@ static int use_all(moxi_file *f, size_t size)
         use_owner(f, MOXI_OWNER_HIERARCHY, i);
     }
     moxi_default_matrix(f, &i);
-    for (i = 0; i < n.n_axes; i++)
-        for (key = MOXI_KEY_SUBJECT; key <= MOXI_KEY_BATCH; key++) {
-            uint32_t no = 0;
-            moxi_field fd;
-            const int got = moxi_axis_key(f, i, key, &no);
-            if (rc == MOXI_OK && got != MOXI_OK && got != MOXI_E_NOMEM) DIE("a valid file whose keys are wrong");
-            if (no != MOXI_NONE && (got != MOXI_OK || moxi_get_field(f, no, &fd) != MOXI_OK || fd.owner_type != MOXI_OWNER_AXIS || fd.owner != i))
-                DIE("a key that names no field of its axis");
-        }
     return rc;
 }
 

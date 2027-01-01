@@ -114,27 +114,22 @@ ds.add_hierarchy(["Genus"])
 ds.add_tree([3, 3, 4, 4, 5], length=[0.1, 0.2, 0.5, 0.3, 0])   # see help(moxi.Tree)
 ```
 
-Subjects, and what is known of them, are tables of their own. The keys say which columns
-hold the subject and the time (and with `"batch"`, the processing batch), and the
-identifiers of subjects, here in the fields `sample.subject` and `medication.subject`,
-become references:
+Subjects, and what is known of them, are a table of their own. `add_ref()` makes the field
+`samples.subject`, which has the identifiers as text, refer to that table:
 
 ```python
-ds = moxi.Dataset(
-    samples=pd.DataFrame({"subject": ["anna", "ben"], "date": pd.to_datetime(["2026-01-05", "2026-01-06"])}, index=["s1", "s2"]),
-    subjects=pd.DataFrame({"sex": ["female", "male"]}, index=["anna", "ben"]),
-    keys={"subject": "subject", "time": "date"})
+ds = moxi.Dataset(samples=pd.DataFrame({"subject": ["anna", "ben"]}, index=["s1", "s2"]))
+ds.add_axis("subjects", pd.DataFrame({"sex": ["female", "male"]}, index=["anna", "ben"]), feature=False)
+ds.add_ref("subject", to="subjects")
 
-ds.add_axis("medication", feature=False, entries=pd.DataFrame(
+ds.add_axis("medications", feature=False, entries=pd.DataFrame(
     {"subject": ["ben"], "drug": ["metformin"], "date": pd.to_datetime(["2025-06-01"])}, index=["M1"]))
+ds.add_ref("subject", to="subjects", axis="medications")
 
-ds.table("medication")        # also after reading, where fields have positions of subjects
-ds.get_keys("medication")     # {'subject': 'subject', 'time': 'date'}
+ds.table("medications")       # with identifiers, also after reading
 ```
 
-Without `subjects`, that axis is made of the identifiers in the column. `ds.ref(ids, axis)`
-makes a column that refers to any other table. A table whose column of that name is
-something else says so with `keys={"subject": None}`. See `help(moxi.Dataset.set_keys)`.
+`ds.ref(ids, axis)` makes such a column for a new table.
 
 Programs and threads that write the same file take turns: `write()` waits until another
 one is done, or raises `BlockingIOError` with `lock="fail"`. Reading never waits, and

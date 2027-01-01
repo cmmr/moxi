@@ -11,9 +11,7 @@ moxi_new(
   trees = NULL,
   taxonomy = NULL,
   attributes = list(),
-  history = NULL,
-  subjects = NULL,
-  keys = NULL
+  history = NULL
 )
 }
 \arguments{
@@ -46,14 +44,6 @@ name in the file is \code{"taxonomy"}.}
 \item{history}{A data frame with one row per processing step, for example
 with columns \code{time}, \code{tool}, \code{version}, \code{action} and
 \code{parameters}; see \emph{History} in \link{moxi-package}.}
-
-\item{subjects}{A data frame with what is known of the individuals or sites
-that the samples were taken from, and their identifiers as row
-names, or a vector of identifiers: the axis \code{"subject"}.}
-
-\item{keys}{Which columns hold the subject, the time and the processing batch, such
-as \code{c(subject = "patient", time = "date", batch = "run")}; see \code{\link[=moxi_keys]{moxi_keys()}}. A
-column of identifiers then refers to the subjects.}
 }
 \value{
 An object of class \code{"moxi"}.

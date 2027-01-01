@@ -1,11 +1,11 @@
 {
   "version": [0,3],
-  "sha256": "05c5aa02a17994057370570633bccbc416b964db9af38bccbee1661f2c4ffcc3",
+  "sha256": "ed4f3474c984894d3409c811afc8d4746eaf9a67580e3b156e14342f4fba285d",
   "axes": [
     {
       "name": "sample",
       "feature": false,
-      "ids": ["S1","S2","S3"]
+      "ids": ["S1","S2"]
     }
   ],
   "fields": [
@@ -14,11 +14,9 @@
       "owner_type": "axis",
       "owner": 0,
       "values": {
-        "type": "uint8",
-        "logical": "enum",
-        "ordered": false,
-        "levels": ["anna","ben"],
-        "data": [0,1,0]
+        "type": "int8",
+        "logical": "none",
+        "data": [1,2]
       },
       "reason": null
     }
@@ -57,7 +55,29 @@
       "value": {
         "type": "string",
         "logical": "none",
-        "data": ["subject"]
+        "data": ["nothing"]
+      }
+    },
+    {
+      "key": "time_key",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": false,
+      "value": {
+        "type": "float64",
+        "logical": "none",
+        "data": [0.5,null]
+      }
+    },
+    {
+      "key": "batch_key",
+      "owner_type": "axis",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int8",
+        "logical": "none",
+        "data": [null]
       }
     }
   ]

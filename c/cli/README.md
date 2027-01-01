@@ -50,10 +50,9 @@ moxi create -o derived.moxi --axis component:other \
     --matrix bray:sample,sample=bray.tsv --matrix pcoa:sample,component=pcoa.tsv \
     --derived-from study.moxi
 
-# subjects, and what is known of them: `sample.subject` and `medication.subject` refer to them
-moxi create -o study.moxi table.tsv --samples metadata.tsv --subjects patients.tsv \
-    --table medication=medication.tsv --table drug=drugs.tsv \
-    --type 'field/medication/drug=ref(drug)' --subject-key subject --time-key date
+# subjects, and what is known of them: `sample.subject` refers to them
+moxi create -o study.moxi table.tsv --samples metadata.tsv \
+    --table subject=patients.tsv --type 'field/sample/subject=ref(subject)'
 
 # more of the same study, later: another assay, and more columns for the samples
 moxi add study.moxi --matrix metabolites=metabolites.tsv --samples more.tsv
@@ -82,7 +81,7 @@ complete.
 
 `moxi add` takes the options of `moxi create` for tables, metadata, trees and attributes. What
 the file has is copied without being compressed again. Its axes get no new entries, so an
-identifier that is not there is an error; its structural keys hold for new tables. The new
+identifier that is not there is an error. The new
 file names the older one in `derived_from`, and a row of its history says what was added. The
 column `inputs` of that row has the hash of the file as it was before. To say more in the row,
 there are `--step-citation`, `--step-input` for other moxi files that the step read,
@@ -105,10 +104,8 @@ moxi add study.moxi --table specimen=specimens.tsv --type 'field/sample/specimen
 ```
 
 The axis can be one that the file has already. Each value must be an identifier of it, or nothing
-is changed; missing values stay missing. The column that `--subject-key` names becomes a reference
-when the same call adds the axis of the subjects, with `--subjects` or from a new table that has
-the column. When the file has the key already, `--subjects` is enough. `--subject-key` alone leaves
-the column as text. The `parameters` of the step list the columns under `linked` or `not_linked`.
+is changed; missing values stay missing. The `parameters` of the step list
+the columns under `linked`.
 
 `--default NAME` sets the matrix that programs use when none is named, or another one in its
 place. It can be the only option:
@@ -129,7 +126,6 @@ moxi add study.moxi --default 16s
 | Types of columns, and how lists and missing values are written | `values.c` |
 | What `create` decides about a matrix; the library does the rest | `matrix.c` |
 | Attributes: owners, keys, types | `attrs.c` |
-| Columns that hold subjects, samples and times | `keys.c` |
 | Delimited text: separators, quotes, comments, the header | `table.c` |
 | BIOM tables in JSON next to other files | `biom.c` |
 | BIOM tables themselves, and lineages: rank prefixes, placeholder names, names of the levels | `../moxi_biom.h` |
@@ -140,15 +136,6 @@ In short:
 - An axis holds every identifier that any table or metadata file names, in
   order of first appearance. A matrix that lacks some of them says so with a
   map; missing samples are not zeros. `--strict` refuses files that differ.
-- `--subject-key`, `--time-key` and `--batch-key` set the structural keys of the format
-  (specification, section D15.3), for every table with a column of that name, or with
-  `AXIS=` for one. The column of the subject becomes a reference to the axis of the
-  subjects, and must name entries of it. That axis is the one that such a column of another
-  table refers to, or the one called `subject`, which `--subjects` makes; without either, it is
-  made of the identifiers in the column. The column of the batch is text, also when its names
-  are numbers. Dates are `YYYY-MM-DD`. `AXIS=` with
-  nothing after it says that the axis has no such key, although it has a column of the
-  name; the column then stays what it is.
 - In a matrix, an empty cell, `NA` and `NaN` are missing (`--keep-nan` keeps
   `NaN` as a value). In metadata, an empty cell and `NA` are missing, and a
   quoted `""` or `"NA"` in a column of text is an ordinary value.

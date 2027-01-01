@@ -29,9 +29,7 @@ enum {
     R_TREE = 't',
     R_ROOTED = 'o',
     R_UNROOTED = 'u',
-    R_SUBJECTS = 'j',
-    R_TABLE = 'b',
-    R_KEY = 'k'
+    R_TABLE = 'b'
 };
 
 /* The hash of a moxi file that an option names, after checking it. */
@@ -143,35 +141,6 @@ static void table_option(builder *b, const char *text)
     char *name = table_name(b, text, &path);
     if (find_axis(b, name, strlen(name)) < b->n_axes) die_usage(b->command, "two axes are called '%s'", show(name));
     add_axis(b, name, 0);
-}
-
-/* The axis for --subjects: that of the subjects of the file that is added to, or `subject`. */
-static size_t subjects_axis(builder *b)
-{
-    int several;
-    const size_t found = axis_of_subjects(b, 0, &several);
-    if (several) die_usage(b->command, "--subjects: there are several axes of subjects; use --features AXIS=FILE for each");
-    if (found < b->n_axes) return found;
-    if (find_axis(b, "subject", 7) < b->n_axes) die_usage(b->command, "--subjects: the axis `subject` is that of the samples or of features; use --table NAME=FILE");
-    return add_axis(b, "subject", 0);
-}
-
-/* --subject-key [AXIS=]COLUMN and the like. AXIS= alone: that axis has no such key. */
-static void key_option(builder *b, const char *option, const char *text)
-{
-    const char *eq = strchr(text, '=');
-    const size_t no = eq != NULL ? find_axis(b, text, (size_t)(eq - text)) : b->n_axes;
-    char key[16];
-    size_t i;
-    snprintf(key, sizeof key, "%s", option + 2);
-    for (i = 0; key[i] != '\0'; i++)
-        if (key[i] == '-') key[i] = '_';
-    if (no < b->n_axes) text = eq + 1;
-    if (*text == '\0') {
-        if (no == b->n_axes) die_usage(b->command, "%s needs the name of a column", option);
-        text = NULL;
-    }
-    attr_axis_text(b, option, no < b->n_axes ? b->axes[no].name : NULL, key, text);
 }
 
 /* The only feature axis, for options that leave the axis out; or the only one besides that
@@ -385,16 +354,8 @@ static void make_objects(builder *b, const request *reqs, size_t n, const char *
 static void make_tables(builder *b, const request *reqs, size_t n)
 {
     const request *q;
-    size_t at = 0;
-    if (next_request(reqs, n, &at, R_SUBJECTS) != NULL) b->subjects = subjects_axis(b);
-    for (at = 0; (q = next_request(reqs, n, &at, R_TABLE)) != NULL;) table_option(b, q->text);
-}
-
-static void set_keys(builder *b, const request *reqs, size_t n)
-{
-    const request *q;
     size_t at;
-    for (at = 0; (q = next_request(reqs, n, &at, R_KEY)) != NULL;) key_option(b, q->option, q->text);
+    for (at = 0; (q = next_request(reqs, n, &at, R_TABLE)) != NULL;) table_option(b, q->text);
 }
 
 static void read_files(builder *b, const request *reqs, size_t n, const char **axis_file)
@@ -411,7 +372,6 @@ static void read_files(builder *b, const request *reqs, size_t n, const char **a
     for (at = 0; (q = next_request(reqs, n, &at, R_STORE)) != NULL;) store_option(b, q->text);
     for (k = 0; k < b->n_mats; k++) read_matrix(b, &b->mats[k]);
     for (at = 0; (q = next_request(reqs, n, &at, R_SAMPLES)) != NULL;) read_axis_fields(b, q->text, 0);
-    for (at = 0; (q = next_request(reqs, n, &at, R_SUBJECTS)) != NULL;) read_axis_fields(b, q->text, b->subjects);
     for (at = 0; (q = next_request(reqs, n, &at, R_TABLE)) != NULL;) {
         const char *name = table_name(b, q->text, &rest);
         read_axis_fields(b, rest, find_axis(b, name, strlen(name)));
@@ -454,8 +414,7 @@ static int run_create(int argc, char **argv, int adding)
     } REQUESTS[] = {{"-m", "--matrix", R_MATRIX}, {"-s", "--samples", R_SAMPLES}, {"-f", "--features", R_FEATURES},
                     {"-t", "--tree", R_TREE}, {"", "--axis", R_AXIS}, {"", "--store", R_STORE},
                     {"", "--taxonomy", R_LEVELS}, {"", "--ranks", R_RANKS}, {"", "--matrix-rows", R_ROWS},
-                    {"", "--matrix-cols", R_COLS}, {"", "--hierarchy", R_HIERARCHY}, {"", "--subjects", R_SUBJECTS},
-                    {"", "--table", R_TABLE}, {"", "--subject-key", R_KEY}, {"", "--time-key", R_KEY}, {"", "--batch-key", R_KEY}};
+                    {"", "--matrix-cols", R_COLS}, {"", "--hierarchy", R_HIERARCHY}, {"", "--table", R_TABLE}};
     static const char *const NOT_TO_ADD[] = {"-o", "--output", "--from", "--reencode", "--history", "--derived-from"};
     static const char *const STEP_OPTIONS[] = {"--step-citation", "--step-input", "--step-environment", "--step-duration"};
     enum { N_STEP = sizeof STEP_OPTIONS / sizeof STEP_OPTIONS[0], N_TEXT = sizeof TEXT_OPTIONS / sizeof TEXT_OPTIONS[0], N_REQ = sizeof REQUESTS / sizeof REQUESTS[0] };
@@ -493,7 +452,7 @@ static int run_create(int argc, char **argv, int adding)
             GROW(reqs, cap_reqs, n_reqs + 1);
             reqs[n_reqs].kind = REQUESTS[i].kind;
             reqs[n_reqs].option = REQUESTS[i].option;
-            if (adding || reqs[n_reqs].kind != R_KEY) input = REQUESTS[i].option;
+            input = REQUESTS[i].option;
             reqs[n_reqs++].text = arg_value(&a);
             continue;
         }
@@ -581,7 +540,6 @@ static int run_create(int argc, char **argv, int adding)
 
     if (folder != NULL) {
         read_folder(&b, folder);
-        set_keys(&b, reqs, n_reqs);
     } else {
         axis_file = (const char **)cli_alloc(n_reqs, sizeof *axis_file);
         make_objects(&b, reqs, n_reqs, axis_file);
@@ -590,7 +548,6 @@ static int run_create(int argc, char **argv, int adding)
             add_matrix(&b, "matrix", table_path, 0, add_axis(&b, "feature", 1))->flip = 1;
         }
         make_tables(&b, reqs, n_reqs);
-        set_keys(&b, reqs, n_reqs);
         for (i = 0; i < n_reqs; i++) any_input |= reqs[i].kind == R_SAMPLES || (reqs[i].kind == R_AXIS && strchr(reqs[i].text, '=') != NULL);
         if (b.n_mats == 0 && !any_input && !adding) die_usage(a.command, "no input; give a table or --samples");
         if (all_by_sample || by_sample != NULL) orient(&b, all_by_sample ? NULL : by_sample);

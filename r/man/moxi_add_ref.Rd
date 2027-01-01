@@ -28,10 +28,6 @@ axis, such as the subject of each sample when the table of subjects comes later.
 becomes the entry with that identifier. A missing value stays missing, and a value that is not
 on the axis is an error. In a file, nothing else about the column changes.
 }
-\details{
-Columns that the key \code{"subject"} names need no call: they become references when an axis
-of subjects is added, also in a file; see \code{\link[=moxi_keys]{moxi_keys()}}.
-}
 \examples{
 x <- moxi_new(samples = data.frame(subject = c("anna", "ben"), row.names = c("s1", "s2")))
 file <- tempfile(fileext = ".moxi")

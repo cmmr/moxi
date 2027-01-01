@@ -400,105 +400,20 @@ create axes --axis patient:sample=typed.csv -m "x:patient,sample=lopsided.csv" -
 has "axes: another name for the samples" "patient                3 samples" "$T/axes.info"
 has "axes: an axis without entries" "empty                  0 entries" "$T/axes.info"
 
-# ---- related tables and structural keys ----------------------------------------------
+# ---- related tables ------------------------------------------------------------------
 
-create related --samples rel_samples.tsv --subjects rel_subjects.tsv --table medication=rel_medication.tsv \
+create related --samples rel_samples.tsv --table subject=rel_subjects.tsv --table medication=rel_medication.tsv \
     --table biopsy=rel_biopsy.tsv --table drug=rel_drug.tsv --type 'field/medication/drug=ref(drug)' --type 'of=ref(sample)' \
-    --subject-key subject --time-key date --time-key biopsy=day
-has "related: subjects" "subject                3 entries" "$T/related.info"
-has "related: a table" "medication             3 entries" "$T/related.info"
-has "related: a key of the file" "subject_key            subject" "$T/related.info"
-has "related: a key of an axis" "    time_key             day" "$T/related.info"
-has "related: the subject" "subject                entries of axis 'subject', 1 missing, the \`subject_key\`" "$T/related.info"
+    --type 'field/sample/subject=ref(subject)' --type 'field/medication/subject=ref(subject)'
 has "related: a ref to the samples" "of                     entries of axis 'sample'" "$T/related.info"
-has "related: the time" "day                    uint16, the \`time_key\`" "$T/related.info"
-same "related: the medications" "id${TAB}subject${TAB}drug${TAB}date${TAB}dose
-#moxi:types${TAB}ref(subject)${TAB}ref(drug)${TAB}date${TAB}float64
-M1${TAB}anna${TAB}D1${TAB}2024-01-01${TAB}0.5
-M2${TAB}anna${TAB}D2${TAB}2024-01-20${TAB}250
-M3${TAB}ben${TAB}D1${TAB}2020-01-01${TAB}1" "$MOXI" export "$T/related.moxi" -f medication --types
 "$MOXI" export "$T/related.moxi" --all "$T/related"
-has "related: the manifest" "name=subject${TAB}feature=no" "$T/related/manifest.tsv"
 create related2 --from "$T/related" --reencode
 if [ "$("$MOXI" dump "$T/related.moxi" | grep -v sha256)" = "$("$MOXI" dump "$T/related2.moxi" | grep -v sha256)" ]; then good; else bad "related: the folder changed the file"; fi
-# without a table of the subjects, the samples and then the other tables name them
-create whose --samples rel_samples.tsv --table medication=rel_medication.tsv --subject-key subject
-same "whose: subjects from the tables" "id
-anna
-ben" "$MOXI" export "$T/whose.moxi" -f subject
-# with features, whose options need no axis still
-printf 'id,day\nv1,1\nv2,2.5\n' > tmp_in1.txt
-create relfeat its.tsv --taxonomy Phylum --features features.csv --table visit=tmp_in1.txt --time-key day
-has "relfeat: a time that is a number" "day                    float64, the \`time_key\`" "$T/relfeat.info"
-create sites --samples rel_samples.tsv --table site=rel_drug.tsv --table person=rel_subjects.tsv \
-    --type 'field/sample/subject=ref(person)' --subject-key subject --table medication=rel_medication.tsv
-has "sites: the type says which subjects" "entries of axis 'person', 1 missing, the \`subject_key\`" "$T/sites.info"
-has "sites: and the column of another table follows it" "subject                entries of axis 'person', the \`subject_key\`" "$T/sites.info"
-if grep -q "^  subject  " "$T/sites.info"; then bad "sites: an axis of subjects was made"; else good; fi
-# and when tables are added to the file
-printf 'id,subject\nv1,ben\n' > tmp_in13.txt
-printf 'id,height\nanna,170\n' > tmp_in14.txt
-cp "$T/sites.moxi" "$T/sites2.moxi"
-"$MOXI" add "$T/sites2.moxi" --table visit=tmp_in13.txt --subjects tmp_in14.txt 2> "$T/err" || bad "sites: add: $(cat "$T/err")"
-"$MOXI" validate "$T/sites2.moxi" > /dev/null && "$MOXI" info "$T/sites2.moxi" > "$T/sites2.info"
-if [ "$(grep -c "entries of axis 'person'" "$T/sites2.info")" = 3 ] && ! grep -q "^  subject  " "$T/sites2.info"; then good; else bad "sites: added"; fi
-has "sites: --subjects is for the axis that the file refers to" "height                 uint8" "$T/sites2.info"
-create stage --samples rel_samples.tsv --time-key subject --type 'subject=ordered(ben;anna)'
-has "stage: a time that is an enum" "ordered enum of 2 levels, 1 missing, the \`time_key\`" "$T/stage.info"
-# batches are names, also when these are numbers
-printf 'id,run,plate\ns1,1,p1\ns2,1,p2\ns3,2,p1\n' > tmp_in11.txt
-printf 'id,plate\np1,front\np2,back\n' > tmp_in12.txt
-create runs --samples tmp_in11.txt --batch-key run
-has "runs: a key" "batch_key              run" "$T/runs.info"
-has "runs: numbers are text" "run                    string, the \`batch_key\`" "$T/runs.info"
-create runs2 --samples tmp_in11.txt --batch-key run --type 'run=enum(2;1)' --table plate=tmp_in12.txt
-has "runs: an enum" "enum of 2 levels, the \`batch_key\`" "$T/runs2.info"
-create runs3 --samples tmp_in11.txt --table plate=tmp_in12.txt --type 'field/sample/plate=ref(plate)' --batch-key plate --batch-key plate=
-has "runs: a table of them" "plate                  entries of axis 'plate', the \`batch_key\`" "$T/runs3.info"
-refuses 1 "is not an enum, a string or a ref" create $N --samples tmp_in11.txt --batch-key run --type run=integer
-refuses 1 "no table has such a column" create $N --samples tmp_in11.txt --batch-key lane
-# a table whose column of that name is something else
-printf 'id,subject,date\nR1,knee,1928\nR2,,x\n' > tmp_in9.txt
-create parts --samples rel_samples.tsv --subjects rel_subjects.tsv --table result=tmp_in9.txt \
-    --subject-key subject --time-key date --subject-key result= --time-key result=
-has "parts: no key" "    subject_key          NA" "$T/parts.info"
-has "parts: a column of text" "subject                string, 1 missing" "$T/parts.info"
-has "parts: and one that could not be a time" "date                   string" "$T/parts.info"
-has "parts: the samples have both" "missing, the \`time_key\`" "$T/parts.info"
-printf 'owner,key,value\n,subject_key,subject\naxis/result,subject_key,NA\n' > "$T/parts.csv"
-create parts3 --samples rel_samples.tsv --subjects rel_subjects.tsv --table result=tmp_in9.txt --attributes "$T/parts.csv"
-has "parts: NA in a table of attributes" "    subject_key          NA" "$T/parts3.info"
-has "parts: and what it does" "subject                string, 1 missing" "$T/parts3.info"
-"$MOXI" export "$T/parts.moxi" --all "$T/parts"
-create parts2 --from "$T/parts" --reencode
-if [ "$("$MOXI" dump "$T/parts.moxi" | grep -v sha256)" = "$("$MOXI" dump "$T/parts2.moxi" | grep -v sha256)" ]; then good; else bad "parts: the folder changed the file"; fi
-R="--samples rel_samples.tsv"
-refuses 2 "needs the name of a column" create $N $R --subject-key ''
-refuses 1 "not on the axis 'subject'" create $N $R --subjects rel_subjects.tsv --table result=tmp_in9.txt --subject-key subject
-refuses 1 "holds times" create $N $R --table result=tmp_in9.txt --time-key date
-refuses 1 "no table has such a column" create $N $R --subject-key who
-refuses 1 "no table of that axis has such a column" create $N $R --subject-key sample=who
-refuses 1 "holds times" create $N $R --time-key subject
-refuses 1 "its type must be ref(AXIS), enum or string" create $N $R --subject-key subject --type subject=integer
-# Declared a string or an enum, the subjects stay that: no axis is made of them.
-create subject_text $R --subject-key subject --type subject=string
-create subject_enum $R --subject-key subject --type subject=enum
-if grep -q "subject" "$T/subject_text.info" && ! grep -qE "^ *axis.*subject|subjects" "$T/subject_enum.info"; then good; else bad "subjects that are no axis: $(cat "$T/subject_enum.info")"; fi
-refuses 1 "'anna' is not on the axis 'subject'" create $N $R --subject-key subject --subjects rel_drug.tsv
-refuses 2 "several axes of subjects" create $N $R --subject-key subject --subjects rel_subjects.tsv --table a=rel_subjects.tsv \
-    --table m=rel_medication.tsv --type 'field/m/subject=ref(a)'
-refuses 2 "the axis \`subject\` is that of the samples or of features" create $N $R --subject-key subject --axis subject:feature
-refuses 2 "the axis \`subject\` is that of the samples or of features" create $N $R --subjects rel_subjects.tsv --axis subject
-refuses 2 "--table needs NAME=FILE" create $N $R --table medication
-refuses 2 "is not one of feature, other and sample" create $N $R --axis medication:subject
-refuses 2 "two axes are called 'x'" create $N $R --table x=rel_drug.tsv --table x=rel_drug.tsv
-refuses 2 "given twice" create $N $R --time-key date --time-key date
-refuses 2 "does not go with --subjects" create $N --from data --subjects rel_subjects.tsv
 
 # ---- adding to a file ------------------------------------------------------------------
 
 printf 'id,ph\ns1,7\ns2,6.5\ns3,7\n' > tmp_in2.txt
-create grow biom.tsv --store integer --samples rel_samples.tsv --samples tmp_in2.txt  --subject-key subject --time-key date
+create grow biom.tsv --store integer --samples rel_samples.tsv --samples tmp_in2.txt
 cp "$T/grow.moxi" "$T/one.moxi"
 hash=$("$MOXI" info "$T/one.moxi" | awk '$1 == "sha256" { print $2 }')
 printf 'id,weight\ns1,60\ns3,80.5\n' > tmp_in3.txt
@@ -511,8 +426,6 @@ if [ -n "$PY" ]; then "$PY" "$REF" check --canonical "$T/one.moxi" > /dev/null 2
 has "add: from the older file" "derived_from           $hash" "$T/one.info"
 has "add: a matrix" "3 x 3 (sample x its), float64, dense, part of 4 x 3" "$T/one.info"
 has "add: its attribute" "value_type           intensity" "$T/one.info"
-has "add: the key of the file holds" "subject                entries of axis 'subject', the \`subject_key\`" "$T/one.info"
-has "add: both keys" "date                   date, the \`time_key\`" "$T/one.info"
 has "add: a tree" "second" "$T/one.info"
 has "add: the history" '{"added":["its","medication","drug","its","second"]}' <("$MOXI" export "$T/one.moxi" --history)
 has "add: a column" "weight                 float64, 2 missing" "$T/one.info"
@@ -540,20 +453,6 @@ refuses 2 "two axes are called 'drug'" add "$O" --table drug=rel_drug.tsv
 refuses 1 "exists already" add "$O" --samples rel_samples.tsv
 printf 'id,x\ns9,1\n' > tmp_in6.txt
 refuses 1 "'s9' is not on the axis 'sample'" add "$O" --samples tmp_in6.txt
-printf 'id,subject\ne1,dora\n' > tmp_in7.txt
-refuses 1 "'dora' is not on the axis 'subject'" add "$O" --table e=tmp_in7.txt
-printf 'id,x\ns1,1\n' > tmp_in8.txt
-refuses 2 "has the attribute 'time_key' already" add "$O" --samples tmp_in8.txt --time-key x
-# a new table that says so, and that the file goes on saying it
-cp "$T/one.moxi" "$T/three.moxi"
-"$MOXI" add "$T/three.moxi" --table result=tmp_in9.txt --subject-key result= --time-key result= 2> "$T/err" || bad "add: no key: $(cat "$T/err")"
-printf 'id,p\nR1,0.5\nR2,1\n' > tmp_in10.txt
-"$MOXI" add "$T/three.moxi" --features result=tmp_in10.txt 2> "$T/err" || bad "add: to a table without the keys: $(cat "$T/err")"
-"$MOXI" validate "$T/three.moxi" > /dev/null && "$MOXI" info "$T/three.moxi" > "$T/three.info"
-has "add: no key" "    subject_key          NA" "$T/three.info"
-has "add: more columns for it" "p                      float64" "$T/three.info"
-refuses 2 "there is no new matrix 'matrix'" add "$O" --table t=rel_drug.tsv --attr matrix/matrix/unit=x
-refuses 2 "keeps its name" add "$O" --axis x:sample
 if "$MOXI" info "$O" | grep -q "$hash"; then good; else bad "add: a failure changed the file"; fi
 
 # a column that the file has as text becomes a ref
@@ -573,57 +472,25 @@ adds() {
     "$MOXI" info "$T/linked.moxi" > "$T/linked.info"
     "$MOXI" export "$T/linked.moxi" --history > "$T/linked.tsv"
 }
-adds "link: subjects" --subjects tmp_in16.txt --subject-key who
-has "link: subjects" "who                    entries of axis 'subject', 1 missing, the \`subject_key\`" "$T/linked.info"
-has "link: the attributes of the field stay" "lab:note         x" "$T/linked.info"
-has "link: the step" '{"added":["subject"],"linked":{"sample.who":"subject"}}' "$T/linked.tsv"
-same "link: the values" "sample-id${TAB}who${TAB}site${TAB}n
-S1${TAB}anna${TAB}gut${TAB}1
-S2${TAB}${TAB}skin${TAB}2
-S3${TAB}ben${TAB}gut${TAB}3" "$MOXI" export "$T/linked.moxi" --samples
-adds "link: by --type" --axis person:other=tmp_in16.txt --type 'field/sample/who=ref(person)' --subject-key who
-has "link: by --type" "who                    entries of axis 'person', 1 missing, the \`subject_key\`" "$T/linked.info"
-"$MOXI" add "$T/linked.moxi" --table visit=tmp_in13.txt --subject-key visit=subject 2> "$T/err" || bad "link: a visit later: $(cat "$T/err")"
-if [ "$("$MOXI" info "$T/linked.moxi" | grep -c "entries of axis 'person'")" = 2 ]; then good; else bad "link: a new table follows the key of the file"; fi
 # an enum, whose level `oral` no sample has, and an axis that the file has already
 printf 'id\tcm\ngut\t700\nskin\t0.2\n' > tmp_in17.txt
 adds "link: before" --table place=tmp_in17.txt
 "$MOXI" add "$T/linked.moxi" --type 'site=ref(place)' 2> "$T/err" || bad "link: an enum: $(cat "$T/err")"
 has "link: an enum" "site                   entries of axis 'place'" <("$MOXI" info "$T/linked.moxi")
 has "link: an enum: the step" '{"added":[],"linked":{"sample.site":"place"}}' <("$MOXI" export "$T/linked.moxi" --history)
-# the key alone leaves text as it is, and a table of subjects later does not
-adds "link: the key alone" --subject-key who
-has "link: the key alone" "who                    string, 1 missing, the \`subject_key\`" "$T/linked.info"
-has "link: the key alone: the step" '{"added":[],"not_linked":["sample.who"]}' "$T/linked.tsv"
-if grep -q "^  subject  " "$T/linked.info"; then bad "link: the key alone made an axis"; else good; fi
-"$MOXI" add "$T/linked.moxi" --table other=tmp_in17.txt 2> "$T/err" || bad "link: something else: $(cat "$T/err")"
-if "$MOXI" export "$T/linked.moxi" --history | tail -1 | grep -q '{"added":\["other"\]}'; then good; else bad "link: a step that does not set the key says nothing of it"; fi
-"$MOXI" add "$T/linked.moxi" --subjects tmp_in16.txt 2> "$T/err" || bad "link: subjects after the key: $(cat "$T/err")"
-has "link: subjects after the key" "who                    entries of axis 'subject', 1 missing, the \`subject_key\`" <("$MOXI" info "$T/linked.moxi")
-# an axis with no such key keeps its column
-adds "link: no key" --subjects tmp_in16.txt --subject-key who --subject-key sample= --table visit="$(printf 'id\twho\nv1\tben\n' > tmp_in18.txt; echo tmp_in18.txt)"
-has "link: no key" "who                    string, 1 missing" "$T/linked.info"
-# without a table, a new column makes the axis, and the older column is part of it, first
-printf 'id\twho\nv1\tdora\nv2\tanna\n' > tmp_in18.txt
-adds "link: the axis is made" --table visit=tmp_in18.txt --subject-key who
-if [ "$(grep -c "entries of axis 'subject'" "$T/linked.info")" = 2 ]; then good; else bad "link: the axis is made"; fi
-same "link: the axis that is made" "id
-anna
-ben
-dora" "$MOXI" export "$T/linked.moxi" -f subject
 # what cannot be linked changes nothing
 L=$T/text.moxi
 cp "$L" "$T/same.moxi"
 printf 'id\nanna\n' > tmp_in19.txt
-refuses 1 "moxi: 'ben', a value of the field 'sample.who', is not on the axis 'subject'" add "$L" --subjects tmp_in19.txt --subject-key who
+refuses 1 "moxi: 'ben', a value of the field 'sample.who', is not on the axis 'subject'" add "$L" --table subject=tmp_in19.txt --type 'who=ref(subject)'
 refuses 1 "'gut', a value of the field 'sample.site', is not on the axis 'person'" add "$L" --table person=tmp_in16.txt --type 'field/sample/site=ref(person)'
-refuses 1 "the field 'sample.n' is neither text nor an enum" add "$L" --subjects tmp_in16.txt --type 'n=ref(subject)'
+refuses 1 "the field 'sample.n' is neither text nor an enum" add "$L" --table subject=tmp_in16.txt --type 'n=ref(subject)'
 refuses 2 "ref(person) names an axis that does not exist" add "$L" --type 'who=ref(person)'
 refuses 2 "the only type that it can still get is ref(AXIS)" add "$L" --type 'who=enum'
 refuses 2 "no table has the column 'whom'" add "$L" --type 'field/sample/whom=ref(sample)'
 refuses 2 "no table has the column 'who'" add "$L" --type 'field/feature/who=ref(sample)'
 if cmp -s "$L" "$T/same.moxi"; then good; else bad "link: a failure changed the file"; fi
-adds "link: twice" --subjects tmp_in16.txt --type 'who=ref(subject)'
+adds "link: twice" --table subject=tmp_in16.txt --type 'who=ref(subject)'
 refuses 2 "the column 'who' of 'sample' refers to the axis 'subject' already" add "$T/linked.moxi" --type 'who=ref(subject)'
 create level --samples tmp_in15.txt --table site=tmp_in17.txt --hierarchy sample:place=site
 refuses 1 "a level must be a string or enum field" add "$T/level.moxi" --type 'field/sample/site=ref(site)'
@@ -638,7 +505,7 @@ has "default: the step" '{"added":[],"default":"matrix"}' <("$MOXI" export "$T/d
 if [ -n "$PY" ]; then "$PY" "$REF" check --canonical "$T/default.moxi" > /dev/null 2> "$T/err" || bad "default: moxiref check: $(cat "$T/err")"; fi
 "$MOXI" info "$T/default.moxi" > "$T/default.info"
 has "default: a new one" "its                    3 x 3 (sample x its), float64, dense, part of 4 x 3, default" "$T/default.info"
-if [ "$(grep -c ", default$" "$T/default.info")" = 1 ] && grep -q "^  subject_key  " "$T/default.info"; then good; else bad "default: the older one has gone, and the keys stay"; fi
+if [ "$(grep -c ", default$" "$T/default.info")" = 1 ]; then good; else bad "default: the older one has gone"; fi
 "$MOXI" add "$T/default.moxi" --table drug=rel_drug.tsv 2> "$T/err" || bad "default: a step that does not set it: $(cat "$T/err")"
 has "default: it stays" "part of 4 x 3, default" <("$MOXI" info "$T/default.moxi")
 hash=$("$MOXI" info "$T/default.moxi" | awk '$1 == "sha256" { print $2 }')
@@ -1127,7 +994,7 @@ if cmp -s "$T/a.json" "$T/b.json"; then good; else bad "info --json"; fi
 for c in "" create add export info validate dump types keys; do
     if "$MOXI" help $c | grep -Eq '^(usage: moxi|Types of columns|Attributes that)'; then good; else bad "help $c"; fi
 done
-if [ "$("$MOXI" help keys | grep -c '^  [a-z]')" -eq 59 ]; then good; else bad "help keys lists 50 keys and 9 columns"; fi
+if [ "$("$MOXI" help keys | grep -c '^  [a-z]')" -eq 53 ]; then good; else bad "help keys lists 44 keys and 9 columns"; fi
 if "$MOXI" --version | grep -q '^moxi [0-9]'; then good; else bad "--version"; fi
 
 # ---- the example of the README ---------------------------------------------------------

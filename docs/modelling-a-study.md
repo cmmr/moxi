@@ -103,15 +103,15 @@ ben     male    1975
 
 ```sh
 moxi create -o study.moxi counts.tsv --samples samples.tsv \
-    --subjects subjects.tsv --subject-key subject --time-key day
+    --table subject=subjects.tsv --type 'field/sample/subject=ref(subject)'
 ```
 
 ```console
 axes
   sample                 4 samples
     fields:
-      subject                entries of axis 'subject', the `subject_key`
-      day                    uint8, the `time_key`
+      subject                entries of axis 'subject'
+      day                    uint8
       treatment              string
   ...
   subject                2 entries
@@ -123,23 +123,13 @@ axes
 The axis `subject` has a row for each person, and `sample.subject` is a **ref** now: each value
 points to one of these rows. In SQL, it is a foreign key to `subject`.
 
-`subject_key` and `time_key` are **structural keys**. There are three, and each names a field,
-whatever you call it:
-
-| Key | Says | So a program can |
-|---|---|---|
-| `subject_key` | whose a sample is | pair samples, or treat them as repeated measures |
-| `time_key` | when it was taken: a date, a number or ordered levels | put them in order |
-| `batch_key` | with which run, plate or kit it was processed | correct for batches |
-
-A key holds for every table that has a field of that name. Without `--subjects`,
-`--subject-key` makes the axis of subjects from the names in the column.
+The time and the batch of a sample are ordinary fields, such as `sample.day`.
 
 The table of subjects can also come later. For the file of section 1, in which
 `sample.subject` is text, this command adds the table and turns the field into the same ref:
 
 ```sh
-moxi add study.moxi --subjects subjects.tsv --subject-key subject --time-key day
+moxi add study.moxi --table subject=subjects.tsv --type 'field/sample/subject=ref(subject)'
 ```
 
 If you know SQL, this table shows what corresponds to what. moxi has no query language.
@@ -179,7 +169,7 @@ acetate     40.2        38.8        35.1        41.7
 
 ```sh
 moxi create -o study.moxi --samples samples.tsv \
-    --subjects subjects.tsv --subject-key subject --time-key day \
+    --table subject=subjects.tsv --type 'field/sample/subject=ref(subject)' \
     -m 16s=counts.tsv -m protein=proteins.tsv -m metabolite=metabolites.tsv \
     --default 16s --attr matrix/16s/value_type=count --attr matrix/metabolite/unit=umol/L
 ```
@@ -226,8 +216,7 @@ B2        ben       2026-01-06
 
 ```sh
 moxi create -o fractions.moxi --samples fractions.tsv --table specimen=draws.tsv \
-    --type 'field/sample/specimen=ref(specimen)' \
-    --subject-key specimen=subject --time-key specimen=date
+    --type 'field/sample/specimen=ref(specimen)'
 ```
 
 ```console
@@ -237,12 +226,9 @@ axes
       specimen               entries of axis 'specimen'
       fraction               string
   specimen               2 entries
-    subject_key          subject
-    time_key             date
     fields:
-      subject                entries of axis 'subject', the `subject_key`
-      date                   date, the `time_key`
-  subject                2 entries
+      subject                string
+      date                   date
 ```
 
 `--table` makes an axis from any table, and `--type` says that a column points to it. The
@@ -287,7 +273,7 @@ P01023  15.2    14.8
 
 ```sh
 moxi create -o runs.moxi --axis run:other=runs.tsv \
-    --type 'field/run/sample=ref(sample)' --batch-key run=plate \
+    --type 'field/run/sample=ref(sample)' \
     -m intensity:run,protein=intensity.tsv -m intensity_mean:protein=mean.tsv \
     --default intensity_mean --attr matrix/intensity_mean/computed_from=intensity
 ```
@@ -296,10 +282,9 @@ moxi create -o runs.moxi --axis run:other=runs.tsv \
 axes
   sample                 2 samples
   run                    4 entries
-    batch_key            plate
     fields:
       sample                 entries of axis 'sample'
-      plate                  string, the `batch_key`
+      plate                  string
   protein                2 features
 
 matrices
@@ -396,17 +381,18 @@ omeprazole  proton pump inhibitor
 
 ```sh
 moxi create -o medication.moxi counts.tsv --samples samples.tsv \
-    --subjects subjects.tsv --subject-key subject --time-key day \
+    --table subject=subjects.tsv --type 'field/sample/subject=ref(subject)' \
     --table medication=medication.tsv --table drug=drugs.tsv \
-    --type 'field/medication/drug=ref(drug)' --attr field/medication/dose/unit=mg
+    --type 'field/medication/drug=ref(drug)' --type 'field/medication/subject=ref(subject)' \
+    --attr field/medication/dose/unit=mg
 ```
 
 ```console
   medication             3 entries
     fields:
-      subject                entries of axis 'subject', the `subject_key`
+      subject                entries of axis 'subject'
       drug                   entries of axis 'drug'
-      day                    int8, the `time_key`
+      day                    int8
       dose                   uint16
         unit             mg
   drug                   2 entries
@@ -414,8 +400,7 @@ moxi create -o medication.moxi counts.tsv --samples samples.tsv \
       class                  string
 ```
 
-The keys of the file hold for this table too, because it has the fields `subject` and
-`day`. Finding the drugs that go with a sample is a join, as in SQL. In R:
+Finding the drugs that go with a sample is a join, as in SQL. In R:
 
 ```r
 x <- moxi_read("medication.moxi")

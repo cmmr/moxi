@@ -241,8 +241,6 @@ static void add_attribute(builder *b, const owner *o, const char *key, const vty
         GROW(b->attrs, b->cap_attrs, i + 1);
         memset(&b->attrs[i], 0, sizeof b->attrs[i]);
         b->n_attrs++;
-    } else if (b->attrs[i].is_old) {
-        bad_input(path, line, "the file has the attribute '%s' already", show(key));
     } else if (line != IN_ARGS && b->attrs[i].line == IN_ARGS) {
         return;
     } else if ((line == IN_ARGS && b->attrs[i].line != IN_ARGS) || b->attrs[i].line == 0) { /* 0: what a BIOM table says */
@@ -274,14 +272,11 @@ static cell given(const char *text)
     return c;
 }
 
-void attr_text(builder *b, const char *option, const char *key, const char *value) { attr_axis_text(b, option, NULL, key, value); }
-
-void attr_axis_text(builder *b, const char *option, const char *axis_name, const char *key, const char *value)
+void attr_text(builder *b, const char *option, const char *key, const char *value)
 {
     owner o;
     cell c = given(value);
     memset(&o, 0, sizeof o);
-    if (axis_name != NULL) o.kind = OWN_AXIS, o.name[0] = axis_name;
     add_attribute(b, &o, key, NULL, 1, &c, 1, option, IN_ARGS);
 }
 
@@ -492,7 +487,6 @@ void write_attrs(builder *b)
         const attribute *a = &b->attrs[i];
         uint8_t type;
         uint32_t no, array;
-        if (a->is_old) continue;
         find_owner(b, &a->own, a->path, a->line, &type, &no);
         if (type == MOXI_OWNER_FILE) {
             if (strcmp(a->key, "file_writer") == 0) have_writer = 1;

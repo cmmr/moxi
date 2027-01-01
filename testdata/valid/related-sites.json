@@ -1,6 +1,6 @@
 {
   "version": [0,3],
-  "sha256": "e5ddf42a24fabc67600ae3dd5ec05c5ed0816a37227a6254b78cc78b666e91fe",
+  "sha256": "b509b76b30d67787275eca42de4f3fc84b317329890176ccb211d531a1a47b7b",
   "axes": [
     {
       "name": "sample",
@@ -146,28 +146,6 @@
         "type": "int64",
         "logical": "datetime",
         "data": [1766448000000000]
-      }
-    },
-    {
-      "key": "subject_key",
-      "owner_type": "file",
-      "owner": 0,
-      "scalar": true,
-      "value": {
-        "type": "string",
-        "logical": "none",
-        "data": ["subject"]
-      }
-    },
-    {
-      "key": "time_key",
-      "owner_type": "file",
-      "owner": 0,
-      "scalar": true,
-      "value": {
-        "type": "string",
-        "logical": "none",
-        "data": ["day"]
       }
     },
     {

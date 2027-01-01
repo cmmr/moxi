@@ -15,8 +15,8 @@ from ._attributes import attribute_column, history_column
 from ._cells import is_symmetric, to_cells, write_cells
 from ._columns import add_column, add_numbers, add_strings, pandas_or_none, table_columns, to_column, to_datetime64
 from ._core import MoxiError, UsageError
-from ._keys import check_axes, linked, make_ref
 from ._dataset import Axis, Dataset, FieldInfo, Matrix, check_feature, check_implicit, entry_map, to_ids
+from ._refs import make_ref
 from ._tree import file_parents, parent_array
 from ._types import INTEGER_TYPES, NONE, OWNER_CODES, Ref, quoted, with_mask
 from ._version import __version__
@@ -122,7 +122,7 @@ class _Writing:
         for name, a in ds.axes.items():
             if not isinstance(a, Axis):
                 raise UsageError(f"axis '{name}': it must be an Axis")
-        self.ds = ds = linked(ds)
+        self.ds = ds
         self.axes: List[str] = list(ds.axes)
 
     def run(self) -> None:
@@ -135,8 +135,6 @@ class _Writing:
         default = ds.attributes.get("default")
         if "default" in ds.attributes and not (isinstance(default, str) and default in ds.matrices):
             raise UsageError("the attribute 'default' must be the name of a matrix")
-
-        check_axes(ds)
 
         def new(objects, kind):
             return [(i, x) for i, x in enumerate(objects) if i >= self.old[kind]]

@@ -44,7 +44,6 @@ typedef struct old_field {
     int kind;
     size_t to;      /* OLD_REF: the axis */
     int is_linked;  /* it was text, and becomes a ref in this step */
-    int not_linked; /* `subject_key` names it in this step, and it stays text */
 } old_field;
 
 typedef struct axis {
@@ -132,7 +131,6 @@ typedef struct attribute {
     size_t n, cap;
     const char *path; /* where it was given, for messages */
     uint64_t line;
-    int is_old; /* a structural key that the file has, which is not written again */
 } attribute;
 
 /* A type for one column, given with --type. */
@@ -174,7 +172,6 @@ typedef struct builder {
     /* `moxi add`: how many the file has, and their names */
     int adding;
     const char *old_path;
-    size_t subjects; /* the axis that --subjects is for */
     idset old_mats;
     uint32_t n_old_trees, n_old_hiers;
     const char **citations, **inputs; /* what the command line says about the step; NULL: nothing */
@@ -238,28 +235,11 @@ void read_owner(builder *b, const char **p, owner *o, int bare, const char *path
 void attr_option(builder *b, const char *text);
 /* A text attribute of the file with an option of its own. */
 void attr_text(builder *b, const char *option, const char *key, const char *value);
-/* The same for an axis; of the file when axis_name is NULL. */
-void attr_axis_text(builder *b, const char *option, const char *axis_name, const char *key, const char *value);
 /* [OWNER/]COLUMN=TYPE from the command line. */
 void type_option(builder *b, const char *text);
 void read_attrs_table(builder *b, const char *path, int sep, int quotes);
 void write_attrs(builder *b);
 
-/* ---- keys.c ---------------------------------------------------------------- */
-
-/* Makes field `no` of an axis of the file that is added to a ref to the axis `to`. */
-void link_old(builder *b, size_t axis_no, size_t no, size_t to);
-
-/* The axis of the subjects: the one that the subjects of the file that is added to are on, or
- * with_columns a column that `subject_key` names, or else the one called `subject`, unless it
- * is that of the samples or of features. n_axes when there is none. *several is set when these
- * are not one axis. */
-size_t axis_of_subjects(builder *b, int with_columns, int *several);
-
-/* Gives the columns that the structural keys name their types, and makes an axis of
- * subjects when there is none. Columns of subjects that the file has as text become refs when
- * the axis of the subjects is new. */
-void apply_keys(builder *b);
 /* The types of the columns of the history with registered names (attrs.c). */
 void apply_history(builder *b);
 

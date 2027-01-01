@@ -11,7 +11,6 @@ moxi_add_axis(
   feature = TRUE,
   attributes = list(),
   field_info = list(),
-  keys = NULL,
   step = NULL
 )
 }
@@ -37,11 +36,6 @@ of an object holds the samples, and has \code{FALSE}.}
 \item{field_info}{A named list with attributes of the fields and reasons for
 missing values; see \emph{Fields} in \link{moxi-package}.}
 
-\item{keys}{The structural keys of this axis where they differ from those
-of the object, such as \code{c(time = "visit")}, or
-\code{c(subject = NA)} for a table that has a column of that name
-and does not mean a subject by it; see \code{\link[=moxi_keys]{moxi_keys()}}.}
-
 \item{step}{When adding to a file: what else to say about it in its history, as a list
 with any of \code{citations}, \code{inputs}, \code{environment} and \code{duration}; see
 \emph{Adding to a file} in \code{\link[=moxi_add_matrix]{moxi_add_matrix()}}.}
@@ -60,9 +54,8 @@ has already is carried over without being read into R. The older file is replace
 the new one is complete and has been checked, and stays as it is when anything fails.
 Others who write the same file wait. The new file names the older one in the attribute
 \code{derived_from}, and a row of its history says what was added. The entries and fields
-that the file has stay as they are, but for a column of text or a factor that becomes a
-reference: with \code{\link[=moxi_add_ref]{moxi_add_ref()}}, or the column of the subjects (see \code{\link[=moxi_keys]{moxi_keys()}}) when
-the axis of the subjects is added.
+that the file has stay as they are, but for a column of text or a factor that
+\code{\link[=moxi_add_ref]{moxi_add_ref()}} turns into a reference.
 
 That row has the time, this package and its version, the function and the name of what was
 added. The argument \code{step} says more, in these columns:

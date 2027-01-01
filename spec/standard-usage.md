@@ -67,7 +67,6 @@ Any other key is your own, with a value of any type.
 | `file_author` | string, sequence | people who made this file |
 | `derived_from` | string, sequence | hash ([F4.1](file-format.md#f41-the-file-hash)), in text form, of each file this one was made from directly (U4.5) |
 | `default` | string | name of the matrix to use when none is named ([D15.2](development.md#d152-default)) |
-| `subject_key`, `time_key`, `batch_key` | string | the structural keys (U7.1) |
 
 ### U2.3 Of an axis
 
@@ -82,7 +81,6 @@ Any other key is your own, with a value of any type.
 | `lib_layout` | string | `single` or `paired` (MIxS) |
 | `method` | string | for an axis of results: the method that made its entries, such as `pcoa` or `wilcoxon` |
 | `computed_from` | string, sequence | names of the matrices that the axis and its fields were computed from (U6) |
-| `subject_key`, `time_key`, `batch_key` | string | the structural keys of this axis, where they differ from the file's; a missing value says that it has none (U7.1) |
 
 ### U2.4 Of a field
 
@@ -143,8 +141,8 @@ what it is of and how it was made, as `intensity_mean` for `intensity`.
 
 Preferred field names on the sample axis follow MIxS where a term exists
 (`collection_date`, `env_broad_scale`, `env_medium`, `geo_loc_name`, `host_subject_id`).
-Which field holds the subject of a sample and which its time is said by the structural
-keys (U7.1), not by a name.
+Fields that hold the subject, the time and the batch of a sample have names of your
+choice (U7.1).
 
 ### U3.3 Control samples
 
@@ -248,7 +246,7 @@ written, with a different answer for each assay. It is recorded on the matrix, a
 When the samples of one matrix were run on different days, `run_date` is left off the
 matrix and given as a field of the same name on the side of the matrix that holds the
 samples, such as `counts.sample.run_date`, next to fields such as the run or batch.
-[D15.4](development.md#d154-run_date) has the rules for it.
+[D15.3](development.md#d153-run_date) has the rules for it.
 
 When each sample was collected is a field of the sample axis, such as
 `sample.collection_date`, and the time of each processing step is in the history table
@@ -302,29 +300,23 @@ this. For files, the attribute `derived_from` (U4.5) serves the same purpose.
 
 ## U7. Subjects, times and batches
 
-### U7.1 Setting the structural keys
+### U7.1 Fields that say whom, when and in which batch
 
-`subject_key`, `time_key` and `batch_key` name the fields that say whom a row belongs
-to, when, and in which batch it was processed.
-[D15.3](development.md#d153-the-structural-keys) says what the fields must be and which
-key holds for an axis.
+These are ordinary fields. The format has no attribute that says which field holds the
+subject, the time or the batch of a row, so a program that needs one asks its user for
+the name.
 
-- Writers SHOULD set the keys on the file and give a field the same name on every axis
-  where it holds the same property, so that a study says `subject_key = "subject"` and
-  `time_key = "date"` once. A key on an axis is for the table that must differ.
-- A program that adds a table to a file, such as one of results, gives it a key with a
-  missing value when a field of the table happens to have the name and holds something
-  else, or holds it in another form.
+- A field SHOULD have the same name on every axis where it holds the same property, so
+  that `sample.date` and `medication.date` are both dates of the same kind.
 - A time that is a number (a day of the study, an age, the position in a series) SHOULD
   have the field attribute `unit` (U4.1) when it has one. An enum that serves as a time
   SHOULD have ordered levels.
 - A batch is a name, not a quantity: a field of batches that are numbered holds these
   numbers as text or as an enum. A file that knows more of its batches, such as their
   dates, MAY have a table of them, an axis that the field refers to.
-- A subject is a name as well, under the same rule. A field of subjects that is an enum
-  or a string says which rows are of one subject and no more. A file that knows more of
-  its subjects, such as their age, SHOULD have a table of them, an axis that the field
-  refers to.
+- A subject is a name as well, under the same rule. It can be text, an enum or a ref. A
+  file that knows more of its subjects, such as their age, SHOULD have a table of them,
+  an axis that the field refers to.
 
 ### U7.2 Related tables
 
@@ -340,9 +332,6 @@ the tables are tied together by fields of type ref
 | `subject` | individual or site | `subject.country_of_birth`, `subject.countries_visited` (a list), `subject.sex` |
 | `medication` | administration | `medication.subject` (ref to axis `subject`), `medication.drug` (ref to axis `drug`), `medication.date`, `medication.dose` |
 | `drug` | substance | `drug.name`, `drug.class` |
-
-with the file attributes `subject_key = "subject"` and `time_key = "date"`, which hold
-for `medication` as they do for `sample`.
 
 - Which medications go with which sample is a join by subject and time, made by the
   program that asks. Nothing of samples by medications is stored.

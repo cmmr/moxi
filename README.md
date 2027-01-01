@@ -160,23 +160,22 @@ ben     male    1975
 ```
 
 ```sh
-moxi add study.moxi --subjects subjects.tsv --subject-key subject --time-key day
+moxi add study.moxi --table subject=subjects.tsv \
+    --type 'field/sample/subject=ref(subject)'
 ```
 
 This file defines a new axis, `subject`, with a row for each person and the fields `sex` and
 `birth_year`. What is known about a person is stored here once, and not again for each sample.
 
 `sample.subject` was text until now. This command turned it into a **ref**: each value now
-points to a row of the axis `subject`. SQL calls this a foreign key. `--subject-key` and
-`--time-key` record which fields hold the subject and the time, so that a program can pair the
-samples of each person and put them in order.
+points to a row of the axis `subject`. SQL calls this a foreign key.
 
 ```console
 axes
   sample                 4 samples
     fields:
-      subject                entries of axis 'subject', the `subject_key`
-      day                    uint8, the `time_key`
+      subject                entries of axis 'subject'
+      day                    uint8
       treatment              string
   ...
   subject                2 entries
@@ -289,14 +288,12 @@ study.moxi
   derived_from           7c6e2b3ab8fa71484568ff2c20e404805dedded8f7da35728e95f611ea17b16a
   file_writer            moxi-cli 0.7.0
   file_written           2027-01-01T02:21:36Z
-  subject_key            subject
-  time_key               day
 
 axes
   sample                 4 samples
     fields:
-      subject                entries of axis 'subject', the `subject_key`
-      day                    uint8, the `time_key`
+      subject                entries of axis 'subject'
+      day                    uint8
       treatment              string
   asv                    3 features
     fields:
@@ -443,7 +440,6 @@ directions. The [command-line guide](c/cli/README.md#biom-tables) has the detail
 - **Several matrices over the same samples**, each with its own features.
 - **More types of fields:** dates and times, categories with ordered levels, refs, lists of
   any of these, and missing values with reasons.
-- **Which field is the subject, the time or the batch.**
 - **Results:** distances, ordinations, tables of tests and dendrograms.
 - **What the numbers are:** counts, relative abundances or intensities, their unit, and how
   they were transformed and normalized.

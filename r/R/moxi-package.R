@@ -19,9 +19,8 @@
 #' What is known of a subject does not come one row for each sample: facts that do not
 #' change, readings at their own times, and medications, of which a subject has many or
 #' none. Each kind of thing is an axis with its fields ([moxi_add_axis()]), which need not
-#' be a side of a matrix. Columns that refer to the entries of another axis ([moxi_ref()])
-#' tie the tables together, and the keys of [moxi_keys()] say which columns hold the
-#' subject and the time.
+#' be a side of a matrix. Columns that refer to the entries of another axis ([moxi_ref()]
+#' and [moxi_add_ref()]) tie the tables together.
 #'
 #' @section The "moxi" object:
 #' A list with class `"moxi"`. Its parts can be read and changed like those of

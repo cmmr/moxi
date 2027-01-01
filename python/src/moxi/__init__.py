@@ -24,9 +24,8 @@ Related tables
     not change, readings at their own times, and medications, of which a subject has
     many or none. Each kind of thing is an axis with its fields, which need not be a
     side of a matrix. Columns that refer to the entries of another axis
-    (``Dataset.ref()``) tie the tables together, and keys (``Dataset.set_keys()``) say
-    which columns hold the subject and the time. ``Dataset.table()`` shows a table with
-    identifiers in place of references.
+    (``Dataset.ref()`` and ``Dataset.add_ref()``) tie the tables together.
+    ``Dataset.table()`` shows a table with identifiers in place of references.
 
 Types
     ==================  =====================================================

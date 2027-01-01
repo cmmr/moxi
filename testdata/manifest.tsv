@@ -26,14 +26,9 @@ valid/history_columns.moxi	valid	D14	all registered columns of the history: list
 valid/history_whole_seconds.moxi	valid	D14	a `duration` in integers, and `citations` of which none is known
 valid/replicates.moxi	valid	U8.1	technical replicates: an axis of runs with a ref to the samples, and a matrix of means over the samples
 valid/results.moxi	valid	U6	distances, an ordination, a table of tests and a dendrogram, with what they were computed from; one of the matrices named there is not in the file
-valid/related.moxi	valid	U7.2	the example of the specification: subjects, their medications and the drugs, tied together by refs and by keys; no matrix
-valid/related-sites.moxi	valid	D15.3	two axes of subjects, people and sites: the ref of a table says which it means
-valid/keys.moxi	valid	D15.3	keys on the file, and on an axis that differs from it; a table that belongs to samples, by a ref; a time that is an enum; a key whose value is missing
-valid/no_key.moxi	valid	D15.3	an axis says with missing values that it has none of the keys of the file, although it has fields of these names, which are text
-valid/batches.moxi	valid	D15.3	`batch_key` names a ref to a table of the batches, a string whose values look like numbers, and on another axis an enum
-valid/keys_to_any_axis.moxi	valid	D15.3	`subject_key` names a ref to an axis of features, and on that axis a ref to itself; `batch_key` names a ref to the samples
-valid/subject_is_text.moxi	valid	D15.3	`subject_key` names a field that is a string: subjects with no table of their own
-valid/subject_is_an_enum.moxi	valid	D15.3	`subject_key` names a field that is an enum: subjects with no table of their own
+valid/related.moxi	valid	U7.2	the example of the specification: subjects, their medications and the drugs, tied together by refs; no matrix
+valid/related-sites.moxi	valid	U7.2	two axes of subjects, people and sites: the ref of a table says which it means
+valid/own_names.moxi	valid	D13.1	the attributes `subject_key`, `time_key` and `batch_key`, which the format does not register: any value is valid
 valid/filters.moxi	valid	F5.2	filters without a codec: shuffled items of 2 and 8 bytes, and differences of items of 1, 4 and 8
 valid/zstd.moxi	valid	D5.2	zstd frames made by hand, also for the directory: with and without a content size, a content checksum, one segment, the largest window that is allowed, and dictionary 0
 valid/later_minor_version.moxi	valid	D6.1	what a later minor version may add, and a reader skips: an unknown table without the critical bit, and fields at the end of records. The tables are in another order than their entries
@@ -248,7 +243,7 @@ invalid/file_writer_empty.moxi	invalid	D15.1	`file_writer` is empty
 invalid/file_writer_missing.moxi	invalid	D15.1	`file_writer` is a missing value
 invalid/file_written_is_a_date.moxi	invalid	D13.1	`file_written` is a date and not a datetime
 invalid/file_written_sequence.moxi	invalid	D13.1	`file_written` is a sequence
-invalid/identifier_empty.moxi	invalid	D15.5	`identifier` is empty
+invalid/identifier_empty.moxi	invalid	D15.4	`identifier` is empty
 invalid/default_absent.moxi	invalid	D15.2	`default` names a matrix that does not exist
 invalid/default_is_a_number.moxi	invalid	D13.1	`default` is not a string
 invalid/history_time_is_a_date.moxi	invalid	D14	the column `time` of the history is a date
@@ -282,17 +277,5 @@ invalid/type_of_run_date_is_text.moxi	invalid	D13.1	the attribute `run_date` of 
 invalid/type_of_run_date_is_a_plain_number.moxi	invalid	D13.1	the attribute `run_date` of a matrix is an integer
 invalid/type_of_method_is_a_ref.moxi	invalid	D13.1	`method` of a tree is a ref
 invalid/type_of_database_version_is_a_number.moxi	invalid	D13.1	`version` of a hierarchy is a number
-invalid/run_date_is_a_number.moxi	invalid	D15.4	the field `run_date` of the rows of a matrix is neither a date nor a datetime
-invalid/run_date_twice.moxi	invalid	D15.4	a matrix has `run_date` as a field and as an attribute, whose value is missing
-invalid/key_of_no_field.moxi	invalid	D15.3	`time_key` of the file names a field that no axis has
-invalid/key_of_a_field_elsewhere.moxi	invalid	D15.3	`time_key` of an axis names a field that only another axis has
-invalid/subject_is_a_number.moxi	invalid	D15.3	the field of `subject_key` is an integer
-invalid/subject_is_a_date.moxi	invalid	D15.3	the field of `subject_key` is a date
-invalid/time_is_text.moxi	invalid	D15.3	the field of `time_key` is a string
-invalid/batch_of_no_field.moxi	invalid	D15.3	`batch_key` of the file names a field that no axis has
-invalid/batch_is_a_number.moxi	invalid	D15.3	the field of `batch_key` is an integer
-invalid/batch_is_a_date.moxi	invalid	D15.3	the field of `batch_key` is a date
-invalid/key_is_a_sequence.moxi	invalid	D13.1	`subject_key` is a sequence of one string
-invalid/key_is_a_number.moxi	invalid	D13.1	`subject_key` is a number
-invalid/no_key_elsewhere.moxi	invalid	D15.3	an axis says with a missing value that it has no `subject_key`, and the field of another, for which that of the file holds, is a number
-invalid/no_key_is_a_number.moxi	invalid	D13.1	`subject_key` of an axis is a number whose value is missing
+invalid/run_date_is_a_number.moxi	invalid	D15.3	the field `run_date` of the rows of a matrix is neither a date nor a datetime
+invalid/run_date_twice.moxi	invalid	D15.3	a matrix has `run_date` as a field and as an attribute, whose value is missing

@@ -4,8 +4,8 @@
 
 Without FILE, files are generated with the independent implementation in
 tools/pyref. Together they hold everything that the format can hold: all
-types, missing values and reasons for them, lists, axes of features and of other things, the
-structural keys, maps, chunks, symmetric and bool matrices, trees that Newick
+types, missing values and reasons for them, lists, axes of features and of other things,
+maps, chunks, symmetric and bool matrices, trees that Newick
 text cannot hold, attributes of every owner, and names and values that are
 awkward in a text file.
 
@@ -63,7 +63,6 @@ class Maker:
     def __init__(self, seed):
         self.r = random.Random(seed)
         self.axes = []
-        self.keys = {}      # the structural keys of each axis
 
     def names(self, n, stem):
         """Different, non-empty texts."""
@@ -143,35 +142,6 @@ class Maker:
             out.append({"name": name, "owner_type": owner_type,
                         "owner": owner, "values": values, "reason": reason})
         return out
-
-    def keyed(self, axis):
-        """Fields that structural keys name, and those keys: whose the entries
-        are, and when."""
-        r, x = self.r, self.axes[axis]
-        n, fields, keys = len(x["ids"]), [], {}
-
-        def add(key, name, values):
-            keys[key] = name
-            fields.append({"name": name, "owner_type": "axis", "owner": axis,
-                           "values": values, "reason": None})
-
-        def refs(to):
-            size = len(self.axes[to]["ids"])
-            return mx.array("uint32", [r.randrange(size) if size else None
-                                       for _ in range(n)], "ref", axis=to)
-        if r.random() < 0.7:
-            add("subject_key", "of whom", refs(r.randrange(len(self.axes))))
-        if r.random() < 0.5:
-            t = r.choice(["int8", "uint64", "float32", "date", "datetime",
-                          "enum"])
-            add("time_key", "when", self.array(n, t))
-        if r.random() < 0.4:
-            add("batch_key", "run", refs(r.randrange(len(self.axes)))
-                if r.random() < 0.3 else self.array(n, r.choice(["string", "enum"])))
-        for key in ("subject_key", "time_key", "batch_key"):  # or it says that it has none
-            if key not in keys and r.random() < 0.2:
-                keys[key] = None
-        return fields, keys
 
     def matrix(self, name):
         r = self.r
@@ -307,9 +277,6 @@ class Maker:
                         if key == "identifier" and a["data"] == [""]:
                             a["data"] = ["I"]
                         add(kind, i, key, True, a)
-        for i, keys in self.keys.items():
-            for key, name in keys.items():
-                add("axis", i, key, True, mx.array("string", [name]))
         if model["matrices"] and r.random() < 0.5:
             add("file", 0, "default", True, mx.array(
                 "string", [r.choice(model["matrices"])["name"]]))
@@ -333,9 +300,6 @@ class Maker:
              "hierarchies": [], "attributes": []}
         for i, x in enumerate(self.axes):
             m["fields"] += self.fields("axis", i, len(x["ids"]))
-            if r.random() < 0.5:
-                fields, self.keys[i] = self.keyed(i)
-                m["fields"] += fields
         m["matrices"] = [self.matrix(x)
                          for x in self.names(r.randrange(4), "matrix")]
         for kind, size in ("matrix_rows", "n_rows"), ("matrix_cols", "n_cols"):

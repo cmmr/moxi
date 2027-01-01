@@ -28,8 +28,6 @@ packages are thin:
 - `moxi_read_matrix_dense()` and `moxi_read_matrix_sparse()` give a matrix, or some
   of its rows, in the type and the order that is asked for. 64-bit integers stay
   exact.
-- `moxi_axis_key()` says which field holds the subject, which the time, and which the
-  processing batch, of a table.
 - `moxi_key_info()` says what the format wants an attribute or a column of the history to be, and
   `moxi_check_tree()` whether parent pointers make a tree.
 - `moxi_biom.c`, a file of its own, turns BIOM tables into datasets and back.

@@ -22,7 +22,7 @@ from itertools import accumulate
 __all__ = ["MoxiError", "MoxiUnsupported", "MoxiLimit", "read", "write",
            "loads", "dumps",
            "to_json", "array", "make_matrix", "matrix_cells",
-           "default_matrix", "axis_key", "complete", "derive",
+           "default_matrix", "complete", "derive",
            "file_sha256"]
 
 VERSION = (0, 3)
@@ -98,7 +98,6 @@ S_TABLE = struct.Struct("<HHIQQ")
 
 # Section U2. "string*" means "string, sequence".
 REQUIRED = ("file_written", "file_writer")
-STRUCTURAL = ("subject_key", "time_key", "batch_key")
 REGISTERED = {
     "file": {
         "title": "string", "description": "string", "comment": "string",
@@ -106,13 +105,13 @@ REGISTERED = {
         "data_license": "string", "data_citation": "string*",
         "file_written": "datetime", "file_writer": "string",
         "file_author": "string*", "derived_from": "string*",
-        "default": "string", **dict.fromkeys(STRUCTURAL, "string")},
+        "default": "string"},
     "axis": {
         "description": "string", "feature_type": "string",
         "seq_meth": "string", "target_gene": "string",
         "target_subfragment": "string", "pcr_primers": "string",
         "lib_layout": "string", "method": "string",
-        "computed_from": "string*", **dict.fromkeys(STRUCTURAL, "string")},
+        "computed_from": "string*"},
     "field": {
         "description": "string", "unit": "string", "ontology": "string",
         "tz": "string"},
@@ -1198,7 +1197,7 @@ class _Reader:
                 self.warn("D16.6", "'derived_from' holds something other than "
                           "hashes in text form")
             elif want and key == "identifier":
-                _need(a.data[0] != "", "D15.5", "the attribute 'identifier' is "
+                _need(a.data[0] != "", "D15.4", "the attribute 'identifier' is "
                       "empty")
             out.append({"key": key, "owner_type": kind, "owner": owner,
                         "scalar": scalar, "value": value})
@@ -1207,49 +1206,19 @@ class _Reader:
         return out
 
     def check_run_dates(self, fields, attributes):
-        """Section D15.4: `run_date` is a field or an attribute, not both."""
+        """Section D15.3: `run_date` is a field or an attribute, not both."""
         found = set()
         for i, f in enumerate(fields):
             if f["name"] == "run_date" and f["owner_type"] != "axis" and \
                     f["owner_type"] != "history":
-                _need(f["values"]["logical"] in ("date", "datetime"), "D15.4",
+                _need(f["values"]["logical"] in ("date", "datetime"), "D15.3",
                       "field %d: 'run_date' is not a date or datetime", i)
                 found.add(f["owner"])
         for t in attributes:
             if t["owner_type"] == "matrix" and t["key"] == "run_date":
-                _need(t["owner"] not in found, "D15.4", "matrix %d has "
+                _need(t["owner"] not in found, "D15.3", "matrix %d has "
                       "'run_date' both as an attribute and as a field",
                       t["owner"])
-
-    def check_keys(self, axes, fields, attributes):
-        """Section D15.3: what the structural keys name."""
-        columns = [{} for _ in axes]        # of each axis, by name
-        for f in fields:
-            if f["owner_type"] == "axis":
-                columns[f["owner"]][f["name"]] = f["values"]
-        of_file, of_axis = structural_keys(attributes, len(axes))
-        for key, name in of_file.items():
-            _need(any(name in c for c in columns), "D15.3", "%r of the file "
-                  "names the field %r, which no axis has", key, name)
-        for i, (own, has) in enumerate(zip(of_axis, columns)):
-            for key, name in own.items():
-                _need(name is None or name in has, "D15.3", "axis %d: %r names the field %r, "
-                      "which the axis does not have", i, key, name)
-            at = {k: has[n] for k, n in {**of_file, **own}.items()
-                  if n in has}
-            a = at.get("subject_key")
-            _need(a is None or a["logical"] in ("ref", "enum") or
-                  a["logical"] == "none" and a["type"] == "string", "D15.3",
-                  "axis %d: the field of 'subject_key' is not an enum, a "
-                  "string or a ref", i)
-            a = at.get("time_key")
-            _need(a is None or a["logical"] in ("date", "datetime", "enum") or
-                  a["logical"] == "none" and a["type"] in _NUMERIC, "D15.3",
-                  "axis %d: the field of 'time_key' is no time", i)
-            a = at.get("batch_key")
-            _need(a is None or a["logical"] in ("enum", "ref") or
-                  a["logical"] == "none" and a["type"] == "string", "D15.3",
-                  "axis %d: the field of 'batch_key' names no batch", i)
 
     def read_model(self):
         self.read_frame()
@@ -1262,7 +1231,6 @@ class _Reader:
         trees, hierarchies = self.read_trees(), self.read_hierarchies()
         attributes = self.read_attributes(matrices)
         self.check_run_dates(fields, attributes)
-        self.check_keys(axes, fields, attributes)
         return {"version": list(VERSION), "sha256": self.sha256.hex(),
                 "axes": axes, "fields": fields, "matrices": matrices,
                 "trees": trees, "hierarchies": hierarchies,
@@ -1289,34 +1257,6 @@ class _Reader:
         used = {b for r in t[T_ARRAY] for b in r[3:6]}
         for i in range(len(t[T_BLOCK])):
             _need(i in used, "D16.2", "nothing refers to block %d", i)
-
-
-def structural_keys(attributes, n_axes):
-    """The names of fields that the structural keys of the file give, and
-    those of each axis. A key of the file whose value is missing is left out;
-    that of an axis is None, which says that the axis has no such key."""
-    of_file, of_axis = {}, [{} for _ in range(n_axes)]
-    for t in attributes:
-        if t["key"] in STRUCTURAL and t["owner_type"] in ("file", "axis"):
-            name = t["value"]["data"][0]
-            if t["owner_type"] == "axis":
-                of_axis[t["owner"]][t["key"]] = name
-            elif name is not None:
-                of_file[t["key"]] = name
-    return of_file, of_axis
-
-
-def axis_key(model, axis, key):
-    """The number of the field that a structural key names for an axis of a
-    valid model, or None (section D15.3)."""
-    of_file, of_axis = structural_keys(model["attributes"],
-                                       len(model["axes"]))
-    name = of_axis[axis].get(key, of_file.get(key))
-    for i, f in enumerate(model["fields"]):
-        if f["owner_type"] == "axis" and f["owner"] == axis and \
-                f["name"] == name:
-            return i
-    return None
 
 
 def file_sha256(data):

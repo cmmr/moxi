@@ -23,7 +23,8 @@ moxi add study.moxi --tree asv=tree.nwk
 moxi info study.moxi
 
 # 5. subjects: the text becomes a ref to them
-moxi add study.moxi --subjects subjects.tsv --subject-key subject --time-key day
+moxi add study.moxi --table subject=subjects.tsv \
+    --type 'field/sample/subject=ref(subject)'
 moxi info study.moxi
 
 # 6. a proteomics matrix

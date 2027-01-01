@@ -68,9 +68,6 @@ written as they are. If the content of \code{x} was changed after reading, call
 
 \code{x$version} and \code{x$sha256} are ignored.
 
-Columns that the structural keys name, and that hold plain identifiers of subjects,
-are turned into references first, as \code{\link[=moxi_keys]{moxi_keys()}} describes.
-
 Reading a file and writing it again keeps the logical content. These things
 can change:
 \itemize{

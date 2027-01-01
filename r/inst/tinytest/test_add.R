@@ -14,7 +14,7 @@ steps <- list(
   function (x) moxi_add_matrix(x, "metabolites", more, attributes = list(value_type = "intensity")),
   function (x) moxi_add_axis(x, "site", data.frame(depth = 1:2, row.names = c("p", "q")), feature = FALSE),
   function (x) moxi_add_axis(
-    x, "rain", data.frame(at = moxi_ref(c("q", "q"), "site"), day = as.Date("2026-01-01") + 0:1, row.names = c("r1", "r2")), feature = FALSE, keys = c(subject = "at", time = "day")),
+    x, "rain", data.frame(at = moxi_ref(c("q", "q"), "site"), day = as.Date("2026-01-01") + 0:1, row.names = c("r1", "r2")), feature = FALSE),
   function (x) moxi_add_tree(x, small_tree(), name = "second", axis = "asv"),
   function (x) moxi_add_hierarchy(x, data.frame(top = c("u", "u", "v", NA, "v"), row.names = letters[1:5]), name = "other", axis = "asv"),
   function (x) moxi_add_hierarchy(x, "Phylum", name = "short", axis = "asv"))
@@ -81,56 +81,20 @@ expect_error(moxi_add_axis(temp_moxi(), "a", "b"), "there is no file", class = "
 expect_equal(moxi_info(file)$sha256, sha)
 expect_equal(length(list.files(dirname(file), "^[.]moxi-")), 0L)
 
-# subjects that the file does not have would change another axis
-moxi_write(moxi_new(samples = data.frame(who = "a", row.names = "s"), keys = c(subject = "who")), file)
-moxi_add_axis(file, "e", data.frame(who = "a", row.names = "1"), feature = FALSE)
-expect_equal(moxi_fields(moxi_read(file), "e")$who, "a")
-expect_error(moxi_add_axis(file, "f", data.frame(who = "b", row.names = "1"), feature = FALSE), "changes the axis 'subject'")
 unlink(file)
 
-# a column that the file has as text becomes a reference, when the subjects are added
+# a file with columns of text, a factor and numbers
 people <- data.frame(born = c(1975, 1980, 1990), row.names = c("ben", "anna", "carla"))
-text <- function (keys = c(subject = "who")) {
+text <- function () {
   s <- data.frame(who = c("anna", NA, "ben"), site = factor(c("gut", "skin", "gut"), c("oral", "gut", "skin")), n = 1:3, row.names = c("s1", "s2", "s3"))
   x <- moxi_new(samples = s)
   x$axes$sample$field_info$who <- list(attributes = list(note = "x"))
   moxi_write(x, file)
-  if (is.null(keys)) return(moxi_read(file))
-  # only another program writes this: the key of a file whose subjects have no table
-  writes <- moxi:::open_writer(file, 9, 2^22, TRUE, "wait")
-  on.exit(.Call(moxi:::C_moxi_r_writer_close, writes))
-  made <- .Call(moxi:::C_moxi_r_dataset_open)
-  .Call(moxi:::C_moxi_r_add_file, made, file, 0, c("t", "1", "a", "{}"), vector("list", 4L))
-  .Call(moxi:::C_moxi_r_add_attr, made, 0L, 0L, "subject_key", .Call(moxi:::C_moxi_r_add_strings, made, "who"), TRUE)
-  .Call(moxi:::C_moxi_r_add_dataset, writes, made, FALSE)
-  .Call(moxi:::C_moxi_r_writer_finish, writes, 0, "test")
   moxi_read(file)
 }
 last <- function (column) tail(moxi_read(file)$history[[column]], 1)
-before <- text()
-expect_identical(before$axes$sample$fields$who, c("anna", NA, "ben"))
-moxi_add_axis(file, "other", "1", feature = FALSE) # which has nothing to do with the subjects
-expect_identical(moxi_read(file)$axes$sample$fields$who, c("anna", NA, "ben"))
-expect_equal(last("parameters"), "{\"name\":\"other\"}")
-moxi_add_axis(file, "subject", people, feature = FALSE)
-y <- moxi_read(file)
-expect_identical(y$axes$sample$fields$who, structure(c(2L, NA, 1L), moxi_ref = "subject"))
-expect_identical(y$axes$sample$field_info, before$axes$sample$field_info)
-expect_identical(names(y$axes$sample$fields), c("who", "site", "n"))
-expect_equal(last("parameters"), "{\"name\":\"subject\",\"linked\":{\"sample.who\":\"subject\"}}")
-# without such a table, a new column makes the axis, and the older one is part of it
-text()
-moxi_add_axis(file, "visit", data.frame(who = c("dora", "anna"), row.names = c("v1", "v2")), feature = FALSE)
-y <- moxi_read(file)
-expect_identical(row.names(y$axes$subject$fields), c("anna", "ben", "dora"))
-expect_identical(c(y$axes$sample$fields$who, y$axes$visit$fields$who), c(1L, NA, 2L, 3L, 1L))
-# a subject who is not in the table
-sha <- text()$sha256
-expect_error(moxi_add_axis(file, "subject", people["ben", , drop = FALSE], feature = FALSE), "'anna' is not on the axis 'subject'")
-expect_equal(moxi_info(file)$sha256, sha)
-
-# the same for any column, by moxi_add_ref()
-x <- text(NULL)
+# a column that the file has becomes a reference
+x <- text()
 moxi_add_axis(file, "person", people, feature = FALSE)
 moxi_add_axis(file, "place", data.frame(cm = 1:2, row.names = c("skin", "gut")), feature = FALSE)
 x <- moxi_add_axis(moxi_add_axis(x, "person", people, feature = FALSE), "place", data.frame(cm = 1:2, row.names = c("skin", "gut")), feature = FALSE)
@@ -151,15 +115,14 @@ for (to in list(x, file)) {
   expect_error(moxi_add_ref(to, "nothing", "person"), "axis 'sample' has no field 'nothing'")
   expect_error(moxi_add_ref(to, "who", "nowhere"), "there is no axis named 'nowhere'")
 }
-x <- text(NULL)
+x <- text()
 sha <- moxi_add_axis(file, "person", people["ben", , drop = FALSE], feature = FALSE)
 expect_error(moxi_add_ref(file, "who", "person"), "'anna', a value of the field 'sample.who', is not on the axis 'person'")
 expect_equal(moxi_info(file)$sha256, sha)
 
 # the default matrix, in an object and in a file
 m <- matrix(1:4, 2, dimnames = list(c("s1", "s2"), c("a", "b")))
-x <- moxi_new(list(one = m, two = m + 1L), samples = data.frame(who = c("p", "q"), row.names = c("s1", "s2")), subjects = c("p", "q"),
-              keys = c(subject = "who"), attributes = list(title = "T"))
+x <- moxi_new(list(one = m, two = m + 1L), attributes = list(title = "T"))
 moxi_write(x, file)
 for (name in c("one", "two", "two")) {
   sha <- moxi_set_default(file, name, step = list(duration = 0))
@@ -170,7 +133,7 @@ for (name in c("one", "two", "two")) {
   expect_identical(moxi_matrix(y), moxi_matrix(x, name))
   expect_equal(last("parameters"), paste0("{\"default\":\"", name, "\"}"))
 }
-expect_identical(y$attributes[c("title", "subject_key")], x$attributes[c("title", "subject_key")])
+expect_identical(y$attributes$title, "T")
 moxi_add_matrix(file, "three", m) # which leaves it as it is
 expect_identical(moxi_read(file)$attributes$default, "two")
 expect_equal(last("parameters"), "{\"name\":\"three\"}")

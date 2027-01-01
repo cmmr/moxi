@@ -1361,77 +1361,6 @@ class TestInvalidModels(Base):
             p.set(AXIS, 1, 0, "B", flags)
             self.bad(p.done(), "D8.1", "bits 1 to 7")
 
-    def test_structural_keys(self):
-        def model(*attributes, feature=False, **values):
-            """A table with these fields, and subjects."""
-            m = base(3)
-            m["axes"] += [axis("who", 2, feature), axis("dose", 2, False)]
-            m["fields"] = [field(k, v, owner=2) for k, v in values.items()]
-            m["attributes"] += attributes
-            m["attributes"].sort(key=lambda a: (
-                a["owner_type"] != "file", a["owner"], a["key"]))
-            return m
-
-        def key(k, name, *owner, scalar=True):
-            return attr(k + "_key", array("string", [name]), *owner,
-                        scalar=scalar)
-        who = array("uint32", [1, 0], "ref", axis=1)
-        of = array("uint32", [2, None], "ref", axis=0)
-        day = array("int32", [1, 2], "date")
-        a = ("axis", 2)
-        subject = key("subject", "s")
-        m = self.rt(model(subject, key("time", "t"), s=who, t=day))
-        self.assertEqual([mx.axis_key(m, 2, k) for k in mx.STRUCTURAL],
-                         [0, 1, None])
-        self.assertIsNone(mx.axis_key(m, 1, "subject_key"))
-        m = self.rt(model(key("subject", "s", *a), key("subject", "o"),
-                          s=who, o=who))
-        self.assertEqual(mx.axis_key(m, 2, "subject_key"), 0)
-        m = self.rt(model(key("time", None), s=who))
-        self.assertIsNone(mx.axis_key(m, 2, "time_key"))
-        m = self.rt(model(subject, key("subject", None, *a), key(
-            "time", None), s=array("string", ["knee", "hip"]), t=day))
-        self.assertIsNone(mx.axis_key(m, 2, "subject_key"))
-        self.assertIsNone(mx.axis_key(m, 2, "time_key"))
-        for t in ("int8", "uint64", "float32", "float64"):
-            self.rt(model(key("time", "t"), t=array(t, [1, None])))
-        self.rt(model(key("time", "t"), t=array(
-            "uint8", [0, 1], "enum", levels=["a", "b"], ordered=True)))
-
-        run = key("batch", "r")
-        for r in (array("string", ["1", None]), array(
-                "uint8", [0, 1], "enum", levels=["a", "b"], ordered=False),
-                array("uint32", [1, 0], "ref", axis=2), who, of):
-            m = self.rt(model(run, r=r))
-            self.assertEqual(mx.axis_key(m, 2, "batch_key"), 0)
-        for s, feature in ((who, False), (who, True), (of, False)):
-            m = self.rt(model(subject, feature=feature, s=s))
-            self.assertEqual(mx.axis_key(m, 2, "subject_key"), 0)
-
-        def bad(text, *attributes, section="D15.3", **values):
-            self.refuse(model(*attributes, **values), section, text)
-        bad("no axis has", key("subject", "x"), s=who)
-        bad("does not have", subject, key("time", "x", *a), s=who)
-        for s in (array("int8", [1, 2]), array("bool", [True, None]), day):
-            bad("not an enum, a string or a ref", subject, s=s)
-        for t in (array("string", ["a", "b"]), array("bool", [True, None]),
-                  who, array("list", [1, 1], child=day)):
-            bad("no time", key("time", "t"), t=t)
-        for r in (array("int8", [1, 2]), array("bool", [True, None]), day,
-                  array("list", [1, 1], child=day)):
-            bad("names no batch", run, r=r)
-        bad("no axis has", run, s=who)
-        bad("does not have", key("batch", "x", *a), s=who)
-        bad("no axis has", subject, key("subject", None, *a), x=who)
-        bad("or a ref", subject, key("subject", None, "axis", 1), s=day)
-        bad("one string, and is a sequence", key("subject", "s", scalar=False),
-            section="D13.1", s=who)
-        bad("one string, and is one value of type int8", subject,
-            attr("subject_key", array("int8", [None]), *a), section="D13.1",
-            s=of)
-        bad("one string, and is one value of type int8", subject,
-            attr("time_key", array("int8", [1])), section="D13.1", s=who)
-
     def test_longest_axis(self):
         """Known from the record alone, before anything is decoded."""
         p = Patch(base(2))
@@ -1776,13 +1705,13 @@ class TestInvalidModels(Base):
             m["fields"][0]["values"] = when
             self.rt(m)
             m["attributes"][-1]["owner"] = 1
-            self.refuse(m, "D15.4", "both")
+            self.refuse(m, "D15.3", "both")
             # Whatever its value
             m["attributes"][-1]["value"] = array("int32", [None], "date")
-            self.refuse(m, "D15.4", "both")
+            self.refuse(m, "D15.3", "both")
             m["attributes"].pop()
             m["fields"][0]["values"] = array("string", ["2026-12-01", None])
-            self.refuse(m, "D15.4", "date or datetime")
+            self.refuse(m, "D15.3", "date or datetime")
         # On an axis the name has no special meaning.
         self.rt(base(1, fields=[field("run_date", array("int8", [1]))]))
 
@@ -1793,7 +1722,7 @@ class TestInvalidModels(Base):
                                                             [text])))
             self.rt(m)
         m["attributes"][-1]["value"]["data"] = [""]
-        self.refuse(m, "D15.5", "'identifier' is empty")
+        self.refuse(m, "D15.4", "'identifier' is empty")
         # It is never generated.
         self.assertNotIn("identifier", [
             a["key"] for a in mx.loads(mx.dumps(base(1)))["attributes"]])

@@ -11,7 +11,7 @@ from ._attributes import is_hash
 from ._cells import expand, is_scipy, is_symmetric, to_cells, to_float32, to_values, with_type
 from ._columns import Type, fits, pandas_or_none, table_columns, to_column
 from ._core import UsageError
-from ._keys import KEYS, axis_key, check_keys, identifiers, key_value, link_keys, make_ref, refer, set_keys, show_ids, target
+from ._refs import identifiers, make_ref, refer, show_ids, target
 from ._tree import check_parents, parent_array, to_newick
 from ._types import CSR, IMPLICIT, Ref, object_array, quoted
 
@@ -225,16 +225,10 @@ class Dataset:
                   the name of the matrix.
     taxonomy:     names of the fields of ``features`` that hold the ranks,
                   broadest first; or a dict of such lists.
-    subjects:     what is known of the individuals or sites that the samples were
-                  taken from, given like ``samples``: the axis ``"subject"``.
-    keys:         which columns hold the subject, the time and the processing batch, such
-                  as ``{"subject": "patient", "time": "date", "batch": "run"}``; see set_keys(). A
-                  column of identifiers then refers to the subjects.
     """
 
     def __init__(self, matrices: Any = None, *, samples: Any = None, features: Any = None, taxonomy: Any = None,
-                 attributes: Optional[Dict[str, Any]] = None, history: Any = None, subjects: Any = None,
-                 keys: Optional[Dict[str, str]] = None):
+                 attributes: Optional[Dict[str, Any]] = None, history: Any = None):
         self.version = "0.3"
         self.sha256: Optional[str] = None
         self.attributes: Dict[str, Any] = {}
@@ -285,27 +279,18 @@ class Dataset:
             self.add_matrix(name, values, axis)
         for name, levels in taxonomy.items():
             self.add_hierarchy(levels, axis=axis_of[name])
-        if subjects is not None:
-            self.add_axis("subject", subjects, feature=False)
         self.attributes = dict(attributes or {})
-        if keys is not None:
-            self.set_keys(keys)
-        else:
-            link_keys(self)
 
     # ---- building ----
 
     def add_axis(self, name: str, entries: Any, *, fields: Any = None, feature: bool = True,
                  attributes: Optional[Dict[str, Any]] = None,
-                 field_info: Optional[Dict[str, FieldInfo]] = None,
-                 keys: Optional[Dict[str, Optional[str]]] = None) -> Axis:
+                 field_info: Optional[Dict[str, FieldInfo]] = None) -> Axis:
         """Adds an axis and returns it.
 
         ``entries`` is a sequence of identifiers, a DataFrame with metadata and
         the identifiers as index, or an Axis. ``fields`` is a dict of vectors
-        with metadata, for use with a sequence. ``keys`` are the structural keys of
-        this axis, where they differ from those of the dataset, with None for one that it
-        does not have; see set_keys().
+        with metadata, for use with a sequence.
 
         ``feature`` says whether the entries are features: what was measured in the
         samples, such as taxa, genes or metabolites. It is False for anything else: the
@@ -329,14 +314,6 @@ class Dataset:
         check_feature(feature, not self.axes, what)
         table_columns(axis.fields, len(axis), what)
         self.axes[name] = axis
-        try:
-            if keys is not None:
-                self.set_keys(keys, name)
-            else:
-                link_keys(self)
-        except UsageError:
-            del self.axes[name]
-            raise
         return axis
 
     def add_matrix(self, name: str, values: Any, col_axis: Optional[str] = None, *, row_axis: Optional[str] = None,
@@ -449,57 +426,6 @@ class Dataset:
         self.hierarchies.append(h)
         return h
 
-    def set_keys(self, keys: Dict[str, Optional[str]], axis: Optional[str] = None) -> None:
-        """Says which columns hold subjects, times and batches: the structural keys.
-
-        ``keys`` is a dict from either of these to the name of a column. It replaces all
-        keys there were.
-
-        ``"subject"``   the individual or site that a row belongs to
-        ``"time"``      when: of a sample, its collection
-        ``"batch"``     the processing batch: the sequencing run, the extraction plate
-
-        They hold for every table that has a column of that name, so that a study says
-        once that ``subject`` and ``date`` are such columns. With ``axis``, they are of
-        that table only, which goes first; and None in place of a name says that the
-        table has no such key, for one whose column of that name is something else, such as
-        a ``subject`` that is a part of the body. The column then stays as it is.
-
-        A column of plain identifiers, text or whole numbers, becomes a reference to the
-        axis that the subjects of another table are on, or to the one with the name
-        ``"subject"``. If there is neither, an axis ``"subject"`` is made of the
-        identifiers in the column. As long as it has nothing but identifiers, new ones are
-        added to it; otherwise it is an error if one is not there.
-
-        Times are dates, datetimes, numbers or an enum, whose levels should be ordered.
-        Batches are text or an enum, or refer to a table of them (ref()). Whole numbers become text, since a batch is a name.
-        ``write()`` checks all this.
-
-        The keys are the attributes ``subject_key``, ``time_key`` and ``batch_key``.
-        """
-        check_keys(keys, axis is not None)
-        owner = self if axis is None else self.axes[self._axis(axis)]
-        absent = [] if axis is None else [v for v in keys.values() if v is not None and v not in list(owner.fields)]
-        if absent:
-            raise UsageError(f"axis '{axis}' has no field {quoted(absent)}")
-        before = owner.attributes
-        owner.attributes = dict(before or {})
-        set_keys(owner.attributes, keys)
-        try:
-            link_keys(self)
-        except UsageError:
-            owner.attributes = before
-            raise
-
-    def get_keys(self, axis: Optional[str] = None) -> Dict[str, str]:
-        """The structural keys of the dataset; or those that hold for an axis, its own
-        or those of the dataset. See set_keys()."""
-        if axis is None:
-            found = {k: key_value(self.attributes, k) for k in KEYS}
-        else:
-            found = {k: axis_key(self, self._axis(axis), k) for k in KEYS}
-        return {k: v for k, v in found.items() if v is not None}
-
     def ref(self, ids: Any, axis: str) -> Ref:
         """A column that refers to entries of an axis, from their identifiers, with None
         for a missing one: the drug of a medication, or the feature that a test is about."""
@@ -515,9 +441,7 @@ class Dataset:
                 axis is an error.
         axis:   the axis that has the column; the default is the sample axis.
 
-        A column that the key ``"subject"`` names needs no call: it becomes a reference when
-        an axis of subjects is added; see set_keys(). For a column of a new table there is
-        ref().
+        For a column of a new table there is ref().
         """
         axis = next(iter(self.axes)) if axis is None else self._axis(axis)
         a, there = self.axes[axis], self.axes[self._axis(to)].ids

@@ -424,15 +424,6 @@ uint32_t moxi_find_attr(const moxi_file *file, uint8_t owner_type, uint32_t owne
  * one the file attribute `default` names; without that attribute, the only
  * matrix when there is exactly one. Otherwise MOXI_E_ARG. */
 int moxi_default_matrix(moxi_file *file, uint32_t *matrix_no);
-/* The structural keys (spec D15.3): attributes of the file or of an axis that say which field
- * of a table holds the subject, which the time and which the processing batch. */
-enum { MOXI_KEY_SUBJECT = 1, MOXI_KEY_TIME = 2, MOXI_KEY_BATCH = 3 };
-/* The field that a key names for an axis: the one that the axis's own attribute names;
- * without that, the one that the file's names, when the axis has a field of that name.
- * Otherwise, and when the axis's own attribute has a missing value, by which an axis says
- * that it has no such key, MOXI_OK with *field_no MOXI_NONE. MOXI_E_FORMAT when the keys of the file or of
- * this axis, either of the two, break a rule: opening a file does not check them. */
-int moxi_axis_key(moxi_file *file, uint32_t axis, int key, uint32_t *field_no);
 /* The run of FIELD records that belong to one owner: first number and count. */
 void moxi_fields_of(const moxi_file *file, uint8_t owner_type, uint32_t owner,
                     uint32_t *first, uint32_t *count);
@@ -613,7 +604,7 @@ typedef struct moxi_writer_options {
      * new file back and run moxi_validate on it before it gets its name. The
      * writer itself does not check rules that need decoded arrays, such as
      * unique identifiers or the shape of a tree. (It does check that `default`
-     * and the structural keys name what they must.) */
+     * names a matrix.) */
     int validate;
     /* Optional buffer that receives a message when opening fails. */
     char *errbuf;
@@ -904,10 +895,7 @@ typedef struct moxi_change {
      * and attributes that refer to its entries; with a field, the level of a hierarchy
      * that it is, and with its last level the hierarchy; with a matrix, the fields of its
      * rows and columns and the attribute `default` that names it; and with any object its
-     * attributes. A structural key goes when no field that it names is left. That of an axis
-     * gets a missing value instead (no such key) when the file's would take its place there;
-     * with a key itself left out, only when the file's would name a field that cannot be one.
-     * It gets it when the writer finishes, if the caller has not added a key by then. */
+     * attributes. */
     const moxi_object *drop;
     uint32_t n_drop;
 

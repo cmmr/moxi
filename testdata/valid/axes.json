@@ -1,6 +1,6 @@
 {
   "version": [0,3],
-  "sha256": "3ba608fd14949a1da67550da16bce77e6a125b826ace005e461c6cb4bbd0e5e1",
+  "sha256": "4131d9c5716f146d50b856a8848fb342667378184babcd5f71e5e85843ce4d3d",
   "axes": [
     {
       "name": "sample",
@@ -103,17 +103,6 @@
         "type": "int64",
         "logical": "datetime",
         "data": [1766448000000000]
-      }
-    },
-    {
-      "key": "subject_key",
-      "owner_type": "axis",
-      "owner": 7,
-      "scalar": true,
-      "value": {
-        "type": "string",
-        "logical": "none",
-        "data": ["of"]
       }
     }
   ]

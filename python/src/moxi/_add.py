@@ -23,8 +23,8 @@ from ._attributes import is_hash
 from ._columns import add_strings, to_column
 from ._core import UsageError
 from ._dataset import Dataset
-from ._keys import linked, target
 from ._read import read_outline
+from ._refs import target
 from ._version import __version__
 from ._write import _Writing, _open_writer, _program, _to_microseconds
 
@@ -40,8 +40,7 @@ _ABOUT = """{first}
     anything fails. Others who write the same file wait. The new file names the older one
     in the attribute ``derived_from``, and a row of its history says what was added. The
     entries and fields that the file has stay as they are, but for a column of text or an enum
-    that becomes a reference: with ``add_ref()``, or the column of the subjects (see
-    ``Dataset.set_keys()``) when the axis of the subjects is added.
+    that ``add_ref()`` turns into a reference.
 
     That row has the time, this package and its version, the method and the name of what was
     added. ``step`` says more, as a dict with any of these:
@@ -100,9 +99,7 @@ def _adder(method: str, first: str, default: Any):
             ds, field_numbers = read_outline(path)
             old = {k: len(getattr(ds, k)) for k in ("axes", "matrices", "trees", "hierarchies")}
             before = {n: (a.ids, dict(a.fields), dict(a.attributes), {f: target(a, f) for f in a.fields}) for n, a in ds.axes.items()}
-            ds._in_file = set(ds.axes)  # for link_keys()
             made = wrapped(ds, *args, **options)
-            ds = linked(ds)
             links = {}
             for n, (ids, fields, attributes, targets) in before.items():
                 a = ds.axes[n]

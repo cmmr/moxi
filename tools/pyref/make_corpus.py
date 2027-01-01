@@ -408,7 +408,6 @@ def make_valid():
                   axis("person", 2, False, "P"),
                   axis("nobody", 0, False), axis("visit", 3, False, "V")]
     m["fields"] = [field("of", ref([1, None, 0], 5), owner=7)]
-    m["attributes"].append(attr("subject_key", text("of"), "axis", 7))
     m["matrices"] = [mx.make_matrix("gene", 0, 1, [[1, 2], [3, 4]], "uint8")]
     valid("axes", "F8.1", "axes of features and axes of other things, some "
           "without entries, names that differ only in case, and a matrix with "
@@ -827,15 +826,13 @@ def related():
         field("dose", array("float64", [0.5, 250, 0.5]), owner=2),
         field("name", text("amoxicillin", "metformin"), owner=3),
         field("class", text("antibiotic", None), owner=3)]
-    m["attributes"] += [
-        attr("subject_key", text("subject")), attr("time_key", text("date"))]
     return m
 
 
 def make_related():
     valid("related", "U7.2", "the example of the specification: subjects, "
-          "their medications and the drugs, tied together by refs and by "
-          "keys; no matrix", related())
+          "their medications and the drugs, tied together by refs; no "
+          "matrix", related())
 
     m = base(3)
     m["axes"] += [
@@ -852,79 +849,19 @@ def make_related():
         field("day", ints(-3, 1, 2), owner=4),
         field("mm", array("float64", [4.5, 0.5, 12]), owner=4)]
     m["attributes"] += [
-        attr("subject_key", text("subject")), attr("time_key", text("day")),
         *(attr("unit", text("days"), "field", i) for i in (2, 4, 6))]
-    valid("related-sites", "D15.3", "two axes of subjects, people and sites: "
+    valid("related-sites", "U7.2", "two axes of subjects, people and sites: "
           "the ref of a table says which it means", m)
 
-    m = base(3)
-    m["axes"] += [
-        {"name": "subject", "feature": False, "ids": ["anna", "ben"]},
-        axis("biopsy", 2, False, "B"), axis("stay", 2, False, "H")]
-    m["fields"] = [
-        field("subject", ref([0, 1, None], 1)),
-        field("visit", enum([1, 0, 1], ["before", "after"], ordered=True)),
-        field("of", ref([2, 0], 0), owner=2),
-        field("stage", ints(1, 3), owner=2),
-        # not what the key of the file means, which is a name
-        field("subject", text("knee", "hip"), owner=3),
-        field("patient", ref([1, 1], 1), owner=3),
-        field("from", array("int64", [0, 1766448000000000], "datetime"),
-              owner=3)]
+    m = base(2)
+    m["fields"] = [field("subject", ints(1, 2))]
     m["attributes"] += [
-        attr("subject_key", text("subject")), attr("time_key", text("visit")),
-        attr("time_key", text(None), "axis", 2),
-        attr("subject_key", text("patient"), "axis", 3),
-        attr("time_key", text("from"), "axis", 3)]
-    valid("keys", "D15.3", "keys on the file, and on an axis that differs from "
-          "it; a table that belongs to samples, by a ref; a time that is an "
-          "enum; a key whose value is missing", m)
-
-    m = related()
-    m["fields"] += [field("subject", text("throat", "blood"), owner=3),
-                    field("date", text("1928", None), owner=3)]
-    m["fields"].sort(key=lambda f: (f["owner_type"] != "axis", f["owner"]))
-    m["attributes"] += [attr("subject_key", text(None), "axis", 3),
-                        attr("time_key", text(None), "axis", 3)]
-    valid("no_key", "D15.3", "an axis says with missing values that it has "
-          "none of the keys of the file, although it has fields of these "
-          "names, which are text", m)
-
-    m = base(3)
-    m["axes"] += [axis("run", 2, False, "R"), axis("blank", 2, False, "B"),
-                  axis("plate", 2, False, "P")]
-    m["fields"] = [
-        field("batch", ref([0, 0, 1], 1)),
-        field("machine", text("NextSeq", None), owner=1),
-        field("batch", text("1", "2"), owner=2),
-        field("batch", ints(1, 2), owner=3),
-        field("kit", enum([1, 0], ["a", "b"]), owner=3)]
-    m["attributes"] = [attr("batch_key", text("batch")), *m["attributes"],
-                        attr("batch_key", text("kit"), "axis", 3)]
-    valid("batches", "D15.3", "`batch_key` names a ref to a table of the "
-          "batches, a string whose values look like numbers, and on another "
-          "axis an enum", m)
-
-    m = base(3)
-    m["axes"] += [axis("strain", 2, stem="B")]
-    m["fields"] = [
-        field("strain", ref([1, 0, 1], 1)), field("first", ref([0, 1, 0], 0)),
-        field("parent", ref([None, 0], 1), owner=1)]
-    m["attributes"] = [attr("batch_key", text("first")), *m["attributes"],
-                       attr("subject_key", text("strain")),
-                       attr("subject_key", text("parent"), "axis", 1)]
-    valid("keys_to_any_axis", "D15.3", "`subject_key` names a ref to an axis of "
-          "features, and on that axis a ref to itself; `batch_key` names a ref "
-          "to the samples", m)
-
-    for name, what, values in (
-            ("subject_is_text", "a string", text("anna", "ben", "anna")),
-            ("subject_is_an_enum", "an enum", enum([0, 1, 0], ["anna", "ben"]))):
-        m = base(3)
-        m["fields"] = [field("subject", values)]
-        m["attributes"] = [*m["attributes"], attr("subject_key", text("subject"))]
-        valid(name, "D15.3", "`subject_key` names a field that is " + what +
-              ": subjects with no table of their own", m)
+        attr("subject_key", text("nothing")),
+        attr("time_key", array("float64", [0.5, None]), scalar=False),
+        attr("batch_key", ints(None), "axis", 0)]
+    valid("own_names", "D13.1", "the attributes `subject_key`, `time_key` and "
+          "`batch_key`, which the format does not register: any value is "
+          "valid", m)
 
 
 # ---------------------------------------------------------------------------
@@ -1605,7 +1542,7 @@ def make_object_errors():
             ("default_is_a_number", "`default` is not a string",
              [attr("default", one), writer, written])):
         section = "D13.1" if "_is_a_" in name or "sequence" in name else \
-            "D15.5" if name.startswith("identifier") else \
+            "D15.4" if name.startswith("identifier") else \
             "D15.2" if name.startswith("default") else "D15.1"
         invalid(name, section, what, base(attributes=attributes))
 
@@ -1696,78 +1633,18 @@ def make_object_errors():
         invalid("type_of_" + name, "D13.1", what, m)
     m = base(2, fields=[field("run_date", ints(1, 2), "matrix_rows")])
     m["matrices"] = [mx.make_matrix("m", 0, 0, [[1, 2], [3, 4]], "int8")]
-    invalid("run_date_is_a_number", "D15.4", "the field `run_date` of the rows "
+    invalid("run_date_is_a_number", "D15.3", "the field `run_date` of the rows "
             "of a matrix is neither a date nor a datetime", copy.deepcopy(m))
     m["fields"][0]["values"] = array("int32", [1, 2], "date")
     m["attributes"].append(attr("run_date", array("int32", [None], "date"),
                                 "matrix"))
-    invalid("run_date_twice", "D15.4", "a matrix has `run_date` as a field and "
+    invalid("run_date_twice", "D15.3", "a matrix has `run_date` as a field and "
             "as an attribute, whose value is missing", m)
 
 
 # ---------------------------------------------------------------------------
 # Output
 # ---------------------------------------------------------------------------
-
-def make_key_errors():
-    """The rules of section D15.3 for structural keys."""
-    def go(name, what, change):
-        """subject_key and time_key come after the two attributes that every
-        file has."""
-        m = related()
-        change(m, m["attributes"], {(f["owner"], f["name"]): f
-                                    for f in m["fields"]})
-        invalid(name, "D13.1" if "key_is_a_" in name else "D15.3", what, m)
-
-    def holds(owner, name, values):
-        def change(m, attributes, fields):
-            fields[owner, name]["values"] = values
-        return change
-    go("key_of_no_field", "`time_key` of the file names a field that no axis "
-       "has", lambda m, a, f: a.__setitem__(3, attr("time_key", text("day"))))
-    go("key_of_a_field_elsewhere", "`time_key` of an axis names a field that "
-       "only another axis has", lambda m, a, f: a.append(
-           attr("time_key", text("date"), "axis", 1)))
-    go("subject_is_a_number", "the field of `subject_key` is an integer",
-       holds(0, "subject", ints(1, 1, 2, 2)))
-    go("subject_is_a_date", "the field of `subject_key` is a date",
-       holds(0, "subject", array("int32", [1, 1, 2, 2], "date")))
-    go("time_is_text", "the field of `time_key` is a string",
-       holds(2, "date", text(*"abc")))
-
-    def batch(values, name="run"):
-        def change(m, attributes, fields):
-            m["fields"].insert(0, field("run", values))
-            attributes.insert(0, attr("batch_key", text(name)))
-        return change
-    go("batch_of_no_field", "`batch_key` of the file names a field that no "
-       "axis has", batch(text(*"aabb"), "plate"))
-    go("batch_is_a_number", "the field of `batch_key` is an integer",
-       batch(ints(1, 1, 2, 2)))
-    go("batch_is_a_date", "the field of `batch_key` is a date",
-       batch(array("int32", [1, 1, 2, 2], "date")))
-
-    def change_key(**parts):
-        def change(m, attributes, fields):
-            attributes[2] = {**attributes[2], **parts}
-        return change
-    go("key_is_a_sequence", "`subject_key` is a sequence of one string",
-       change_key(scalar=False))
-    go("key_is_a_number", "`subject_key` is a number",
-       change_key(value=ints(1)))
-
-
-    def no_key(value, owner):
-        def change(m, attributes, fields):
-            fields[2, "subject"]["values"] = ints(1, 2, None)
-            attributes.append(attr("subject_key", value, "axis", owner))
-        return change
-    go("no_key_elsewhere", "an axis says with a missing value that it has no "
-       "`subject_key`, and the field of another, for which that of the file "
-       "holds, is a number", no_key(text(None), 0))
-    go("no_key_is_a_number", "`subject_key` of an axis is a number whose "
-       "value is missing", no_key(ints(None), 2))
-
 
 def build():
     """All files as {path: bytes}. Checks that moxiref says of each what the
@@ -1778,7 +1655,6 @@ def build():
     make_unsupported()
     make_array_errors()
     make_object_errors()
-    make_key_errors()
     out, lines, bad = {}, ["file\tresult\tsection\tshows"], []
     for name, result, section, what, data in FILES:
         path = name + ".moxi"

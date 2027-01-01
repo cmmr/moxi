@@ -28,12 +28,6 @@
 #' @param history    A data frame with one row per processing step, for example
 #'                   with columns `time`, `tool`, `version`, `action` and
 #'                   `parameters`; see *History* in [moxi-package].
-#' @param subjects   A data frame with what is known of the individuals or sites
-#'                   that the samples were taken from, and their identifiers as row
-#'                   names, or a vector of identifiers: the axis `"subject"`.
-#' @param keys       Which columns hold the subject, the time and the processing batch, such
-#'                   as `c(subject = "patient", time = "date", batch = "run")`; see [moxi_keys()]. A
-#'                   column of identifiers then refers to the subjects.
 #'
 #' @details
 #' The names of the lists `features`, `trees` and `taxonomy` are the names of
@@ -56,7 +50,7 @@
 #'   attributes = list(title = "An example"))
 #' x
 moxi_new <- function (matrices = list(), samples = NULL, features = NULL, trees = NULL, taxonomy = NULL,
-                      attributes = list(), history = NULL, subjects = NULL, keys = NULL) {
+                      attributes = list(), history = NULL) {
   if (is.data.frame(matrices) || !is.list(matrices)) {
     matrices <- list(matrix = matrices)
     axis <- "feature"
@@ -104,10 +98,8 @@ moxi_new <- function (matrices = list(), samples = NULL, features = NULL, trees 
   }
   for (a in names(taxonomy)) x <- moxi_add_hierarchy(x, taxonomy[[a]], axis = a)
   for (a in names(trees)) x <- moxi_add_tree(x, trees[[a]], axis = a)
-  if (!is.null(subjects)) x <- moxi_add_axis(x, "subject", subjects, feature = FALSE)
   x$attributes <- as.list(attributes)
-  if (!is.null(keys)) moxi_keys(x) <- keys
-  link_keys(x)
+  x
 }
 
 
@@ -131,10 +123,6 @@ moxi_new <- function (matrices = list(), samples = NULL, features = NULL, trees 
 #'                   `list(feature_type = "asv")`.
 #' @param field_info A named list with attributes of the fields and reasons for
 #'                   missing values; see *Fields* in [moxi-package].
-#' @param keys       The structural keys of this axis where they differ from those
-#'                   of the object, such as `c(time = "visit")`, or
-#'                   `c(subject = NA)` for a table that has a column of that name
-#'                   and does not mean a subject by it; see [moxi_keys()].
 #' @param step       When adding to a file: what else to say about it in its history, as a list
 #'                   with any of `citations`, `inputs`, `environment` and `duration`; see
 #'                   *Adding to a file* in [moxi_add_matrix()].
@@ -152,7 +140,7 @@ moxi_new <- function (matrices = list(), samples = NULL, features = NULL, trees 
 #'   field_info = list(mass = list(attributes = list(unit = "Da"))))
 #' moxi_fields(x, "metabolite")
 moxi_add_axis <- function (x, name, entries, feature = TRUE, attributes = list(),
-                           field_info = list(), keys = NULL, step = NULL) {
+                           field_info = list(), step = NULL) {
   if (is_path(x)) return(add_to_file(moxi_add_axis, "moxi_add_axis", match.call(), parent.frame()))
   no_step(step)
   check_moxi(x)
@@ -167,8 +155,7 @@ moxi_add_axis <- function (x, name, entries, feature = TRUE, attributes = list()
   if (is.data.frame(entries)) entries <- as.data.frame(entries, stringsAsFactors = FALSE)
   axis_ids(entries, paste0("axis '", name, "'"))
   x$axes[[name]] <- list(feature = feature, fields = entries, field_info = field_info, attributes = as.list(attributes))
-  if (!is.null(keys)) moxi_keys(x, name) <- keys
-  link_keys(x)
+  x
 }
 
 check_new_name <- function (name, objects, what) {
@@ -238,9 +225,8 @@ check_new_name <- function (name, objects, what) {
 #' the new one is complete and has been checked, and stays as it is when anything fails.
 #' Others who write the same file wait. The new file names the older one in the attribute
 #' `derived_from`, and a row of its history says what was added. The entries and fields
-#' that the file has stay as they are, but for a column of text or a factor that becomes a
-#' reference: with [moxi_add_ref()], or the column of the subjects (see [moxi_keys()]) when
-#' the axis of the subjects is added.
+#' that the file has stay as they are, but for a column of text or a factor that
+#' [moxi_add_ref()] turns into a reference.
 #'
 #' That row has the time, this package and its version, the function and the name of what was
 #' added. The argument `step` says more, in these columns:

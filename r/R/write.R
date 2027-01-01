@@ -35,9 +35,6 @@
 #'
 #' `x$version` and `x$sha256` are ignored.
 #'
-#' Columns that the structural keys name, and that hold plain identifiers of subjects,
-#' are turned into references first, as [moxi_keys()] describes.
-#'
 #' Reading a file and writing it again keeps the logical content. These things
 #' can change:
 #' - the hash, the compression, and the layout (dense, or sparse of either kind) and chunks of
@@ -131,8 +128,6 @@ write_content <- function (out, x) {
   if (!is.null(default) && !(is.character(default) && length(default) == 1L && default %in% names(x$matrices)))
     fail("the attribute 'default' must be the name of a matrix")
 
-  x <- link_keys(x)
-  check_axis_keys(x)
   out$axes <- names(x$axes)
   out$ids  <- lapply(x$axes, function (a) row.names(a$fields)) # for references by name
 

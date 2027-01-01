@@ -30,9 +30,8 @@ take one thing out of an object.
 What is known of a subject does not come one row for each sample: facts that do not
 change, readings at their own times, and medications, of which a subject has many or
 none. Each kind of thing is an axis with its fields (\code{\link[=moxi_add_axis]{moxi_add_axis()}}), which need not
-be a side of a matrix. Columns that refer to the entries of another axis (\code{\link[=moxi_ref]{moxi_ref()}})
-tie the tables together, and the keys of \code{\link[=moxi_keys]{moxi_keys()}} say which columns hold the
-subject and the time.
+be a side of a matrix. Columns that refer to the entries of another axis (\code{\link[=moxi_ref]{moxi_ref()}}
+and \code{\link[=moxi_add_ref]{moxi_add_ref()}}) tie the tables together.
 }
 
 \section{The "moxi" object}{
