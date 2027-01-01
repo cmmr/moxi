@@ -32,10 +32,10 @@ moxi_info(file)
 #> title: Human Microbiome Project - 50 Sample Demo
 #> (8 more attributes)
 #> axes:
-#>   sample  sample   50 entries, 4 fields
-#>   16s     feature  490 entries, 7 fields
+#>   samples  50 samples, 4 fields
+#>   16s      490 features, 7 fields
 #> matrices:
-#>   16s  50 x 490  (sample x 16s), uint16, sparse
+#>   16s  50 x 490  (samples x 16s), uint16, sparse
 #> trees:
 #>   phylogeny  on 16s, 489 internal nodes
 #> hierarchies:
@@ -86,7 +86,7 @@ field `samples.subject`, which has the identifiers as text, refer to that table:
 ```r
 x <- moxi_new(samples = data.frame(subject = c("anna", "ben"), row.names = c("s1", "s2")))
 x <- moxi_add_axis(
-  x, "subjects", data.frame(sex = c("female", "male"), row.names = c("anna", "ben")), feature = FALSE)
+  x, "subjects", data.frame(sex = c("female", "male"), row.names = c("anna", "ben")))
 x <- moxi_add_ref(x, "subject", to = "subjects")
 ```
 
@@ -94,7 +94,7 @@ x <- moxi_add_ref(x, "subject", to = "subjects")
 
 ```r
 x <- moxi_add_axis(
-  x, "medications", feature = FALSE,
+  x, "medications",
   entries = data.frame(
     subject = moxi_ref("ben", "subjects"), drug = "metformin", date = as.Date("2025-06-01"), row.names = "M1"))
 
@@ -110,6 +110,13 @@ With the name of a file in place of an object, `moxi_add_matrix()`, `moxi_add_ax
 moxi_add_matrix("example.moxi", "metabolites", m)
 ```
 
+The names of the rows and columns say which axes the matrix is over. Here the samples are found in
+the rows, and the columns make a new axis, `metabolites`. A matrix with the samples in its columns
+is turned. `col_axis` and `row_axis` name the axes outright.
+
+An axis is one of features when a matrix of samples by this axis comes in, unless you say
+otherwise. The components of an ordination are not features, so they need `feature = FALSE`.
+
 The file gets a row in its history that says what was added. The `inputs` of the row have the
 hash of the file as it was before. `step` says more: what to cite, which other moxi files were
 read, the environment and how long it took.
@@ -124,14 +131,17 @@ moxi_add_matrix(
 when the table of specimens comes later than the samples. Every value must be on that axis:
 
 ```r
-moxi_add_axis("example.moxi", "specimen", specimens, feature = FALSE)
-moxi_add_ref("example.moxi", "specimen", to = "specimen")
+moxi_add_axis("example.moxi", "specimens", specimens)
+moxi_add_ref("example.moxi", "specimen", to = "specimens")
 ```
 
-`moxi_set_default()` says which matrix is meant when none is named:
+moxi never links a field by itself. When every value of a field of text is an identifier of another
+axis, a message shows the call of `moxi_add_ref()` to make.
+
+When no matrix is named, the first one of the file is meant. `moxi_set_default()` names another:
 
 ```r
-moxi_set_default("example.moxi", "16s")
+moxi_set_default("example.moxi", "metabolites")
 ```
 
 Integers stay integers and doubles stay doubles, also when all of them are whole

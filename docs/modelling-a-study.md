@@ -33,7 +33,7 @@ files.
 This is what a BIOM file holds.
 
 ```text
-sample ──── matrix ──── feature
+samples ──── counts ──── asvs
 ```
 
 ```console
@@ -54,13 +54,18 @@ s4      ben     14      drug
 ```
 
 ```sh
-moxi create -o study.moxi counts.tsv --samples samples.tsv
+moxi create study.moxi \
+    --from counts.tsv --cols asvs \
+    --fields samples.tsv
 ```
 
-In moxi, the table of counts is a **matrix** defined by two **axes**: the samples, and the ASVs,
-which get the name `feature` here because the command gives none. `samples.tsv` defines three
-**fields** for the axis `samples`: `subject`, `day` and `treatment`. A field is written together
-with its axis, as in `samples.day`.
+`--from` reads a BIOM table, which has the samples in its columns and the taxonomy in its last one.
+In moxi, the table of counts is a **matrix** defined by two **axes**: the samples, and the ASVs.
+The matrix is called `counts`, like the file. The axis of the samples is always called `samples`,
+and `--cols` gives the other axis the name `asvs`.
+
+`samples.tsv` defines three **fields** for the axis `samples`: `subject`, `day` and `treatment`. A
+field is written together with its axis, as in `samples.day`.
 
 ```console
 axes
@@ -69,20 +74,20 @@ axes
       subject                string
       day                    uint8
       treatment              string
-  feature                3 features
+  asvs                   3 features
     fields:
       Domain                 string
       Phylum                 string
       Genus                  string, 1 missing
 
 matrices
-  matrix                 4 x 3 (samples x feature), uint8, dense
+  counts                 4 x 3 (samples x asvs), uint8, dense
 
 hierarchies
-  taxonomy               over feature: Domain, Phylum, Genus
+  taxonomy               over asvs: Domain, Phylum, Genus
 ```
 
-The column `taxonomy` became three fields of the axis `feature`, and the empty genus `g__` a
+The column `taxonomy` became three fields of the axis `asvs`, and the empty genus `g__` a
 missing value. Add `--tree tree.nwk` for a phylogeny of the ASVs.
 
 ## 2. Subjects, times and batches
@@ -91,7 +96,7 @@ Here `samples.subject` is only a label. When you know more about your subjects, 
 table of their own, so that each fact is stored once:
 
 ```text
-subject ◄── sample.subject
+subjects ◄── samples.subject
 ```
 
 ```console
@@ -102,26 +107,30 @@ ben     male    1975
 ```
 
 ```sh
-moxi create -o study.moxi counts.tsv --samples samples.tsv \
-    --table subject=subjects.tsv --type 'field/samples/subject=ref(subject)'
+moxi create study.moxi \
+    --from counts.tsv --cols asvs \
+    --fields samples.tsv \
+    --axis subjects.tsv \
+    --link subject --to subjects
 ```
 
 ```console
 axes
   samples                4 samples
     fields:
-      subject                entries of axis 'subject'
+      subject                entries of axis 'subjects'
       day                    uint8
       treatment              string
   ...
-  subject                2 entries
+  subjects               2 entries
     fields:
       sex                    string
       birth_year             uint16
 ```
 
-The axis `subject` has a row for each person, and `samples.subject` is a **ref** now: each value
-points to one of these rows. In SQL, it is a foreign key to `subject`.
+`--axis` makes an axis from any table. The axis `subjects` has a row for each person. `--link` made
+`samples.subject` a **ref**: each value points to one of these rows. In SQL, it is a foreign key to
+`subjects`.
 
 The time and the batch of a sample are ordinary fields, such as `samples.day`.
 
@@ -129,14 +138,16 @@ The table of subjects can also come later. For the file of section 1, in which
 `samples.subject` is text, this command adds the table and turns the field into the same ref:
 
 ```sh
-moxi add study.moxi --table subject=subjects.tsv --type 'field/samples/subject=ref(subject)'
+moxi add study.moxi \
+    --axis subjects.tsv \
+    --link subject --to subjects
 ```
 
 If you know SQL, this table shows what corresponds to what. moxi has no query language.
 
 | SQL | moxi |
 |---|---|
-| table | an axis and its fields, such as `sample` or `subject` |
+| table | an axis and its fields, such as `samples` or `subjects` |
 | primary key | the identifiers of the axis |
 | column with a type | a field: integers, floats, text, true/false, dates, lists |
 | `ENUM` | an enum: text with a fixed set of levels, which can be ordered |
@@ -148,45 +159,56 @@ If you know SQL, this table shows what corresponds to what. moxi has no query la
 Each assay is a matrix with features of its own. All of them share the samples:
 
 ```text
-          ┌── 16s ────────── 16s
-sample ───┼── protein ────── protein
-          └── metabolite ─── metabolite
+           ┌── 16s ─────────── asvs
+samples ───┼── proteins ────── proteins
+           └── metabolites ─── metabolites
 ```
 
 ```console
 $ cat proteins.tsv
-protein s1      s2      s4
-P02768  18.2    17.9    18.4
-P01023  15.1    NA      14.8
+sample  P02768  P01023
+s1      18.2    15.1
+s2      17.9    NA
+s4      18.4    14.8
 ```
 
 ```console
-$ expand -t 12 metabolites.tsv
-metabolite  s1          s2          s3          s4
-butyrate    12.5        9.1         3.3         4.0
-acetate     40.2        38.8        35.1        41.7
+$ cat metabolites.tsv
+sample  acetate butyrate
+s1      40.2    12.5
+s2      38.8    9.1
+s3      35.1    3.3
+s4      41.7    4.0
 ```
 
 ```sh
-moxi create -o study.moxi --samples samples.tsv \
-    --table subject=subjects.tsv --type 'field/samples/subject=ref(subject)' \
-    -m 16s=counts.tsv -m protein=proteins.tsv -m metabolite=metabolites.tsv \
-    --default 16s --attr matrix/16s/value_type=count --attr matrix/metabolite/unit=umol/L
+moxi create study.moxi \
+    --from counts.tsv --name 16s --cols asvs \
+    --fields samples.tsv \
+    --axis subjects.tsv \
+    --link subject --to subjects \
+    --matrix proteins.tsv \
+    --matrix metabolites.tsv \
+    --attr value_type count --on 16s \
+    --attr unit umol/L --on-matrix metabolites
 ```
 
 ```console
 matrices
-  16s                    4 x 3 (samples x 16s), uint8, dense, default
+  16s                    4 x 3 (samples x asvs), uint8, dense
     value_type           count
-  protein                3 x 2 (samples x protein), float64, dense, part of 4 x 2
-  metabolite             4 x 2 (samples x metabolite), float64, dense
+  proteins               3 x 2 (samples x proteins), float64, dense, part of 4 x 2
+  metabolites            4 x 2 (samples x metabolites), float64, dense
     unit                 umol/L
 ```
 
+moxi finds the samples in the first column of `proteins.tsv` and `metabolites.tsv`, and makes an
+axis of the other columns. The matrix and the axis both have the name of the file, so the unit is
+given to the matrix with `--on-matrix`.
+
 Sample `s3` has no proteins, so that matrix covers three of the four samples. `NA` in the
-table is a missing cell. Neither turns into a zero. A program that needs one matrix and
-isn't told which takes the default. `moxi add study.moxi --default protein` makes another one
-the default.
+table is a missing cell. Neither turns into a zero. A program that isn't told which matrix to use
+takes the first one, here `16s`. `moxi add study.moxi --attr default proteins` names another.
 
 ## 4. Specimens split into samples
 
@@ -194,8 +216,8 @@ You drew blood twice, and split each draw into plasma and cells. The sample is t
 that you measure and compare, so the draw is a table *above* the samples:
 
 ```text
-subject ◄── specimen.subject
-            specimen ◄── sample.specimen
+subjects ◄── specimens.subject
+             specimens ◄── samples.specimen
 ```
 
 ```console
@@ -208,32 +230,33 @@ B2_cells    B2          cells
 ```
 
 ```console
-$ expand -t 10 draws.tsv
+$ expand -t 10 specimens.tsv
 specimen  subject   date
 B1        anna      2026-01-05
 B2        ben       2026-01-06
 ```
 
 ```sh
-moxi create -o fractions.moxi --samples fractions.tsv --table specimen=draws.tsv \
-    --type 'field/samples/specimen=ref(specimen)'
+moxi create fractions.moxi \
+    --fields fractions.tsv \
+    --axis specimens.tsv \
+    --link specimen --to specimens
 ```
 
 ```console
 axes
   samples                4 samples
     fields:
-      specimen               entries of axis 'specimen'
+      specimen               entries of axis 'specimens'
       fraction               string
-  specimen               2 entries
+  specimens              2 entries
     fields:
       subject                string
       date                   date
 ```
 
-`--table` makes an axis from any table, and `--type` says that a column points to it. The
-name `specimen` is your choice: `draw` or `biopsy` works as well. With `moxi add`, the same
-two options add the table to a file that has `samples.specimen` as text, and link it.
+The first table of a new file gives it its samples. The name `specimens` is your choice: `draws` or
+`biopsies` works as well.
 
 ## 5. Technical replicates
 
@@ -241,9 +264,9 @@ Each sample went through the instrument twice. The runs are a table *below* the 
 and the raw matrix is over the runs:
 
 ```text
-sample ◄── run.sample
-run    ──── intensity ─────── protein
-sample ──── intensity_mean ── protein
+samples ◄── runs.sample
+runs    ──── intensities ─── proteins
+samples ──── means ───────── proteins
 ```
 
 ```console
@@ -256,7 +279,7 @@ s2_b    s2      p2
 ```
 
 ```console
-$ cat intensity.tsv
+$ cat intensities.tsv
 run     P02768  P01023
 s1_a    18.2    15.1
 s1_b    18.4    15.3
@@ -265,39 +288,41 @@ s2_b    17.7    14.8
 ```
 
 ```console
-$ cat mean.tsv
-protein s1      s2
-P02768  18.3    17.8
-P01023  15.2    14.8
+$ cat means.tsv
+sample  P02768  P01023
+s1      18.3    15.2
+s2      17.8    14.8
 ```
 
 ```sh
-moxi create -o runs.moxi --axis run:other=runs.tsv \
-    --type 'field/run/sample=ref(samples)' \
-    -m intensity:run,protein=intensity.tsv -m intensity_mean:protein=mean.tsv \
-    --default intensity_mean --attr matrix/intensity_mean/computed_from=intensity
+moxi create runs.moxi \
+    --matrix means.tsv --cols proteins \
+    --axis runs.tsv --ref sample samples \
+    --matrix intensities.tsv \
+    --attr computed_from intensities --on means
 ```
 
 ```console
 axes
   samples                2 samples
-  run                    4 entries
+  proteins               2 features
+  runs                   4 entries
     fields:
       sample                 entries of axis 'samples'
       plate                  string
-  protein                2 features
 
 matrices
-  intensity              4 x 2 (run x protein), float64, dense
-  intensity_mean         2 x 2 (samples x protein), float64, dense, default
-    computed_from        intensity
+  means                  2 x 2 (samples x proteins), float64, dense
+    computed_from        intensities
+  intensities            4 x 2 (runs x proteins), float64, dense
 ```
 
-`--axis run:other=` is what `--table run=` is for an axis that a matrix uses: `other` says
-that the runs are neither samples nor features.
+`--ref sample samples` says that the column `sample` of `runs.tsv` has identifiers of the axis
+`samples`. It does the same as `--link sample --to samples` after `--axis runs.tsv`. moxi then finds
+the runs in the rows of `intensities.tsv`, and the proteins in its columns.
 
-Keep the matrix with one row for each sample in the file as well, and make it the default.
-Then nobody has to guess how you combined the replicates.
+Keep the matrix with one row for each sample in the file as well, and put it first. Then nobody has
+to guess how you combined the replicates, and programs use that matrix when they are told no other.
 
 ## 6. Pooled samples
 
@@ -305,7 +330,7 @@ You pooled two swabs, because each held too little DNA. Now a sample has several
 so its field is a **list of refs**:
 
 ```text
-specimen ◄══ sample.parents      (one or more)
+specimens ◄══ samples.parents      (one or more)
 ```
 
 ```console
@@ -325,25 +350,27 @@ sw3         ben         left arm    5.1
 
 ```console
 $ cat pool_counts.tsv
-#OTU ID pool1   single1
-asv1    120     33
-asv2    5       64
+sample  asv1    asv2
+pool1   120     5
+single1 33      64
 ```
 
 ```sh
-moxi create -o pooled.moxi pool_counts.tsv --samples pooled.tsv \
-    --table specimen=specimens.tsv --attr field/specimen/biomass_ng/unit=ng \
-    --type 'field/samples/parents=list(ref(specimen))'
+moxi create pooled.moxi \
+    --matrix pool_counts.tsv --cols asvs \
+    --axis specimens.tsv \
+    --fields pooled.tsv --ref-list parents specimens \
+    --attr unit ng --on biomass_ng
 ```
 
 ```console
 axes
   samples                2 samples
     fields:
-      parents                lists of entries of axis 'specimen'
+      parents                lists of entries of axis 'specimens'
       treatment              string
-  feature                2 features
-  specimen               3 entries
+  asvs                   2 features
+  specimens              3 entries
     fields:
       subject                string
       site                   string
@@ -352,20 +379,25 @@ axes
 ```
 
 In SQL this is a many-to-many relation, which needs a third table with one row for each
-pair. Here it is one field. A name that isn't on the axis `specimen` is an error.
+pair. Here it is one field.
+
+`--ref-list parents specimens` says that each cell of the
+column `parents` lists entries of the axis `specimens`. That axis has to be there by then, so
+`--axis` comes first. A name that isn't on it is an error.
 
 ## 7. Related tables
 
 What you know about a subject rarely comes as one row for each sample. A subject can have
-many medications or none. Give each kind of thing a table, with one row for each:
+many medications or none. Give each kind of thing a table, with one row for each. This adds two to
+the file from section 3:
 
 ```text
-subject ◄── medication.subject
-drug    ◄── medication.drug
+subjects ◄── medications.subject
+drugs    ◄── medications.drug
 ```
 
 ```console
-$ expand -t 12 medication.tsv
+$ expand -t 12 medications.tsv
 medication  subject     drug        day         dose
 m1          ben         metformin   -30         500
 m2          ben         omeprazole  2           20
@@ -380,31 +412,30 @@ omeprazole  proton pump inhibitor
 ```
 
 ```sh
-moxi create -o medication.moxi counts.tsv --samples samples.tsv \
-    --table subject=subjects.tsv --type 'field/samples/subject=ref(subject)' \
-    --table medication=medication.tsv --table drug=drugs.tsv \
-    --type 'field/medication/drug=ref(drug)' --type 'field/medication/subject=ref(subject)' \
-    --attr field/medication/dose/unit=mg
+moxi add study.moxi \
+    --axis drugs.tsv \
+    --axis medications.tsv --ref subject subjects --ref drug drugs \
+    --attr unit mg --on dose
 ```
 
 ```console
-  medication             3 entries
+  drugs                  2 entries
     fields:
-      subject                entries of axis 'subject'
-      drug                   entries of axis 'drug'
+      class                  string
+  medications            3 entries
+    fields:
+      subject                entries of axis 'subjects'
+      drug                   entries of axis 'drugs'
       day                    int8
       dose                   uint16
         unit             mg
-  drug                   2 entries
-    fields:
-      class                  string
 ```
 
 Finding the drugs that go with a sample is a join, as in SQL. In R:
 
 ```r
-x <- moxi_read("medication.moxi")
-merge(moxi_fields(x), moxi_fields(x, "medication"), by = "subject")
+x <- moxi_read("study.moxi")
+merge(moxi_fields(x), moxi_fields(x, "medications"), by = "subject")
 #>   subject day.x treatment       drug day.y dose
 #> 1    anna     0   placebo  metformin     5  850
 #> 2    anna    14   placebo  metformin     5  850
@@ -416,8 +447,8 @@ merge(moxi_fields(x), moxi_fields(x, "medication"), by = "subject")
 
 ## 8. Results beside the data
 
-Distances are a matrix with the sample axis on both sides. Add them to the file from
-section 3:
+Distances are a matrix with the samples on both sides, which moxi sees from the names. Add them
+to the file from section 3:
 
 ```console
 $ cat bray.tsv
@@ -429,9 +460,11 @@ s4      0.8     0.7     0.9     0
 ```
 
 ```sh
-moxi add study.moxi -m bray:samples,samples=bray.tsv \
-    --attr matrix/bray/value_type=distance --attr matrix/bray/method=bray_curtis \
-    --attr matrix/bray/computed_from=16s
+moxi add study.moxi \
+    --matrix bray.tsv \
+    --attr value_type distance --on bray \
+    --attr method bray_curtis --on bray \
+    --attr computed_from 16s --on bray
 ```
 
 ```console
@@ -456,9 +489,11 @@ step  time                  tool    version  action   citations           durati
 ```
 
 ```sh
-moxi create -o history.moxi counts.tsv --history steps.tsv
-moxi add history.moxi -m metabolite=metabolites.tsv \
-    --step-citation 10.1021/ac051437y --step-duration 95
+moxi create history.moxi --from counts.tsv --cols asvs --history steps.tsv
+moxi add history.moxi \
+    --matrix metabolites.tsv \
+    --step-citation 10.1021/ac051437y \
+    --step-duration 95
 moxi export history.moxi --history
 ```
 
@@ -467,7 +502,7 @@ The table that `moxi export` prints, without the column `parameters`:
 | step | time | tool | version | action | citations | duration | inputs |
 |---|---|---|---|---|---|---|---|
 | 1 | 2026-01-20T09:30:00Z | dada2 | 1.30.0 | denoise | [10.1038/nmeth.3869] | 840 | |
-| 2 | 2026-12-31T23:23:42Z | moxi-cli | 0.7.0 | add | [10.1021/ac051437y] | 95 | [66d7ba01…] |
+| 2 | 2027-01-01T08:35:46Z | moxi-cli | 0.8.0 | add | [10.1021/ac051437y] | 95 | [02808a67…] |
 
 `moxi add` writes the time, the tool, the version and the action. It also writes `inputs`, the
 hash of `history.moxi` before the change, which the new file lists in the attribute
@@ -486,10 +521,10 @@ its counts. In R:
 ```r
 library(moxi)
 x <- moxi_new(samples = data.frame(treatment = c("placebo", "drug"), row.names = c("pool1", "single1")))
-x <- moxi_add_axis(x, "specimen", feature = FALSE, entries = data.frame(
+x <- moxi_add_axis(x, "specimens", entries = data.frame(
   site = c("left arm", "right arm", "left arm"), row.names = c("sw1", "sw2", "sw3")))
-x$axes$sample$fields$parents <- list(
-  moxi_ref(c("sw1", "sw2"), "specimen"), moxi_ref("sw3", "specimen"))
+x$axes$samples$fields$parents <- list(
+  moxi_ref(c("sw1", "sw2"), "specimens"), moxi_ref("sw3", "specimens"))
 moxi_write(x, "pooled.moxi")
 ```
 
@@ -498,9 +533,9 @@ In Python:
 ```python
 import moxi, pandas as pd
 ds = moxi.Dataset(samples=pd.DataFrame({"treatment": ["placebo", "drug"]}, index=["pool1", "single1"]))
-ds.add_axis("specimen", feature=False, entries=pd.DataFrame(
+ds.add_axis("specimens", entries=pd.DataFrame(
     {"site": ["left arm", "right arm", "left arm"]}, index=["sw1", "sw2", "sw3"]))
-ds.samples.fields["parents"] = [ds.ref(["sw1", "sw2"], "specimen"), ds.ref(["sw3"], "specimen")]
+ds.samples.fields["parents"] = [ds.ref(["sw1", "sw2"], "specimens"), ds.ref(["sw3"], "specimens")]
 moxi.write(ds, "pooled.moxi")
 ```
 

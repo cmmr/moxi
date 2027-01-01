@@ -97,7 +97,7 @@ full_object <- function () {
     moment = list(attributes = list(tz = "America/Chicago")))
   x$history_info <- list(tool = list(reason = factor(c(NA, "not_provided")), attributes = list(description = "program")))
 
-  x <- moxi_add_axis(x, "asv", asv, attributes = list(feature_type = "asv", target_gene = "16S rRNA"))
+  x <- moxi_add_axis(x, "asv", asv, feature = TRUE, attributes = list(feature_type = "asv", target_gene = "16S rRNA"))
   x <- moxi_add_axis(x, "component", c("PC1", "PC2"), feature = FALSE)
   x <- moxi_add_hierarchy(x, c("Kingdom", "Phylum"), confidence = c("Kingdom confidence", NA), axis = "asv",
                           attributes = list(source = "SILVA", version = "138.1"))

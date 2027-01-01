@@ -444,7 +444,7 @@ file is, when it was written and by what.
   never edited in place, so it is also when the file was last modified: every change
   makes a new file with a new hash and a new `file_written`.
 - `file_writer` is a string that names the program that wrote the file, with its
-  version, for example `mieco 1.2.0 (moxi-c 0.7.0)`. It MUST NOT be empty.
+  version, for example `mieco 1.2.0 (moxi-c 0.8.0)`. It MUST NOT be empty.
 - Neither may be missing.
 
 ### D15.2 `default`

@@ -8,7 +8,7 @@ moxi_add_axis(
   x,
   name,
   entries,
-  feature = TRUE,
+  feature = NULL,
   attributes = list(),
   field_info = list(),
   step = NULL
@@ -18,7 +18,9 @@ moxi_add_axis(
 \item{x}{An object of class \code{"moxi"}, or the name of a file to add
 to; see \emph{Adding to a file}.}
 
-\item{name}{Name of the new axis.}
+\item{name}{Name of the new axis. The first axis of an object is called \code{"samples"}.
+That is the one name that moxi reserves: \code{"sample"}, \code{"samples"} and other
+letter cases mean the samples wherever a function takes the name of an axis.}
 
 \item{entries}{A data frame with the metadata and the identifiers as row
 names, or a character vector of identifiers.}
@@ -27,8 +29,10 @@ names, or a character vector of identifiers.}
 samples, such as taxa, genes or metabolites. \code{FALSE} for
 anything else, such as the individuals or sites that samples
 are taken from, ordination components, the medications of
-subjects, or drugs that other tables refer to. The first axis
-of an object holds the samples, and has \code{FALSE}.}
+subjects, or drugs that other tables refer to. When it is left out,
+the entries are not features until \code{\link[=moxi_add_matrix]{moxi_add_matrix()}} adds a matrix of
+samples by this axis to the object. The first axis of an object holds the
+samples, and has \code{FALSE}.}
 
 \item{attributes}{A named list of attributes of the axis, such as
 \code{list(feature_type = "asv")}.}
@@ -75,11 +79,12 @@ which is something else than not to know.
 \examples{
 x <- moxi_new(samples = c("s1", "s2"))
 x <- moxi_add_axis(
-  x, "metabolite",
+  x, "metabolites",
   data.frame(mass = c(180.06, 90.03), row.names = c("glucose", "lactate")),
+  feature = TRUE,
   attributes = list(feature_type = "metabolite"),
   field_info = list(mass = list(attributes = list(unit = "Da"))))
-moxi_fields(x, "metabolite")
+moxi_fields(x, "metabolites")
 }
 \seealso{
 \code{\link[=moxi_ref]{moxi_ref()}} for columns that refer to entries of another axis.

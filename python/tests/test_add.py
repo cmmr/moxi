@@ -118,7 +118,7 @@ def test_add_ref(tmp_path):
         assert _last(path, "action") == "add_ref" and _last(path, "parameters") == f'{{"linked": {{"samples.{field}": "{name}"}}}}'
     assert list(now.table("samples")["site"]) == ["gut", "skin", "gut"]
     for match, args in {"refers to the axis 'person' already": ("who", "person"), "'samples.n' is neither text nor an enum": ("n", "person"),
-                        "axis 'samples' has no field 'x'": ("x", "person"), "there is no axis 'nowhere'": ("who", "nowhere")}.items():
+                        "no axis has a field 'x'": ("x", "person"), "there is no axis 'nowhere'": ("who", "nowhere")}.items():
         for call in (now.add_ref, lambda *a: moxi.add_ref(path, *a)):
             with pytest.raises(moxi.UsageError, match=match):
                 call(*args)

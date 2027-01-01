@@ -164,7 +164,19 @@ moxi create study.moxi \
 
 ## 4. Packages and documents
 
-The functions of the R and the Python package keep their names and lose the arguments about keys. They
-take the names of the samples and detect the axes by the same rules, where they have the operation. The
-reference implementation follows the format. The README builds its example in seven steps, each with the
-input file, the command and what `moxi info` then shows, and ends with the single command above.
+The functions of the R and the Python package keep their names and lose the arguments about keys.
+
+- They take any spelling of the sample axis's name, as the command line does.
+- `moxi_add_matrix()` and `add_matrix()` find the axes of a matrix by the names of its rows and columns,
+  by the same rules, and turn a matrix that has the samples in its columns. There are two differences.
+  Rows that are on no axis are an error, because the packages make a new axis of columns only. And when
+  several axes match, the one with the name of the matrix is taken.
+- An axis is one of features by the same rule. `feature` can be left out of `moxi_add_axis()` and
+  `add_axis()`; the axis is then not one of features, unless a matrix over the samples uses it before the
+  object is written. `feature = FALSE` in `moxi_add_matrix()` is what `--not-feature` is.
+- Links are explicit. The functions that write a file give the same note as the program, R as a message
+  and Python as a warning. They give none for an object that was read from a file.
+- `moxi_add_ref()` and `add_ref()` find the axis by the name of the field when only one axis has it.
+
+The reference implementation follows the format. The README builds its example in seven steps, each with
+the input file, the command and what `moxi info` then shows, and ends with the single command above.

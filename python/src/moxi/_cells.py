@@ -34,6 +34,17 @@ class Cells:
         return np.repeat(np.arange(self.shape[0]), np.diff(self.indptr))
 
 
+def transposed(c: Cells) -> Cells:
+    """The same cells with the columns as rows."""
+    shape = (c.shape[1], c.shape[0])
+    if not c.is_sparse:
+        return Cells(shape, c.data.T, None if c.missing is None else c.missing.T)
+    order = np.argsort(c.indices, kind="stable")
+    counts = np.bincount(c.indices, minlength=shape[0])
+    return Cells(shape, c.data[order], None if c.missing is None else c.missing[order], c.rows()[order].astype(c.indices.dtype),
+                 np.concatenate([[0], np.cumsum(counts)]).astype(c.indptr.dtype))
+
+
 # ---- from any matrix ------------------------------------------------------------
 
 

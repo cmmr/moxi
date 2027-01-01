@@ -15,7 +15,8 @@ An object of class \code{"moxi_info"}: a list of
 \describe{
 \item{\code{file}, \code{file_size}}{name, and size in bytes}
 \item{\code{version}, \code{sha256}}{version of the format, and hash of the file}
-\item{\code{default}}{name of the default matrix, see \code{\link[=moxi_matrix]{moxi_matrix()}}, or \code{NA}}
+\item{\code{default}}{name of the matrix that \code{\link[=moxi_matrix]{moxi_matrix()}} returns when none is named, or \code{NA}
+when there is no matrix}
 \item{\code{attributes}}{the attributes of the file}
 \item{\code{history}}{names of the columns of the history table}
 \item{\code{axes}}{data frame: \code{name}, \code{feature}, \code{length}, \code{n_fields}}

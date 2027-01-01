@@ -31,7 +31,7 @@ expect_error(moxi_new(list(counts)), "no name")
 
 # hierarchies
 x <- moxi_new(samples = "s")
-x <- moxi_add_axis(x, "f", data.frame(p = c(0.5, 1), row.names = c("a", "b")))
+x <- moxi_add_axis(x, "f", data.frame(p = c(0.5, 1), row.names = c("a", "b")), feature = TRUE)
 ranks <- data.frame(Phylum = c("", "P"), Genus = factor(c("", "G")), row.names = c("b", "a"), stringsAsFactors = FALSE)
 y <- moxi_add_hierarchy(x, ranks, confidence = c("p", NA), attributes = list(source = "SILVA"))
 y <- round_trip(y)

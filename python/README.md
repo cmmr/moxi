@@ -34,8 +34,8 @@ moxi.info("hmp50.moxi")
 # file_writer: moxiref build_fixtures 0.3
 # (8 more attributes)
 # axes:
-#   sample  sample   50 entries, 4 fields
-#   16s     feature  490 entries, 7 fields
+#   samples  50 samples, 4 fields
+#   16s      490 features, 7 fields
 # matrices:
 #   16s  50 x 490  (samples x 16s), uint16, sparse
 # trees:
@@ -108,8 +108,8 @@ The same without pandas:
 import numpy as np
 
 ds = moxi.Dataset(samples=moxi.Axis(["s1", "s2"], {"age": [31, None]}))
-ds.add_axis("16s", ["asv1", "asv2", "asv3"], fields={"Genus": ["Blautia", None, None]})
-ds.add_matrix("16s", np.array([[5, 0, 3], [0, 9, 1]]), "16s", attributes={"value_type": "count"})
+ds.add_axis("asvs", ["asv1", "asv2", "asv3"], fields={"Genus": ["Blautia", None, None]})
+ds.add_matrix("16s", np.array([[5, 0, 3], [0, 9, 1]]), "asvs", attributes={"value_type": "count"})
 ds.add_hierarchy(["Genus"])
 ds.add_tree([3, 3, 4, 4, 5], length=[0.1, 0.2, 0.5, 0.3, 0])   # see help(moxi.Tree)
 ```
@@ -119,10 +119,10 @@ Subjects, and what is known of them, are a table of their own. `add_ref()` makes
 
 ```python
 ds = moxi.Dataset(samples=pd.DataFrame({"subject": ["anna", "ben"]}, index=["s1", "s2"]))
-ds.add_axis("subjects", pd.DataFrame({"sex": ["female", "male"]}, index=["anna", "ben"]), feature=False)
+ds.add_axis("subjects", pd.DataFrame({"sex": ["female", "male"]}, index=["anna", "ben"]))
 ds.add_ref("subject", to="subjects")
 
-ds.add_axis("medications", feature=False, entries=pd.DataFrame(
+ds.add_axis("medications", entries=pd.DataFrame(
     {"subject": ["ben"], "drug": ["metformin"], "date": pd.to_datetime(["2025-06-01"])}, index=["M1"]))
 ds.add_ref("subject", to="subjects", axis="medications")
 
@@ -141,9 +141,17 @@ hash of the original in the attribute `derived_from`.
 To add to a file in one call, without reading its matrices:
 
 ```python
-moxi.add_matrix("example.moxi", "metabolites", values, col_ids=names)
-moxi.add_axis("example.moxi", "symptom", symptoms, feature=False)
+moxi.add_matrix("example.moxi", "metabolites", values, row_ids=samples, col_ids=names)
+moxi.add_axis("example.moxi", "symptoms", symptoms)
 ```
+
+The identifiers of the rows and columns, or the index and columns of a DataFrame, say which axes the
+matrix is over. Here the samples are found in the rows, and the columns make a new axis,
+`metabolites`. A matrix with the samples in its columns is turned. `col_axis` and `row_axis` name the
+axes outright.
+
+An axis is one of features when a matrix of samples by this axis comes in, unless you say
+otherwise. The components of an ordination are not features, so they need `feature=False`.
 
 `add_matrix()`, `add_axis()`, `add_tree()` and `add_hierarchy()` take what the methods of
 `Dataset` take. The new file replaces the older one when it is complete, names it in
@@ -152,7 +160,7 @@ have the hash of the file as it was before. `step` says more: what to cite, whic
 files were read, the environment and how long it took.
 
 ```python
-moxi.add_matrix("example.moxi", "bray", distances, col_axis="samples",
+moxi.add_matrix("example.moxi", "bray", distances, row_ids=samples, col_ids=samples,
                 step={"citations": ["10.2307/1942268"], "duration": 0.2})
 ```
 
@@ -160,14 +168,17 @@ moxi.add_matrix("example.moxi", "bray", distances, col_axis="samples",
 when the table of specimens comes later than the samples. Every value must be on that axis:
 
 ```python
-moxi.add_axis("example.moxi", "specimen", specimens, feature=False)
-moxi.add_ref("example.moxi", "specimen", "specimen")
+moxi.add_axis("example.moxi", "specimens", specimens)
+moxi.add_ref("example.moxi", "specimen", "specimens")
 ```
 
-`set_default()` says which matrix is meant when none is named:
+moxi never links a field by itself. When every value of a field of text is an identifier of another
+axis, a warning shows the call of `add_ref()` to make.
+
+When no matrix is named, the first one of the file is meant. `set_default()` names another:
 
 ```python
-moxi.set_default("example.moxi", "16s")
+moxi.set_default("example.moxi", "metabolites")
 ```
 
 ## The dataset
@@ -191,7 +202,8 @@ of the field: its `attributes`, the `reason` why values are missing, and, where
 the column does not show it, the `type` or the axis of a `ref`.
 
 The `feature` of an axis is True when its entries are features: what was measured in the samples,
-such as taxa, genes or metabolites. It is False for the samples and for everything else.
+such as taxa, genes or metabolites. It is False for the samples and for everything else, and None in a
+new dataset when nobody has said, which is written as False.
 
 In a tree, `parent` is -1 for the root and for entries that are not in the tree.
 

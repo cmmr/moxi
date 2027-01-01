@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import warnings
 from typing import Any, List, Optional
 
 import numpy as np
@@ -42,6 +43,31 @@ def target(a: Any, column: str) -> Optional[str]:
     """The axis that a column refers to, or None."""
     v, info = a.fields[column], (a.field_info or {}).get(column)
     return v.axis if isinstance(v, Ref) else axis_name(getattr(info, "ref", None))
+
+
+def suggest_links(ds: Any, new: List[str], path: str) -> None:
+    """Warns of fields of text that have only identifiers of another axis, and says how to link them.
+    One of the two axes must be new."""
+    levels = {(h.axis, f) for h in ds.hierarchies for f in h.levels}
+    for axis, a in ds.axes.items() if new else ():
+        for field in a.fields:
+            if target(a, field) is not None or (axis, field) in levels:
+                continue
+            c = to_column(a.fields[field], field)
+            if c.logical == "enum":
+                used = set(identifiers(a.fields[field], field))
+            elif c.type == "string" and c.logical == "none":
+                used = set(c.data)
+            else:
+                continue
+            used.discard(None)
+            for to, b in ds.axes.items():
+                if not used or to == axis or not (axis in new or to in new) or not used <= set(b.ids):
+                    continue
+                several = sum(field in list(x.fields) for x in ds.axes.values()) > 1
+                warnings.warn(f"every value of `{axis}.{field}` is an identifier of `{to}`. To link them: "
+                              f"moxi.add_ref({path!r}, {field!r}, {to!r}{f', axis={axis!r}' if several else ''})", stacklevel=3)
+                break
 
 
 def _known(ids: Any, there: Any, what: str, axis: str) -> np.ndarray:

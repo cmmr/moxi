@@ -132,7 +132,7 @@ format.moxi_info <- function (x, width = getOption("width"), ...) {
     if (length(shown) > 0L) paste0(names(shown), ": ", vapply(shown, text, "")),
     if (rest > 0L) paste0("(", some(rest, "more attribute"), ")"),
     section("axes", paste0(pad(ax$name), "  ", each(ax, function (r) {
-      what <- if (r$name == ax$name[[1L]]) some(r$length, "sample") else if (r$feature) some(r$length, "feature") else some(r$length, "entry", "entries")
+      what <- if (r$name == ax$name[[1L]]) some(r$length, "sample") else if (isTRUE(r$feature)) some(r$length, "feature") else some(r$length, "entry", "entries")
       paste0(what, ", ", some(r$n_fields, "field"))
     }))[seq_len(nrow(ax))]),
     section("matrices", paste0(pad(mx$name), "  ", each(mx, function (r) {

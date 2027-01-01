@@ -11,9 +11,7 @@ moxi_matrix(x, name = NULL, sparse = FALSE, rows = NULL)
 file, only this matrix is decoded.}
 
 \item{name}{Name of the matrix. When it is \code{NULL}, the matrix is the one
-that the file attribute \code{default} names, or else the only one
-there is. If there are several and no \code{default}, that is an
-error.}
+that the file attribute \code{default} names, or else the first one.}
 
 \item{sparse}{When \code{x} is the name of a file: return the matrix as a sparse
 matrix of the Matrix package if it is stored as sparse. See

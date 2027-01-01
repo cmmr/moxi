@@ -16,7 +16,7 @@ from ._cells import is_symmetric, to_cells, write_cells
 from ._columns import add_column, add_numbers, add_strings, pandas_or_none, table_columns, to_column, to_datetime64
 from ._core import MoxiError, UsageError
 from ._dataset import Axis, Dataset, FieldInfo, Matrix, check_feature, check_implicit, entry_map, to_ids
-from ._refs import make_ref
+from ._refs import make_ref, suggest_links
 from ._tree import file_parents, parent_array
 from ._types import INTEGER_TYPES, NONE, OWNER_CODES, SAMPLES, Ref, axis_name, quoted, with_mask
 from ._version import __version__
@@ -54,6 +54,10 @@ def write(dataset: Dataset, path: Any, *, level: Optional[int] = 9, file_written
     same names take their place. If the content was changed after reading, call
     ``dataset.derive()`` first.
 
+    Fields are not turned into references by themselves. When every value of a field of text is an
+    identifier of another axis, a warning shows the call of add_ref() that links them. It comes for
+    datasets that were not read from a file.
+
     The hash is the one that read() reports: that of the file without its last
     32 bytes, which are the hash itself.
     """
@@ -83,11 +87,14 @@ def write(dataset: Dataset, path: Any, *, level: Optional[int] = 9, file_written
         _Writing(writer, dataset).run()
         written = _to_microseconds(file_written, "`file_written`")
         try:
-            return writer.finish(written, file_writer)
+            sha256 = writer.finish(written, file_writer)
         except UnicodeEncodeError:
             raise UsageError("`file_writer` is not valid text") from None
     finally:
         writer.close()
+    if dataset.sha256 is None:
+        suggest_links(dataset, list(dataset.axes), path)
+    return sha256
 
 
 def _open_writer(path: str, level: Optional[int], validate: bool, chunk_entries: int, lock: Optional[str]):
@@ -149,7 +156,7 @@ class _Writing:
             self.ids[name] = to_ids(a.ids, what)
             check_feature(a.feature, i == 0, what)
             if not self.old["axes"]:
-                self.w.add_axis(name, a.feature, add_strings(self.w, list(self.ids[name]), what))
+                self.w.add_axis(name, bool(a.feature), add_strings(self.w, list(self.ids[name]), what))
         numbers = dict(self.numbers)  # of the fields on each axis, for the hierarchies
         for i, (name, a) in new(ds.axes.items(), "axes"):
             what = f"axis '{name}'"

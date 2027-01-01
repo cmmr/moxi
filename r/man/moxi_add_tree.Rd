@@ -96,6 +96,6 @@ tree <- moxi_phylo(x)
 str(tree)
 
 y <- moxi_new(samples = "s1")
-y <- moxi_add_axis(y, "16s", moxi_fields(x, "16s"))
+y <- moxi_add_axis(y, "16s", moxi_fields(x, "16s"), feature = TRUE)
 y <- moxi_add_tree(y, tree, name = "phylogeny")
 }

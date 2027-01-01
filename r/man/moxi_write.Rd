@@ -85,6 +85,10 @@ float64, unless \code{\link[=moxi_type]{moxi_type()}} says that they are float32
 \item an attribute that the format defines as a sequence is written as one, even
 if the file had it as a single value.
 }
+
+Fields are not turned into references by themselves. When every value of a field of text is an
+identifier of another axis, a message shows the call of \code{\link[=moxi_add_ref]{moxi_add_ref()}} that links them. It
+comes for objects that were not read from a file.
 }
 \examples{
 counts <- matrix(

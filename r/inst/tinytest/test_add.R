@@ -112,7 +112,7 @@ expect_identical(moxi_fields(x)$site, c("gut", "skin", "gut"))
 for (to in list(x, file)) {
   expect_error(moxi_add_ref(to, "who", "person"), "the field 'samples.who' refers to the axis 'person' already")
   expect_error(moxi_add_ref(to, "n", "person"), "the field 'samples.n' is neither text nor a factor")
-  expect_error(moxi_add_ref(to, "nothing", "person"), "axis 'samples' has no field 'nothing'")
+  expect_error(moxi_add_ref(to, "nothing", "person"), "no axis has a field 'nothing'")
   expect_error(moxi_add_ref(to, "who", "nowhere"), "there is no axis named 'nowhere'")
 }
 x <- text()
@@ -134,7 +134,8 @@ for (name in c("one", "two", "two")) {
   expect_equal(last("parameters"), paste0("{\"default\":\"", name, "\"}"))
 }
 expect_identical(y$attributes$title, "T")
-moxi_add_matrix(file, "three", m) # which leaves it as it is
+expect_error(moxi_add_matrix(file, "three", m), "columns are on several axes, .one., .two.; say which with `col_axis`")
+moxi_add_matrix(file, "three", m, col_axis = "one") # which leaves it as it is
 expect_identical(moxi_read(file)$attributes$default, "two")
 expect_equal(last("parameters"), "{\"name\":\"three\"}")
 expect_error(moxi_set_default(file, "four"), "there is no matrix named 'four'; there is 'one', 'two', 'three'")

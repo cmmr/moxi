@@ -51,7 +51,7 @@ add_to_file <- function (fun, action, call, envir) {
         enc2utf8(c("moxi (R)", version, action, paste0("{", paste(parameters, collapse = ","), "}"))), step)
   for (axis in setdiff(names(new$axes), names(old$axes))) {
     a <- new$axes[[axis]]
-    .Call(C_moxi_r_add_axis, made, axis, a$feature, .Call(C_moxi_r_add_strings, made, enc2utf8(row.names(a$fields))))
+    .Call(C_moxi_r_add_axis, made, axis, isTRUE(a$feature), .Call(C_moxi_r_add_strings, made, enc2utf8(row.names(a$fields))))
   }
   for (l in links)
     .Call(C_moxi_r_link_field, made, attr(old, "field_numbers")[[match(l[["axis"]], names(old$axes))]][[l[["field"]]]],
@@ -62,7 +62,32 @@ add_to_file <- function (fun, action, call, envir) {
     old = vapply(old[c("axes", "matrices", "trees", "hierarchies")], length, 0L))
   write_content(out, new)
   if (changes) write_attributes(out, "file", 0L, default, "file")
-  invisible(.Call(C_moxi_r_writer_finish, ptr, to_microseconds(now), default_writer()))
+  hash <- .Call(C_moxi_r_writer_finish, ptr, to_microseconds(now), default_writer())
+  suggest_links(new, setdiff(names(new$axes), names(old$axes)), file)
+  invisible(hash)
+}
+
+# Says which fields of text have only identifiers of another axis, and how to link them. One of the
+# two axes must be new.
+suggest_links <- function (x, new, file) {
+  quoted <- function (s) encodeString(s, quote = "\"")
+  levels <- lapply(x$hierarchies, function (h) paste(h$axis, h$levels))
+  if (length(new) == 0L) return(invisible())
+  for (axis in names(x$axes)) for (field in names(x$axes[[axis]]$fields)) {
+    v <- x$axes[[axis]]$fields[[field]]
+    if (!is_text(v) || paste(axis, field) %in% unlist(levels)) next
+    v <- if (is.factor(v)) base::levels(v)[sort(unique(as.integer(v)))] else v[!is.na(v)]
+    if (length(v) == 0L) next
+    for (to in names(x$axes)) {
+      if (to == axis || !(axis %in% new || to %in% new)) next
+      ids <- row.names(x$axes[[to]]$fields)
+      if (!any(ids == v[[1L]]) || !all(v %in% ids)) next
+      several <- sum(vapply(x$axes, function (a) field %in% names(a$fields), NA)) > 1L
+      message("note: every value of `", axis, ".", field, "` is an identifier of `", to, "`. To link them: moxi_add_ref(",
+              quoted(file), ", ", quoted(field), ", to = ", quoted(to), if (several) paste0(", axis = ", quoted(axis)), ")")
+      break
+    }
+  }
 }
 
 is_text <- function (v) (is.character(v) && !is_ref(v)) || is.factor(v)
@@ -81,7 +106,8 @@ json_text <- function (s) paste0("\"", gsub("([\"\\\\])", "\\\\\\1", gsub("[[:cn
 #'               a file* in [moxi_add_matrix()].
 #' @param field  Name of the column.
 #' @param to     Name of the axis that has the entries.
-#' @param axis   Name of the axis that has the column. The default is the sample axis.
+#' @param axis   Name of the axis that has the column. It can be left out when only one axis has a
+#'               column of this name.
 #' @param step   When adding to a file: what else to say about it in its history; see
 #'               [moxi_add_matrix()].
 #'
@@ -95,16 +121,22 @@ json_text <- function (s) paste0("\"", gsub("([\"\\\\])", "\\\\\\1", gsub("[[:cn
 #'
 #' # later, a table of the subjects
 #' subjects <- data.frame(birth_year = c(1980, 1975), row.names = c("anna", "ben"))
-#' moxi_add_axis(file, "subject", subjects, feature = FALSE)
-#' moxi_add_ref(file, "subject", to = "subject")
+#' moxi_add_axis(file, "subjects", subjects)
+#' moxi_add_ref(file, "subject", to = "subjects")
 #' moxi_info(file)
 #' unlink(file)
-moxi_add_ref <- function (x, field, to, axis = names(x$axes)[[1L]], step = NULL) {
+moxi_add_ref <- function (x, field, to, axis = NULL, step = NULL) {
   if (is_path(x)) return(add_to_file(moxi_add_ref, "moxi_add_ref", match.call(), parent.frame()))
   no_step(step)
   check_moxi(x)
+  to <- check_axis(x, to)
+  if (is.null(axis)) {
+    if (!is.character(field) || length(field) != 1L || is.na(field)) fail("`field` must be the name of a field")
+    axis <- names(x$axes)[vapply(x$axes, function (a) field %in% names(a$fields), NA)]
+    if (length(axis) == 0L) fail("no axis has a field '", field, "'")
+    if (length(axis) > 1L) fail(length(axis), " axes have a field '", field, "', ", paste0("'", axis, "'", collapse = ", "), "; say which with `axis`")
+  }
   axis <- check_axis(x, axis)
-  to   <- check_axis(x, to)
   v    <- if (is.character(field) && length(field) == 1L && !is.na(field)) x$axes[[axis]]$fields[[field, exact = TRUE]]
   what <- paste0("the field '", axis, ".", field, "'")
   if (is.null(v)) fail("axis '", axis, "' has no field '", field, "'")

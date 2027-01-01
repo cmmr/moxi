@@ -9,7 +9,7 @@ moxi_add_matrix(
   name,
   values,
   col_axis = NULL,
-  row_axis = names(x$axes)[[1L]],
+  row_axis = NULL,
   type = NULL,
   symmetric = NULL,
   attributes = list(),
@@ -18,6 +18,7 @@ moxi_add_matrix(
   row_field_info = list(),
   col_field_info = list(),
   implicit = NULL,
+  feature = NULL,
   step = NULL
 )
 }
@@ -33,13 +34,9 @@ row and column names must be identifiers on the two axes, in
 any order; they need not be all of them. A matrix without
 names must have one row (or column) per entry of the axis.}
 
-\item{col_axis}{Name of the axis that the columns refer to. The default is
-the row axis for a \code{"dist"} object, and otherwise an axis
-with the name of the matrix. If there is no such axis, one is
-made from the column names, as an axis of features.}
-
-\item{row_axis}{Name of the axis that the rows refer to. The default is the
-sample axis.}
+\item{col_axis, row_axis}{Names of the axes that the columns and the rows refer to. When
+they are left out, the row and column names say it; see \emph{Axes of a matrix}.
+A \code{col_axis} that \code{x} does not have is made from the column names.}
 
 \item{type}{What the values are, when their R type does not say it.
 \code{"integer"}: integers in a matrix of doubles, such as counts
@@ -64,6 +61,10 @@ sequencing run. One row per row or column, in the same order.}
 entry, \code{"zero"} or \code{"missing"}; see \emph{Sparse matrices}. The default is
 what its attribute \code{moxi_implicit} says, or else \code{"zero"}.}
 
+\item{feature}{Are the entries of the other axis features, when the samples are on one
+side? The default is yes, unless \code{\link[=moxi_add_axis]{moxi_add_axis()}} said otherwise. An
+ordination needs \code{FALSE}: its components are not features.}
+
 \item{step}{When adding to a file: what else to say about it in its history, as a list
 with any of \code{citations}, \code{inputs}, \code{environment} and \code{duration}; see
 \emph{Adding to a file}.}
@@ -74,6 +75,23 @@ with any of \code{citations}, \code{inputs}, \code{environment} and \code{durati
 \description{
 Add a matrix
 }
+\section{Axes of a matrix}{
+
+The row names are looked for on the axes of \code{x}. Rows that are all on an axis are that
+axis, also when they are only some of it. The samples go before any other axis, and
+without row names, the rows are the samples. The columns are found in the same way. Columns
+that are on no axis make a new one, called after the matrix. When only some of them are on an
+axis, that is an error, because it is more often a mistake than a new axis; \code{col_axis} with a
+new name makes one.
+
+A matrix with the samples in its columns and something else in its rows is turned, so that its
+rows are the samples. When all names on both sides are samples, as for distances, the
+matrix is over the samples twice, and both sides must have the same ones.
+
+The columns of a matrix over the samples become features, and so do those of a matrix over an
+axis that refers to the samples, such as the runs of an instrument.
+}
+
 \section{Sparse matrices}{
 
 \code{\link[=moxi_write]{moxi_write()}} stores a matrix in whichever way is the smallest: dense, sparse without its

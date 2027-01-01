@@ -601,7 +601,7 @@ when the new one is complete. There is one call for it:
 
     moxi_add_matrix("study.moxi", "metabolites", m)              R
     moxi.add_matrix("study.moxi", "metabolites", m, col_ids=c)   Python
-    moxi add study.moxi --matrix metabolites=metabolites.tsv     command line
+    moxi add study.moxi --matrix metabolites.tsv                 command line
 
 - A first argument that is a path, not a dataset, means: take the path as a writer, open the file,
   add, and write to the same path. The writer comes first, so that the file which is read is the one
@@ -617,13 +617,21 @@ when the new one is complete. There is one call for it:
   had to list it would forget it.
 - What the file has stays as it is, but for the next point. Its axes get no new entries, since its
   matrices, trees and refs would have to follow. An addition that would change an axis, such as a
-  medication of a subject whom the file does not have, is refused. New columns for the samples can be
+  medication of a subject whom the file does not have, is refused. New fields for an axis can be
   added from the command line.
 - A field of text, or an enum, can become a ref: a table of subjects or specimens often comes later
   than the samples that name them. `moxi_link_field` does it in a dataset in memory, where no array is
   on disk yet, and keeps the name, the place, the attributes and the reasons of the field. The command
-  line has `--type field/sample/specimen=ref(specimen)` for it, R `moxi_add_ref()` and Python
+  line has `--link specimen --to specimens` for it, R `moxi_add_ref()` and Python
   `add_ref()`. A value that is not on the axis is an error, and the file stays as it was.
+
+- None of the three links a field by itself. When every value of a field of text is an identifier of
+  another axis, they say how to link it. Whether the text means that axis is for the user to decide:
+  a level `1` of a field can equal an identifier by chance.
+- All three find the axes of a matrix by its identifiers, by the rules in
+  [plans/cli.md](../plans/cli.md#detection). The command line can also make an axis of the rows. The
+  packages do not: rows that are on no axis are an error there, since these are most often samples
+  with a misspelled name.
 
 ### 7.6 How `default` is checked
 
@@ -731,8 +739,8 @@ The library reads and writes BIOM as JSON (BIOM 1.0) and as classic text.
   would be zero.
 - **HDF5** (BIOM 2.x) is recognised by its first bytes and refused, with the command that converts it.
 
-*The command-line program* reads and writes BIOM through this file: `moxi create` takes a BIOM table in
-JSON wherever it takes a table of numbers, and adds its metadata to those of other files. It has its
+*The command-line program* reads and writes BIOM through this file: `--from` takes a BIOM table in
+JSON or as text, and its metadata can stand beside those of other files. The program has its
 own reader of classic tables, since that form is one of many kinds of delimited text for the program,
 which also takes commas, quotes, samples in rows and a hint at the line of a mistake. The library
 reads the one form that BIOM has. The tests compare the two.
@@ -752,8 +760,8 @@ reads the one form that BIOM has. The tests compare the two.
   files apart, damages records and decoded array data, and puts them together with correct checksums,
   so that the damage gets past the CRCs. It then opens and validates the file, reads everything in it,
   makes datasets of it and writes them. The R and Python bindings are not fuzzed.
-- **A lossless text form.** `moxi export --all` writes a folder of tab-separated files plus a manifest,
-  and `moxi create --from` packs it again. It allows inspection, diffs and hand editing. Its layout is
+- **A lossless text form.** `moxi export FILE --all DIR` writes a folder of tab-separated files plus a manifest,
+  and `moxi create FILE --from DIR` packs it again. It allows inspection, diffs and hand editing. Its layout is
   in [c/cli/docs/text-form.md](../c/cli/docs/text-form.md).
 
 The specification describes storage only. How Newick text is read, and the text form, are matters of the

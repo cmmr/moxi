@@ -25,7 +25,7 @@ def good(tmp_path_factory):
 
 def small():
     ds = moxi.Dataset(samples=["a", "b"])
-    ds.add_axis("asv", ["x", "y", "z"], fields={"Genus": lists("g", None, "h"), "score": [1.0, 2, 3]})
+    ds.add_axis("asv", ["x", "y", "z"], feature=True, fields={"Genus": lists("g", None, "h"), "score": [1.0, 2, 3]})
     ds.add_matrix("counts", np.array([[1, 0, 2], [0, 0, 3]]), "asv")
     return ds
 

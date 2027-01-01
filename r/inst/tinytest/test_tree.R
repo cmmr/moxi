@@ -2,7 +2,7 @@ source("helper.R")
 
 tips <- c("c", "z", "a", "e", "b", "d") # z is not in the tree
 x <- moxi_new(samples = c("s1", "s2"))
-x <- moxi_add_axis(x, "f", tips)
+x <- moxi_add_axis(x, "f", tips, feature = TRUE)
 
 # Every clade as text: "tips: length above it, label".
 clades <- function (tree) {

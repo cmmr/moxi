@@ -14,7 +14,7 @@ from helper import FIXED
 
 def small(value):
     ds = moxi.Dataset(samples=["a", "b"])
-    ds.add_axis("asv", ["x", "y", "z"])
+    ds.add_axis("asv", ["x", "y", "z"], feature=True)
     ds.add_matrix("counts", np.full((2, 3), value), "asv")
     return ds
 
@@ -54,7 +54,7 @@ def test_programs(tmp_path):
     code = ("import sys, numpy as np, moxi\n"
             "for i in range(10):\n"
             "    ds = moxi.Dataset(samples=['a', 'b'])\n"
-            "    ds.add_axis('asv', ['x', 'y', 'z'])\n"
+            "    ds.add_axis('asv', ['x', 'y', 'z'], feature=True)\n"
             "    ds.add_matrix('counts', np.full((2, 3), int(sys.argv[2])), 'asv')\n"
             "    moxi.write(ds, sys.argv[1])\n")
     programs = [subprocess.Popen([sys.executable, "-c", code, str(path), str(k + 1)]) for k in range(4)]
@@ -70,7 +70,7 @@ def test_programs(tmp_path):
 def test_threads_read_together(tmp_path):
     path = tmp_path / "x.moxi"
     ds = moxi.Dataset(samples=["s%d" % i for i in range(300)])
-    ds.add_axis("asv", ["f%d" % i for i in range(200)])
+    ds.add_axis("asv", ["f%d" % i for i in range(200)], feature=True)
     values = np.arange(60000).reshape(300, 200) % 977
     ds.add_matrix("counts", values, "asv")
     moxi.write(ds, path, file_written=FIXED)

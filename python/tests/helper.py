@@ -162,7 +162,7 @@ def full_dataset():
         "action": lists("denoise", "tree"), "parameters": lists('{"maxEE":2}', None)}
     ds.history_info = {"tool": Info(reason=E([-1, 0], ["not_provided"]), attributes={"description": "program"})}
 
-    ds.add_axis("asv", ASVS, attributes={"feature_type": "asv", "target_gene": "16S rRNA"}, fields={
+    ds.add_axis("asv", ASVS, feature=True, attributes={"feature_type": "asv", "target_gene": "16S rRNA"}, fields={
         "Kingdom": lists("Bacteria", "Bacteria", "Archaea", None, "Bacteria"),
         "Phylum": E([0, 1, -1, -1, 0], ["Bacillota", "Bacteroidota", "Other"]),
         "Kingdom confidence": masked([0.99, 0.5, 0.25, 0, 1], float, 3),

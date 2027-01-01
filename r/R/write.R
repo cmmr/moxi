@@ -51,6 +51,10 @@
 #' - an attribute that the format defines as a sequence is written as one, even
 #'   if the file had it as a single value.
 #'
+#' Fields are not turned into references by themselves. When every value of a field of text is an
+#' identifier of another axis, a message shows the call of [moxi_add_ref()] that links them. It
+#' comes for objects that were not read from a file.
+#'
 #' @return The SHA-256 hash of the file, invisibly, as 64 hexadecimal digits.
 #'   It is the one that [moxi_read()] reports: the hash of the file without its
 #'   last 32 bytes, which are the hash itself.
@@ -93,7 +97,9 @@ moxi_write <- function (x, file, ..., file_written = NULL, file_writer = NULL, v
   on.exit(.Call(C_moxi_r_writer_close, out$ptr))
 
   write_content(out, x)
-  invisible(.Call(C_moxi_r_writer_finish, out$ptr, to_microseconds(file_written), enc2utf8(file_writer)))
+  hash <- .Call(C_moxi_r_writer_finish, out$ptr, to_microseconds(file_written), enc2utf8(file_writer))
+  if (is.null(x$sha256)) suggest_links(x, names(x$axes), file)
+  invisible(hash)
 }
 
 
@@ -142,9 +148,9 @@ write_content <- function (out, x) {
     a    <- x$axes[[i]]
     what <- paste0("axis '", names(ids)[[i]], "'")
     ids[[i]] <- axis_ids(a$fields, what)
-    if (!isTRUE(a$feature) && !isFALSE(a$feature)) fail(what, ": its member `feature` must be TRUE or FALSE")
-    if (i == 1L && a$feature) fail(what, ": the first axis holds the samples, so its member `feature` must be FALSE")
-    if (out$old[["axes"]] == 0L) .Call(C_moxi_r_add_axis, out$ptr, names(ids)[[i]], a$feature, add_array(out, describe(ids[[i]], what)))
+    if (!is.logical(a$feature) || length(a$feature) != 1L) fail(what, ": its member `feature` must be TRUE or FALSE")
+    if (i == 1L && isTRUE(a$feature)) fail(what, ": the first axis holds the samples, so its member `feature` must be FALSE")
+    if (out$old[["axes"]] == 0L) .Call(C_moxi_r_add_axis, out$ptr, names(ids)[[i]], isTRUE(a$feature), add_array(out, describe(ids[[i]], what)))
   }
 
   numbers <- list() # field numbers on each axis, for the hierarchies

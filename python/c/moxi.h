@@ -53,7 +53,7 @@ extern "C" {
 
 #define MOXI_FORMAT_MAJOR 0
 #define MOXI_FORMAT_MINOR 3
-#define MOXI_LIBRARY_VERSION "0.7.0"
+#define MOXI_LIBRARY_VERSION "0.8.0"
 
 /* "None" wherever a record refers to another, or a node to its parent, by
  * number. */
@@ -760,7 +760,7 @@ int moxi_add_attr(moxi_writer *writer, uint8_t owner_type, uint32_t owner,
  *
  *   file_written  microseconds since 1970-01-01T00:00:00Z
  *   file_writer   the program writing the file, with its version, for
- *                 example "mieco 1.2.0 (moxi-c 0.7.0)" */
+ *                 example "mieco 1.2.0 (moxi-c 0.8.0)" */
 int moxi_set_file_written(moxi_writer *writer, int64_t microseconds);
 int moxi_set_file_writer(moxi_writer *writer, const char *program);
 

@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
 from ._attributes import is_hash
-from ._cells import expand, is_scipy, is_symmetric, to_cells, to_float32, to_values, with_type
+from ._cells import expand, is_scipy, is_symmetric, to_cells, to_float32, to_values, transposed, with_type
 from ._columns import Type, fits, pandas_or_none, table_columns, to_column
 from ._core import UsageError
 from ._refs import identifiers, make_ref, refer, show_ids, target
@@ -49,7 +49,8 @@ class Axis:
     fields:     the metadata: a DataFrame with the identifiers as its index,
                 or a dict of vectors.
     feature:    whether the entries are features, which is what was measured in
-                the samples; see ``Dataset.add_axis()``.
+                the samples; see ``Dataset.add_axis()``. None when nobody has said, which
+                is written as False.
     field_info: a dict of FieldInfo by the name of the field. Entries for
                 fields that do not exist are ignored.
     attributes: a dict.
@@ -57,7 +58,7 @@ class Axis:
 
     ids: Any
     fields: Any = field(default_factory=dict)
-    feature: bool = True
+    feature: Optional[bool] = None
     field_info: Dict[str, FieldInfo] = field(default_factory=dict)
     attributes: Dict[str, Any] = field(default_factory=dict)
 
@@ -72,7 +73,7 @@ class Axis:
 
 
 def check_feature(feature: Any, first: bool, what: str) -> None:
-    if not isinstance(feature, (bool, np.bool_)):
+    if feature is not None and not isinstance(feature, (bool, np.bool_)):
         raise UsageError(f"{what}: `feature` must be True or False, not {feature!r}")
     if first and feature:
         raise UsageError(f"{what}: the first axis holds the samples, so `feature` must be False")
@@ -275,15 +276,15 @@ class Dataset:
                 entries = frame_ids(values, 1)
                 if entries is None:
                     raise UsageError(f"matrix '{name}': without column names, `features` must give the identifiers")
-            self.add_axis(axis, entries)
-            self.add_matrix(name, values, axis)
+            self.add_axis(axis, entries, feature=True)
+            self.add_matrix(name, values, axis, row_axis=SAMPLES)
         for name, levels in taxonomy.items():
             self.add_hierarchy(levels, axis=axis_of[name])
         self.attributes = dict(attributes or {})
 
     # ---- building ----
 
-    def add_axis(self, name: str, entries: Any, *, fields: Any = None, feature: bool = True,
+    def add_axis(self, name: str, entries: Any, *, fields: Any = None, feature: Optional[bool] = None,
                  attributes: Optional[Dict[str, Any]] = None,
                  field_info: Optional[Dict[str, FieldInfo]] = None) -> Axis:
         """Adds an axis and returns it.
@@ -295,8 +296,9 @@ class Dataset:
         ``feature`` says whether the entries are features: what was measured in the
         samples, such as taxa, genes or metabolites. It is False for anything else: the
         individuals or sites that samples are taken from, ordination components, the
-        medications of subjects, or drugs that other tables refer to. The first axis of a
-        dataset holds the samples, and has False. Its name is ``"samples"``, the one name that
+        medications of subjects, or drugs that other tables refer to. When it is left out, the
+        entries are not features until add_matrix() adds a matrix of samples by this axis to
+        the dataset. The first axis of a dataset holds the samples, and has False. Its name is ``"samples"``, the one name that
         moxi reserves; ``"sample"`` and other letter cases mean the same wherever a method
         takes the name of an axis.
         """
@@ -317,6 +319,8 @@ class Dataset:
         else:
             axis = Axis(to_ids(entries, what), {} if fields is None else fields, feature, field_info or {}, attributes or {})
         check_feature(feature, not self.axes, what)
+        if not self.axes:
+            axis.feature = False
         table_columns(axis.fields, len(axis), what)
         self.axes[name] = axis
         return axis
@@ -326,15 +330,15 @@ class Dataset:
                    type: Optional[str] = None, symmetric: Optional[bool] = None,
                    attributes: Optional[Dict[str, Any]] = None, row_fields: Any = None, col_fields: Any = None,
                    row_field_info: Optional[Dict[str, FieldInfo]] = None,
-                   col_field_info: Optional[Dict[str, FieldInfo]] = None, implicit: str = "zero") -> Matrix:
+                   col_field_info: Optional[Dict[str, FieldInfo]] = None, implicit: str = "zero",
+                   feature: Optional[bool] = None) -> Matrix:
         """Adds a matrix and returns it.
 
         values:     a 2-D array, a masked array, a DataFrame of numbers, a
                     SciPy sparse matrix or a ``CSR``.
-        col_axis:   the axis of the columns. The default is an axis with the
-                    name of the matrix, which is made from ``col_ids`` if there
-                    is none.
-        row_axis:   the axis of the rows; the default is the sample axis.
+        col_axis, row_axis: the axes of the columns and of the rows. When they are left
+                    out, the identifiers say it; see below. A ``col_axis`` that the dataset
+                    does not have is made from ``col_ids``.
         row_ids, col_ids: the identifiers of the rows and columns, in any order
                     and not necessarily all of the axis. The default is the
                     index and columns of a DataFrame, and otherwise all entries
@@ -346,19 +350,41 @@ class Dataset:
         symmetric:  store one triangle only. The default finds out.
         implicit:   when ``values`` is a SciPy matrix or a ``CSR``: what the cells
                     are that it does not store, ``"zero"`` or ``"missing"``.
+        feature:    whether the entries of the other axis are features, when the samples are
+                    on one side. The default is True, unless add_axis() said otherwise. An
+                    ordination needs False: its components are not features.
+
+        The identifiers of the rows are looked for on the axes of the dataset. Rows that are all
+        on an axis are that axis, also when they are only some of it. The samples go before any
+        other axis, and without identifiers, the rows are the samples. The columns are found in the
+        same way. Columns that are on no axis make a new one, called after the matrix. When only
+        some of them are on an axis, that is an error, because it is more often a mistake than a
+        new axis; ``col_axis`` with a new name makes one.
+
+        A matrix with the samples in its columns and something else in its rows is turned, so that
+        its rows are the samples. When the identifiers on both sides are samples, as for
+        distances, the matrix is over the samples twice, and both sides must have the same ones.
+
+        The columns of a matrix over the samples become features, and so do those of a matrix over
+        an axis that refers to the samples, such as the runs of an instrument.
         """
         self._new_name(name, self.matrices, "a matrix")
         what = f"matrix '{name}'"
         if not self.axes:
             raise UsageError(f"{what}: there is no axis yet")
-        row_axis = next(iter(self.axes)) if row_axis is None else self._axis(row_axis)
-        col_axis = axis_name(name if col_axis is None else col_axis)
         check_implicit(implicit, what)
+        if feature is not None:
+            check_feature(feature, False, what)
         cells = to_cells(values, what)
         if implicit == "missing" and not cells.is_sparse:
             raise UsageError(f"{what}: `implicit` is about cells that are not stored, and an array has all; mask the missing ones")
         row_ids = frame_ids(values, 0) if row_ids is None else row_ids
         col_ids = frame_ids(values, 1) if col_ids is None else col_ids
+        row_ids, col_ids = (v if v is None else to_ids(v, f"{what}, {side}") for v, side in ((row_ids, "rows"), (col_ids, "columns")))
+        row_axis, col_axis, turn = self._find_axes(name, what, row_ids, col_ids, row_axis, col_axis)
+        if turn:
+            cells, row_ids, col_ids = transposed(cells), col_ids, row_ids
+            row_fields, col_fields, row_field_info, col_field_info = col_fields, row_fields, col_field_info, row_field_info
         if col_axis not in self.axes and col_ids is None:
             raise UsageError(f"{what}: there is no axis '{col_axis}', and no `col_ids` to make one")
 
@@ -388,8 +414,11 @@ class Dataset:
         for f, n, side in ((row_fields, len(rows), "rows"), (col_fields, len(cols), "columns")):
             if f is not None:
                 table_columns(f, n, f"{what}, {side}")
+        other, decided = self._decide_feature(what, row_axis, col_axis, new_axis, feature)
         if new_axis is not None:
             self.axes[col_axis] = new_axis
+        if other is not None:
+            other.feature = decided
         self.matrices[name] = m
         return m
 
@@ -443,12 +472,19 @@ class Dataset:
         to:     the axis that has the entries. Each value becomes the entry with that
                 identifier. A missing value stays missing, and a value that is not on the
                 axis is an error.
-        axis:   the axis that has the column; the default is the sample axis.
+        axis:   the axis that has the column. It can be left out when only one axis has a
+                column of this name.
 
         For a column of a new table there is ref().
         """
-        axis = next(iter(self.axes)) if axis is None else self._axis(axis)
         to = self._axis(to)
+        if axis is None:
+            having = [n for n, a in self.axes.items() if field in list(a.fields)]
+            if len(having) != 1:
+                raise UsageError(f"{len(having)} axes have a field '{field}', {quoted(having)}; say which with `axis`" if having
+                                 else f"no axis has a field '{field}'")
+            axis = having[0]
+        axis = self._axis(axis)
         a, there = self.axes[axis], self.axes[to].ids
         if field not in list(a.fields):
             raise UsageError(f"axis '{axis}' has no field '{field}'")
@@ -564,6 +600,71 @@ class Dataset:
         if name not in self.axes:
             raise UsageError(f"there is no axis '{name}'; there is {quoted(self.axes)}")
         return name
+
+    def _match_axis(self, ids: Any, name: str, what: str, argument: str) -> Optional[str]:
+        """The axis that has all of these identifiers: the samples before any other, then one
+        of the name that is given. None when none has; several are an error."""
+        if ids is None or not len(ids):
+            return None
+        found = []
+        for n, a in self.axes.items():
+            if len(ids) <= len(a.ids) and set(a.ids).issuperset(ids):
+                found.append(n)
+                if n == SAMPLES:
+                    return n
+        if name in found:
+            return name
+        if len(found) > 1:
+            raise UsageError(f"{what} are on several axes, {quoted(found)}; say which with `{argument}`")
+        return found[0] if found else None
+
+    def _no_strangers(self, ids: Any, what: str, argument: str) -> None:
+        """Identifiers of which an axis has some, but not all, are an error."""
+        for n, a in self.axes.items():
+            there = set(a.ids)
+            strangers = [v for v in ids if v not in there]
+            if len(strangers) < len(ids):
+                raise UsageError(f"{what}: '{strangers[0]}' is not on the axis '{n}', and others are; "
+                                 f"for a new axis, give its name with `{argument}`")
+
+    def _find_axes(self, name: str, what: str, row_ids: Any, col_ids: Any, row_axis: Optional[str],
+                   col_axis: Optional[str]) -> Tuple[str, str, bool]:
+        """What the rows and the columns of a matrix are, and whether the samples are in the columns."""
+        rows = self._axis(row_axis) if row_axis is not None else self._match_axis(row_ids, name, f"{what}: the rows", "row_axis")
+        cols = axis_name(col_axis) if col_axis is not None else self._match_axis(col_ids, name, f"{what}: the columns", "col_axis")
+        open_ = row_axis is None and col_axis is None
+        if open_ and cols == SAMPLES and rows != SAMPLES and row_ids is not None:
+            if rows is None:
+                self._no_strangers(row_ids, f"{what}, rows", "col_axis")
+            return SAMPLES, axis_name(name) if rows is None else rows, True
+        if rows is None:
+            rows = SAMPLES  # which then says which row is not one
+        if cols is None:
+            cols = axis_name(name)
+            if cols not in self.axes and col_ids is not None:
+                self._no_strangers(col_ids, f"{what}, columns", "col_axis")
+        if col_axis is None and rows == cols and row_ids is not None and col_ids is not None and set(row_ids) != set(col_ids):
+            raise UsageError(f"{what}: the rows and the columns are both on the axis '{rows}', but are not the same entries; "
+                             "say what they are with `row_axis` and `col_axis`")
+        return rows, cols, False
+
+    def _decide_feature(self, what: str, rows: str, cols: str, new: Optional[Axis], feature: Optional[bool]) -> Tuple[Optional[Axis], Optional[bool]]:
+        """The axis beside the samples, or beside an axis that refers to them, is one of features,
+        unless somebody has said that it is not. The axis to change and its new value."""
+        other, beside = (rows, cols) if cols == SAMPLES else (cols, rows)
+        if other == SAMPLES:
+            if feature is not None:
+                raise UsageError(f"{what}: both sides are the samples, so `feature` says nothing")
+            return None, None
+        axis = new if new is not None else self.axes[other]
+        if axis.feature is not None:
+            if feature is not None and bool(feature) != bool(axis.feature):
+                raise UsageError(f"{what}: the axis '{other}' has `feature={bool(axis.feature)}` already")
+            return None, None
+        if feature is None:
+            a = self.axes[beside]
+            feature = True if beside == SAMPLES or any(target(a, f) == SAMPLES for f in a.fields) else None
+        return axis, feature
 
     def _feature_axis(self, name: Optional[str]) -> str:
         if name is not None:

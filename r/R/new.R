@@ -93,8 +93,8 @@ moxi_new <- function (matrices = list(), samples = NULL, features = NULL, trees 
     f <- features[[axis[[i]]]]
     if (is.null(f)) f <- colnames(matrices[[i]])
     if (is.null(f)) fail("matrix '", names(matrices)[[i]], "': the columns need feature names")
-    x <- moxi_add_axis(x, axis[[i]], f)
-    x <- moxi_add_matrix(x, names(matrices)[[i]], matrices[[i]], col_axis = axis[[i]])
+    x <- moxi_add_axis(x, axis[[i]], f, feature = TRUE)
+    x <- moxi_add_matrix(x, names(matrices)[[i]], matrices[[i]], col_axis = axis[[i]], row_axis = "samples")
   }
   for (a in names(taxonomy)) x <- moxi_add_hierarchy(x, taxonomy[[a]], axis = a)
   for (a in names(trees)) x <- moxi_add_tree(x, trees[[a]], axis = a)
@@ -119,8 +119,10 @@ moxi_new <- function (matrices = list(), samples = NULL, features = NULL, trees 
 #'                   samples, such as taxa, genes or metabolites. `FALSE` for
 #'                   anything else, such as the individuals or sites that samples
 #'                   are taken from, ordination components, the medications of
-#'                   subjects, or drugs that other tables refer to. The first axis
-#'                   of an object holds the samples, and has `FALSE`.
+#'                   subjects, or drugs that other tables refer to. When it is left out,
+#'                   the entries are not features until [moxi_add_matrix()] adds a matrix of
+#'                   samples by this axis to the object. The first axis of an object holds the
+#'                   samples, and has `FALSE`.
 #' @param attributes A named list of attributes of the axis, such as
 #'                   `list(feature_type = "asv")`.
 #' @param field_info A named list with attributes of the fields and reasons for
@@ -136,21 +138,26 @@ moxi_new <- function (matrices = list(), samples = NULL, features = NULL, trees 
 #' @examples
 #' x <- moxi_new(samples = c("s1", "s2"))
 #' x <- moxi_add_axis(
-#'   x, "metabolite",
+#'   x, "metabolites",
 #'   data.frame(mass = c(180.06, 90.03), row.names = c("glucose", "lactate")),
+#'   feature = TRUE,
 #'   attributes = list(feature_type = "metabolite"),
 #'   field_info = list(mass = list(attributes = list(unit = "Da"))))
-#' moxi_fields(x, "metabolite")
-moxi_add_axis <- function (x, name, entries, feature = TRUE, attributes = list(),
+#' moxi_fields(x, "metabolites")
+moxi_add_axis <- function (x, name, entries, feature = NULL, attributes = list(),
                            field_info = list(), step = NULL) {
   if (is_path(x)) return(add_to_file(moxi_add_axis, "moxi_add_axis", match.call(), parent.frame()))
   no_step(step)
   check_moxi(x)
-  if (!isTRUE(feature) && !isFALSE(feature)) fail("`feature` must be TRUE or FALSE")
+  if (!is.null(feature)) check_flag(feature, "feature")
+  feature <- if (is.null(feature)) NA else feature # NA: nobody has said, and a matrix can
   name <- axis_name(name)
   check_new_name(name, x$axes, "an axis")
   if (length(x$axes) == 0L && name != "samples") fail("the first axis holds the samples, so its name is 'samples' and not '", name, "'")
-  if (length(x$axes) == 0L && feature) fail("the first axis holds the samples, so `feature` must be FALSE")
+  if (length(x$axes) == 0L) {
+    if (isTRUE(feature)) fail("the first axis holds the samples, so `feature` must be FALSE")
+    feature <- FALSE
+  }
   if (is.character(entries) || is.factor(entries)) {
     entries <- as.character(entries)
     if (anyDuplicated(entries)) fail("axis '", name, "': the identifiers must be unique and not empty")
@@ -178,12 +185,12 @@ check_new_name <- function (name, objects, what) {
 #'                   row and column names must be identifiers on the two axes, in
 #'                   any order; they need not be all of them. A matrix without
 #'                   names must have one row (or column) per entry of the axis.
-#' @param col_axis   Name of the axis that the columns refer to. The default is
-#'                   the row axis for a `"dist"` object, and otherwise an axis
-#'                   with the name of the matrix. If there is no such axis, one is
-#'                   made from the column names, as an axis of features.
-#' @param row_axis   Name of the axis that the rows refer to. The default is the
-#'                   sample axis.
+#' @param col_axis,row_axis Names of the axes that the columns and the rows refer to. When
+#'                   they are left out, the row and column names say it; see *Axes of a matrix*.
+#'                   A `col_axis` that `x` does not have is made from the column names.
+#' @param feature    Are the entries of the other axis features, when the samples are on one
+#'                   side? The default is yes, unless [moxi_add_axis()] said otherwise. An
+#'                   ordination needs `FALSE`: its components are not features.
 #' @param type       What the values are, when their R type does not say it.
 #'                   `"integer"`: integers in a matrix of doubles, such as counts
 #'                   in a sparse matrix. It is an error when one is not whole.
@@ -206,6 +213,20 @@ check_new_name <- function (name, objects, what) {
 #'                   *Adding to a file*.
 #'
 #' @return `x` with the matrix added, or for a file its new hash, invisibly.
+#' @section Axes of a matrix:
+#' The row names are looked for on the axes of `x`. Rows that are all on an axis are that
+#' axis, also when they are only some of it. The samples go before any other axis, and
+#' without row names, the rows are the samples. The columns are found in the same way. Columns
+#' that are on no axis make a new one, called after the matrix. When only some of them are on an
+#' axis, that is an error, because it is more often a mistake than a new axis; `col_axis` with a
+#' new name makes one.
+#'
+#' A matrix with the samples in its columns and something else in its rows is turned, so that its
+#' rows are the samples. When all names on both sides are samples, as for distances, the
+#' matrix is over the samples twice, and both sides must have the same ones.
+#'
+#' The columns of a matrix over the samples become features, and so do those of a matrix over an
+#' axis that refers to the samples, such as the runs of an instrument.
 #' @section Sparse matrices:
 #' [moxi_write()] stores a matrix in whichever way is the smallest: dense, sparse without its
 #' zeros, or sparse without its missing cells, when most of them are `NA`. That changes
@@ -265,17 +286,15 @@ check_new_name <- function (name, objects, what) {
 #' moxi_read(file)$history[c("citations", "inputs")]
 #' moxi_info(file)
 #' unlink(file)
-moxi_add_matrix <- function (x, name, values, col_axis = NULL, row_axis = names(x$axes)[[1L]], type = NULL,
+moxi_add_matrix <- function (x, name, values, col_axis = NULL, row_axis = NULL, type = NULL,
                              symmetric = NULL, attributes = list(), row_fields = NULL, col_fields = NULL,
-                             row_field_info = list(), col_field_info = list(), implicit = NULL, step = NULL) {
+                             row_field_info = list(), col_field_info = list(), implicit = NULL, feature = NULL, step = NULL) {
   if (is_path(x)) return(add_to_file(moxi_add_matrix, "moxi_add_matrix", match.call(), parent.frame()))
   no_step(step)
   check_moxi(x)
   what <- paste0("matrix '", name, "'")
   check_new_name(name, x$matrices, "a matrix")
-  row_axis <- check_axis(x, row_axis)
-  if (is.null(col_axis)) col_axis <- if (inherits(values, "dist")) row_axis else name
-  col_axis <- axis_name(col_axis)
+  if (!is.null(feature)) check_flag(feature, "feature")
   if (!is.null(implicit) && !is_sparse(values))
     fail(what, ": `implicit` is about cells without an entry, which only a sparse matrix has; a missing cell of another one is NA")
   implicit <- implicit_of(list(implicit = implicit, values = values), what)
@@ -286,10 +305,19 @@ moxi_add_matrix <- function (x, name, values, col_axis = NULL, row_axis = names(
     if (methods::is(values, "nsparseMatrix")) values <- methods::as(values, "lMatrix")
   } else attributes(values) <- list(dim = dim(values), dimnames = unname(dimnames(values)))
 
+  found <- find_axes(x, name, what, dimnames(values), row_axis, col_axis)
+  if (found$turn) {
+    values <- if (is_sparse(values)) methods::as(Matrix::t(values), "CsparseMatrix") else t(values)
+    side <- row_fields; row_fields <- col_fields; col_fields <- side
+    side <- row_field_info; row_field_info <- col_field_info; col_field_info <- side
+  }
+  row_axis <- found$rows
+  col_axis <- found$cols
   if (!(col_axis %in% names(x$axes))) {
     if (is.null(colnames(values))) fail(what, ": the columns need names")
     x <- moxi_add_axis(x, col_axis, colnames(values))
   }
+  x <- decide_feature(x, what, row_axis, col_axis, feature)
   ids <- list(row.names(x$axes[[row_axis]]$fields), row.names(x$axes[[col_axis]]$fields))
   if (is.null(dimnames(values))) dimnames(values) <- list(NULL, NULL)
   rows <- entry_map(rownames(values), ids[[1L]], nrow(values), paste0(what, ", rows"))
@@ -359,7 +387,7 @@ moxi_add_matrix <- function (x, name, values, col_axis = NULL, row_axis = names(
 #' @export
 #' @examples
 #' x <- moxi_new(samples = "s1")
-#' x <- moxi_add_axis(x, "asv", c("asv1", "asv2"))
+#' x <- moxi_add_axis(x, "asvs", c("asv1", "asv2"), feature = TRUE)
 #' x <- moxi_add_hierarchy(x, data.frame(
 #'   Phylum = c("Bacillota", "Bacteroidota"), Genus = c("Blautia", NA),
 #'   row.names = c("asv1", "asv2")))
@@ -398,12 +426,75 @@ moxi_add_hierarchy <- function (x, levels, name = "taxonomy", axis = NULL, confi
   x
 }
 
+# The axis that has all of these identifiers: the samples before any other, then one of the name
+# that is given. NULL when none has; it is an error when several have, or when one has some.
+match_axis <- function (x, ids, name, what, argument) {
+  if (length(ids) == 0L) return(NULL)
+  known <- vapply(x$axes, function (a) sum(ids %in% row.names(a$fields)), 0L)
+  all   <- names(x$axes)[known == length(ids)]
+  if (any(all %in% c("samples", name))) return(all[all %in% c("samples", name)][[1L]])
+  if (length(all) > 1L) fail(what, " are on several axes, ", paste0("'", all, "'", collapse = ", "), "; say which with `", argument, "`")
+  if (length(all) == 1L) return(all)
+  NULL
+}
+
+# An axis that has some of the identifiers, but not all, makes for an error.
+no_strangers <- function (x, ids, what, argument) {
+  for (axis in names(x$axes)) {
+    there <- ids %in% row.names(x$axes[[axis]]$fields)
+    if (any(there)) fail(what, ": '", ids[!there][[1L]], "' is not on the axis '", axis, "', and others are; for a new axis, give its name with `", argument, "`")
+  }
+}
+
+# What the rows and the columns of a matrix are, from the arguments and the names of both.
+# `turn` says that the samples are in the columns.
+find_axes <- function (x, name, what, ids, row_axis, col_axis) {
+  rows <- if (!is.null(row_axis)) check_axis(x, row_axis) else match_axis(x, ids[[1L]], name, paste0(what, ": the rows"), "row_axis")
+  cols <- if (!is.null(col_axis)) axis_name(col_axis)     else match_axis(x, ids[[2L]], name, paste0(what, ": the columns"), "col_axis")
+  if (is.null(row_axis) && is.null(col_axis) && is.null(rows) && identical(cols, "samples")) {
+    no_strangers(x, ids[[1L]], paste0(what, ", rows"), "col_axis")
+    return(list(rows = "samples", cols = axis_name(name), turn = TRUE))
+  }
+  if (is.null(row_axis) && is.null(col_axis) && identical(cols, "samples") && !identical(rows, "samples"))
+    return(list(rows = "samples", cols = rows, turn = TRUE))
+  if (is.null(rows)) rows <- "samples" # which then says which row is not one
+  if (is.null(cols)) {
+    cols <- axis_name(name)
+    if (!(cols %in% names(x$axes))) no_strangers(x, ids[[2L]], paste0(what, ", columns"), "col_axis")
+  }
+  if (is.null(col_axis) && rows == cols && !setequal(ids[[1L]], ids[[2L]]))
+    fail(what, ": the rows and the columns are both on the axis '", rows, "', but are not the same entries; say what they are with `row_axis` and `col_axis`")
+  list(rows = rows, cols = cols, turn = FALSE)
+}
+
+# The axis beside the samples, or beside an axis that refers to them, is one of features, unless
+# somebody has said that it is not.
+decide_feature <- function (x, what, rows, cols, feature) {
+  other <- if (cols == "samples") rows else cols
+  if (other == "samples") {
+    if (!is.null(feature)) fail(what, ": both sides are the samples, so `feature` says nothing")
+    return(x)
+  }
+  said <- x$axes[[other]]$feature
+  if (!is.na(said)) {
+    if (!is.null(feature) && feature != said) fail(what, ": the axis '", other, "' has `feature = ", said, "` already")
+    return(x)
+  }
+  if (is.null(feature)) {
+    beside  <- if (cols == "samples") cols else rows
+    refers  <- vapply(x$axes[[beside]]$fields, function (v) identical(axis_name(attr(v, "moxi_ref", exact = TRUE)), "samples"), NA)
+    feature <- if (beside == "samples" || any(refers)) TRUE else NA
+  }
+  x$axes[[other]]$feature <- feature
+  x
+}
+
 append_named <- function (objects, name, object) c(objects, structure(list(object), names = name))
 
 # The axis a tree or hierarchy goes with.
 feature_axis <- function (x, axis) {
   if (!is.null(axis)) return(check_axis(x, axis))
-  found <- names(x$axes)[vapply(x$axes, `[[`, NA, "feature")]
+  found <- names(x$axes)[vapply(x$axes, function (a) isTRUE(a$feature), NA)]
   if (length(found) != 1L) fail("there are ", length(found), " feature axes; name the `axis`")
   found
 }

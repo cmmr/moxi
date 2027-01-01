@@ -46,7 +46,7 @@
 #' str(tree)
 #'
 #' y <- moxi_new(samples = "s1")
-#' y <- moxi_add_axis(y, "16s", moxi_fields(x, "16s"))
+#' y <- moxi_add_axis(y, "16s", moxi_fields(x, "16s"), feature = TRUE)
 #' y <- moxi_add_tree(y, tree, name = "phylogeny")
 moxi_add_tree <- function (x, tree, name = "phylogeny", axis = NULL, rooted = NULL, attributes = list(), step = NULL) {
   if (is_path(x)) return(add_to_file(moxi_add_tree, "moxi_add_tree", match.call(), parent.frame()))

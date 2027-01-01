@@ -4,7 +4,7 @@
 \alias{moxi_add_ref}
 \title{Turn a column into a reference}
 \usage{
-moxi_add_ref(x, field, to, axis = names(x$axes)[[1L]], step = NULL)
+moxi_add_ref(x, field, to, axis = NULL, step = NULL)
 }
 \arguments{
 \item{x}{An object of class \code{"moxi"}, or the name of a file to change; see \emph{Adding to
@@ -14,7 +14,8 @@ a file} in \code{\link[=moxi_add_matrix]{moxi_add_matrix()}}.}
 
 \item{to}{Name of the axis that has the entries.}
 
-\item{axis}{Name of the axis that has the column. The default is the sample axis.}
+\item{axis}{Name of the axis that has the column. It can be left out when only one axis has a
+column of this name.}
 
 \item{step}{When adding to a file: what else to say about it in its history; see
 \code{\link[=moxi_add_matrix]{moxi_add_matrix()}}.}
@@ -35,8 +36,8 @@ moxi_write(x, file)
 
 # later, a table of the subjects
 subjects <- data.frame(birth_year = c(1980, 1975), row.names = c("anna", "ben"))
-moxi_add_axis(file, "subject", subjects, feature = FALSE)
-moxi_add_ref(file, "subject", to = "subject")
+moxi_add_axis(file, "subjects", subjects)
+moxi_add_ref(file, "subject", to = "subjects")
 moxi_info(file)
 unlink(file)
 }

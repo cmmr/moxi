@@ -25,7 +25,7 @@ writing it. It records the hash of the original file as the attribute
 }
 \examples{
 x <- moxi_read(system.file("extdata", "hmp50.moxi", package = "moxi"))
-x$axes$sample$fields$BMI <- NULL
+x$axes$samples$fields$BMI <- NULL
 y <- moxi_derive(x)
 y$attributes$derived_from
 }

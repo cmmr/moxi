@@ -21,7 +21,7 @@ of numbers and sparse matrices of the Matrix package will
 do. The row names say which samples a matrix covers; they
 need not be all, nor in the same order. Each matrix gets a
 feature axis with its own name (\code{"matrix"} and
-\code{"feature"} for a matrix without a name).}
+\code{"features"} for a matrix without a name).}
 
 \item{samples}{A data frame with sample metadata and the sample
 identifiers as row names, or a vector of identifiers. When

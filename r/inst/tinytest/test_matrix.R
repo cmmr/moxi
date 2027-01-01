@@ -3,7 +3,7 @@ source("helper.R")
 ids <- paste0("s", 1:9)
 fts <- paste0("f", 1:7)
 base <- moxi_new(samples = ids)
-base <- moxi_add_axis(base, "f", fts)
+base <- moxi_add_axis(base, "f", fts, feature = TRUE)
 
 # writes one matrix and returns what is read, with the layout and the chunks
 trip <- function (values, ..., chunk_entries = NULL, col_axis = "f") {

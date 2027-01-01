@@ -299,12 +299,12 @@ moxi create study2.moxi \
 ```console
 $ moxi info study.moxi
 study.moxi
-  format                 moxi 0.3, 3304 bytes
-  sha256                 7b4537afb8fed4d254faccda4873cee95f4257c3ce7cdacc3d0a6be3c3354ea5
-  storage                zstd, 2830 bytes of data in 1669
-  derived_from           47fdb5412c70a8368cd4a6fbbb5e0ee20e693ef6059e21a1f3ac2d2bd7892915
-  file_writer            moxi-cli 0.7.0
-  file_written           2027-01-01T08:32:27Z
+  format                 moxi 0.3, 3296 bytes
+  sha256                 42ecc15d632706c3b0ae0f03cfe47432259d1f251f375606ec5e01446c94fe54
+  storage                zstd, 2830 bytes of data in 1660
+  derived_from           6dac4614ccf254c91f1201abe104b309eb5f97119e8e9a1439b91a24a8525a78
+  file_writer            moxi-cli 0.8.0
+  file_written           2027-01-01T08:52:04Z
 
 axes
   samples                4 samples

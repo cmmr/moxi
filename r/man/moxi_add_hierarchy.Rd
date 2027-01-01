@@ -76,7 +76,7 @@ which is something else than not to know.
 
 \examples{
 x <- moxi_new(samples = "s1")
-x <- moxi_add_axis(x, "asv", c("asv1", "asv2"))
+x <- moxi_add_axis(x, "asvs", c("asv1", "asv2"), feature = TRUE)
 x <- moxi_add_hierarchy(x, data.frame(
   Phylum = c("Bacillota", "Bacteroidota"), Genus = c("Blautia", NA),
   row.names = c("asv1", "asv2")))

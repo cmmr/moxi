@@ -24,7 +24,7 @@ from ._columns import add_strings, to_column
 from ._core import UsageError
 from ._dataset import Dataset
 from ._read import read_outline
-from ._refs import target
+from ._refs import suggest_links, target
 from ._version import __version__
 from ._write import _Writing, _open_writer, _program, _to_microseconds
 
@@ -132,9 +132,11 @@ def _adder(method: str, first: str, default: Any):
             writing.run()
             if new_default:
                 writing.attributes("file", 0, {"default": ds.attributes["default"]}, "file")
-            return writer.finish(now, _program())
+            sha256 = writer.finish(now, _program())
         finally:
             writer.close()
+        suggest_links(ds, list(ds.axes)[old["axes"]:], path)
+        return sha256
 
     functools.update_wrapper(add, wrapped)
     add.__module__ = "moxi"

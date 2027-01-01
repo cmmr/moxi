@@ -1,3 +1,22 @@
+# moxi 0.8.0
+
+- The first axis of a file is called `"samples"`, always. Files in which it has another name are not
+  valid any more; write them again from their sources. Wherever a function takes the name of an axis,
+  `"sample"` and other letter cases mean the samples, too.
+- The attributes `subject_key`, `time_key` and `batch_key` are no longer part of the format.
+  `moxi_keys()`, the argument `keys` of `moxi_new()` and `moxi_add_axis()`, and the argument
+  `subjects` of `moxi_new()` are gone. The subject, the time and the batch of a sample are ordinary fields.
+- When no matrix is named and the file has no attribute `default`, the first matrix is meant.
+- The axis of a matrix without a name is called `"features"`.
+- `moxi_add_matrix()` finds the axes of a matrix by its row and column names, and turns a matrix that
+  has the samples in its columns. Columns that are on no axis still make a new one.
+- `feature` of `moxi_add_axis()` can be left out: an axis becomes one of features when a matrix of
+  samples by this axis is added to the object. `moxi_add_matrix()` has an argument `feature` for axes
+  that are not, such as the components of an ordination.
+- `moxi_add_ref()` finds the axis by the name of the field when only one has it.
+- When every value of a field of text is an identifier of another axis, `moxi_write()` and the functions
+  that add to a file show the call of `moxi_add_ref()` that links them.
+
 # moxi 0.7.0
 
 - Axes have no roles any more. The member `role` of an axis is gone, and so is the argument
