@@ -1311,6 +1311,8 @@ static void test_add_file(void)
     static const char path[] = "test_datasets-tmp.moxi";
     static const char *const ids[2] = {"m1", "m2"};
     static const double cells[6] = {1, 2, 3, 4, 5, 6};
+    static const char other[] = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const char *inputs[3];
     moxi_file *f = with_subjects(), *g = NULL;
     moxi_writer_options o = options();
     moxi_writer *w = NULL;
@@ -1328,6 +1330,7 @@ static void test_add_file(void)
     memset(&step, 0, sizeof step);
     step.action = "add";
     step.citations = ids, step.n_citations = 2;
+    step.inputs = inputs, step.n_inputs = 3;
     memset(&ms, 0, sizeof ms);
     ms.name_len = 2;
     ms.row_map = ms.col_map = MOXI_NONE;
@@ -1341,6 +1344,8 @@ static void test_add_file(void)
         CHECK_OK(moxi_open_path(path, NULL, &g));
         moxi_get_info(g, &m);
         moxi_sha256_text(m.sha256, hash[k]);
+        inputs[0] = inputs[2] = other;
+        inputs[1] = hash[0]; /* the file itself, which is there only once, and first */
         moxi_close(g);
         o.validate = 1;
         CHECK_OK(moxi_writer_open_path(path, &o, &w));
@@ -1360,8 +1365,13 @@ static void test_add_file(void)
     CHECK_OK(moxi_open_path(path, NULL, &g));
     CHECK_OK(moxi_validate(g));
     moxi_get_info(g, &m);
-    CHECK(m.n_axes == n.n_axes + 2 && m.n_matrices == 2 && m.n_fields == n.n_fields + 2);
+    CHECK(m.n_axes == n.n_axes + 2 && m.n_matrices == 2 && m.n_fields == n.n_fields + 3);
     CHECK(strcmp(history(g, "action", 0), "add") == 0 && strcmp(history_list(g, "citations", 0), "|m1;m2;") == 0);
+    {
+        char want[140];
+        sprintf(want, "|%s;%s;", hash[0], other);
+        CHECK(strcmp(history_list(g, "inputs", 0), want) == 0);
+    }
     for (k = 0; k < (int)n.n_axes; k++) {
         moxi_axis a, b;
         moxi_get_axis(f, (uint32_t)k, &a);
@@ -1380,6 +1390,28 @@ static void test_add_file(void)
     }
     moxi_close(g);
     moxi_close(f);
+    /* a step that lists none has the file; and what is wrong in a list is still found */
+    for (k = 0; k < 3; k++) {
+        static const char *const no_hash[2] = {"study.moxi", NULL};
+        moxi_step s;
+        memset(&s, 0, sizeof s);
+        if (k > 0) s.inputs = no_hash + k - 1, s.n_inputs = 1;
+        w = dataset_writer();
+        CHECK(moxi_add_file(w, path, &s) == (k == 0 ? MOXI_OK : MOXI_E_ARG));
+        if (k > 0) CHECK(strstr(moxi_writer_errmsg(w), k == 1 ? "here is 'study.moxi'" : "of the `inputs` of a step is NULL") != NULL);
+        if (k == 0) {
+            char want[70];
+            CHECK_OK(moxi_writer_finish_dataset(w, &g));
+            CHECK_OK(moxi_open_path(path, NULL, &f));
+            moxi_get_info(f, &m);
+            moxi_sha256_text(m.sha256, hash[0]);
+            moxi_close(f);
+            sprintf(want, "|%s;", hash[0]);
+            CHECK(strcmp(history_list(g, "inputs", 1), want) == 0);
+            moxi_close(g);
+        }
+        moxi_writer_close(w);
+    }
     CHECK(remove(path) == 0);
     CHECK_OK(moxi_writer_open_path(path, &o, &w));
     CHECK(moxi_add_file(w, path, &step) == MOXI_E_IO && strstr(moxi_writer_errmsg(w), path) != NULL);

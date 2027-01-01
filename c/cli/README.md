@@ -83,16 +83,19 @@ complete.
 `moxi add` takes the options of `moxi create` for tables, metadata, trees and attributes. What
 the file has is copied without being compressed again. Its axes get no new entries, so an
 identifier that is not there is an error; its structural keys hold for new tables. The new
-file names the older one in `derived_from`, and a row of its history says what was added. To
-say more in that row, there are `--step-citation`, `--step-input`, `--step-environment` and
-`--step-duration`:
+file names the older one in `derived_from`, and a row of its history says what was added. The
+column `inputs` of that row has the hash of the file as it was before. To say more in the row,
+there are `--step-citation`, `--step-input` for other moxi files that the step read,
+`--step-environment` and `--step-duration`:
 
 ```sh
-moxi add study.moxi --matrix its=its.tsv --step-input study.moxi \
+moxi add study.moxi --matrix its=its.tsv \
   --step-citation 10.1038/nmeth.3869 --step-duration 840
 ```
 
-For `moxi create`, the table of `--history` has a column for each of these.
+`moxi create` writes no step of its own, also with `--from` and `--derived-from`, which set the
+attribute `derived_from`. The history of a new file is the table of `--history`, or that of the
+folder, and such a table can have the columns `citations`, `inputs`, `environment` and `duration`.
 
 What the file has can change in two ways. A column of text, or an enum, can become a reference to an
 axis. `--type` says so for any column:

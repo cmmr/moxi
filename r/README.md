@@ -111,13 +111,14 @@ With the name of a file in place of an object, `moxi_add_matrix()`, `moxi_add_ax
 moxi_add_matrix("example.moxi", "metabolites", m)
 ```
 
-The file gets a row in its history that says what was added. `step` says more in that row: what
-to cite, which files were read, the environment and how long it took.
+The file gets a row in its history that says what was added. The `inputs` of the row have the
+hash of the file as it was before. `step` says more: what to cite, which other moxi files were
+read, the environment and how long it took.
 
 ```r
 moxi_add_matrix(
   "example.moxi", "bray", vegan::vegdist(counts),
-  step = list(citations = "10.2307/1942268", inputs = moxi_info("example.moxi")$sha256, duration = 0.2))
+  step = list(citations = "10.2307/1942268", duration = 0.2))
 ```
 
 `moxi_add_ref()` makes a column of text that the file has already refer to an axis, for example

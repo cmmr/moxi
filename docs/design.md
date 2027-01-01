@@ -630,7 +630,9 @@ when the new one is complete. There is one call for it:
   addition: identifiers and fields, and no matrix. The new file is validated before it takes the
   place of the older one.
 - The hash and `file_written` change, as for any new file. `derived_from` has the hash of the file
-  before, and the history says what was added.
+  before, and the history says what was added. `moxi_add_file` also puts that hash into the `inputs`
+  of the step, before what the caller lists: it has read the file and knows the hash, and a caller who
+  had to list it would forget it.
 - What the file has stays as it is, but for the next point. Its axes get no new entries, since its
   matrices, trees and refs would have to follow. An addition that would change an axis, such as a
   medication of a subject whom the file does not have, is refused. New columns for the samples can be

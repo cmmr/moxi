@@ -35,12 +35,13 @@ for (i in seq_along(steps)) {
 expect_equal(tail(y$history$action, 6), c("moxi_add_matrix", "moxi_add_axis", "moxi_add_axis", "moxi_add_tree", "moxi_add_hierarchy", "moxi_add_hierarchy"))
 expect_equal(tail(y$history$parameters, 1), "{\"name\":\"short\"}")
 expect_equal(nrow(y$history), nrow(old$history) + 6L)
-expect_identical(y$history[1:2, ], old$history)
+expect_identical(y$history[1:2, names(old$history)], old$history)
 keep <- setdiff(names(old$attributes), c("file_written", "file_writer"))
 expect_identical(y$attributes[keep], old$attributes[keep])
 
 # what else there is to say about a step; the rows before have none of it
-expect_false(any(c("citations", "inputs", "environment", "duration") %in% names(y$history)))
+expect_false(any(c("citations", "environment", "duration") %in% names(y$history)))
+expect_identical(tail(unclass(y$history$inputs), 1L), list(y$attributes$derived_from)) # which is the file before the step
 before <- y$sha256
 moxi_add_axis(file, "aa", "1", feature = FALSE, step = list(
   duration = 2L, inputs = c(before, strrep("0a", 32L)), citations = c("10.1/a", "Pers\u00f6n (2025) T; U")))
@@ -51,7 +52,10 @@ n <- nrow(z$history)
 expect_equal(n, nrow(y$history) + 3L)
 expect_equal(tail(z$history$action, 3), c("moxi_add_axis", "moxi_add_tree", "moxi_add_hierarchy"))
 expect_identical(unclass(z$history$citations)[n - 3:0], list(NULL, c("10.1/a", "Pers\u00f6n (2025) T; U"), character(), NULL))
-expect_identical(unclass(z$history$inputs)[n - 3:0], list(NULL, c(before, strrep("0a", 32L)), NULL, NULL))
+inputs <- unclass(z$history$inputs)[n - 2:0]
+expect_identical(inputs[[1L]], c(before, strrep("0a", 32L))) # the file itself only once, also when it is listed
+expect_identical(inputs[[3L]], z$attributes$derived_from)
+expect_equal(lengths(inputs), c(2L, 1L, 1L))
 expect_identical(z$history$environment[n - 3:0], c(NA, NA, "{\"R\":\"4.5\"}", NA))
 expect_equal(z$history$duration[n - 3:0], c(NA, 2, NA, NA))
 bad <- function (step, pattern) expect_error(moxi_add_axis(file, "bb", "1", feature = FALSE, step = step), pattern)

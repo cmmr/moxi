@@ -7603,6 +7603,31 @@ int moxi_add_dataset(moxi_writer *w, moxi_file *from, const moxi_change *change)
 }
 
 #ifndef MOXI_NO_STDIO
+/* Adds a step that read `from`: the hash of that file comes first in its inputs, and then what the
+ * caller lists, each hash once. */
+static int mx_w_step_from(moxi_writer *w, moxi_file *from, const moxi_step *step)
+{
+    moxi_step s = *step;
+    char own[65];
+    const char **all;
+    uint32_t i, k, n = 0;
+    int rc;
+    if (s.inputs == NULL && s.n_inputs > 0) return moxi_add_step(w, step); /* which refuses it */
+    all = (const char **)mx_calloc(&w->al, (uint64_t)s.n_inputs + 1, sizeof *all);
+    if (all == NULL) return mx_w_nomem(w);
+    moxi_sha256_text(from->info.sha256, own);
+    all[n++] = own;
+    for (i = 0; i < s.n_inputs; i++) {
+        for (k = 0; k < n && s.inputs[i] != NULL && (all[k] == NULL || strcmp(all[k], s.inputs[i]) != 0); k++) {}
+        if (k == n || s.inputs[i] == NULL) all[n++] = s.inputs[i];
+    }
+    s.inputs = all;
+    s.n_inputs = n;
+    rc = moxi_add_step(w, &s);
+    mx_free(&w->al, (void *)all);
+    return rc;
+}
+
 int moxi_add_file(moxi_writer *w, const char *path, const moxi_step *step)
 {
     moxi_file *old = NULL, *with_step = NULL;
@@ -7625,7 +7650,7 @@ int moxi_add_file(moxi_writer *w, const char *path, const moxi_step *step)
         wo.errbuf = err;
         wo.errbuf_size = sizeof err;
         rc = moxi_writer_open_dataset(&wo, &made);
-        if (rc == MOXI_OK && (rc = moxi_add_dataset(made, old, NULL)) == MOXI_OK && (rc = moxi_add_step(made, step)) == MOXI_OK)
+        if (rc == MOXI_OK && (rc = moxi_add_dataset(made, old, NULL)) == MOXI_OK && (rc = mx_w_step_from(made, old, step)) == MOXI_OK)
             rc = moxi_writer_finish_dataset(made, &with_step);
         if (rc != MOXI_OK && made != NULL) snprintf(err, sizeof err, "%.*s", mx_cut(made->err.msg, 250), made->err.msg);
         moxi_writer_close(made);

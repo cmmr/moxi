@@ -48,18 +48,21 @@ def test_step(tmp_path):
     first = moxi.write(full_dataset(), path)
     n = len(moxi.read(path, pandas=False).history["action"])
     second = moxi.add_axis(path, "a", ["1"], feature=False)
-    assert not {"citations", "inputs", "environment", "duration"} & set(moxi.read(path, pandas=False).history)
+    history = moxi.read(path, pandas=False).history
+    assert not {"citations", "environment", "duration"} & set(history) and [list(x) for x in history["inputs"][n:]] == [[first]]
     moxi.add_axis(path, "b", ["1"], feature=False, step={
-        "citations": ["10.1/a", "Persön (2025) T; U"], "inputs": (first, second), "environment": '{"python": "3"}', "duration": np.float32(0.5)})
+        "citations": ["10.1/a", "Persön (2025) T; U"], "inputs": (first, second, first), "environment": '{"python": "3"}', "duration": np.float32(0.5)})
     moxi.add_tree(path, [5] * 5 + [6], name="star", axis="asv", step={"citations": "10.1/b", "inputs": [], "duration": 0, "environment": None})
     sha256 = moxi.add_hierarchy(path, ["Phylum"], name="short", axis="asv", step={})
     h = {k: moxi.read(path, pandas=False).history[k] for k in ("citations", "inputs", "environment", "duration", "action")}
     assert h["action"].tolist()[n:] == ["add_axis", "add_axis", "add_tree", "add_hierarchy"]
     assert [x if x is None else list(x) for x in h["citations"].tolist()[n:]] == [None, ["10.1/a", "Persön (2025) T; U"], ["10.1/b"], None]
-    assert [x if x is None else list(x) for x in h["inputs"].tolist()[n:]] == [None, [first, second], [], None]
+    inputs = [list(x) for x in h["inputs"].tolist()[n:]]
+    assert inputs[:2] == [[first], [second, first]] and [len(x) for x in inputs] == [1, 2, 1, 1]  # the file itself is first, and there once
+    assert inputs[3] == moxi.read(path).attributes["derived_from"].tolist()
     assert h["environment"].tolist()[n:] == [None, '{"python": "3"}', None, None]
     assert h["duration"].tolist()[n:] == [None, 0.5, 0, None]
-    assert all(h[k].tolist()[:n + 1] == [None] * (n + 1) for k in ("citations", "inputs", "environment", "duration"))
+    assert all(h[k].tolist()[:n + 1] == [None] * (n + 1) for k in ("citations", "environment", "duration"))
     for step, match in [({"tool": "x"}, "a dict with any of"), (["x"], "a dict with any of"), ({"citations": [1]}, "list of str"), ({"citations": [None]}, "list of str"),
                         ({"inputs": ["x.moxi"]}, "sha256 of a file"), ({"environment": {}}, "must be a str"), ({"duration": "1"}, "number of seconds"),
                         ({"duration": True}, "number of seconds"), ({"duration": float("nan")}, "number of seconds")]:

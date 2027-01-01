@@ -19,8 +19,9 @@
   have a fixed type each, and `moxi_write()` and `moxi_read()` refuse another. A factor is no text:
   use `as.character()`.
 - `moxi_add_matrix()`, `moxi_add_axis()`, `moxi_add_tree()` and `moxi_add_hierarchy()` have an
-  argument `step` when they add to a file. It says what to cite for the step, which files it read,
-  its environment and how long it took, for the row that the file gets in its history:
+  argument `step` when they add to a file. It says what to cite for the step, which other files it
+  read, its environment and how long it took, for the row that the file gets in its history. The
+  hash of the file before the step is always among the `inputs` of that row:
   `step = list(citations = "10.1038/nmeth.3869", duration = 840)`.
 - `moxi_add_ref()` turns a column of text, or a factor, that a table has already into a reference to
   an axis, in an object or in a file. When `moxi_add_axis()` adds the axis of subjects to a file, the

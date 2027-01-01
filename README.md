@@ -308,6 +308,7 @@ history (6 steps)
   version                string
   action                 string
   parameters             string
+  inputs                 lists of string
 ```
 
 Each `moxi add` wrote a row of the history. `derived_from` is the hash of the file as it was

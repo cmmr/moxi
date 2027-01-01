@@ -1016,9 +1016,10 @@ int moxi_link_field(moxi_writer *writer, uint32_t field, uint32_t axis);
  *   moxi_write_matrix(w, ...);                             of the file end
  *   moxi_writer_finish(w);
  *
- * The new file names the older one in derived_from. The library adds nothing to the `inputs`
- * of the step: a caller that lists those puts the hash of the older file there, too (spec
- * U3.6). After a failure the writer can only be closed. */
+ * The new file names the older one in derived_from, and the `inputs` of the step begin with the
+ * hash of the older file, since the step read it (spec U3.6). What the caller lists in
+ * step->inputs follows, each hash once; a step that lists none has that one. After a failure the
+ * writer can only be closed. */
 int moxi_add_file(moxi_writer *writer, const char *path, const moxi_step *step);
 #endif
 

@@ -247,14 +247,14 @@ check_new_name <- function (name, objects, what) {
 #'
 #' \describe{
 #'   \item{`citations`}{what to cite for the step, as DOIs or full references}
-#'   \item{`inputs`}{the hashes of the moxi files that went into it, as in
-#'     `moxi_info(file)$sha256`. To list the older file itself, include its hash}
+#'   \item{`inputs`}{the hashes of other moxi files that went into it, as in
+#'     `moxi_info(file)$sha256`. That of the older file is always there, before these}
 #'   \item{`environment`}{the platform and the versions of packages, one string, preferably JSON}
 #'   \item{`duration`}{how long it took, in seconds}
 #' }
 #'
-#' What is left out is a missing value. `character()` says that there are no citations or
-#' inputs, which is something else than not to know.
+#' What is left out is a missing value. `character()` says that there are no citations,
+#' which is something else than not to know.
 #' @export
 #' @examples
 #' counts <- matrix(
@@ -271,8 +271,8 @@ check_new_name <- function (name, objects, what) {
 #' moxi_write(x, file)
 #' moxi_add_matrix(
 #'   file, "manhattan", dist(counts, "manhattan"),
-#'   step = list(citations = "10.18637/jss.v022.i07", inputs = moxi_info(file)$sha256))
-#' moxi_read(file)$history$citations
+#'   step = list(citations = "10.18637/jss.v022.i07"))
+#' moxi_read(file)$history[c("citations", "inputs")]
 #' moxi_info(file)
 #' unlink(file)
 moxi_add_matrix <- function (x, name, values, col_axis = NULL, row_axis = names(x$axes)[[1L]], type = NULL,

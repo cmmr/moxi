@@ -65,14 +65,14 @@ added. The argument \code{step} says more, in these columns:
 
 \describe{
 \item{\code{citations}}{what to cite for the step, as DOIs or full references}
-\item{\code{inputs}}{the hashes of the moxi files that went into it, as in
-\code{moxi_info(file)$sha256}. To list the older file itself, include its hash}
+\item{\code{inputs}}{the hashes of other moxi files that went into it, as in
+\code{moxi_info(file)$sha256}. That of the older file is always there, before these}
 \item{\code{environment}}{the platform and the versions of packages, one string, preferably JSON}
 \item{\code{duration}}{how long it took, in seconds}
 }
 
-What is left out is a missing value. \code{character()} says that there are no citations or
-inputs, which is something else than not to know.
+What is left out is a missing value. \code{character()} says that there are no citations,
+which is something else than not to know.
 }
 
 \examples{

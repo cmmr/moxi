@@ -200,8 +200,10 @@ another type is invalid ([D14](development.md#d14-history)).
   made from several others, it says which step read which of them.
 - `inputs` belongs to one step, and the file attribute `derived_from` (U4.5) to the whole
   file. `derived_from` lists the direct parents only. The hash of each parent SHOULD also
-  be in the `inputs` of the step that read it. The `inputs` of older steps can name
-  earlier ancestors, which `derived_from` leaves out.
+  be in the `inputs` of the step that read it. A program that adds to a file, and writes a
+  step for it, knows the hash of the older file and puts it there without being asked,
+  before those that its user lists. The `inputs` of older steps can name earlier
+  ancestors, which `derived_from` leaves out.
 - `inputs` lists moxi files. A file of another kind, such as a table of counts, can be
   named in `parameters`.
 - An empty list says that there is nothing to list, for example a step that read no moxi
@@ -260,7 +262,9 @@ When each sample was collected is a field of the sample axis, such as
   each has its own hash.
 - A program that writes a new file from existing ones SHOULD list their hashes in
   `derived_from`. `derived_from` lists direct parents only; earlier ancestors are found
-  by following it from file to file. The history says what was done.
+  by following it from file to file. The history says what was done, and the `inputs` of
+  each step (U3.6) say which files it read. A program that writes no step sets
+  `derived_from` alone.
 - A program that writes a file from others SHOULD carry their histories over: the steps of
   the parents, oldest first, and then its own. The lineage then survives when the earlier
   files are lost. Attributes of the columns go with them. When several parents have steps

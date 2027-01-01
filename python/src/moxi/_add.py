@@ -47,13 +47,14 @@ _ABOUT = """{first}
     added. ``step`` says more, as a dict with any of these:
 
     citations:    what to cite for the step, a list of DOIs or full references.
-    inputs:       the hashes of the moxi files that went into it, a list, as in
-                  ``moxi.info(path).sha256``. To list the older file itself, include its hash.
+    inputs:       the hashes of other moxi files that went into it, a list, as in
+                  ``moxi.info(path).sha256``. That of the older file is always there, before
+                  these.
     environment:  the platform and the versions of packages, a str, preferably JSON.
     duration:     how long it took, in seconds.
 
     What is left out, or None, is a missing value. An empty list says that there are no
-    citations or inputs, which is something else than not to know.
+    citations, which is something else than not to know.
     """
 
 
