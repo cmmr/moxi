@@ -631,9 +631,15 @@ when the new one is complete. There is one call for it:
   place of the older one.
 - The hash and `file_written` change, as for any new file. `derived_from` has the hash of the file
   before, and the history says what was added.
-- What the file has stays as it is. Its axes get no new entries, since its matrices, trees and refs
-  would have to follow. An addition that would change an axis, such as a medication of a subject whom
-  the file does not have, is refused. New columns for the samples can be added from the command line.
+- What the file has stays as it is, but for the next point. Its axes get no new entries, since its
+  matrices, trees and refs would have to follow. An addition that would change an axis, such as a
+  medication of a subject whom the file does not have, is refused. New columns for the samples can be
+  added from the command line.
+- A field of text, or an enum, can become a ref: a table of subjects or specimens often comes later
+  than the samples that name them. `moxi_link_field` does it in a dataset in memory, where no array is
+  on disk yet, and keeps the name, the place, the attributes and the reasons of the field. The command
+  line has `--type field/sample/specimen=ref(specimen)` for it, R `moxi_add_ref()` and Python
+  `add_ref()`. A value that is not on the axis is an error, and the file stays as it was.
 
 ### 7.6 How the structural keys are read and checked
 
@@ -662,6 +668,11 @@ the library, which knows no table of a user. All three follow the same rules:
   table refers to, or to the one named `subject`. Without either, an axis `subject` is made of the
   identifiers in the column, the samples first. When there are several such axes, the user has to
   say which. A column whose type the user declared as enum or string stays that.
+- When something is added to a file, a field of subjects that the file has as text or as an enum
+  becomes a ref if the axis of the subjects is new: it is added in the same step, or made for a column
+  of a new table, and then it has the identifiers of the older field as well. Otherwise the field stays
+  as it is, since subjects with no table of their own are valid (section D15.3 of the specification),
+  and a step that only adds a matrix should not change it.
 - A table of subjects that somebody has given is complete: an identifier that is not in it is an
   error, and most likely a mistake in writing. (In R and Python, where tables are added one after the
   other, an axis that has nothing but identifiers still grows.)
@@ -686,6 +697,7 @@ datasets.
 | `moxi_add_dataset` | adds all of a dataset, or all but some of it, to a writer of either kind |
 | `moxi_retain` | one more owner; `moxi_close` lets go |
 | `moxi_add_step` | one more row of the history |
+| `moxi_link_field` | text, or an enum, becomes a ref |
 | `release` in four structures | memory of the caller that is lent and not copied |
 
 Opening, building, deriving and writing are combinations of the same steps: open a writer, add a

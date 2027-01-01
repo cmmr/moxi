@@ -1166,6 +1166,144 @@ static void test_no_key(void)
 static const char *history(moxi_file *f, const char *name, uint64_t row);
 static const char *history_list(moxi_file *f, const char *name, uint64_t row);
 
+/* ---- a field that becomes a ref ------------------------------------------------- */
+
+/* Samples s1 to s4 with a field `who` of text, a field `site` that is an enum, a field of numbers,
+ * and an axis `subject` of people. */
+static moxi_file *with_people(const char *fourth)
+{
+    static const char *const ids[4] = {"s1", "s2", "s3", "s4"}, *const people[3] = {"ben", "anna", "carla"};
+    static const char *const levels[3] = {"carla", "dora", "ben"}, *const why[1] = {"not_collected"}, *const key[1] = {"who"}, *const note[1] = {"x"};
+    static const uint8_t codes[4] = {2, 0, 0, 2}, all_but_2[1] = {0x0D}, second[1] = {0x02}, zero[4] = {0, 0, 0, 0};
+    static const uint32_t ages[4] = {1, 2, 3, 4};
+    const char *who[4];
+    moxi_writer *w = dataset_writer();
+    moxi_file *f = NULL;
+    moxi_values v;
+    uint32_t a, reasons, no;
+    who[0] = "anna", who[1] = NULL, who[2] = "ben", who[3] = fourth;
+    CHECK_OK(moxi_add_axis(w, "sample", 6, 0, strings(w, ids, 4), NULL));
+    CHECK_OK(moxi_add_axis(w, "subject", 7, 0, strings(w, people, 3), NULL));
+    memset(&v, 0, sizeof v);
+    v.type = MOXI_UINT8;
+    v.data = zero;
+    v.validity = second;
+    CHECK_OK(moxi_add_enum(w, &v, 4, strings(w, why, 1), 0, &reasons));
+    CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 0, "who", 3, strings(w, who, 4), reasons, &no));
+    CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FIELD, no, "note", 4, strings(w, note, 1), 1));
+    v.data = codes;
+    v.validity = all_but_2;
+    CHECK_OK(moxi_add_enum(w, &v, 4, strings(w, levels, 3), 0, &a)); /* nobody has the level `dora` */
+    CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 0, "site", 4, a, MOXI_NONE, NULL));
+    CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 0, "age", 3, plain(w, ages, 4), MOXI_NONE, NULL));
+    CHECK_OK(moxi_add_attr(w, MOXI_OWNER_FILE, 0, "subject_key", 11, strings(w, key, 1), 1));
+    CHECK_OK(moxi_writer_finish_dataset(w, &f));
+    moxi_writer_close(w);
+    return f;
+}
+
+/* Is field `no` a ref to the axis 1, with these entries, of which the second is missing? */
+static int is_ref_to(moxi_file *f, uint32_t no, uint32_t e0, uint32_t e2, uint32_t e3)
+{
+    moxi_field x;
+    moxi_array a;
+    const uint32_t *v;
+    int same;
+    if (moxi_get_field(f, no, &x) != MOXI_OK || moxi_read_array(f, x.array, &a) != MOXI_OK) return 0;
+    v = (const uint32_t *)a.data;
+    same = a.logical == MOXI_L_REF && a.logical_param == 1 && a.length == 4 && a.null_count == 1 && !MOXI_IS_VALID(&a, 1) && v[0] == e0 && v[2] == e2 && v[3] == e3;
+    moxi_free_array(f, &a);
+    return same;
+}
+
+static void test_link(void)
+{
+    static const char *const why[6] = {"there is no field 9", "there is no axis 2", "'sample.age' is neither text nor an enum", "'dora', a value of the field 'sample.who', is not on the axis 'subject'",
+                                       "'anna', a value of the field 'sample.who', is not on the axis 'sample'", "'ben', a value of the field 'sample.site', is not on the axis 'sample'"};
+    static const uint32_t what[6][2] = {{9, 1}, {0, 2}, {2, 1}, {0, 1}, {0, 0}, {1, 0}};
+    int from_file, k, rc;
+    uint32_t k_field = MOXI_NONE;
+    long at;
+    for (from_file = 0; from_file < 2; from_file++) { /* with the arrays in memory, and in a file */
+        moxi_file *f = with_people("anna"), *bad = with_people("dora"), *g = NULL;
+        moxi_writer *w;
+        moxi_field x, y;
+        membuf m, m2, out;
+        memset(&m, 0, sizeof m);
+        memset(&m2, 0, sizeof m2);
+        if (from_file) {
+            write_file(f, NULL, -1, &m);
+            write_file(bad, NULL, -1, &m2);
+            moxi_close(f);
+            moxi_close(bad);
+            f = open_bytes(m.p, m.n);
+            bad = open_bytes(m2.p, m2.n);
+        }
+        w = dataset_writer();
+        CHECK_OK(moxi_add_dataset(w, f, NULL));
+        CHECK_OK(moxi_link_field(w, 0, 1));
+        CHECK_OK(moxi_link_field(w, 1, 1));
+        CHECK(moxi_link_field(w, 0, 1) == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), "neither text nor an enum") != NULL); /* it is a ref now */
+        CHECK_OK(moxi_writer_finish_dataset(w, &g));
+        moxi_writer_close(w);
+        CHECK_OK(moxi_validate(g));
+        CHECK(is_ref_to(g, 0, 1, 0, 1) && is_ref_to(g, 1, 0, 2, 0));
+        /* the name, the reasons, the attribute and the key are as before */
+        moxi_get_field(f, 0, &x);
+        moxi_get_field(g, 0, &y);
+        CHECK(str_is(y.name, "who") && same_array(f, x.reason_array, g, y.reason_array));
+        CHECK(moxi_find_attr(g, MOXI_OWNER_FIELD, 0, "note", 4) != MOXI_NONE && moxi_axis_key(g, 0, MOXI_KEY_SUBJECT, &k_field) == MOXI_OK && k_field == 0);
+        write_file(g, NULL, -1, &out); /* only one of the two arrays goes into the file */
+        moxi_close(g);
+        g = open_bytes(out.p, out.n);
+        CHECK_OK(moxi_validate(g));
+        CHECK(is_ref_to(g, 0, 1, 0, 1) && is_ref_to(g, 1, 0, 2, 0));
+        moxi_close(g);
+        free(out.p);
+
+        /* what is wrong leaves everything as it was */
+        w = dataset_writer();
+        CHECK_OK(moxi_add_dataset(w, bad, NULL));
+        for (k = 0; k < 6; k++) {
+            if (k == 4) { /* (`dora` is the last, so the first that is wrong is another one) */
+                CHECK_OK(moxi_writer_finish_dataset(w, &g));
+                moxi_writer_close(w);
+                CHECK(same_dataset(bad, g, 0));
+                moxi_close(g);
+                w = dataset_writer();
+                CHECK_OK(moxi_add_dataset(w, f, NULL));
+            }
+            CHECK(moxi_link_field(w, what[k][0], what[k][1]) == MOXI_E_ARG);
+            CHECK(strstr(moxi_writer_errmsg(w), why[k]) != NULL);
+        }
+        moxi_writer_close(w);
+        w = file_writer(&out, -1);
+        CHECK_OK(moxi_add_dataset(w, f, NULL));
+        CHECK(moxi_link_field(w, 0, 1) == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), "in a dataset in memory") != NULL);
+        moxi_writer_close(w);
+        free(out.p);
+
+        /* every allocation fails once */
+        for (at = 0, rc = MOXI_E_NOMEM; rc != MOXI_OK && at < 1000; at++) {
+            const long live = heap_live;
+            w = dataset_writer();
+            CHECK_OK(moxi_add_dataset(w, f, NULL));
+            heap_count = 0;
+            heap_fail_at = at;
+            rc = moxi_link_field(w, 1, 1);
+            heap_fail_at = -1;
+            CHECK(rc == MOXI_OK || rc == MOXI_E_NOMEM);
+            moxi_writer_close(w);
+            CHECK(heap_live == live);
+        }
+        CHECK(rc == MOXI_OK);
+        moxi_close(f);
+        moxi_close(bad);
+        free(m.p);
+        free(m2.p);
+    }
+}
+
 /* ---- adding to a file ------------------------------------------------------------ */
 
 static void test_add_file(void)
@@ -1955,6 +2093,7 @@ int main(int argc, char **argv)
     test_step_details();
     test_keys();
     test_no_key();
+    test_link();
     test_add_file();
     CHECK(lent == 0 && heap_live == 0);
     for (i = 1; i < argc; i++) {

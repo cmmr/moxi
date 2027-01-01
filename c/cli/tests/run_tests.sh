@@ -556,6 +556,78 @@ refuses 2 "there is no new matrix 'matrix'" add "$O" --table t=rel_drug.tsv --at
 refuses 2 "keeps its name" add "$O" --axis x:sample
 if "$MOXI" info "$O" | grep -q "$hash"; then good; else bad "add: a failure changed the file"; fi
 
+# a column that the file has as text becomes a ref
+printf 'id\twho\tsite\tn\nS1\tanna\tgut\t1\nS2\t\tskin\t2\nS3\tben\tgut\t3\n' > tmp_in15.txt
+printf 'id\theight\nben\t180\nanna\t170\ncarla\t165\n' > tmp_in16.txt
+create text --samples tmp_in15.txt --type 'site=enum(oral;gut;skin)' --attr field/sample/who/lab:note=x
+# adds LABEL ARGS...: adds to a copy of that file, $T/linked.moxi, and has it checked.
+adds() {
+    local label=$1
+    shift
+    cp "$T/text.moxi" "$T/linked.moxi"
+    if ! "$MOXI" add "$T/linked.moxi" "$@" 2> "$T/err" || ! "$MOXI" validate "$T/linked.moxi" > /dev/null 2> "$T/err"; then
+        bad "$label: $(cat "$T/err")"
+        return
+    fi
+    if [ -n "$PY" ] && ! "$PY" "$REF" check --canonical "$T/linked.moxi" > /dev/null 2> "$T/err"; then bad "$label: moxiref check: $(cat "$T/err")"; fi
+    "$MOXI" info "$T/linked.moxi" > "$T/linked.info"
+    "$MOXI" export "$T/linked.moxi" --history > "$T/linked.tsv"
+}
+adds "link: subjects" --subjects tmp_in16.txt --subject-key who
+has "link: subjects" "who                    entries of axis 'subject', 1 missing, the \`subject_key\`" "$T/linked.info"
+has "link: the attributes of the field stay" "lab:note         x" "$T/linked.info"
+has "link: the step" '{"added":["subject"],"linked":{"sample.who":"subject"}}' "$T/linked.tsv"
+same "link: the values" "sample-id${TAB}who${TAB}site${TAB}n
+S1${TAB}anna${TAB}gut${TAB}1
+S2${TAB}${TAB}skin${TAB}2
+S3${TAB}ben${TAB}gut${TAB}3" "$MOXI" export "$T/linked.moxi" --samples
+adds "link: by --type" --axis person:other=tmp_in16.txt --type 'field/sample/who=ref(person)' --subject-key who
+has "link: by --type" "who                    entries of axis 'person', 1 missing, the \`subject_key\`" "$T/linked.info"
+"$MOXI" add "$T/linked.moxi" --table visit=tmp_in13.txt --subject-key visit=subject 2> "$T/err" || bad "link: a visit later: $(cat "$T/err")"
+if [ "$("$MOXI" info "$T/linked.moxi" | grep -c "entries of axis 'person'")" = 2 ]; then good; else bad "link: a new table follows the key of the file"; fi
+# an enum, whose level `oral` no sample has, and an axis that the file has already
+printf 'id\tcm\ngut\t700\nskin\t0.2\n' > tmp_in17.txt
+adds "link: before" --table place=tmp_in17.txt
+"$MOXI" add "$T/linked.moxi" --type 'site=ref(place)' 2> "$T/err" || bad "link: an enum: $(cat "$T/err")"
+has "link: an enum" "site                   entries of axis 'place'" <("$MOXI" info "$T/linked.moxi")
+has "link: an enum: the step" '{"added":[],"linked":{"sample.site":"place"}}' <("$MOXI" export "$T/linked.moxi" --history)
+# the key alone leaves text as it is, and a table of subjects later does not
+adds "link: the key alone" --subject-key who
+has "link: the key alone" "who                    string, 1 missing, the \`subject_key\`" "$T/linked.info"
+has "link: the key alone: the step" '{"added":[],"not_linked":["sample.who"]}' "$T/linked.tsv"
+if grep -q "^  subject  " "$T/linked.info"; then bad "link: the key alone made an axis"; else good; fi
+"$MOXI" add "$T/linked.moxi" --table other=tmp_in17.txt 2> "$T/err" || bad "link: something else: $(cat "$T/err")"
+if "$MOXI" export "$T/linked.moxi" --history | tail -1 | grep -q '{"added":\["other"\]}'; then good; else bad "link: a step that does not set the key says nothing of it"; fi
+"$MOXI" add "$T/linked.moxi" --subjects tmp_in16.txt 2> "$T/err" || bad "link: subjects after the key: $(cat "$T/err")"
+has "link: subjects after the key" "who                    entries of axis 'subject', 1 missing, the \`subject_key\`" <("$MOXI" info "$T/linked.moxi")
+# an axis with no such key keeps its column
+adds "link: no key" --subjects tmp_in16.txt --subject-key who --subject-key sample= --table visit="$(printf 'id\twho\nv1\tben\n' > tmp_in18.txt; echo tmp_in18.txt)"
+has "link: no key" "who                    string, 1 missing" "$T/linked.info"
+# without a table, a new column makes the axis, and the older column is part of it, first
+printf 'id\twho\nv1\tdora\nv2\tanna\n' > tmp_in18.txt
+adds "link: the axis is made" --table visit=tmp_in18.txt --subject-key who
+if [ "$(grep -c "entries of axis 'subject'" "$T/linked.info")" = 2 ]; then good; else bad "link: the axis is made"; fi
+same "link: the axis that is made" "id
+anna
+ben
+dora" "$MOXI" export "$T/linked.moxi" -f subject
+# what cannot be linked changes nothing
+L=$T/text.moxi
+cp "$L" "$T/same.moxi"
+printf 'id\nanna\n' > tmp_in19.txt
+refuses 1 "moxi: 'ben', a value of the field 'sample.who', is not on the axis 'subject'" add "$L" --subjects tmp_in19.txt --subject-key who
+refuses 1 "'gut', a value of the field 'sample.site', is not on the axis 'person'" add "$L" --table person=tmp_in16.txt --type 'field/sample/site=ref(person)'
+refuses 1 "the field 'sample.n' is neither text nor an enum" add "$L" --subjects tmp_in16.txt --type 'n=ref(subject)'
+refuses 2 "ref(person) names an axis that does not exist" add "$L" --type 'who=ref(person)'
+refuses 2 "the only type that it can still get is ref(AXIS)" add "$L" --type 'who=enum'
+refuses 2 "no table has the column 'whom'" add "$L" --type 'field/sample/whom=ref(sample)'
+refuses 2 "no table has the column 'who'" add "$L" --type 'field/feature/who=ref(sample)'
+if cmp -s "$L" "$T/same.moxi"; then good; else bad "link: a failure changed the file"; fi
+adds "link: twice" --subjects tmp_in16.txt --type 'who=ref(subject)'
+refuses 2 "the column 'who' of 'sample' refers to the axis 'subject' already" add "$T/linked.moxi" --type 'who=ref(subject)'
+create level --samples tmp_in15.txt --table site=tmp_in17.txt --hierarchy sample:place=site
+refuses 1 "a level must be a string or enum field" add "$T/level.moxi" --type 'field/sample/site=ref(site)'
+
 # what the command line says about the step
 cp "$T/grow.moxi" "$T/four.moxi"
 "$MOXI" add "$T/four.moxi" -m its:its=its.tsv --file-written 2026-01-03T00:00:00Z 2> "$T/err" || bad "add: a step without details: $(cat "$T/err")"

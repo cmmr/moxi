@@ -8,6 +8,10 @@
  *     to, or the one called `subject`. Without either it is made, of the
  *     identifiers alone, in order of first appearance: the samples come first,
  *     then the other tables.
+ *   - `moxi add`: a column of text, or an enum, that the file has and that the key names
+ *     becomes a reference, too, when the axis of the subjects is new: when a table of
+ *     subjects is added, or when it is made of the identifiers in a new column. It then has
+ *     those of the older columns as well. Otherwise it stays as it is, and the step says so.
  *   - The column of the time must hold what can be one.
  *   - The column of the batch is text, also when its names are numbers.
  *   - A key of an axis with a missing value (--subject-key AXIS=) leaves the columns
@@ -56,22 +60,45 @@ static column *key_column(builder *b, size_t axis_no, const char *key)
     return c;
 }
 
+/* The same for the columns of the file that is added to. */
+static old_field *old_key_field(builder *b, size_t axis_no, const char *key)
+{
+    axis *x = &b->axes[axis_no];
+    const cell *own = find_key(b, x->name, key, 0), *of = own != NULL ? own : find_key(b, NULL, key, 0);
+    const uint32_t k = of != NULL && of->text != NULL ? ids_find(&x->fields.names, of->text) : CLI_NONE;
+    return k != CLI_NONE && k < x->n_old ? &x->old[k] : NULL;
+}
+
 /* ---- subjects ------------------------------------------------------------- */
+
+void link_old(builder *b, size_t axis_no, size_t no, size_t to)
+{
+    old_field *o = &b->axes[axis_no].old[no];
+    o->is_linked = 1;
+    o->to = to;
+    if (o->kind == OLD_TEXT) o->kind = OLD_REF; /* (the library refuses another) */
+}
+
+/* The axis that the subjects of axis i are on, or n_axes; for i = n_axes, the one called `subject`. */
+static size_t subjects_of(builder *b, size_t i, int with_columns)
+{
+    const size_t n = b->n_axes, named = find_axis(b, "subject", 7);
+    const column *c;
+    const old_field *o;
+    if (i == n) return named > 0 && named < n && !b->axes[named].is_feature ? named : n;
+    c = with_columns ? key_column(b, i, "subject_key") : NULL;
+    if (c != NULL) return c->type.kind == T_REF ? find_axis(b, c->type.name, strlen(c->type.name)) : n;
+    o = old_key_field(b, i, "subject_key");
+    return o != NULL && o->kind == OLD_REF ? o->to : n;
+}
 
 size_t axis_of_subjects(builder *b, int with_columns, int *several)
 {
-    const size_t n = b->n_axes, named = find_axis(b, "subject", 7);
+    const size_t n = b->n_axes;
     size_t i, found = n;
     *several = 0;
     for (i = 0; i <= n; i++) {
-        size_t to = n;
-        if (i < n) {
-            const column *c = with_columns ? key_column(b, i, "subject_key") : NULL;
-            if (c != NULL && c->type.kind == T_REF) to = find_axis(b, c->type.name, strlen(c->type.name));
-            else if (b->axes[i].old_subjects > 0) to = b->axes[i].old_subjects - 1;
-        } else if (named > 0 && named < n && !b->axes[named].is_feature) {
-            to = named;
-        }
+        const size_t to = subjects_of(b, i, with_columns);
         if (to == n || to == found) continue;
         if (found < n) *several = 1;
         else found = to;
@@ -95,10 +122,65 @@ static size_t subject_axis(builder *b, size_t of, const char *name, int *made)
     return add_axis(b, "subject", 0);
 }
 
+/* Is a column to become a ref, and has not been told to which axis? */
+static int wants_subjects(const column *c) { return c != NULL && c->type.kind != T_REF && !c->declared; }
+
+/* Does this step add the axis of the subjects, or make it of the identifiers in a new column? */
+static int subjects_are_new(builder *b)
+{
+    int several;
+    size_t i, to;
+    for (i = 0; i <= b->n_axes; i++)
+        if ((to = subjects_of(b, i, 1)) < b->n_axes && !b->axes[to].is_old) return 1;
+    if (axis_of_subjects(b, 1, &several) < b->n_axes) return 0;
+    for (i = 0; i < b->n_axes && !wants_subjects(key_column(b, i, "subject_key")); i++) {}
+    return i < b->n_axes;
+}
+
+/* Adds the values of a column of the file that is added to, to the axis of subjects that is made. */
+static void take_old_subjects(builder *b, uint32_t field_no, const char *name, size_t to)
+{
+    moxi_file *f = open_moxi(b->old_path);
+    moxi_field rec;
+    values v;
+    uint64_t i;
+    moxi_get_field(f, field_no, &rec);
+    values_open(f, rec.array, &v);
+    for (i = 0; i < v.a.length; i++) {
+        const moxi_str s = values_str(&v, i);
+        if (s.ptr == NULL) continue;
+        if (s.len == 0) die("the name of a subject is empty (column '%s')", show(name));
+        ids_add(&b->axes[to].ids, keep(b, s.ptr, s.len));
+    }
+    values_close(f, &v);
+    moxi_close(f);
+}
+
+/* The same as refer() for a column that the file has as text. */
+static void refer_old(builder *b, size_t axis_no, int *made)
+{
+    old_field *o = old_key_field(b, axis_no, "subject_key");
+    const axis *x = &b->axes[axis_no];
+    const char *name;
+    size_t no, to;
+    if (o == NULL || o->kind != OLD_TEXT) return;
+    if (!subjects_are_new(b)) { /* subjects with no table of their own */
+        const char *owner = find_key(b, x->name, "subject_key", 0) != NULL ? x->name : NULL;
+        o->not_linked = find_key(b, owner, "subject_key", 1) != NULL;
+        return;
+    }
+    no = (size_t)(o - x->old);
+    name = x->fields.names.id[no];
+    to = subject_axis(b, axis_no, name, made);
+    if (*made) take_old_subjects(b, b->axes[axis_no].fields.number[no], name, to);
+    link_old(b, axis_no, no, to);
+}
+
 static void refer(builder *b, size_t axis_no, int *made)
 {
     column *c = key_column(b, axis_no, "subject_key");
     size_t to, r;
+    if (c == NULL) refer_old(b, axis_no, made);
     if (c == NULL || c->type.kind == T_REF) return;
     /* (Declared an enum or text, it stays that: subjects with no table of their own.) */
     if (c->declared && (c->type.kind == T_ENUM || (c->type.kind == T_PLAIN && c->type.type == MOXI_STRING))) return;

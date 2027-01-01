@@ -38,6 +38,15 @@ typedef struct lineage {
     uint64_t line;
 } lineage;
 
+/* A field of the file that is added to. */
+enum { OLD_OTHER = 0, OLD_TEXT /* or an enum */, OLD_REF };
+typedef struct old_field {
+    int kind;
+    size_t to;      /* OLD_REF: the axis */
+    int is_linked;  /* it was text, and becomes a ref in this step */
+    int not_linked; /* `subject_key` names it in this step, and it stays text */
+} old_field;
+
 typedef struct axis {
     const char *name;
     int is_feature;
@@ -50,7 +59,8 @@ typedef struct axis {
     const char *levels, *ranks; /* --taxonomy and --ranks */
     arena mem;
     int is_old; /* the file that is added to has it: no new entries */
-    size_t old_subjects; /* 1 + the axis that its subjects, by the keys of that file, are on */
+    old_field *old; /* the fields that it has there, by their places in fields.names */
+    size_t n_old, cap_old;
 } axis;
 
 /* The rows or the columns of a matrix. Until the matrix is written they are
@@ -163,6 +173,8 @@ typedef struct builder {
 
     /* `moxi add`: how many the file has, and their names */
     int adding;
+    const char *old_path;
+    size_t subjects; /* the axis that --subjects is for */
     idset old_mats;
     uint32_t n_old_trees, n_old_hiers;
     const char **citations, **inputs; /* what the command line says about the step; NULL: nothing */
@@ -235,6 +247,9 @@ void write_attrs(builder *b);
 
 /* ---- keys.c ---------------------------------------------------------------- */
 
+/* Makes field `no` of an axis of the file that is added to a ref to the axis `to`. */
+void link_old(builder *b, size_t axis_no, size_t no, size_t to);
+
 /* The axis of the subjects: the one that the subjects of the file that is added to are on, or
  * with_columns a column that `subject_key` names, or else the one called `subject`, unless it
  * is that of the samples or of features. n_axes when there is none. *several is set when these
@@ -242,7 +257,8 @@ void write_attrs(builder *b);
 size_t axis_of_subjects(builder *b, int with_columns, int *several);
 
 /* Gives the columns that the structural keys name their types, and makes an axis of
- * subjects when there is none. */
+ * subjects when there is none. Columns of subjects that the file has as text become refs when
+ * the axis of the subjects is new. */
 void apply_keys(builder *b);
 /* The types of the columns of the history with registered names (attrs.c). */
 void apply_history(builder *b);

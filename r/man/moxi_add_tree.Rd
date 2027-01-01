@@ -72,7 +72,9 @@ has already is carried over without being read into R. The older file is replace
 the new one is complete and has been checked, and stays as it is when anything fails.
 Others who write the same file wait. The new file names the older one in the attribute
 \code{derived_from}, and a row of its history says what was added. The entries and fields
-that the file has stay as they are.
+that the file has stay as they are, but for a column of text or a factor that becomes a
+reference: with \code{\link[=moxi_add_ref]{moxi_add_ref()}}, or the column of the subjects (see \code{\link[=moxi_keys]{moxi_keys()}}) when
+the axis of the subjects is added.
 
 That row has the time, this package and its version, the function and the name of what was
 added. The argument \code{step} says more, in these columns:

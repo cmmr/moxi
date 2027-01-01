@@ -1,6 +1,7 @@
 # Adding to a file: the first argument of a moxi_add_ function is the name of one. The
 # arrays that the file has are carried over as they are (moxi_add_file() of the library),
-# and only what is new is encoded.
+# and only what is new is encoded. A field that the file has changes in one case: text, or a
+# factor, can become a reference (moxi_link_field() of the library).
 
 is_path <- function (x) is.character(x) && length(x) == 1L && !is.object(x)
 
@@ -18,22 +19,100 @@ add_to_file <- function (fun, action, call, envir) {
   ptr <- open_writer(file, 9, 2^22, TRUE, "wait")
   on.exit(.Call(C_moxi_r_writer_close, ptr))
   old <- read_object(file, verify = FALSE, cells = FALSE)
+  attr(old, "in_file") <- names(old$axes) # for link_keys()
   new <- link_keys(do.call(fun, c(list(old), args), quote = TRUE))
+  links <- list()
   for (axis in names(old$axes)) {
     a <- old$axes[[axis]]
     b <- new$axes[[axis]]
+    for (field in names(a$fields)) {
+      if (!is_text(a$fields[[field]]) || !is_ref(b$fields[[field]])) next
+      links[[length(links) + 1L]] <- c(axis = axis, field = field, to = attr(b$fields[[field]], "moxi_ref"))
+      b$fields[[field]] <- a$fields[[field]]
+    }
     if (!identical(b$fields[names(a$fields)], a$fields) || !identical(b[c("feature", "attributes")], a[c("feature", "attributes")]))
       fail("this changes the axis '", axis, "', which the file has; read the file, add to the object, and write it")
   }
 
   version <- as.character(utils::packageVersion("moxi"))
-  escaped <- gsub("([\"\\\\])", "\\\\\\1", gsub("[[:cntrl:]]", " ", as.character(name)))
-  .Call(C_moxi_r_add_file, ptr, file, to_microseconds(now),
-        enc2utf8(c("moxi (R)", version, action, paste0("{\"name\":\"", escaped, "\"}"))), step)
+  link_of <- function (l) paste0(json_text(paste0(l[["axis"]], ".", l[["field"]])), ":", json_text(l[["to"]]))
+  parameters <- c(
+    if (!is.null(name)) paste0("\"name\":", json_text(name)),
+    if (length(links) > 0L) paste0("\"linked\":{", paste(vapply(links, link_of, ""), collapse = ","), "}"))
+
+  # what the file has, and the new axes, go through a dataset in memory
+  made <- .Call(C_moxi_r_dataset_open)
+  on.exit(.Call(C_moxi_r_writer_close, made), add = TRUE)
+  .Call(C_moxi_r_add_file, made, file, to_microseconds(now),
+        enc2utf8(c("moxi (R)", version, action, paste0("{", paste(parameters, collapse = ","), "}"))), step)
+  for (axis in setdiff(names(new$axes), names(old$axes))) {
+    a <- new$axes[[axis]]
+    .Call(C_moxi_r_add_axis, made, axis, a$feature, .Call(C_moxi_r_add_strings, made, enc2utf8(row.names(a$fields))))
+  }
+  for (l in links)
+    .Call(C_moxi_r_link_field, made, attr(old, "field_numbers")[[match(l[["axis"]], names(old$axes))]][[l[["field"]]]],
+          match(l[["to"]], names(new$axes)) - 1L)
+  .Call(C_moxi_r_add_dataset, ptr, made)
   write_content(list(
     ptr = ptr, axes = names(new$axes), fields = attr(old, "field_numbers"),
     old = vapply(old[c("axes", "matrices", "trees", "hierarchies")], length, 0L)), new)
   invisible(.Call(C_moxi_r_writer_finish, ptr, to_microseconds(now), default_writer()))
+}
+
+is_text <- function (v) (is.character(v) && !is_ref(v)) || is.factor(v)
+
+json_text <- function (s) paste0("\"", gsub("([\"\\\\])", "\\\\\\1", gsub("[[:cntrl:]]", " ", as.character(s))), "\"")
+
+
+#' Turn a column into a reference
+#'
+#' Makes a column of text that a table has already, or a factor, refer to the entries of another
+#' axis, such as the subject of each sample when the table of subjects comes later. Each value
+#' becomes the entry with that identifier. A missing value stays missing, and a value that is not
+#' on the axis is an error. In a file, nothing else about the column changes.
+#'
+#' @param x      An object of class `"moxi"`, or the name of a file to change; see *Adding to
+#'               a file* in [moxi_add_matrix()].
+#' @param field  Name of the column.
+#' @param to     Name of the axis that has the entries.
+#' @param axis   Name of the axis that has the column. The default is the sample axis.
+#' @param step   When adding to a file: what else to say about it in its history; see
+#'               [moxi_add_matrix()].
+#'
+#' @details
+#' Columns that the key `"subject"` names need no call: they become references when an axis
+#' of subjects is added, also in a file; see [moxi_keys()].
+#'
+#' @return `x` with the column changed, or for a file its new hash, invisibly.
+#' @seealso [moxi_ref()] makes such a column for a new table.
+#' @export
+#' @examples
+#' x <- moxi_new(samples = data.frame(subject = c("anna", "ben"), row.names = c("s1", "s2")))
+#' file <- tempfile(fileext = ".moxi")
+#' moxi_write(x, file)
+#'
+#' # later, a table of the subjects
+#' subjects <- data.frame(birth_year = c(1980, 1975), row.names = c("anna", "ben"))
+#' moxi_add_axis(file, "subject", subjects, feature = FALSE)
+#' moxi_add_ref(file, "subject", to = "subject")
+#' moxi_info(file)
+#' unlink(file)
+moxi_add_ref <- function (x, field, to, axis = names(x$axes)[[1L]], step = NULL) {
+  if (is_path(x)) return(add_to_file(moxi_add_ref, "moxi_add_ref", match.call(), parent.frame()))
+  no_step(step)
+  check_moxi(x)
+  check_axis(x, axis)
+  check_axis(x, to)
+  v    <- if (is.character(field) && length(field) == 1L && !is.na(field)) x$axes[[axis]]$fields[[field, exact = TRUE]]
+  what <- paste0("the field '", axis, ".", field, "'")
+  if (is.null(v)) fail("axis '", axis, "' has no field '", field, "'")
+  if (is_ref(v)) fail(what, " refers to the axis '", attr(v, "moxi_ref"), "' already")
+  if (!is_text(v)) fail(what, " is neither text nor a factor, so it cannot become a reference to the axis '", to, "'")
+  ids <- as.character(v)
+  at  <- match(ids, row.names(x$axes[[to]]$fields))
+  if (any(is.na(at) & !is.na(ids))) fail("'", ids[is.na(at) & !is.na(ids)][[1L]], "', a value of ", what, ", is not on the axis '", to, "'")
+  x$axes[[axis]]$fields[[field]] <- structure(at, moxi_ref = to)
+  x
 }
 
 # What the argument `step` says about the row that the file gets in its history: a list with

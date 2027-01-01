@@ -20,6 +20,9 @@
  *     is an ordinary value.
  *   - The structural keys say which columns hold subjects and times; keys.c
  *     turns the first into references.
+ *   - `moxi add` leaves the columns that the file has as they are, but for those of text
+ *     or enums that become references: by --type field/AXIS/COLUMN=ref(AXIS), or as the
+ *     subjects when their table is added (keys.c).
  * A folder that `moxi export --all` wrote is read as it stands: the files of
  * the axes name all identifiers, and rows and columns keep their order.
  *
@@ -449,6 +452,33 @@ void read_history(builder *b, const char *path)
 
 /* ---- types of columns ----------------------------------------------------- */
 
+/* --type for a column that the file which is added to has: text or an enum becomes a ref. Returns
+ * the number of columns that the request can be about. */
+static size_t apply_old_type(builder *b, const type_request *q)
+{
+    const int any = q->own.kind == OWN_FILE;
+    size_t i, n = 0, at = 0, no = 0, to;
+    if (!any && q->own.kind != OWN_FIELD) return 0;
+    for (i = 0; i < b->n_axes; i++) {
+        const uint32_t k = ids_find(&b->axes[i].fields.names, q->column);
+        if (k == CLI_NONE || (!any && strcmp(b->axes[i].name, q->own.name[0]) != 0)) continue;
+        at = i;
+        no = k;
+        n++;
+    }
+    if (n != 1) return n;
+    if (q->type.kind != T_REF)
+        die_usage(b->command, "--type: the file has the column '%s' of '%s' already, and the only type that it can still get is ref(AXIS)", show(q->column),
+                  show(b->axes[at].name));
+    if (b->axes[at].old[no].kind == OLD_REF)
+        die_usage(b->command, "--type: the column '%s' of '%s' refers to the axis '%s' already", show(q->column), show(b->axes[at].name),
+                  show(b->axes[b->axes[at].old[no].to].name));
+    to = find_axis(b, q->type.name, strlen(q->type.name));
+    if (to == b->n_axes) die_usage(b->command, "--type: ref(%s) names an axis that does not exist", show(q->type.name));
+    link_old(b, at, no, to);
+    return n;
+}
+
 /* Gives a type to the columns of one owner that a request is about. */
 static size_t apply_type(fieldset *f, const type_request *q)
 {
@@ -478,6 +508,7 @@ static void apply_types(builder *b)
             if (any || (kind == OWN_COL_FIELD && mine)) n += apply_type(&b->mats[k].side[1].fields, q);
         }
         if (any || kind == OWN_HISTORY_FIELD) n += apply_type(&b->history, q);
+        if (n == 0) n = apply_old_type(b, q);
         if (n == 0) die_usage(b->command, "--type: no table has the column '%s'", show(q->column));
         if (n > 1 && any)
             die_usage(b->command, "--type: several tables have a column '%s'; say which, as in field/%s/%s=...", show(q->column),
@@ -930,6 +961,7 @@ void open_old(builder *b, const char *path)
     f = open_moxi(path); /* so that a mistake in the name leaves nothing behind */
     moxi_close(f);
     b->adding = 1;
+    b->old_path = path;
     open_out(b, path, NULL);
     f = open_moxi(path);
     moxi_get_info(f, &n);
@@ -952,17 +984,18 @@ void open_old(builder *b, const char *path)
         for (k = 0; k < count; k++) {
             fieldset *to = &b->axes[no].fields;
             moxi_field rec;
+            moxi_array_info a;
+            old_field *o;
             moxi_get_field(f, first + k, &rec);
+            moxi_get_array(f, rec.array, &a);
+            GROW(b->axes[no].old, b->axes[no].cap_old, b->axes[no].n_old + 1);
+            o = &b->axes[no].old[b->axes[no].n_old++];
+            memset(o, 0, sizeof *o);
+            o->kind = a.logical == MOXI_L_REF ? OLD_REF : a.logical == MOXI_L_ENUM || (a.type == MOXI_STRING && a.logical == MOXI_L_NONE) ? OLD_TEXT : OLD_OTHER;
+            o->to = o->kind == OLD_REF ? a.logical_param : 0;
             GROW(to->number, to->cap_number, to->names.n + 1);
             to->number[to->names.n] = first + k;
             ids_add(&to->names, keep(b, rec.name.ptr, rec.name.len));
-        }
-        if (moxi_axis_key(f, i, MOXI_KEY_SUBJECT, &k) == MOXI_OK && k != MOXI_NONE) {
-            moxi_field rec;
-            moxi_array_info a;
-            moxi_get_field(f, k, &rec);
-            moxi_get_array(f, rec.array, &a);
-            b->axes[no].old_subjects = (size_t)a.logical_param + 1;
         }
     }
     for (i = 0; i < n.n_matrices; i++) {
@@ -980,28 +1013,78 @@ void open_old(builder *b, const char *path)
     moxi_close(f);
 }
 
-/* Puts what the file has into the new one, and into its history what is added to it. */
+static void put_word(strbuf *to, const char *s) { buf_put(to, s, strlen(s)); }
+
+/* A name in the JSON of the step, or two with a dot between them. */
+static void put_json(strbuf *to, const char *name, const char *second)
+{
+    const char *s = name;
+    buf_char(to, '"');
+    for (;;) {
+        for (; *s != '\0'; s++) {
+            if (*s == '"' || *s == '\\') buf_char(to, '\\');
+            buf_char(to, (unsigned char)*s < 0x20 ? ' ' : *s);
+        }
+        if (second == NULL) break;
+        buf_char(to, '.');
+        s = second;
+        second = NULL;
+    }
+    buf_char(to, '"');
+}
+
+/* The columns that the file has and that became refs, as "sample.subject":"subject"; or those that
+ * `subject_key` names now and that stay text, as "sample.subject". */
+static void put_old_fields(const builder *b, strbuf *what, int linked)
+{
+    size_t i, k, n = 0;
+    for (i = 0; i < b->n_axes; i++)
+        for (k = 0; k < b->axes[i].n_old; k++) {
+            const old_field *o = &b->axes[i].old[k];
+            if (linked ? !o->is_linked : !o->not_linked) continue;
+            put_word(what, n++ > 0 ? "," : linked ? ",\"linked\":{" : ",\"not_linked\":[");
+            put_json(what, b->axes[i].name, b->axes[i].fields.names.id[k]);
+            if (!linked) continue;
+            buf_char(what, ':');
+            put_json(what, b->axes[o->to].name, NULL);
+        }
+    if (n > 0) buf_char(what, linked ? '}' : ']');
+}
+
+static void add_new_axes(builder *b, moxi_writer *w)
+{
+    size_t i;
+    for (i = 0; i < b->n_axes; i++) {
+        const axis *x = &b->axes[i];
+        uint32_t ids;
+        if (x->is_old) continue;
+        if (moxi_add_strings(w, x->ids.id, NULL, x->ids.n, &ids) != MOXI_OK || moxi_add_axis(w, x->name, strlen(x->name), x->is_feature, ids, NULL) != MOXI_OK)
+            die("cannot build the file: %s", moxi_writer_errmsg(w));
+    }
+}
+
+/* Puts what the file has into the new one, with the new axes, and into its history what is added
+ * to it. This goes through a dataset in memory, where a field can still become a ref. */
 static void carry_over(builder *b, const char *path)
 {
     strbuf what = {NULL, 0, 0};
     moxi_step step;
+    moxi_writer *m = NULL;
+    moxi_file *d = NULL;
     int64_t us = (int64_t)time(NULL) * 1000000;
-    size_t i, n = 0;
+    size_t i, k, n = 0;
     int kind;
-    buf_put(&what, "{\"added\":[", 10);
+    put_word(&what, "{\"added\":[");
     for (kind = 0; kind < 3; kind++)
         for (i = 0; i < (kind == 0 ? b->n_axes : kind == 1 ? b->n_mats : b->n_trees); i++) {
-            const char *s = kind == 0 ? b->axes[i].name : kind == 1 ? b->mats[i].name : b->trees[i].name;
             if (kind == 0 && b->axes[i].is_old) continue;
             if (n++ > 0) buf_char(&what, ',');
-            buf_char(&what, '"');
-            for (; *s != '\0'; s++) {
-                if (*s == '"' || *s == '\\') buf_char(&what, '\\');
-                buf_char(&what, (unsigned char)*s < 0x20 ? ' ' : *s);
-            }
-            buf_char(&what, '"');
+            put_json(&what, kind == 0 ? b->axes[i].name : kind == 1 ? b->mats[i].name : b->trees[i].name, NULL);
         }
-    buf_put(&what, "]}", 2);
+    buf_char(&what, ']');
+    put_old_fields(b, &what, 1);
+    put_old_fields(b, &what, 0);
+    buf_char(&what, '}');
     if (b->written != NULL) parse_datetime(b->written, 1, &us);
     memset(&step, 0, sizeof step);
     step.time = &us;
@@ -1015,7 +1098,16 @@ static void carry_over(builder *b, const char *path)
     step.n_inputs = (uint32_t)b->n_inputs;
     step.environment = b->environment;
     step.duration = b->duration;
-    W(b, moxi_add_file(b->w, path, &step));
+    if (moxi_writer_open_dataset(NULL, &m) != MOXI_OK) die("out of memory");
+    if (moxi_add_file(m, path, &step) != MOXI_OK) die("cannot build the file: %s", moxi_writer_errmsg(m));
+    add_new_axes(b, m);
+    for (i = 0; i < b->n_axes; i++)
+        for (k = 0; k < b->axes[i].n_old; k++)
+            if (b->axes[i].old[k].is_linked && moxi_link_field(m, b->axes[i].fields.number[k], (uint32_t)b->axes[i].old[k].to) != MOXI_OK) die("%s", moxi_writer_errmsg(m));
+    if (moxi_writer_finish_dataset(m, &d) != MOXI_OK) die("cannot build the file: %s", moxi_writer_errmsg(m));
+    moxi_writer_close(m);
+    W(b, moxi_add_dataset(b->w, d, NULL));
+    moxi_close(d);
     free(what.p);
 }
 
@@ -1036,13 +1128,9 @@ void build_file(builder *b, const char *path)
     for (i = 0; i < b->n_trees; i++) open_tree(b, &b->trees[i]);
 
     if (b->adding) carry_over(b, path);
-    else open_out(b, path, &bytes);
-    for (i = 0; i < b->n_axes; i++) {
-        axis *x = &b->axes[i];
-        uint32_t ids;
-        if (x->is_old) continue;
-        W(b, moxi_add_strings(b->w, x->ids.id, NULL, x->ids.n, &ids));
-        W(b, moxi_add_axis(b->w, x->name, strlen(x->name), x->is_feature, ids, NULL));
+    else {
+        open_out(b, path, &bytes);
+        add_new_axes(b, b->w);
     }
     for (i = 0; i < b->n_mats; i++) write_matrix(b, &b->mats[i]);
     for (i = 0; i < b->n_axes; i++) write_axis_fields(b, (uint32_t)i);

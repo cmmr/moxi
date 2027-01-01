@@ -724,6 +724,29 @@ static PyObject *writer_open(PyObject *module, PyObject *args)
     return (PyObject *)w;
 }
 
+/* dataset_open(path): a writer that makes a dataset in memory. The path is for messages. */
+static PyObject *dataset_open(PyObject *module, PyObject *path)
+{
+    moxi_writer_options o;
+    Writer *w = (Writer *)PyType_GenericAlloc((PyTypeObject *)WriterType, 0);
+    int rc;
+    (void)module;
+    if (w == NULL) return NULL;
+    Py_INCREF(path);
+    w->path = path;
+    moxi_writer_options_init(&o);
+    o.allocator.alloc = core_alloc;
+    o.allocator.release = core_release;
+    rc = moxi_writer_open_dataset(&o, &w->w);
+    if (rc != MOXI_OK) {
+        w->w = NULL;
+        core_status(rc, moxi_strerror(rc), path);
+        Py_DECREF(w);
+        return NULL;
+    }
+    return (PyObject *)w;
+}
+
 static PyObject *writer_close(PyObject *self, PyObject *unused)
 {
     (void)unused;
@@ -917,6 +940,42 @@ static PyObject *writer_add_file(PyObject *self, PyObject *args)
     Py_DECREF(bytes);
     PyMem_Free((void *)cited);
     PyMem_Free((void *)read);
+    if (rc != MOXI_OK) return writer_fail(w, rc);
+    Py_RETURN_NONE;
+}
+
+/* link_field(field, axis): a field of text or an enum becomes a ref */
+static PyObject *writer_link_field(PyObject *self, PyObject *args)
+{
+    Writer *w;
+    unsigned int field, axis;
+    int rc;
+    if (!PyArg_ParseTuple(args, "II:link_field", &field, &axis)) return NULL;
+    if ((w = writer_ready(self)) == NULL) return NULL;
+    rc = moxi_link_field(w->w, field, axis);
+    if (rc != MOXI_OK) return writer_fail(w, rc);
+    Py_RETURN_NONE;
+}
+
+/* add_dataset(writer): completes the dataset that the other writer makes, and adds all of it */
+static PyObject *writer_add_dataset(PyObject *self, PyObject *other)
+{
+    Writer *w, *m;
+    moxi_file *d = NULL;
+    int rc;
+    if (!PyObject_TypeCheck(other, (PyTypeObject *)WriterType)) {
+        PyErr_SetString(PyExc_TypeError, "a writer is needed");
+        return NULL;
+    }
+    if ((w = writer_ready(self)) == NULL || (m = writer_ready(other)) == NULL) return NULL;
+    rc = moxi_writer_finish_dataset(m->w, &d);
+    if (rc != MOXI_OK) return writer_fail(m, rc);
+    w->busy = 1;
+    Py_BEGIN_ALLOW_THREADS
+    rc = moxi_add_dataset(w->w, d, NULL);
+    moxi_close(d);
+    Py_END_ALLOW_THREADS
+    w->busy = 0;
     if (rc != MOXI_OK) return writer_fail(w, rc);
     Py_RETURN_NONE;
 }
@@ -1229,6 +1288,8 @@ static PyObject *writer_finish(PyObject *self, PyObject *args)
 static PyMethodDef writer_methods[] = {
     {"close", writer_close, METH_NOARGS, "Closes the writer. An unfinished file is removed."},
     {"add_file", writer_add_file, METH_VARARGS, "Adds all of a file, and a row to its history."},
+    {"link_field", writer_link_field, METH_VARARGS, "Turns a field of text into a ref, in a dataset."},
+    {"add_dataset", writer_add_dataset, METH_O, "Adds all of the dataset that another writer makes."},
     {"add_values", writer_add_values, METH_VARARGS, "Adds an array of numbers."},
     {"add_enum", writer_add_enum, METH_VARARGS, "Adds an array of codes into levels."},
     {"add_list", writer_add_list, METH_VARARGS, "Adds an array of lists."},
@@ -1257,6 +1318,7 @@ static PyType_Spec writer_spec = {"moxi._core.Writer", sizeof(Writer), 0, Py_TPF
 static PyMethodDef core_methods[] = {
     {"open_file", file_open, METH_O, "Opens a file for reading."},
     {"open_writer", writer_open, METH_VARARGS, "Starts a new file."},
+    {"open_dataset", dataset_open, METH_O, "Starts a dataset in memory."},
     {"stored_type", core_stored_type, METH_VARARGS, "The type that numbers would be stored in."},
     {"key_type", core_key_type, METH_VARARGS, "The type that the format has for the key of an attribute."},
     {"check_tree", core_check_tree, METH_VARARGS, "Checks the parents of the nodes of a tree."},

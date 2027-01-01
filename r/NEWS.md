@@ -22,6 +22,9 @@
   argument `step` when they add to a file. It says what to cite for the step, which files it read,
   its environment and how long it took, for the row that the file gets in its history:
   `step = list(citations = "10.1038/nmeth.3869", duration = 840)`.
+- `moxi_add_ref()` turns a column of text, or a factor, that a table has already into a reference to
+  an axis, in an object or in a file. When `moxi_add_axis()` adds the axis of subjects to a file, the
+  columns of subjects that the file has as text become references to it.
 
 # moxi 0.6.0
 

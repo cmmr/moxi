@@ -146,6 +146,13 @@ There are three such **structural keys**. Each names a field, whatever you call 
 A key holds for every table that has a field of that name. Without `--subjects`,
 `--subject-key` makes the axis of subjects from the names in the column.
 
+The table of subjects can also come later. For the file of section 1, in which
+`sample.subject` is text, this command adds the table and turns the field into the same ref:
+
+```sh
+moxi add study.moxi --subjects subjects.tsv --subject-key subject --time-key day
+```
+
 ## 3. Several omics
 
 Each assay is a matrix with features of its own. All of them share the samples:
@@ -238,7 +245,8 @@ axes
 ```
 
 `--table` makes an axis from any table, and `--type` says that a column points to it. The
-name `specimen` is your choice: `draw` or `biopsy` works as well.
+name `specimen` is your choice: `draw` or `biopsy` works as well. With `moxi add`, the same
+two options add the table to a file that has `sample.specimen` as text, and link it.
 
 ## 5. Technical replicates
 

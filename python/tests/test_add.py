@@ -1,5 +1,6 @@
 """Adding to a file with one call."""
 
+import importlib.util
 import inspect
 import os
 
@@ -88,3 +89,85 @@ def test_failures_change_nothing(tmp_path):
     out = moxi.read(path)
     assert list(out.table("e")["who"]) == ["a"] and out.history is not None
     assert "carried over" in inspect.getdoc(moxi.add_axis) and moxi.add_axis.__name__ == "add_axis"
+
+
+def _text(path, keys):
+    """A file whose samples have a subject as text. Only another program gives it the key
+    without an axis of subjects, since this package makes one."""
+    fields = {"who": np.array(["anna", None, "ben"], object), "site": moxi.Enum([1, 2, 1], ["oral", "gut", "skin"]), "n": [1, 2, 3]}
+    ds = moxi.Dataset(samples=moxi.Axis(["s1", "s2", "s3"], fields, field_info={"who": moxi.FieldInfo(attributes={"note": "x"})}))
+    if os.path.exists(path):
+        os.remove(path)
+    moxi.write(ds, path)
+    if keys:
+        writer, memory = moxi._core.open_writer(os.fspath(path), 9, True, 2 ** 22, True), moxi._core.open_dataset("x")
+        memory.add_file(os.fspath(path), 0, "t", "1", "a", "{}", None, None, None, None)
+        memory.add_attr(0, 0, "subject_key", memory.add_strings(["who"]), True)
+        writer.add_dataset(memory)
+        writer.finish(0, "test")
+    return moxi.read(path, pandas=False)
+
+
+def _last(path, column):
+    return list(moxi.read(path, pandas=False).history[column])[-1]
+
+
+def test_subjects_that_are_text(tmp_path):
+    """A column that the file has as text becomes a reference when the subjects are added."""
+    path = tmp_path / "x.moxi"
+    people = dict(entries=["ben", "anna", "carla"], fields={"born": [1975, 1980, 1990]}, feature=False)
+    before = _text(path, True)
+    assert list(before.axes["sample"].fields["who"]) == ["anna", None, "ben"]
+    moxi.add_axis(path, "other", ["1"], feature=False)  # which has nothing to do with the subjects
+    assert list(moxi.read(path, pandas=False).axes["sample"].fields["who"]) == ["anna", None, "ben"]
+    assert _last(path, "parameters") == '{"name": "other"}'
+    moxi.add_axis(path, "subject", **people)
+    a = moxi.read(path, pandas=False).axes["sample"]
+    assert plain(a.fields["who"]) == plain(moxi.Ref([1, -1, 0], "subject")) and list(a.fields) == ["who", "site", "n"]
+    assert a.field_info["who"].attributes == {"note": "x"}
+    assert _last(path, "parameters") == '{"name": "subject", "linked": {"sample.who": "subject"}}'
+
+    # without such a table, a new column makes the axis, and the older one is part of it
+    _text(path, True)
+    moxi.add_axis(path, "visit", ["v1", "v2"], fields={"who": ["dora", "anna"]}, feature=False)
+    got = moxi.read(path, pandas=False)
+    assert list(got.axes["subject"].ids) == ["anna", "ben", "dora"]
+    assert list(got.table("sample")["who"]) == ["anna", None, "ben"] and list(got.table("visit")["who"]) == ["dora", "anna"]
+
+    # a subject who is not in the table
+    sha256 = _text(path, True).sha256
+    with pytest.raises(moxi.UsageError, match="'anna' is not on the axis 'subject'"):
+        moxi.add_axis(path, "subject", ["ben"], fields={"born": [1975]}, feature=False)
+    assert moxi.info(path).sha256 == sha256
+
+
+def test_add_ref(tmp_path):
+    path = tmp_path / "x.moxi"
+    now = _text(path, False)
+    for name, ids, field in (("person", ["ben", "anna", "carla"], "who"), ("place", ["skin", "gut"], "site")):
+        moxi.add_axis(path, name, ids, fields={"k": list(range(len(ids)))}, feature=False)
+        now.add_axis(name, ids, fields={"k": list(range(len(ids)))}, feature=False)
+        sha256 = moxi.add_ref(path, field, name, step={"duration": 1})
+        now.add_ref(field, name)
+        got = moxi.read(path, pandas=False)
+        assert got.sha256 == sha256 and plain(got.axes) == plain(round_trip(now, tmp_path).axes)
+        assert _last(path, "action") == "add_ref" and _last(path, "parameters") == f'{{"linked": {{"sample.{field}": "{name}"}}}}'
+    assert list(now.table("sample")["site"]) == ["gut", "skin", "gut"]
+    for match, args in {"refers to the axis 'person' already": ("who", "person"), "'sample.n' is neither text nor an enum": ("n", "person"),
+                        "axis 'sample' has no field 'x'": ("x", "person"), "there is no axis 'nowhere'": ("who", "nowhere")}.items():
+        for call in (now.add_ref, lambda *a: moxi.add_ref(path, *a)):
+            with pytest.raises(moxi.UsageError, match=match):
+                call(*args)
+    assert moxi.info(path).sha256 == sha256
+    _text(path, False)
+    sha256 = moxi.add_axis(path, "person", ["ben"], feature=False)
+    with pytest.raises(moxi.UsageError, match="'anna', a value of the field 'sample.who', is not on the axis 'person'"):
+        moxi.add_ref(path, "who", "person")
+    assert moxi.info(path).sha256 == sha256
+    if importlib.util.find_spec("pandas"):
+        ds = moxi.read(path)
+        ds.axes["person"] = moxi.Axis(["ben", "anna"])
+        ds.add_ref("who", "person", axis="sample")
+        ds.add_axis("place", ["skin", "gut"], feature=False)
+        ds.add_ref("site", "place")
+        assert list(round_trip(ds, tmp_path).table("sample")["site"]) == ["gut", "skin", "gut"]

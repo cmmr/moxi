@@ -1,7 +1,8 @@
 """One call that adds to an existing file.
 
 The arrays that the file has are carried over as they are (moxi_add_file() of the C
-library), and only what is new is encoded.
+library), and only what is new is encoded. A field that the file has changes in one case: text,
+or an enum, can become a reference (moxi_link_field()).
 """
 
 from __future__ import annotations
@@ -16,10 +17,12 @@ from typing import Any
 
 import numpy as np
 
+from . import _core
 from ._attributes import is_hash
+from ._columns import add_strings, to_column
 from ._core import UsageError
 from ._dataset import Dataset
-from ._keys import linked
+from ._keys import linked, target
 from ._read import read_outline
 from ._version import __version__
 from ._write import _Writing, _open_writer, _program, _to_microseconds
@@ -35,7 +38,9 @@ _ABOUT = """{first}
     replaced when the new one is complete and has been checked, and stays as it is when
     anything fails. Others who write the same file wait. The new file names the older one
     in the attribute ``derived_from``, and a row of its history says what was added. The
-    entries and fields that the file has stay as they are.
+    entries and fields that the file has stay as they are, but for a column of text or an enum
+    that becomes a reference: with ``add_ref()``, or the column of the subjects (see
+    ``Dataset.set_keys()``) when the axis of the subjects is added.
 
     That row has the time, this package and its version, the method and the name of what was
     added. ``step`` says more, as a dict with any of these:
@@ -74,7 +79,12 @@ def _step_details(step: Any) -> tuple:
     return (*lists, environment, duration)
 
 
-def _adder(method: str, first: str, default: str):
+def _is_text(v: Any) -> bool:
+    c = to_column(v, "a field")
+    return c.logical == "enum" or (c.type == "string" and c.logical == "none")
+
+
+def _adder(method: str, first: str, default: Any):
     wrapped = getattr(Dataset, method)
 
     def add(path: Any, *args: Any, step: Any = None, **options: Any) -> str:
@@ -87,17 +97,35 @@ def _adder(method: str, first: str, default: str):
             # read when nobody else can write it any more
             ds, field_numbers = read_outline(path)
             old = {k: len(getattr(ds, k)) for k in ("axes", "matrices", "trees", "hierarchies")}
-            before = {n: (a.ids, dict(a.fields), dict(a.attributes)) for n, a in ds.axes.items()}
+            before = {n: (a.ids, dict(a.fields), dict(a.attributes), {f: target(a, f) for f in a.fields}) for n, a in ds.axes.items()}
+            ds._in_file = set(ds.axes)  # for link_keys()
             made = wrapped(ds, *args, **options)
             ds = linked(ds)
-            for n, (ids, fields, attributes) in before.items():
+            links = {}
+            for n, (ids, fields, attributes, targets) in before.items():
                 a = ds.axes[n]
+                links.update({(n, f): target(a, f) for f, v in fields.items()
+                              if f in a.fields and targets[f] is None and target(a, f) is not None and _is_text(v)})
                 if a.ids is not ids or a.attributes != attributes or list(a.fields) != list(fields) or any(
-                        a.fields[f] is not v for f, v in fields.items()):
+                        a.fields[f] is not v and (n, f) not in links for f, v in fields.items()):
                     raise UsageError(f"this changes the axis '{n}', which the file has; read the file, add to the dataset, and write it")
-            name = args[0] if args and default == "" else options.get("name", getattr(made, "name", default))
+            parameters = {}
+            if default is not None:
+                parameters["name"] = args[0] if args and default == "" else options.get("name", getattr(made, "name", default))
+            if links:
+                parameters["linked"] = {f"{n}.{f}": to for (n, f), to in links.items()}
             now = _to_microseconds(datetime.datetime.now(datetime.timezone.utc), "the time")
-            writer.add_file(path, now, "moxi-python", __version__, method, json.dumps({"name": name}, ensure_ascii=False), *details)
+            # what the file has, and the new axes, go through a dataset in memory
+            memory = _core.open_dataset(path)
+            try:
+                memory.add_file(path, now, "moxi-python", __version__, method, json.dumps(parameters, ensure_ascii=False), *details)
+                for n in list(ds.axes)[old["axes"]:]:
+                    memory.add_axis(n, bool(ds.axes[n].feature), add_strings(memory, list(ds.axes[n].ids), f"axis '{n}'"))
+                for (n, f), to in links.items():
+                    memory.link_field(field_numbers[n][f], list(ds.axes).index(to))
+                writer.add_dataset(memory)
+            finally:
+                memory.close()
             _Writing(writer, ds, old, field_numbers).run()
             return writer.finish(now, _program())
         finally:
@@ -115,3 +143,4 @@ add_axis = _adder("add_axis", "Adds an axis to a file: features, subjects or any
 add_matrix = _adder("add_matrix", "Adds a matrix to a file.", "")
 add_tree = _adder("add_tree", "Adds a tree to a file.", "phylogeny")
 add_hierarchy = _adder("add_hierarchy", "Adds a hierarchy to a file.", "taxonomy")
+add_ref = _adder("add_ref", "Turns a column of text, or an enum, that a file has into a reference to an axis.", None)

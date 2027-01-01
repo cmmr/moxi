@@ -94,6 +94,19 @@ moxi add study.moxi --matrix its=its.tsv --step-input study.moxi \
 
 For `moxi create`, the table of `--history` has a column for each of these.
 
+One thing that the file has can change: a column of text, or an enum, can become a reference to an
+axis. `--type` says so for any column:
+
+```sh
+moxi add study.moxi --table specimen=specimens.tsv --type 'field/sample/specimen=ref(specimen)'
+```
+
+The axis can be one that the file has already. Each value must be an identifier of it, or nothing
+is changed; missing values stay missing. The column that `--subject-key` names becomes a reference
+when the same call adds the axis of the subjects, with `--subjects` or from a new table that has
+the column. When the file has the key already, `--subjects` is enough. `--subject-key` alone leaves
+the column as text. The `parameters` of the step list the columns under `linked` or `not_linked`.
+
 ## How text is read
 
 [docs/newick.md](docs/newick.md) has the rules for trees and

@@ -39,7 +39,8 @@ packages are thin:
 - A dataset can be in memory as well as in a file, for the same functions: they read
   either, and a writer makes either. `moxi_writer_open_dataset()` starts one and
   `moxi_add_dataset()` puts in all of another, without copying its arrays, or all but
-  some objects, or some samples in another order. `moxi_add_step()` adds a row to its history, and
+  some objects, or some samples in another order. `moxi_add_step()` adds a row to its history,
+  `moxi_link_field()` turns a field of text into a ref, and
   `moxi_add_file()` does what it takes to add to a file. Datasets do not change, share what
   they have in common, and can use the memory of their caller.
 - `moxi_status_class()` sorts errors into a few kinds: invalid, unsupported, limit,

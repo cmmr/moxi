@@ -118,6 +118,20 @@ SEXP moxi_r_writer_open(SEXP path, SEXP level, SEXP chunk_entries, SEXP validate
     return ptr;
 }
 
+/* A writer that makes a dataset in memory, for moxi_r_add_dataset. */
+SEXP moxi_r_dataset_open(void)
+{
+    SEXP ptr = PROTECT(R_MakeExternalPtr(NULL, R_NilValue, R_NilValue));
+    moxi_writer *w = NULL;
+    int rc;
+    R_RegisterCFinalizerEx(ptr, mxw_finalize, TRUE);
+    rc = moxi_writer_open_dataset(NULL, &w);
+    if (rc != MOXI_OK) moxi_r_stop(rc, moxi_strerror(rc));
+    R_SetExternalPtrAddr(ptr, w);
+    UNPROTECT(1);
+    return ptr;
+}
+
 SEXP moxi_r_writer_close(SEXP ptr)
 {
     if (TYPEOF(ptr) == EXTPTRSXP) mxw_finalize(ptr);
@@ -173,6 +187,28 @@ SEXP moxi_r_add_file(SEXP ptr, SEXP path, SEXP when, SEXP texts, SEXP details)
     if (VECTOR_ELT(details, 2) != R_NilValue) step.environment = mxw_text(VECTOR_ELT(details, 2));
     if (VECTOR_ELT(details, 3) != R_NilValue) step.duration = REAL(VECTOR_ELT(details, 3));
     mxw_check(w, moxi_add_file(w, mxw_path(path), &step));
+    return R_NilValue;
+}
+
+/* Turns a field of a dataset that is being made, text or an enum, into a ref to an axis. */
+SEXP moxi_r_link_field(SEXP ptr, SEXP field, SEXP axis)
+{
+    moxi_writer *w = mxw_get(ptr);
+    mxw_check(w, moxi_link_field(w, mxw_no(field), mxw_no(axis)));
+    return R_NilValue;
+}
+
+/* Completes the dataset that the writer `from` makes, and puts all of it into the writer of a
+ * file that has nothing yet. */
+SEXP moxi_r_add_dataset(SEXP ptr, SEXP from)
+{
+    moxi_writer *w = mxw_get(ptr), *m = mxw_get(from);
+    moxi_file *d = NULL;
+    int rc;
+    mxw_check(m, moxi_writer_finish_dataset(m, &d));
+    rc = moxi_add_dataset(w, d, NULL);
+    moxi_close(d);
+    mxw_check(w, rc);
     return R_NilValue;
 }
 

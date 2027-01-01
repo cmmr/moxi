@@ -6560,6 +6560,132 @@ int moxi_add_step(moxi_writer *w, const moxi_step *step)
     return rc;
 }
 
+/* ---- a field that becomes a ref ------------------------------------------------ */
+
+typedef struct mx_entry {
+    const char *ptr;
+    uint32_t len, no;
+} mx_entry;
+
+static int mx_entry_cmp(const void *pa, const void *pb)
+{
+    const mx_entry *a = (const mx_entry *)pa, *b = (const mx_entry *)pb;
+    return mx_str_cmp(a->ptr, a->len, b->ptr, b->len);
+}
+
+/* Element i of a string array. Its length is cut to what an identifier can have; no longer one
+ * is in a list of entries. */
+static mx_entry mx_text_at(const moxi_array *a, uint64_t i)
+{
+    const uint64_t *off = (const uint64_t *)a->data;
+    const uint64_t n = off[i + 1] - off[i];
+    mx_entry e;
+    e.ptr = (const char *)a->extra + off[i];
+    e.len = n > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)n;
+    e.no = (uint32_t)i;
+    return e;
+}
+
+/* The start of a text, for a message. */
+static const char *mx_short(char out[64], const char *s, uint64_t len)
+{
+    size_t n = len < 60 ? (size_t)len : 60;
+    while (n < len && n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--;
+    if (n > 0) memcpy(out, s, n);
+    snprintf(out + n, 4, "%s", n < len ? "..." : "");
+    return out;
+}
+
+/* The entry that has the identifier e, among n in order; MOXI_NONE when there is none. */
+static uint32_t mx_find_entry(const mx_entry *ids, uint64_t n, const mx_entry *e)
+{
+    uint64_t from = 0, to = n;
+    while (from < to) {
+        const uint64_t mid = from + (to - from) / 2;
+        if (mx_entry_cmp(&ids[mid], e) < 0) from = mid + 1;
+        else to = mid;
+    }
+    return from < n && mx_entry_cmp(&ids[from], e) == 0 ? ids[from].no : MOXI_NONE;
+}
+
+static uint32_t mx_code(const moxi_array *a, uint64_t i)
+{
+    return a->type == MOXI_UINT8 ? ((const uint8_t *)a->data)[i] : a->type == MOXI_UINT16 ? ((const uint16_t *)a->data)[i] : ((const uint32_t *)a->data)[i];
+}
+
+int moxi_link_field(moxi_writer *w, uint32_t field, uint32_t axis)
+{
+    moxi_array ids, values, levels;
+    moxi_values v;
+    moxi_field *f;
+    mx_entry *sorted = NULL;
+    uint32_t *entry = NULL, no;
+    uint64_t i, n, n_ids;
+    char field_name[64], owner_name[64], axis_name[64], text[64];
+    int is_enum, rc = mx_w_ready(w);
+    mx_call call;
+    if (rc != MOXI_OK) return rc;
+    if (!w->memory) return mx_w_fail(w, MOXI_E_ARG, "a field becomes a ref in a dataset in memory, which is then written; see moxi_writer_open_dataset");
+    if (field >= w->n_fields) return mx_w_fail(w, MOXI_E_ARG, "there is no field %u", field);
+    if (axis >= w->n_axes) return mx_w_fail(w, MOXI_E_ARG, "there is no axis %u", axis);
+    f = &w->fields[field];
+    if (f->array >= w->n_arrays || w->axes[axis].ids_array >= w->n_arrays || w->arrays[w->axes[axis].ids_array].type != MOXI_STRING)
+        return mx_w_fail(w, MOXI_E_ARG, "the field, or the axis, has no array of the right type");
+    mx_short(axis_name, w->axes[axis].name.ptr, w->axes[axis].name.len);
+    mx_short(field_name, f->name.ptr, f->name.len);
+    memcpy(owner_name, "history", 8);
+    if (f->owner_type == MOXI_OWNER_AXIS && f->owner < w->n_axes) mx_short(owner_name, w->axes[f->owner].name.ptr, w->axes[f->owner].name.len);
+    else if (f->owner_type != MOXI_OWNER_HISTORY && f->owner < w->n_matrices) mx_short(owner_name, w->matrices[f->owner].name.ptr, w->matrices[f->owner].name.len);
+    is_enum = w->arrays[f->array].logical == MOXI_L_ENUM;
+    if (!is_enum && (w->arrays[f->array].type != MOXI_STRING || w->arrays[f->array].logical != MOXI_L_NONE))
+        return mx_w_fail(w, MOXI_E_ARG, "the field '%s.%s' is neither text nor an enum, so it cannot become a ref to the axis '%s'", owner_name, field_name, axis_name);
+
+    memset(&call, 0, sizeof call);
+    call.al = &w->al;
+    memset(&ids, 0, sizeof ids);
+    memset(&values, 0, sizeof values);
+    memset(&levels, 0, sizeof levels);
+    n = w->arrays[f->array].length;
+    n_ids = w->arrays[w->axes[axis].ids_array].length;
+    rc = mx_w_read_held(w, &call, w->axes[axis].ids_array, &ids);
+    if (rc == MOXI_OK) rc = mx_w_read_held(w, &call, f->array, &values);
+    if (rc == MOXI_OK && is_enum) rc = mx_w_read_held(w, &call, w->arrays[f->array].child_array, &levels);
+    if (rc == MOXI_OK) {
+        sorted = (mx_entry *)mx_calloc(&w->al, n_ids, sizeof *sorted);
+        entry = (uint32_t *)mx_calloc(&w->al, n, sizeof *entry);
+        if (sorted == NULL || entry == NULL) rc = mx_w_nomem(w);
+    }
+    if (rc == MOXI_OK) {
+        for (i = 0; i < n_ids; i++) sorted[i] = mx_text_at(&ids, i);
+        mx_sort(sorted, (size_t)n_ids, sizeof *sorted, mx_entry_cmp);
+        for (i = 0; i < n && rc == MOXI_OK; i++) { /* a level that no element has need not be on the axis */
+            mx_entry e;
+            if (!MOXI_IS_VALID(&values, i)) continue;
+            e = mx_text_at(is_enum ? &levels : &values, is_enum ? mx_code(&values, i) : i);
+            entry[i] = mx_find_entry(sorted, n_ids, &e);
+            if (entry[i] == MOXI_NONE)
+                rc = mx_w_fail(w, MOXI_E_ARG, "'%s', a value of the field '%s.%s', is not on the axis '%s'", mx_short(text, e.ptr, e.len), owner_name, field_name, axis_name);
+        }
+    }
+    if (rc == MOXI_OK) {
+        memset(&v, 0, sizeof v);
+        v.data = entry;
+        v.type = MOXI_UINT32;
+        v.validity = values.validity;
+        rc = moxi_add_values(w, &v, n, MOXI_L_REF, axis, &no);
+        if (rc == MOXI_OK) f->array = no; /* nothing refers to the old one any more */
+    }
+    mx_free(&w->al, sorted);
+    mx_free(&w->al, entry);
+    mx_free_array(&w->al, &ids);
+    mx_free_array(&w->al, &values);
+    mx_free_array(&w->al, &levels);
+#ifndef MOXI_NO_ZSTD
+    if (call.dctx != NULL) ZSTD_freeDCtx((ZSTD_DCtx *)call.dctx);
+#endif
+    return rc;
+}
+
 int moxi_writer_finish_dataset(moxi_writer *w, moxi_file **out)
 {
     int rc = mx_w_ready(w);

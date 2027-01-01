@@ -98,7 +98,8 @@ moxi_keys <- function (x, axis = NULL) {
 #'   their numbers instead, which mean the same; [moxi_fields()] shows identifiers.
 #'
 #' R drops the attribute when a vector is subset.
-#' @seealso [moxi_keys()], which makes the references to subjects.
+#' @seealso [moxi_keys()], which makes the references to subjects, and [moxi_add_ref()] for
+#'   a column that a table has already, also in a file.
 #' @export
 #' @examples
 #' x <- moxi_new(samples = "s1")
@@ -171,6 +172,16 @@ as_ids <- function (x, what) {
 is_ref <- function (x) !is.null(attr(x, "moxi_ref", exact = TRUE))
 
 
+# Does a step that adds to a file add the axis of the subjects, or make it of the identifiers in
+# a new column? Otherwise a column of subjects that the file has as text stays as it is. The
+# attribute `in_file` of `x` has the names of the axes that the file has.
+subjects_are_new <- function (x) {
+  there <- attr(x, "in_file")
+  to    <- subject_axes(x)
+  if (length(to) > 0L) return(!all(to %in% there))
+  any(vapply(setdiff(names(x$axes), there), function (axis) !is.null(axis_key(x, axis, "subject")), NA))
+}
+
 # Turns the plain identifiers in the columns that the keys name into references, and the
 # numbers of batches into text.
 link_keys <- function (x) {
@@ -183,6 +194,7 @@ link_keys <- function (x) {
     name <- axis_key(x, axis, "subject")
     v    <- if (!is.null(name)) x$axes[[axis]]$fields[[name, exact = TRUE]]
     if (is.null(v) || is_ref(v) || is.list(v)) next
+    if (axis %in% attr(x, "in_file") && !subjects_are_new(x)) next
     what <- paste0("axis '", axis, "', field '", name, "', the subject")
     ids  <- as_ids(v, what)
     to   <- subject_axes(x)

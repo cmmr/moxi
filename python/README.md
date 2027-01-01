@@ -160,6 +160,14 @@ moxi.add_matrix("example.moxi", "bray", distances, col_axis="sample",
                 step={"citations": ["10.2307/1942268"], "inputs": [moxi.info("example.moxi").sha256], "duration": 0.2})
 ```
 
+`add_ref()` makes a column of text that the file has already refer to an axis, for example
+when the table of specimens comes later than the samples. Every value must be on that axis:
+
+```python
+moxi.add_axis("example.moxi", "specimen", specimens, feature=False)
+moxi.add_ref("example.moxi", "specimen", "specimen")
+```
+
 ## The dataset
 
 | Part | Content |

@@ -386,7 +386,7 @@ static void make_tables(builder *b, const request *reqs, size_t n)
 {
     const request *q;
     size_t at = 0;
-    if (next_request(reqs, n, &at, R_SUBJECTS) != NULL) subjects_axis(b);
+    if (next_request(reqs, n, &at, R_SUBJECTS) != NULL) b->subjects = subjects_axis(b);
     for (at = 0; (q = next_request(reqs, n, &at, R_TABLE)) != NULL;) table_option(b, q->text);
 }
 
@@ -411,7 +411,7 @@ static void read_files(builder *b, const request *reqs, size_t n, const char **a
     for (at = 0; (q = next_request(reqs, n, &at, R_STORE)) != NULL;) store_option(b, q->text);
     for (k = 0; k < b->n_mats; k++) read_matrix(b, &b->mats[k]);
     for (at = 0; (q = next_request(reqs, n, &at, R_SAMPLES)) != NULL;) read_axis_fields(b, q->text, 0);
-    for (at = 0; (q = next_request(reqs, n, &at, R_SUBJECTS)) != NULL;) read_axis_fields(b, q->text, subjects_axis(b));
+    for (at = 0; (q = next_request(reqs, n, &at, R_SUBJECTS)) != NULL;) read_axis_fields(b, q->text, b->subjects);
     for (at = 0; (q = next_request(reqs, n, &at, R_TABLE)) != NULL;) {
         const char *name = table_name(b, q->text, &rest);
         read_axis_fields(b, rest, find_axis(b, name, strlen(name)));
@@ -493,7 +493,7 @@ static int run_create(int argc, char **argv, int adding)
             GROW(reqs, cap_reqs, n_reqs + 1);
             reqs[n_reqs].kind = REQUESTS[i].kind;
             reqs[n_reqs].option = REQUESTS[i].option;
-            if (reqs[n_reqs].kind != R_KEY) input = REQUESTS[i].option;
+            if (adding || reqs[n_reqs].kind != R_KEY) input = REQUESTS[i].option;
             reqs[n_reqs++].text = arg_value(&a);
             continue;
         }

@@ -111,7 +111,8 @@ open_writer <- function (file, level, chunk_entries, validate, lock) {
   ptr
 }
 
-# How many objects of each kind the writer has already.
+# How many objects of each kind the writer has already. When it has axes, it has the new ones,
+# too (add.R).
 no_objects <- c(axes = 0L, matrices = 0L, trees = 0L, hierarchies = 0L)
 new_objects <- function (out, x, kind) {
   i <- seq_along(x[[kind]])
@@ -144,7 +145,7 @@ write_content <- function (out, x) {
     ids[[i]] <- axis_ids(a$fields, what)
     if (!isTRUE(a$feature) && !isFALSE(a$feature)) fail(what, ": its member `feature` must be TRUE or FALSE")
     if (i == 1L && a$feature) fail(what, ": the first axis holds the samples, so its member `feature` must be FALSE")
-    if (i > out$old[["axes"]]) .Call(C_moxi_r_add_axis, out$ptr, names(ids)[[i]], a$feature, add_array(out, describe(ids[[i]], what)))
+    if (out$old[["axes"]] == 0L) .Call(C_moxi_r_add_axis, out$ptr, names(ids)[[i]], a$feature, add_array(out, describe(ids[[i]], what)))
   }
 
   numbers <- list() # field numbers on each axis, for the hierarchies

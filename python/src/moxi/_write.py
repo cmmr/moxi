@@ -112,7 +112,8 @@ def _to_microseconds(when: Any, what: str) -> int:
 
 class _Writing:
     """Writes a dataset. ``old`` is how many objects of each kind the writer has already,
-    and ``numbers`` are those of the fields of its axes."""
+    and ``numbers`` are those of the fields of its axes. When there are old axes, it has the
+    new ones, too (_add.py)."""
 
     def __init__(self, writer, ds: Dataset, old: Optional[Dict[str, int]] = None, numbers: Optional[Dict[str, Dict[str, int]]] = None):
         self.w = writer
@@ -146,7 +147,7 @@ class _Writing:
             what = f"axis '{name}'"
             self.ids[name] = to_ids(a.ids, what)
             check_feature(a.feature, i == 0, what)
-            if i >= self.old["axes"]:
+            if not self.old["axes"]:
                 self.w.add_axis(name, a.feature, add_strings(self.w, list(self.ids[name]), what))
         numbers = dict(self.numbers)  # of the fields on each axis, for the hierarchies
         for i, (name, a) in new(ds.axes.items(), "axes"):

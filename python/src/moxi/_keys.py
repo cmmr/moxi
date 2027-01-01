@@ -71,6 +71,26 @@ def identifiers(values: Any, what: str) -> List[Optional[str]]:
     return [None if m else str(int(v)) for v, m in zip(data, c.is_missing())]
 
 
+def _subjects_are_new(ds: Any) -> bool:
+    """Does a step that adds to a file add the axis of the subjects, or make it of the
+    identifiers in a new column? Otherwise a column of subjects that the file has as text
+    stays as it is. ``ds._in_file`` has the names of the axes that the file has."""
+    found = _subject_axes(ds)
+    if found:
+        return any(a not in ds._in_file for a in found)
+    return any(axis_key(ds, name, "subject") is not None for name in ds.axes if name not in ds._in_file)
+
+
+def refer(ds: Any, a: Any, column: str, ids: List[Optional[str]], to: str) -> None:
+    """Makes a column of an axis, whose identifiers are `ids`, refer to the axis `to`."""
+    if to_column(a.fields[column], column).type != "string":  # the numbers would be taken for positions
+        a.fields = a.fields.copy() if isinstance(a.fields, dict) else a.fields.copy(deep=False)
+        a.fields[column] = object_array(ids)
+    info = (a.field_info or {}).get(column)
+    if info is None or info.ref != to:
+        a.field_info = {**(a.field_info or {}), column: dataclasses.replace(info, ref=to) if info is not None else ds._field_info(to)}
+
+
 def link_keys(ds: Any) -> None:
     """Makes references of the plain identifiers in the columns that the keys name,
     and an axis of the subjects if there is none; and text of the numbers of batches."""
@@ -97,6 +117,8 @@ def link_keys(ds: Any) -> None:
         c = to_column(v, what)
         if c.type == "list" or (to is not None and c.type != "string"):
             continue  # nothing that could be a key; or positions on the axis
+        if to is None and name in getattr(ds, "_in_file", ()) and not _subjects_are_new(ds):
+            continue
         ids = identifiers(v, what)
         if to is None:
             to = _subject_axis(ds, ids, what)
@@ -104,11 +126,7 @@ def link_keys(ds: Any) -> None:
             raise UsageError(f"{what}: there is no axis '{to}'")
         _more_entries(ds, to, ids)
         _known(ids, ds.axes[to].ids, what, to)
-        if c.type != "string":  # the numbers would be taken for positions
-            a.fields = a.fields.copy() if isinstance(a.fields, dict) else a.fields.copy(deep=False)
-            a.fields[column] = object_array(ids)
-        if info is None or info.ref != to:
-            a.field_info = {**(a.field_info or {}), column: dataclasses.replace(info, ref=to) if info is not None else ds._field_info(to)}
+        refer(ds, a, column, ids, to)
 
 
 def target(a: Any, column: str) -> Optional[str]:
@@ -117,23 +135,29 @@ def target(a: Any, column: str) -> Optional[str]:
     return v.axis if isinstance(v, Ref) else getattr(info, "ref", None)
 
 
-def _subject_axis(ds: Any, ids: List[Optional[str]], what: str) -> str:
-    """The axis that the subjects of another table are on, or the one called "subject"."""
-    found = []
+def _subject_axes(ds: Any) -> List[str]:
+    """The axes that the subjects of the tables are on, and the one called "subject", unless it
+    is that of the samples or of features."""
+    found: List[str] = []
     for name, a in ds.axes.items():
         column = axis_key(ds, name, "subject")
         if column is not None and column in list(a.fields):
             to = target(a, column)
             if to in ds.axes and to not in found:
                 found.append(to)
-    taken = "subject" in ds.axes and ("subject" == next(iter(ds.axes)) or ds.axes["subject"].feature)
-    if "subject" in ds.axes and not taken and "subject" not in found:
+    if "subject" in list(ds.axes)[1:] and not ds.axes["subject"].feature and "subject" not in found:
         found.append("subject")
+    return found
+
+
+def _subject_axis(ds: Any, ids: List[Optional[str]], what: str) -> str:
+    """The one of them that a column of plain identifiers means."""
+    found = _subject_axes(ds)
     if len(found) > 1:
         raise UsageError(f"{what}: there are several axes of subjects, {quoted(found)}; say which with a Ref, or with FieldInfo(ref=)")
     if found:
         return found[0]
-    if taken:
+    if "subject" in ds.axes:
         raise UsageError(f"{what}: the axis 'subject' is that of the samples or of features; refer to another one with a Ref, or with FieldInfo(ref=)")
     ds.add_axis("subject", list(dict.fromkeys(v for v in ids if v is not None)), feature=False)
     return "subject"

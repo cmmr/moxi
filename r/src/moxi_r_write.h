@@ -9,10 +9,13 @@ NORET void moxi_r_stop(int status, const char *message);
 
 SEXP moxi_r_library_version(void);
 SEXP moxi_r_writer_open(SEXP path, SEXP level, SEXP chunk_entries, SEXP validate, SEXP lock);
+SEXP moxi_r_dataset_open(void);
 SEXP moxi_r_writer_close(SEXP ptr);
 SEXP moxi_r_writer_finish(SEXP ptr, SEXP written, SEXP program);
 SEXP moxi_r_key_type(SEXP owner_type, SEXP key);
 SEXP moxi_r_add_file(SEXP ptr, SEXP path, SEXP when, SEXP texts, SEXP details);
+SEXP moxi_r_link_field(SEXP ptr, SEXP field, SEXP axis);
+SEXP moxi_r_add_dataset(SEXP ptr, SEXP from);
 SEXP moxi_r_can_store(SEXP x, SEXP store);
 SEXP moxi_r_as_float32(SEXP x);
 SEXP moxi_r_add_strings(SEXP ptr, SEXP x);

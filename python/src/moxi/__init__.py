@@ -16,7 +16,7 @@ Writing
 Adding to a file
     ``add_matrix(path, ...)``, ``add_axis()``, ``add_tree()`` and ``add_hierarchy()`` do in
     one call what these methods do for a ``Dataset``. What the file has is carried
-    over as it is.
+    over as it is. ``add_ref()`` makes a column of text that the file has refer to an axis.
 
 Related tables
     What is known of a subject does not come one row for each sample: facts that do
@@ -85,7 +85,7 @@ Errors
     the system does not say what is wrong. ``MemoryError`` for a lack of memory.
 """
 
-from ._add import add_axis, add_hierarchy, add_matrix, add_tree
+from ._add import add_axis, add_hierarchy, add_matrix, add_ref, add_tree
 from ._core import FileError, InvalidError, LimitError, MoxiError, UnsupportedError, UsageError
 from ._dataset import Axis, Dataset, FieldInfo, Hierarchy, Matrix, Tree
 from ._info import Info
@@ -96,6 +96,6 @@ from ._write import write
 
 __all__ = [
     "read", "read_matrix", "info", "validate", "write", "Dataset", "Axis", "Matrix", "Tree", "Hierarchy", "FieldInfo",
-    "add_axis", "add_matrix", "add_tree", "add_hierarchy", "Info", "Enum", "Ref", "CSR", "MoxiError", "InvalidError", "UnsupportedError", "LimitError", "UsageError", "FileError",
+    "add_axis", "add_matrix", "add_tree", "add_hierarchy", "add_ref", "Info", "Enum", "Ref", "CSR", "MoxiError", "InvalidError", "UnsupportedError", "LimitError", "UsageError", "FileError",
     "__version__",
 ]

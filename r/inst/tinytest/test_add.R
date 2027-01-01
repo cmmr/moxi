@@ -83,3 +83,72 @@ moxi_add_axis(file, "e", data.frame(who = "a", row.names = "1"), feature = FALSE
 expect_equal(moxi_fields(moxi_read(file), "e")$who, "a")
 expect_error(moxi_add_axis(file, "f", data.frame(who = "b", row.names = "1"), feature = FALSE), "changes the axis 'subject'")
 unlink(file)
+
+# a column that the file has as text becomes a reference, when the subjects are added
+people <- data.frame(born = c(1975, 1980, 1990), row.names = c("ben", "anna", "carla"))
+text <- function (keys = c(subject = "who")) {
+  s <- data.frame(who = c("anna", NA, "ben"), site = factor(c("gut", "skin", "gut"), c("oral", "gut", "skin")), n = 1:3, row.names = c("s1", "s2", "s3"))
+  x <- moxi_new(samples = s)
+  x$axes$sample$field_info$who <- list(attributes = list(note = "x"))
+  moxi_write(x, file)
+  if (is.null(keys)) return(moxi_read(file))
+  # only another program writes this: the key of a file whose subjects have no table
+  writes <- moxi:::open_writer(file, 9, 2^22, TRUE, "wait")
+  on.exit(.Call(moxi:::C_moxi_r_writer_close, writes))
+  made <- .Call(moxi:::C_moxi_r_dataset_open)
+  .Call(moxi:::C_moxi_r_add_file, made, file, 0, c("t", "1", "a", "{}"), vector("list", 4L))
+  .Call(moxi:::C_moxi_r_add_attr, made, 0L, 0L, "subject_key", .Call(moxi:::C_moxi_r_add_strings, made, "who"), TRUE)
+  .Call(moxi:::C_moxi_r_add_dataset, writes, made)
+  .Call(moxi:::C_moxi_r_writer_finish, writes, 0, "test")
+  moxi_read(file)
+}
+last <- function (column) tail(moxi_read(file)$history[[column]], 1)
+before <- text()
+expect_identical(before$axes$sample$fields$who, c("anna", NA, "ben"))
+moxi_add_axis(file, "other", "1", feature = FALSE) # which has nothing to do with the subjects
+expect_identical(moxi_read(file)$axes$sample$fields$who, c("anna", NA, "ben"))
+expect_equal(last("parameters"), "{\"name\":\"other\"}")
+moxi_add_axis(file, "subject", people, feature = FALSE)
+y <- moxi_read(file)
+expect_identical(y$axes$sample$fields$who, structure(c(2L, NA, 1L), moxi_ref = "subject"))
+expect_identical(y$axes$sample$field_info, before$axes$sample$field_info)
+expect_identical(names(y$axes$sample$fields), c("who", "site", "n"))
+expect_equal(last("parameters"), "{\"name\":\"subject\",\"linked\":{\"sample.who\":\"subject\"}}")
+# without such a table, a new column makes the axis, and the older one is part of it
+text()
+moxi_add_axis(file, "visit", data.frame(who = c("dora", "anna"), row.names = c("v1", "v2")), feature = FALSE)
+y <- moxi_read(file)
+expect_identical(row.names(y$axes$subject$fields), c("anna", "ben", "dora"))
+expect_identical(c(y$axes$sample$fields$who, y$axes$visit$fields$who), c(1L, NA, 2L, 3L, 1L))
+# a subject who is not in the table
+sha <- text()$sha256
+expect_error(moxi_add_axis(file, "subject", people["ben", , drop = FALSE], feature = FALSE), "'anna' is not on the axis 'subject'")
+expect_equal(moxi_info(file)$sha256, sha)
+
+# the same for any column, by moxi_add_ref()
+x <- text(NULL)
+moxi_add_axis(file, "person", people, feature = FALSE)
+moxi_add_axis(file, "place", data.frame(cm = 1:2, row.names = c("skin", "gut")), feature = FALSE)
+x <- moxi_add_axis(moxi_add_axis(x, "person", people, feature = FALSE), "place", data.frame(cm = 1:2, row.names = c("skin", "gut")), feature = FALSE)
+for (to in c("person", "place")) {
+  field <- c(person = "who", place = "site")[[to]]
+  sha <- moxi_add_ref(file, field, to, step = list(duration = 1))
+  x   <- moxi_add_ref(x, field, to)
+  y   <- moxi_read(file)
+  expect_identical(y$sha256, sha)
+  expect_identical(y$axes, x$axes)
+  expect_equal(last("action"), "moxi_add_ref")
+  expect_equal(last("parameters"), paste0("{\"linked\":{\"sample.", field, "\":\"", to, "\"}}"))
+}
+expect_identical(moxi_fields(x)$site, c("gut", "skin", "gut"))
+for (to in list(x, file)) {
+  expect_error(moxi_add_ref(to, "who", "person"), "the field 'sample.who' refers to the axis 'person' already")
+  expect_error(moxi_add_ref(to, "n", "person"), "the field 'sample.n' is neither text nor a factor")
+  expect_error(moxi_add_ref(to, "nothing", "person"), "axis 'sample' has no field 'nothing'")
+  expect_error(moxi_add_ref(to, "who", "nowhere"), "there is no axis named 'nowhere'")
+}
+x <- text(NULL)
+sha <- moxi_add_axis(file, "person", people["ben", , drop = FALSE], feature = FALSE)
+expect_error(moxi_add_ref(file, "who", "person"), "'anna', a value of the field 'sample.who', is not on the axis 'person'")
+expect_equal(moxi_info(file)$sha256, sha)
+unlink(file)

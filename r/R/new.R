@@ -238,7 +238,9 @@ check_new_name <- function (name, objects, what) {
 #' the new one is complete and has been checked, and stays as it is when anything fails.
 #' Others who write the same file wait. The new file names the older one in the attribute
 #' `derived_from`, and a row of its history says what was added. The entries and fields
-#' that the file has stay as they are.
+#' that the file has stay as they are, but for a column of text or a factor that becomes a
+#' reference: with [moxi_add_ref()], or the column of the subjects (see [moxi_keys()]) when
+#' the axis of the subjects is added.
 #'
 #' That row has the time, this package and its version, the function and the name of what was
 #' added. The argument `step` says more, in these columns:

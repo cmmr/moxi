@@ -992,6 +992,18 @@ typedef struct moxi_step {
  * was added. */
 int moxi_add_step(moxi_writer *writer, const moxi_step *step);
 
+/* Turns a field that is text or an enum into a ref to `axis`, in a dataset in memory that is
+ * being made: each value becomes the entry of the axis with that identifier, and a missing value
+ * stays missing. The name of the field, its place among the others, its attributes and its
+ * reasons for missing values stay. `field` is the number that moxi_add_field gave, or, after
+ * moxi_add_dataset or moxi_add_file with nothing left out, the number in that dataset or file.
+ * The axis can be one that was added since.
+ *
+ * MOXI_E_ARG when a value is not on the axis (the message names the value, the field and the
+ * axis), for a field of another type, and for the writer of a file, whose arrays are on disk
+ * already: make a dataset, and write that. The writer then goes on as if nothing was asked. */
+int moxi_link_field(moxi_writer *writer, uint32_t field, uint32_t axis);
+
 #ifndef MOXI_NO_STDIO
 /* Adds the objects of a file to a writer that has none yet, and a row to their history
  * unless step is NULL. That is what it takes to add something to a file: its arrays are

@@ -120,6 +120,14 @@ moxi_add_matrix(
   step = list(citations = "10.2307/1942268", inputs = moxi_info("example.moxi")$sha256, duration = 0.2))
 ```
 
+`moxi_add_ref()` makes a column of text that the file has already refer to an axis, for example
+when the table of specimens comes later than the samples. Every value must be on that axis:
+
+```r
+moxi_add_axis("example.moxi", "specimen", specimens, feature = FALSE)
+moxi_add_ref("example.moxi", "specimen", to = "specimen")
+```
+
 Integers stay integers and doubles stay doubles, also when all of them are whole
 numbers. Counts that are in a matrix of doubles, as in every sparse matrix of the
 Matrix package, are stored as integers with

@@ -9,9 +9,9 @@ import numpy as np
 
 from ._attributes import is_hash
 from ._cells import expand, is_scipy, is_symmetric, to_cells, to_float32, to_values, with_type
-from ._columns import Type, fits, pandas_or_none, table_columns
+from ._columns import Type, fits, pandas_or_none, table_columns, to_column
 from ._core import UsageError
-from ._keys import KEYS, axis_key, check_keys, key_value, link_keys, make_ref, set_keys, show_ids
+from ._keys import KEYS, axis_key, check_keys, identifiers, key_value, link_keys, make_ref, refer, set_keys, show_ids, target
 from ._tree import check_parents, parent_array, to_newick
 from ._types import CSR, IMPLICIT, Ref, object_array, quoted
 
@@ -504,6 +504,37 @@ class Dataset:
         """A column that refers to entries of an axis, from their identifiers, with None
         for a missing one: the drug of a medication, or the feature that a test is about."""
         return make_ref(ids, self.axes[self._axis(axis)].ids, axis, "a reference")
+
+    def add_ref(self, field: str, to: str, *, axis: Optional[str] = None) -> None:
+        """Makes a column of text that a table has already, or an enum, refer to the entries of
+        another axis, such as the subject of each sample when the table of subjects comes later.
+
+        field:  the name of the column.
+        to:     the axis that has the entries. Each value becomes the entry with that
+                identifier. A missing value stays missing, and a value that is not on the
+                axis is an error.
+        axis:   the axis that has the column; the default is the sample axis.
+
+        A column that the key ``"subject"`` names needs no call: it becomes a reference when
+        an axis of subjects is added; see set_keys(). For a column of a new table there is
+        ref().
+        """
+        axis = next(iter(self.axes)) if axis is None else self._axis(axis)
+        a, there = self.axes[axis], self.axes[self._axis(to)].ids
+        if field not in list(a.fields):
+            raise UsageError(f"axis '{axis}' has no field '{field}'")
+        what = f"the field '{axis}.{field}'"
+        if target(a, field) is not None:
+            raise UsageError(f"{what} refers to the axis '{target(a, field)}' already")
+        c = to_column(a.fields[field], what)
+        if c.logical != "enum" and not (c.type == "string" and c.logical == "none"):
+            raise UsageError(f"{what} is neither text nor an enum, so it cannot become a reference to the axis '{to}'")
+        ids = identifiers(a.fields[field], what)
+        known = set(there)
+        for v in ids:
+            if v is not None and v not in known:
+                raise UsageError(f"'{v}', a value of {what}, is not on the axis '{to}'")
+        refer(self, a, field, ids, to)
 
     def derive(self, parents: Any = None) -> None:
         """Records that the content was changed after it was read.
