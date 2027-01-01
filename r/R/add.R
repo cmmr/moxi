@@ -1,7 +1,8 @@
 # Adding to a file: the first argument of a moxi_add_ function is the name of one. The
 # arrays that the file has are carried over as they are (moxi_add_file() of the library),
 # and only what is new is encoded. A field that the file has changes in one case: text, or a
-# factor, can become a reference (moxi_link_field() of the library).
+# factor, can become a reference (moxi_link_field() of the library). And moxi_set_default() is the
+# one function that changes an attribute of the file.
 
 is_path <- function (x) is.character(x) && length(x) == 1L && !is.object(x)
 
@@ -34,11 +35,15 @@ add_to_file <- function (fun, action, call, envir) {
       fail("this changes the axis '", axis, "', which the file has; read the file, add to the object, and write it")
   }
 
+  default <- new$attributes["default"]
+  changes <- !identical(default, old$attributes["default"]) || identical(action, "moxi_set_default")
+
   version <- as.character(utils::packageVersion("moxi"))
   link_of <- function (l) paste0(json_text(paste0(l[["axis"]], ".", l[["field"]])), ":", json_text(l[["to"]]))
   parameters <- c(
     if (!is.null(name)) paste0("\"name\":", json_text(name)),
-    if (length(links) > 0L) paste0("\"linked\":{", paste(vapply(links, link_of, ""), collapse = ","), "}"))
+    if (length(links) > 0L) paste0("\"linked\":{", paste(vapply(links, link_of, ""), collapse = ","), "}"),
+    if (changes) paste0("\"default\":", json_text(default[[1L]])))
 
   # what the file has, and the new axes, go through a dataset in memory
   made <- .Call(C_moxi_r_dataset_open)
@@ -52,10 +57,12 @@ add_to_file <- function (fun, action, call, envir) {
   for (l in links)
     .Call(C_moxi_r_link_field, made, attr(old, "field_numbers")[[match(l[["axis"]], names(old$axes))]][[l[["field"]]]],
           match(l[["to"]], names(new$axes)) - 1L)
-  .Call(C_moxi_r_add_dataset, ptr, made)
-  write_content(list(
+  .Call(C_moxi_r_add_dataset, ptr, made, changes)
+  out <- list(
     ptr = ptr, axes = names(new$axes), fields = attr(old, "field_numbers"),
-    old = vapply(old[c("axes", "matrices", "trees", "hierarchies")], length, 0L)), new)
+    old = vapply(old[c("axes", "matrices", "trees", "hierarchies")], length, 0L))
+  write_content(out, new)
+  if (changes) write_attributes(out, "file", 0L, default, "file")
   invisible(.Call(C_moxi_r_writer_finish, ptr, to_microseconds(now), default_writer()))
 }
 
@@ -112,6 +119,36 @@ moxi_add_ref <- function (x, field, to, axis = names(x$axes)[[1L]], step = NULL)
   at  <- match(ids, row.names(x$axes[[to]]$fields))
   if (any(is.na(at) & !is.na(ids))) fail("'", ids[is.na(at) & !is.na(ids)][[1L]], "', a value of ", what, ", is not on the axis '", to, "'")
   x$axes[[axis]]$fields[[field]] <- structure(at, moxi_ref = to)
+  x
+}
+
+
+#' Set the default matrix
+#'
+#' Says which matrix is meant when none is named, for example in [moxi_matrix()]. It is the
+#' attribute `default`, and takes the place of one that was set before.
+#'
+#' @param x      An object of class `"moxi"`, or the name of a file to change; see *Adding to
+#'               a file* in [moxi_add_matrix()].
+#' @param matrix Name of a matrix that `x` has.
+#' @param step   When adding to a file: what else to say about it in its history; see
+#'               [moxi_add_matrix()].
+#'
+#' @return `x` with the attribute set, or for a file its new hash, invisibly.
+#' @export
+#' @examples
+#' counts <- matrix(1:4, 2, dimnames = list(c("s1", "s2"), c("a", "b")))
+#' x <- moxi_new(list("16s" = counts, its = counts))
+#' x <- moxi_set_default(x, "its")
+#' moxi_matrix(x)
+moxi_set_default <- function (x, matrix, step = NULL) {
+  if (is_path(x)) return(add_to_file(moxi_set_default, "moxi_set_default", match.call(), parent.frame()))
+  no_step(step)
+  check_moxi(x)
+  if (!is.character(matrix) || length(matrix) != 1L || !(matrix %in% names(x$matrices)))
+    fail("there is no matrix named '", paste(matrix, collapse = ", "), "'",
+         if (length(x$matrices) > 0L) paste0("; there is ", paste0("'", names(x$matrices), "'", collapse = ", ")))
+  x$attributes$default <- as.vector(matrix)
   x
 }
 

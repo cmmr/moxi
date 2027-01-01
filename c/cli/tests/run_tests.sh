@@ -628,6 +628,24 @@ refuses 2 "the column 'who' of 'sample' refers to the axis 'subject' already" ad
 create level --samples tmp_in15.txt --table site=tmp_in17.txt --hierarchy sample:place=site
 refuses 1 "a level must be a string or enum field" add "$T/level.moxi" --type 'field/sample/site=ref(site)'
 
+# the default matrix: of the file, of the same step, and another one in its place
+cp "$T/grow.moxi" "$T/default.moxi"
+"$MOXI" add "$T/default.moxi" --default matrix 2> "$T/err" || bad "default: $(cat "$T/err")"
+has "default: alone" "default${TAB}string${TAB}matrix" <("$MOXI" export "$T/default.moxi" --attributes) # (`info` marks it among several)
+has "default: the step" '{"added":[],"default":"matrix"}' <("$MOXI" export "$T/default.moxi" --history)
+"$MOXI" add "$T/default.moxi" -m its:its=its.tsv --default its 2> "$T/err" || bad "default: another one: $(cat "$T/err")"
+"$MOXI" validate "$T/default.moxi" > /dev/null 2> "$T/err" || bad "default: another one: $(cat "$T/err")"
+if [ -n "$PY" ]; then "$PY" "$REF" check --canonical "$T/default.moxi" > /dev/null 2> "$T/err" || bad "default: moxiref check: $(cat "$T/err")"; fi
+"$MOXI" info "$T/default.moxi" > "$T/default.info"
+has "default: a new one" "its                    3 x 3 (sample x its), float64, dense, part of 4 x 3, default" "$T/default.info"
+if [ "$(grep -c ", default$" "$T/default.info")" = 1 ] && grep -q "^  subject_key  " "$T/default.info"; then good; else bad "default: the older one has gone, and the keys stay"; fi
+"$MOXI" add "$T/default.moxi" --table drug=rel_drug.tsv 2> "$T/err" || bad "default: a step that does not set it: $(cat "$T/err")"
+has "default: it stays" "part of 4 x 3, default" <("$MOXI" info "$T/default.moxi")
+hash=$("$MOXI" info "$T/default.moxi" | awk '$1 == "sha256" { print $2 }')
+refuses 2 "moxi: add: --default: there is no matrix 'x'" add "$T/default.moxi" --default x
+refuses 2 "--default: there is no matrix 'x'" add "$T/default.moxi" -m y=its.tsv --default x
+if "$MOXI" info "$T/default.moxi" | grep -q "$hash"; then good; else bad "default: a failure changed the file"; fi
+
 # what the command line says about the step
 cp "$T/grow.moxi" "$T/four.moxi"
 "$MOXI" add "$T/four.moxi" -m its:its=its.tsv --file-written 2026-01-03T00:00:00Z 2> "$T/err" || bad "add: a step without details: $(cat "$T/err")"

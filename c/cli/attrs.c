@@ -503,7 +503,8 @@ void write_attrs(builder *b)
             if (strcmp(a->key, "identifier") == 0 && a->n == 1 && a->value[0].text != NULL && a->value[0].text[0] == '\0' && a->value[0].quoted)
                 bad_input(a->path, a->line, "the identifier is empty");
             if (strcmp(a->key, "default") == 0 &&
-                (a->value[0].text == NULL || find_matrix(b, a->value[0].text, strlen(a->value[0].text)) == b->n_mats))
+                (a->value[0].text == NULL ||
+                 (find_matrix(b, a->value[0].text, strlen(a->value[0].text)) == b->n_mats && ids_find(&b->old_mats, a->value[0].text) == CLI_NONE)))
                 bad_input(a->path, a->line, "there is no matrix '%s'", a->value[0].text != NULL ? show(a->value[0].text) : "");
             for (k = 0; k < a->n && strcmp(a->key, "derived_from") == 0; k++)
                 if (a->value[k].text == NULL || !is_hash(a->value[k].text))

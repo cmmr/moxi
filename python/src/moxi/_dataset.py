@@ -536,6 +536,13 @@ class Dataset:
                 raise UsageError(f"'{v}', a value of {what}, is not on the axis '{to}'")
         refer(self, a, field, ids, to)
 
+    def set_default(self, name: str) -> None:
+        """Says which matrix is meant when none is named, as in matrix(). It is the attribute
+        ``default``, and takes the place of one that was set before."""
+        if name not in self.matrices:
+            raise UsageError(f"there is no matrix '{name}'" + (f"; there is {quoted(self.matrices)}" if self.matrices else ""))
+        self.attributes["default"] = name
+
     def derive(self, parents: Any = None) -> None:
         """Records that the content was changed after it was read.
 

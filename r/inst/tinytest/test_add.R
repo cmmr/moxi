@@ -98,7 +98,7 @@ text <- function (keys = c(subject = "who")) {
   made <- .Call(moxi:::C_moxi_r_dataset_open)
   .Call(moxi:::C_moxi_r_add_file, made, file, 0, c("t", "1", "a", "{}"), vector("list", 4L))
   .Call(moxi:::C_moxi_r_add_attr, made, 0L, 0L, "subject_key", .Call(moxi:::C_moxi_r_add_strings, made, "who"), TRUE)
-  .Call(moxi:::C_moxi_r_add_dataset, writes, made)
+  .Call(moxi:::C_moxi_r_add_dataset, writes, made, FALSE)
   .Call(moxi:::C_moxi_r_writer_finish, writes, 0, "test")
   moxi_read(file)
 }
@@ -151,4 +151,25 @@ x <- text(NULL)
 sha <- moxi_add_axis(file, "person", people["ben", , drop = FALSE], feature = FALSE)
 expect_error(moxi_add_ref(file, "who", "person"), "'anna', a value of the field 'sample.who', is not on the axis 'person'")
 expect_equal(moxi_info(file)$sha256, sha)
+
+# the default matrix, in an object and in a file
+m <- matrix(1:4, 2, dimnames = list(c("s1", "s2"), c("a", "b")))
+x <- moxi_new(list(one = m, two = m + 1L), samples = data.frame(who = c("p", "q"), row.names = c("s1", "s2")), subjects = c("p", "q"),
+              keys = c(subject = "who"), attributes = list(title = "T"))
+moxi_write(x, file)
+for (name in c("one", "two", "two")) {
+  sha <- moxi_set_default(file, name, step = list(duration = 0))
+  y   <- moxi_read(file)
+  expect_identical(y$sha256, sha)
+  expect_identical(y$attributes$default, name)
+  expect_identical(moxi_set_default(x, name)$attributes$default, name)
+  expect_identical(moxi_matrix(y), moxi_matrix(x, name))
+  expect_equal(last("parameters"), paste0("{\"default\":\"", name, "\"}"))
+}
+expect_identical(y$attributes[c("title", "subject_key")], x$attributes[c("title", "subject_key")])
+moxi_add_matrix(file, "three", m) # which leaves it as it is
+expect_identical(moxi_read(file)$attributes$default, "two")
+expect_equal(last("parameters"), "{\"name\":\"three\"}")
+expect_error(moxi_set_default(file, "four"), "there is no matrix named 'four'; there is 'one', 'two', 'three'")
+expect_error(moxi_set_default(x, NA), "there is no matrix named 'NA'")
 unlink(file)

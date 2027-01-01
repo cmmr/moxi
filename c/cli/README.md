@@ -94,7 +94,7 @@ moxi add study.moxi --matrix its=its.tsv --step-input study.moxi \
 
 For `moxi create`, the table of `--history` has a column for each of these.
 
-One thing that the file has can change: a column of text, or an enum, can become a reference to an
+What the file has can change in two ways. A column of text, or an enum, can become a reference to an
 axis. `--type` says so for any column:
 
 ```sh
@@ -106,6 +106,13 @@ is changed; missing values stay missing. The column that `--subject-key` names b
 when the same call adds the axis of the subjects, with `--subjects` or from a new table that has
 the column. When the file has the key already, `--subjects` is enough. `--subject-key` alone leaves
 the column as text. The `parameters` of the step list the columns under `linked` or `not_linked`.
+
+`--default NAME` sets the matrix that programs use when none is named, or another one in its
+place. It can be the only option:
+
+```sh
+moxi add study.moxi --default 16s
+```
 
 ## How text is read
 

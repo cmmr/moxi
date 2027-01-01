@@ -128,6 +128,12 @@ moxi_add_axis("example.moxi", "specimen", specimens, feature = FALSE)
 moxi_add_ref("example.moxi", "specimen", to = "specimen")
 ```
 
+`moxi_set_default()` says which matrix is meant when none is named:
+
+```r
+moxi_set_default("example.moxi", "16s")
+```
+
 Integers stay integers and doubles stay doubles, also when all of them are whole
 numbers. Counts that are in a matrix of doubles, as in every sparse matrix of the
 Matrix package, are stored as integers with

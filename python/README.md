@@ -168,6 +168,12 @@ moxi.add_axis("example.moxi", "specimen", specimens, feature=False)
 moxi.add_ref("example.moxi", "specimen", "specimen")
 ```
 
+`set_default()` says which matrix is meant when none is named:
+
+```python
+moxi.set_default("example.moxi", "16s")
+```
+
 ## The dataset
 
 | Part | Content |

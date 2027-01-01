@@ -456,7 +456,7 @@ static int run_create(int argc, char **argv, int adding)
                     {"", "--taxonomy", R_LEVELS}, {"", "--ranks", R_RANKS}, {"", "--matrix-rows", R_ROWS},
                     {"", "--matrix-cols", R_COLS}, {"", "--hierarchy", R_HIERARCHY}, {"", "--subjects", R_SUBJECTS},
                     {"", "--table", R_TABLE}, {"", "--subject-key", R_KEY}, {"", "--time-key", R_KEY}, {"", "--batch-key", R_KEY}};
-    static const char *const NOT_TO_ADD[] = {"-o", "--output", "--from", "--reencode", "--default", "--history", "--derived-from"};
+    static const char *const NOT_TO_ADD[] = {"-o", "--output", "--from", "--reencode", "--history", "--derived-from"};
     static const char *const STEP_OPTIONS[] = {"--step-citation", "--step-input", "--step-environment", "--step-duration"};
     enum { N_STEP = sizeof STEP_OPTIONS / sizeof STEP_OPTIONS[0], N_TEXT = sizeof TEXT_OPTIONS / sizeof TEXT_OPTIONS[0], N_REQ = sizeof REQUESTS / sizeof REQUESTS[0] };
     args a = {adding ? "add" : "create", 0, 0, NULL, 0, NULL, {NULL, 0, 0}};
@@ -535,6 +535,7 @@ static int run_create(int argc, char **argv, int adding)
             input = "--history";
         } else if (strcmp(opt, "--default") == 0) {
             default_matrix = arg_value(&a);
+            if (adding) input = "--default";
         } else if (strcmp(opt, "--type") == 0) {
             type_option(&b, arg_value(&a));
             input = "--type";
@@ -593,7 +594,7 @@ static int run_create(int argc, char **argv, int adding)
         for (i = 0; i < n_reqs; i++) any_input |= reqs[i].kind == R_SAMPLES || (reqs[i].kind == R_AXIS && strchr(reqs[i].text, '=') != NULL);
         if (b.n_mats == 0 && !any_input && !adding) die_usage(a.command, "no input; give a table or --samples");
         if (all_by_sample || by_sample != NULL) orient(&b, all_by_sample ? NULL : by_sample);
-        if (default_matrix != NULL && find_matrix(&b, default_matrix, strlen(default_matrix)) == b.n_mats)
+        if (default_matrix != NULL && find_matrix(&b, default_matrix, strlen(default_matrix)) == b.n_mats && ids_find(&b.old_mats, default_matrix) == CLI_NONE)
             die_usage(a.command, "--default: there is no matrix '%s'", show(default_matrix));
         read_files(&b, reqs, n_reqs, axis_file);
         if (history != NULL) read_history(&b, history);

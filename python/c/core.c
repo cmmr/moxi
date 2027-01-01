@@ -957,12 +957,17 @@ static PyObject *writer_link_field(PyObject *self, PyObject *args)
     Py_RETURN_NONE;
 }
 
-/* add_dataset(writer): completes the dataset that the other writer makes, and adds all of it */
-static PyObject *writer_add_dataset(PyObject *self, PyObject *other)
+/* add_dataset(writer, no_default): completes the dataset that the other writer makes, and adds all
+ * of it, or all but the attribute `default` */
+static PyObject *writer_add_dataset(PyObject *self, PyObject *args)
 {
     Writer *w, *m;
+    PyObject *other;
     moxi_file *d = NULL;
-    int rc;
+    moxi_change change;
+    moxi_object old;
+    int rc, no_default;
+    if (!PyArg_ParseTuple(args, "Op:add_dataset", &other, &no_default)) return NULL;
     if (!PyObject_TypeCheck(other, (PyTypeObject *)WriterType)) {
         PyErr_SetString(PyExc_TypeError, "a writer is needed");
         return NULL;
@@ -970,9 +975,14 @@ static PyObject *writer_add_dataset(PyObject *self, PyObject *other)
     if ((w = writer_ready(self)) == NULL || (m = writer_ready(other)) == NULL) return NULL;
     rc = moxi_writer_finish_dataset(m->w, &d);
     if (rc != MOXI_OK) return writer_fail(m, rc);
+    memset(&change, 0, sizeof change);
+    old.kind = MOXI_ATTRIBUTE;
+    old.number = moxi_find_attr(d, MOXI_OWNER_FILE, 0, "default", 7);
+    change.drop = &old;
+    change.n_drop = no_default && old.number != MOXI_NONE;
     w->busy = 1;
     Py_BEGIN_ALLOW_THREADS
-    rc = moxi_add_dataset(w->w, d, NULL);
+    rc = moxi_add_dataset(w->w, d, &change);
     moxi_close(d);
     Py_END_ALLOW_THREADS
     w->busy = 0;
@@ -1289,7 +1299,7 @@ static PyMethodDef writer_methods[] = {
     {"close", writer_close, METH_NOARGS, "Closes the writer. An unfinished file is removed."},
     {"add_file", writer_add_file, METH_VARARGS, "Adds all of a file, and a row to its history."},
     {"link_field", writer_link_field, METH_VARARGS, "Turns a field of text into a ref, in a dataset."},
-    {"add_dataset", writer_add_dataset, METH_O, "Adds all of the dataset that another writer makes."},
+    {"add_dataset", writer_add_dataset, METH_VARARGS, "Adds all of the dataset that another writer makes."},
     {"add_values", writer_add_values, METH_VARARGS, "Adds an array of numbers."},
     {"add_enum", writer_add_enum, METH_VARARGS, "Adds an array of codes into levels."},
     {"add_list", writer_add_list, METH_VARARGS, "Adds an array of lists."},

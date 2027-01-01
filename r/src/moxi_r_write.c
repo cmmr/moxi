@@ -199,14 +199,21 @@ SEXP moxi_r_link_field(SEXP ptr, SEXP field, SEXP axis)
 }
 
 /* Completes the dataset that the writer `from` makes, and puts all of it into the writer of a
- * file that has nothing yet. */
-SEXP moxi_r_add_dataset(SEXP ptr, SEXP from)
+ * file that has nothing yet. With `no_default`, all but the attribute `default`. */
+SEXP moxi_r_add_dataset(SEXP ptr, SEXP from, SEXP no_default)
 {
     moxi_writer *w = mxw_get(ptr), *m = mxw_get(from);
     moxi_file *d = NULL;
+    moxi_change change;
+    moxi_object old;
     int rc;
     mxw_check(m, moxi_writer_finish_dataset(m, &d));
-    rc = moxi_add_dataset(w, d, NULL);
+    memset(&change, 0, sizeof change);
+    old.kind = MOXI_ATTRIBUTE;
+    old.number = moxi_find_attr(d, MOXI_OWNER_FILE, 0, "default", 7);
+    change.drop = &old;
+    change.n_drop = Rf_asLogical(no_default) == TRUE && old.number != MOXI_NONE;
+    rc = moxi_add_dataset(w, d, &change);
     moxi_close(d);
     mxw_check(w, rc);
     return R_NilValue;

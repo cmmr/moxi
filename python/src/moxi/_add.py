@@ -2,7 +2,8 @@
 
 The arrays that the file has are carried over as they are (moxi_add_file() of the C
 library), and only what is new is encoded. A field that the file has changes in one case: text,
-or an enum, can become a reference (moxi_link_field()).
+or an enum, can become a reference (moxi_link_field()). And set_default() is the one function that
+changes an attribute of the file.
 """
 
 from __future__ import annotations
@@ -110,7 +111,10 @@ def _adder(method: str, first: str, default: Any):
                         a.fields[f] is not v and (n, f) not in links for f, v in fields.items()):
                     raise UsageError(f"this changes the axis '{n}', which the file has; read the file, add to the dataset, and write it")
             parameters = {}
-            if default is not None:
+            new_default = method == "set_default"
+            if new_default:
+                parameters["default"] = ds.attributes["default"]
+            elif default is not None:
                 parameters["name"] = args[0] if args and default == "" else options.get("name", getattr(made, "name", default))
             if links:
                 parameters["linked"] = {f"{n}.{f}": to for (n, f), to in links.items()}
@@ -123,10 +127,13 @@ def _adder(method: str, first: str, default: Any):
                     memory.add_axis(n, bool(ds.axes[n].feature), add_strings(memory, list(ds.axes[n].ids), f"axis '{n}'"))
                 for (n, f), to in links.items():
                     memory.link_field(field_numbers[n][f], list(ds.axes).index(to))
-                writer.add_dataset(memory)
+                writer.add_dataset(memory, new_default)
             finally:
                 memory.close()
-            _Writing(writer, ds, old, field_numbers).run()
+            writing = _Writing(writer, ds, old, field_numbers)
+            writing.run()
+            if new_default:
+                writing.attributes("file", 0, {"default": ds.attributes["default"]}, "file")
             return writer.finish(now, _program())
         finally:
             writer.close()
@@ -144,3 +151,4 @@ add_matrix = _adder("add_matrix", "Adds a matrix to a file.", "")
 add_tree = _adder("add_tree", "Adds a tree to a file.", "phylogeny")
 add_hierarchy = _adder("add_hierarchy", "Adds a hierarchy to a file.", "taxonomy")
 add_ref = _adder("add_ref", "Turns a column of text, or an enum, that a file has into a reference to an axis.", None)
+set_default = _adder("set_default", "Says which matrix of a file is meant when none is named.", None)

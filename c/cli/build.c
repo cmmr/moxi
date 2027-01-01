@@ -1071,6 +1071,9 @@ static void carry_over(builder *b, const char *path)
     moxi_step step;
     moxi_writer *m = NULL;
     moxi_file *d = NULL;
+    moxi_change change;
+    moxi_object old_default;
+    const char *new_default = NULL;
     int64_t us = (int64_t)time(NULL) * 1000000;
     size_t i, k, n = 0;
     int kind;
@@ -1084,6 +1087,12 @@ static void carry_over(builder *b, const char *path)
     buf_char(&what, ']');
     put_old_fields(b, &what, 1);
     put_old_fields(b, &what, 0);
+    for (i = 0; i < b->n_attrs; i++)
+        if (b->attrs[i].own.kind == OWN_FILE && strcmp(b->attrs[i].key, "default") == 0 && b->attrs[i].n == 1) new_default = b->attrs[i].value[0].text;
+    if (new_default != NULL) {
+        put_word(&what, ",\"default\":");
+        put_json(&what, new_default, NULL);
+    }
     buf_char(&what, '}');
     if (b->written != NULL) parse_datetime(b->written, 1, &us);
     memset(&step, 0, sizeof step);
@@ -1106,7 +1115,12 @@ static void carry_over(builder *b, const char *path)
             if (b->axes[i].old[k].is_linked && moxi_link_field(m, b->axes[i].fields.number[k], (uint32_t)b->axes[i].old[k].to) != MOXI_OK) die("%s", moxi_writer_errmsg(m));
     if (moxi_writer_finish_dataset(m, &d) != MOXI_OK) die("cannot build the file: %s", moxi_writer_errmsg(m));
     moxi_writer_close(m);
-    W(b, moxi_add_dataset(b->w, d, NULL));
+    memset(&change, 0, sizeof change);
+    old_default.kind = MOXI_ATTRIBUTE;
+    old_default.number = moxi_find_attr(d, MOXI_OWNER_FILE, 0, "default", 7);
+    change.drop = &old_default;
+    change.n_drop = new_default != NULL && old_default.number != MOXI_NONE;
+    W(b, moxi_add_dataset(b->w, d, &change));
     moxi_close(d);
     free(what.p);
 }

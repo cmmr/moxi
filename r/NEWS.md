@@ -25,6 +25,7 @@
 - `moxi_add_ref()` turns a column of text, or a factor, that a table has already into a reference to
   an axis, in an object or in a file. When `moxi_add_axis()` adds the axis of subjects to a file, the
   columns of subjects that the file has as text become references to it.
+- `moxi_set_default()` sets the default matrix of an object or of a file.
 
 # moxi 0.6.0
 

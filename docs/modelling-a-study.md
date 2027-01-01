@@ -195,7 +195,8 @@ matrices
 
 Sample `s3` has no proteins, so that matrix covers three of the four samples. `NA` in the
 table is a missing cell. Neither turns into a zero. A program that needs one matrix and
-isn't told which takes the default.
+isn't told which takes the default. `moxi add study.moxi --default protein` makes another one
+the default.
 
 ## 4. Specimens split into samples
 

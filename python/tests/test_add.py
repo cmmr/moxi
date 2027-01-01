@@ -103,7 +103,7 @@ def _text(path, keys):
         writer, memory = moxi._core.open_writer(os.fspath(path), 9, True, 2 ** 22, True), moxi._core.open_dataset("x")
         memory.add_file(os.fspath(path), 0, "t", "1", "a", "{}", None, None, None, None)
         memory.add_attr(0, 0, "subject_key", memory.add_strings(["who"]), True)
-        writer.add_dataset(memory)
+        writer.add_dataset(memory, False)
         writer.finish(0, "test")
     return moxi.read(path, pandas=False)
 
@@ -171,3 +171,24 @@ def test_add_ref(tmp_path):
         ds.add_axis("place", ["skin", "gut"], feature=False)
         ds.add_ref("site", "place")
         assert list(round_trip(ds, tmp_path).table("sample")["site"]) == ["gut", "skin", "gut"]
+
+
+def test_set_default(tmp_path):
+    path = tmp_path / "x.moxi"
+    ds = moxi.Dataset({"one": np.array([[1, 2]]), "two": np.array([[3, 4]])}, samples=moxi.Axis(["s"], {"who": ["p"]}), subjects=["p"],
+                      features={"one": ["a", "b"], "two": ["c", "d"]}, keys={"subject": "who"})
+    moxi.write(ds, path)
+    for name in ("one", "two", "two"):
+        sha256 = moxi.set_default(path, name, step={"duration": 0})
+        ds.set_default(name)
+        got = moxi.read(path, pandas=False)
+        assert got.sha256 == sha256 and got.attributes["default"] == ds.attributes["default"] == name
+        assert got.matrix().values.tolist() == ds.matrix().values.tolist() == ds.matrices[name].values.tolist()
+        assert got.attributes["subject_key"] == "who" and _last(path, "parameters") == f'{{"default": "{name}"}}'
+    moxi.add_matrix(path, "three", np.array([[5]]), col_ids=["e"])  # which leaves it as it is
+    got = moxi.read(path, pandas=False)
+    assert got.attributes["default"] == "two" and _last(path, "parameters") == '{"name": "three"}'
+    for call in (ds.set_default, lambda name: moxi.set_default(path, name)):
+        with pytest.raises(moxi.UsageError, match="there is no matrix 'four'; there is 'one', 'two'"):
+            call("four")
+    assert moxi.info(path).sha256 == got.sha256
