@@ -145,6 +145,7 @@ of Newick move from the program into `moxi.c`, as two functions, and:
 
 ## 4. Order of work
 
+0. Names unique in the whole file ([names.md](names.md)), since file names and table names rest on it.
 1. The attribute `result`, in the spec, the library's registry, `--results`, R, Python; then mieco.
 2. `export` with the new words, and the folder with `moxi.tsv`; `create --from DIR` follows.
 3. `--format sql`, with a test that loads the dump into SQLite and into DuckDB and counts the rows.
