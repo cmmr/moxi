@@ -208,16 +208,13 @@ Gone: `--matrix`, `--axis`, `--fields`, `--feature`, `--not-feature`, `--samples
 diversity is `--metadata alpha.tsv --tag result`).
 
 - Newick text: a tree, as `--tree` makes it, over the axis that its tips match.
-- **A matrix**, when `--cols AXIS` is given or the columns match an axis of the file. `--rows` and
-  `--cols` mean what they mean for `--features`; rows that match no axis need `--rows`. A new axis that is made so is not a feature axis. An ordination
+- **A matrix**, when the rows and the columns each have an axis: given by `--rows` or `--cols`, or
+  detected. The two options mean what they mean for `--features`. A new axis that is made so is not a feature axis. An ordination
   is `--results pcoa.tsv --cols pcs`; a table of distances needs no option.
 - **A table**, otherwise ([U6](../spec/standard-usage.md#u6-results)): a new axis, not a feature axis,
   called after the file or by `--name`, with an entry for each row and the columns as its fields.
-  - A column of text whose values are all on one axis of the file becomes a ref to that axis, by
-    itself: the first column, which says what a row is about, and any other (the two samples of a
-    comparison). The samples win over another axis; several other axes are an error that names `--ref`.
-    This differs from `--metadata` on purpose, where links are only suggested.
-  - `--no-refs` turns that off. `--ref COLUMN AXIS` says it outright, with or without `--no-refs`.
+  - Its columns of text become refs where they can, as described under "Refs" below: the first
+    column, which says what a row is about, and any other (the two samples of a comparison).
   - `--rows` is not accepted for a table; the error names `--ref`.
   - The identifiers of the new axis are the values of the first column when they are unique, and the
     numbers of the rows when they are not (a row for each feature and term). A first column that is
@@ -227,6 +224,21 @@ diversity is `--metadata alpha.tsv --tag result`).
 
 Nothing marks a result as one. The user says it with `--tag`, or with `--attr` (`computed_from`,
 `method`).
+
+### Refs
+
+`--metadata` and tables of `--results` make refs by themselves. A column of text that the action adds,
+and whose values are all on one axis (missing values apart), becomes a ref to that axis. This is
+settled at the end of the command, so the order of the actions does not matter: `--metadata samples.tsv
+--metadata subjects.tsv` links `samples.subject` to `subjects`. The samples win over another axis;
+several other axes are an error that names `--ref`. The line that the action prints names each ref.
+
+- `--no-refs` on an action turns it off for the columns of that action.
+- `--ref COLUMN AXIS` says it outright, with or without `--no-refs`.
+- A field that the file had before the command is never changed by itself. The note at the end still
+  suggests `--link` for it.
+
+(This replaces the rule of section 3 that links are only suggested.)
 
 ### Options that are new or change
 
@@ -250,9 +262,8 @@ moxi create study.moxi \
     --hierarchy Domain Phylum Family Genus \
     --tree tree.nwk \
     --metadata subjects.tsv \
-    --link subject --to subjects \
     --features proteins.tsv \
-    --metadata runs.tsv --ref sample samples \
+    --metadata runs.tsv \
     --features metabolite_runs.tsv --cols metabolites \
     --features metabolites.tsv
 ```
