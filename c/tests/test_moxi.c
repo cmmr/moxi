@@ -7,6 +7,7 @@
 #include "moxi.h"
 
 #include <math.h>
+#include <locale.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -3097,6 +3098,160 @@ static void test_cut_messages(void)
 }
 #endif
 
+/* ---- Newick text --------------------------------------------------------------- */
+
+typedef struct small_text {
+    char p[400];
+    size_t n;
+} small_text;
+
+static int to_small_text(void *ctx, const void *p, size_t n)
+{
+    small_text *t = (small_text *)ctx;
+    if (t->n + n >= sizeof t->p) return 1;
+    memcpy(t->p + t->n, p, n);
+    t->n += n;
+    t->p[t->n] = '\0';
+    return 0;
+}
+
+/* Reads a tree and writes it: the text that comes out, or the message. */
+static const char *rewritten(const char *newick, int labels)
+{
+    static small_text t;
+    moxi_newick_options o;
+    moxi_newick tree;
+    moxi_sink sink;
+    memset(&o, 0, sizeof o);
+    o.node_labels = labels;
+    o.errbuf = t.p;
+    o.errbuf_size = sizeof t.p;
+    t.n = 0;
+    sink.write = to_small_text;
+    sink.ctx = &t;
+    if (moxi_read_newick(newick, strlen(newick), &o, &tree) != MOXI_OK) return t.p;
+    CHECK_OK(moxi_write_newick(&tree, &sink, t.p, sizeof t.p));
+    moxi_free_newick(&tree);
+    return t.p;
+}
+
+static moxi_str as_str(const char *s)
+{
+    moxi_str x;
+    x.ptr = s;
+    x.len = (uint32_t)strlen(s);
+    return x;
+}
+
+static void test_newick(void)
+{
+    static const struct {
+        const char *in, *out; /* NULL: the same */
+        int labels;
+    } TEXTS[] = {
+        {"(a,(b,c));", NULL, 0},
+        {" ( a , ( b , c ) ) ", "(a,(b,c));", 0},
+        {"(a:1,b:0.1,(c:2.5e-30,d)x:3)y:4;", NULL, 0},
+        {"('a b','it''s',a_b,'',\"q\");", "line 1: a tip has no name (at character 22)", 0},
+        {"('a b','it''s',a_b,(\"q\",\xC3\xA9));", "('a b','it''s','a_b',('\"q\"',\xC3\xA9));", 0},
+        {"[&U] (a,b);", NULL, 0},
+        {"[&R] (a,b,c);", NULL, 0},
+        {"[&R] (a,b);", "(a,b);", 0},
+        {"((a,b)95,(c,d)0.5);", NULL, 0},
+        {"((a,b)95,(c,d)101);", "((a,b)'95',(c,d)'101');", 0},
+        {"((a,b)95,(c,d)101);", "((a,b)95,(c,d)[&support=101]);", MOXI_LABELS_SUPPORT},
+        {"((a,b)95,(c,d)7);", "((a,b)'95',(c,d)'7');", MOXI_LABELS_NAME},
+        {"((a,b)'95:x',(c,d)85.2/97);", "((a,b)'95:x',(c,d)'97:85.2/97');", 0},
+        {"((a,b):1[95],(c,d)[&&NHX:B=7]:2);", "((a,b)95:1,(c,d)7:2);", 0},
+        {"((a,b):1:95,(c,d)[&posterior=0.5,rate=3]:2);", "((a,b)95:1,(c,d)0.5:2);", 0},
+        {"(a,b)95;", "(a,b);", 0},
+        {"", "there is no tree in the text", 0},
+        {"#nexus", "this is a NEXUS file; convert the tree to Newick format first", 0},
+        {"a;", "line 1: a tree must begin with '(' (at character 1)", 0},
+        {"(a,\n(b,c);", "line 2: a '(' is never closed with ')' (at character 6)", 0},
+        {"(a,b));", "line 1: a ')' has no matching '(' (at character 6)", 0},
+        {"(a:x);", "line 1: 'x' is not a branch length (at character 4)", 0},
+        {"(a,b) c d;e", "line 1: text follows the tree; there must be one tree (at character 11)", 0},
+        {"(a,\xFF);", "the text is not valid UTF-8, or has a zero byte", 0},
+    };
+    static const char three[] = "((a,'b c')x:1,(d_e:2,(f,g)y:3)z:4)r:5;";
+    moxi_newick t, out, own;
+    moxi_tips r;
+    moxi_str ids[6];
+    moxi_sink sink;
+    small_text text;
+    char err[200];
+    size_t i;
+    uint32_t parent[5] = {3, MOXI_NONE, 4, 4, MOXI_NONE};
+    double support[2] = {250, 0};
+    uint8_t has = 1;
+    for (i = 0; i < sizeof TEXTS / sizeof TEXTS[0]; i++) {
+        const char *got = rewritten(TEXTS[i].in, TEXTS[i].labels), *want = TEXTS[i].out != NULL ? TEXTS[i].out : TEXTS[i].in;
+        CHECK(strcmp(got, want) == 0);
+        if (strcmp(got, want) != 0) printf("     %s\n  -> %s\n", TEXTS[i].in, got);
+    }
+    /* a comma in place of the point, where the system has such a locale */
+    if (setlocale(LC_NUMERIC, "de_DE.UTF-8") != NULL || setlocale(LC_NUMERIC, "et_EE.UTF-8") != NULL || setlocale(LC_NUMERIC, "de-DE") != NULL) {
+        printf("  decimal point: %s\n", localeconv()->decimal_point);
+        CHECK(strcmp(rewritten("((a:0.25,b)0.5:1e-7,c);", 0), "(c,(a:0.25,b)0.5:1e-07);") == 0);
+        setlocale(LC_NUMERIC, "C");
+    }
+
+    /* the tree itself */
+    CHECK_OK(moxi_read_newick(three, sizeof three - 1, NULL, &t));
+    CHECK(t.n_tips == 5 && t.n_nodes == 9 && t.rooted == 1 && t.support == NULL && t.odd_number.ptr == NULL);
+    CHECK(t.parent[0] == 5 && t.parent[1] == 5 && t.parent[2] == 7 && t.parent[3] == 6 && t.parent[5] == 8 && t.parent[6] == 7 && t.parent[7] == 8 && t.parent[8] == MOXI_NONE);
+    CHECK(t.tip_quoted[1] == 1 && t.tip_quoted[2] == 0 && t.tip[1].len == 3 && memcmp(t.tip[1].ptr, "b c", 3) == 0);
+    CHECK(t.label[1].len == 1 && t.label[1].ptr[0] == 'y' && t.length[2] == 2 && !MOXI_BIT(t.has_length, 0) && MOXI_BIT(t.has_length, 8));
+
+    /* over an axis: only some of the entries are tips, and only some of the tips are entries */
+    ids[0] = as_str("g");
+    ids[1] = as_str("other");
+    ids[2] = as_str("d e");
+    ids[3] = as_str("a");
+    CHECK(moxi_place_tips(&t, ids, 4, 0, &out, &r, err, sizeof err) == MOXI_E_ARG && strstr(err, "3 of the 5 tips are not on the axis, the first is 'b c'; the axis has names with blanks") != NULL);
+    CHECK(out.memory == NULL && r.n_found == 2 && r.n_unknown == 3 && r.n_with_blanks == 1 && r.with_blanks.len == 3);
+    CHECK_OK(moxi_place_tips(&t, ids, 4, MOXI_TIPS_PRUNE, &out, &r, err, sizeof err));
+    CHECK(out.n_tips == 4 && out.n_nodes == 8 && out.parent[0] == 5 && out.parent[1] == MOXI_NONE && out.parent[2] == MOXI_NONE && out.parent[3] == 4);
+    CHECK_OK(moxi_check_tree(out.parent, out.n_nodes, 4, err, sizeof err));
+    moxi_free_newick(&out);
+    CHECK_OK(moxi_place_tips(&t, ids, 4, MOXI_TIPS_PRUNE | MOXI_TIPS_UNDERSCORES_AS_BLANKS, &out, &r, NULL, 0));
+    CHECK(r.n_found == 3 && out.length[2] == 2 && out.parent[2] == 6);
+    sink.write = to_small_text;
+    sink.ctx = &text;
+    text.n = 0;
+    CHECK_OK(moxi_write_newick(&out, &sink, err, sizeof err));
+    CHECK(strcmp(text.p, "((a)x:1,('d e':2,(g)y:3)z:4)r:5;") == 0);
+    moxi_free_newick(&out);
+    CHECK(moxi_place_tips(&t, ids, 2, MOXI_TIPS_PRUNE, &out, NULL, err, sizeof err) == MOXI_OK);
+    moxi_free_newick(&out);
+    CHECK(moxi_place_tips(&t, ids + 1, 1, MOXI_TIPS_PRUNE, &out, NULL, err, sizeof err) == MOXI_E_ARG && strstr(err, "no tip of the tree is on the axis; the first tip is 'a'") != NULL);
+    moxi_free_newick(&t);
+    CHECK_OK(moxi_read_newick("(a,a);", 6, NULL, &t));
+    CHECK(moxi_place_tips(&t, ids, 4, MOXI_TIPS_PRUNE, &out, &r, err, sizeof err) == MOXI_E_ARG && r.twice.len == 1 && strstr(err, "occurs twice") != NULL);
+    moxi_free_newick(&t);
+    moxi_free_newick(&t);
+
+    /* a tree that the caller has */
+    memset(&own, 0, sizeof own);
+    own.n_tips = 3;
+    own.n_nodes = 5;
+    own.parent = parent;
+    own.tip = ids;
+    own.support = support;
+    own.has_support = &has;
+    text.n = 0;
+    CHECK_OK(moxi_write_newick(&own, &sink, err, sizeof err));
+    CHECK(strcmp(text.p, "[&U] ('d e',(g)[&support=250]);") == 0);
+    own.rooted = 1;
+    text.n = sizeof text.p;
+    CHECK(moxi_write_newick(&own, &sink, err, sizeof err) == MOXI_E_IO);
+    parent[3] = MOXI_NONE;
+    CHECK(moxi_write_newick(&own, &sink, err, sizeof err) == MOXI_E_FORMAT);
+    own.n_nodes = own.n_tips = 0;
+    CHECK(moxi_write_newick(&own, &sink, err, sizeof err) == MOXI_E_ARG && strstr(err, "empty") != NULL);
+}
+
 int main(void)
 {
     membuf m;
@@ -3142,6 +3297,8 @@ int main(void)
     test_unsupported();
     printf("names\n");
     test_names();
+    printf("Newick text\n");
+    test_newick();
     printf("feature axes and keys\n");
     test_feature_axes();
     test_default_matrix();

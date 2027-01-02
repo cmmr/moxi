@@ -89,6 +89,15 @@ x <- moxi_add_axis(
 x <- moxi_add_ref(x, "subject", to = "subjects")
 ```
 
+A tree is a `"phylo"` object of the package ape, a file in Newick format, or Newick text. The file gives
+the tree its name:
+
+```r
+x <- moxi_add_tree(x, "phylogeny.nwk", axis = "asvs")
+moxi_phylo(x)       # for ape
+moxi_newick(x)      # as text
+```
+
 `moxi_ref()` makes such a column for a new table:
 
 ```r

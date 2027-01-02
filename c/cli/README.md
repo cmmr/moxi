@@ -175,7 +175,8 @@ another.
 | Delimited text: separators, quotes, comments, the header | `table.c` |
 | BIOM tables in JSON next to other files | `biom.c` |
 | BIOM tables themselves, and lineages: rank prefixes, placeholder names, names of the levels | `../moxi_biom.h` |
-| Trees: more on Newick text, and tables of nodes | `newick.c` |
+| Trees as tables of nodes | `newick.c` |
+| Newick text | the library, `moxi_read_newick` in `../moxi.h` |
 
 In short:
 

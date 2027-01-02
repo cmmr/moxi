@@ -139,7 +139,7 @@ def test_newick():
     ds = moxi.Dataset(samples=["a b", "c'd", "e_f", "g"])
     ds.add_tree([5, 4, 4, 7, 5, 6, 7], axis="samples", label=["", "x:y", None], length=[1, 1e-7, 0.1, 0, 2, 3, np.nan])
     assert ds.newick() == "(('a b':1,('c''d':1e-07,'e_f':0.1):2)'x:y':3);"
-    ds.add_tree([4] * 4 + [5], name="star", axis="samples", length=np.array([0.1, 0.2, 0.3, 0.4, 0], np.float32), support=[0.5])
+    ds.add_tree([4] * 4 + [5], name="star", axis="samples", length=[0.1, 0.2, 0.3, 0.4, 0], support=[0.5])
     assert ds.newick("star") == "[&R] ('a b':0.1,'c''d':0.2,'e_f':0.3,g:0.4)0.5:0;"
     ds.tree("star").rooted = False
     assert ds.newick("star").startswith("('a b'")
@@ -155,6 +155,55 @@ def test_newick():
         ds.newick()
 
 
+def test_read_newick(tmp_path):
+    ds = moxi.Dataset(samples=["a b", "c'd", "e_f", "g"])
+    text = "((a_b:1,('c''d':1e-07,g:.5):2)'95:x':3,e_f)0.5;"
+    with pytest.raises(moxi.UsageError, match="'a_b'; the axis has names with blanks where the tree has underscores; `underscores_as_blanks=True` lets these stand for them"):
+        ds.add_tree(newick=text, axis="samples")
+    with pytest.raises(moxi.UsageError, match="no tip of the tree"):
+        ds.add_tree(newick="(x,y);", axis="samples")
+    with pytest.raises(moxi.UsageError, match="1 of the 2 tips are not on the axis, the first is 'x'; `prune=True`"):
+        ds.add_tree(newick="(x,g);", axis="samples")
+    t = ds.add_tree(newick=text, axis="samples", underscores_as_blanks=True)
+    assert t is ds.tree("tree1") and t.rooted and t.parent.tolist() == [5, 4, 6, 4, 5, 6, -1]
+    assert t.label.tolist() == [None, "x", None] and t.support.tolist() == [None, 95, None]
+    assert t.length.tolist() == [1, 1e-7, None, 0.5, 2, 3, None]
+    assert ds.newick() == "(e_f,('a b':1,('c''d':1e-07,g:0.5):2)'95:x':3);".replace("e_f", "'e_f'")
+
+    # from a file, which gives the name; with tips that are not on the axis
+    path = tmp_path / "clusters.nwk"
+    path.write_text("\ufeff[&U] (('a b',zz)70,e_f,(g,'e f')57387);\n", encoding="utf-8")
+    with pytest.warns(UserWarning, match="57387 is not from 0 to 100"):
+        t = ds.add_tree(newick=path, axis="samples", prune=True)
+    assert t.name == "clusters" and not t.rooted and t.label.tolist() == ["70", "57387", None] and t.length is t.support is None
+    t = ds.add_tree(newick=str(path), name="two", axis="samples", prune=True, node_labels="support", rooted=True)
+    assert t.rooted and t.support.tolist() == [70, 57387, None] and t.label is None
+    with open(path, "rb") as f:
+        assert ds.add_tree(newick=f.read().decode("utf-8-sig"), axis="samples", prune=True, node_labels="name").name == "tree2"
+    with pytest.raises(moxi.UsageError, match="already is a tree named 'clusters'"):
+        ds.add_tree(newick=path, axis="samples", prune=True, node_labels="name")
+    with pytest.raises(FileNotFoundError):
+        ds.add_tree(newick="none.nwk", axis="samples")
+    with pytest.raises(moxi.MoxiError, match=r"line 1: a '\(' is never closed"):
+        ds.add_tree(newick="((a,b);", axis="samples")
+    for wrong in {}, {"parent": [4], "newick": "(a);"}, {"newick": "(a);", "length": [1]}, {"parent": [4] * 4 + [-1], "prune": True}, \
+            {"newick": "(a);", "node_labels": "x"}, {"newick": 5}:
+        with pytest.raises(moxi.UsageError):
+            ds.add_tree(axis="samples", **wrong)
+
+    # without an axis
+    t, tips = moxi.read_newick("(b,('a 1',c)x:2);")
+    assert tips == ["b", "a 1", "c"] and t.parent.tolist() == [4, 3, 3, 4, -1] and t.label.tolist() == ["x", None]
+    t, tips = moxi.read_newick("(b,('a 1',c)x:2);", ["c", "b", "q", "a_1"], prune=True)
+    assert tips == ["c", "b", "q", "a_1"] and t.parent.tolist() == [4, 5, -1, -1, 5, -1]
+
+    # adding to a file
+    path = tmp_path / "x.moxi"
+    moxi.write(ds, path)
+    moxi.add_tree(path, newick="(g,'a b');", axis="samples", name="late")
+    assert moxi.read(path).newick("late") == "('a b',g);" and len(moxi.read(path).trees) == 5
+
+
 def test_newick_deep():
     """A tree that is one long ladder does not need a deep stack."""
     n = 20000
@@ -162,6 +211,7 @@ def test_newick_deep():
     ds = moxi.Dataset(samples=[f"t{i}" for i in range(n)])
     ds.add_tree(parent, axis="samples")
     text = ds.newick()
+    assert ds.add_tree(newick=text, axis="samples").parent.tolist() == ds.trees[0].parent.tolist()
     assert text.count("(") == n - 1 and text.startswith(f"(t{n - 1},(") and text.endswith(")));")
 
 

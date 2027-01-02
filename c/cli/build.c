@@ -912,24 +912,10 @@ static void write_hierarchies(builder *b)
 
 /* ---- trees --------------------------------------------------------------- */
 
-/* The axis entry of the tip whose name has blanks in place of underscores.
- * Some programs write blanks that way, but only names in quotes are certain,
- * so this is not done unless it is asked for. */
-static uint32_t find_with_blanks(const axis *x, const char *name, strbuf *work)
-{
-    size_t i;
-    if (strchr(name, '_') == NULL) return CLI_NONE;
-    work->n = 0;
-    buf_put(work, name, strlen(name));
-    for (i = 0; i < work->n; i++)
-        if (work->p[i] == '_') work->p[i] = ' ';
-    return ids_find(&x->ids, work->p);
-}
-
 void load_tree(builder *b, tree *r)
 {
-    if (b->text != NULL) read_tree_text(&r->t, strcmp(r->path, "-") == 0 ? "standard input" : r->path, b->text, b->text_n, b->node_labels, b->sep, b->quotes);
-    else read_tree(&r->t, r->path, b->node_labels, b->sep, b->quotes);
+    if (b->text != NULL) read_tree_text(&r->t, &b->mem, strcmp(r->path, "-") == 0 ? "standard input" : r->path, b->text, b->text_n, b->node_labels, b->sep, b->quotes);
+    else read_tree(&r->t, &b->mem, r->path, b->node_labels, b->sep, b->quotes);
 }
 
 size_t open_tree(builder *b, tree *r)
@@ -938,51 +924,51 @@ size_t open_tree(builder *b, tree *r)
     return match_tree(b, r);
 }
 
+/* The identifiers of an axis, for the library. */
+static moxi_str *ids_of(const axis *x)
+{
+    moxi_str *ids = (moxi_str *)cli_alloc(x->ids.n, sizeof *ids);
+    size_t i;
+    for (i = 0; i < x->ids.n; i++) {
+        ids[i].ptr = x->ids.id[i];
+        ids[i].len = (uint32_t)strlen(x->ids.id[i]);
+    }
+    return ids;
+}
+
+static const char *show_str(moxi_str s) { return show_n(s.ptr, s.len); }
+
 size_t match_tree(builder *b, tree *r)
 {
     const axis *x = &b->axes[r->axis];
-    uint8_t *seen = (uint8_t *)cli_alloc(x->ids.n, 1);
-    strbuf work = {NULL, 0, 0};
-    size_t i, unknown = 0, found = 0, first = 0;
-    int blanks = 0;
-    tree_text *t = &r->t;
-    if (r->rooted < 0) r->rooted = t->rooted;
-    r->tip = (uint32_t *)cli_alloc(t->n_tips, sizeof *r->tip);
-    for (i = 0; i < t->n_tips; i++) {
-        uint32_t e = ids_find(&x->ids, t->tip_name[i]);
-        if (e == CLI_NONE && !t->tip_quoted[i]) {
-            e = find_with_blanks(x, t->tip_name[i], &work);
-            if (e != CLI_NONE && !b->underscores) {
-                e = CLI_NONE;
-                blanks = 1;
-            }
-        }
-        r->tip[i] = e;
-        if (e == CLI_NONE) {
-            if (unknown++ == 0) first = i;
-            continue;
-        }
-        if (seen[e]) die("%s: the tip '%s' occurs twice", r->path, show(t->tip_name[i]));
-        seen[e] = 1;
-        found++;
-    }
-    if (blanks)
+    moxi_str *ids = ids_of(x);
+    moxi_newick placed;
+    moxi_tips tips;
+    char err[300] = "out of memory";
+    size_t i;
+    int rc;
+    if (r->rooted < 0) r->rooted = r->t.rooted;
+    r->how = (b->prune ? MOXI_TIPS_PRUNE : 0) | (b->underscores ? MOXI_TIPS_UNDERSCORES_AS_BLANKS : 0);
+    rc = moxi_place_tips(&r->t, ids, x->ids.n, r->how, &placed, &tips, err, sizeof err);
+    if (tips.twice.ptr != NULL) die("%s: the tip '%s' occurs twice", r->path, show_str(tips.twice));
+    if (tips.n_with_blanks > 0)
         (b->prune ? warn : die)("%s: the tip '%s' is not on the axis `%s`, which has names with blanks; --underscores-as-blanks lets underscores in the tree "
             "stand for them",
-            r->path, show(t->tip_name[first]), show(x->name));
-    if (found == 0 && t->n_tips > 0)
-        die("%s: no tip of the tree is on the axis `%s`; the first tip is '%s'", r->path, show(x->name), show(t->tip_name[0]));
-    if (unknown > 0 && !b->prune)
-        die("%s: %lu of the %lu tips are not on the axis `%s`, the first is '%s'; --prune drops them", r->path, (unsigned long)unknown,
-            (unsigned long)t->n_tips, show(x->name), show(t->tip_name[first]));
-    if (b->strict && found < x->ids.n) {
-        for (i = 0; seen[i]; i++) {}
+            r->path, show_str(tips.with_blanks), show(x->name));
+    if (tips.n_found == 0 && r->t.n_tips > 0)
+        die("%s: no tip of the tree is on the axis `%s`; the first tip is '%s'", r->path, show(x->name), show_str(r->t.tip[0]));
+    if (tips.n_unknown > 0 && !b->prune)
+        die("%s: %lu of the %lu tips are not on the axis `%s`, the first is '%s'; --prune drops them", r->path, (unsigned long)tips.n_unknown,
+            (unsigned long)r->t.n_tips, show(x->name), show_str(tips.unknown));
+    if (rc != MOXI_OK) die("%s: %s", r->path, err);
+    if (b->strict && tips.n_found < x->ids.n) {
+        for (i = 0; i + 1 < x->ids.n && placed.parent[i] != MOXI_NONE; i++) {}
         die("%s: lacks %lu of the %lu identifiers of the axis `%s`, the first is '%s' (--strict)", r->path,
-            (unsigned long)(x->ids.n - found), (unsigned long)x->ids.n, show(x->name), show(x->ids.id[i]));
+            (unsigned long)(x->ids.n - tips.n_found), (unsigned long)x->ids.n, show(x->name), show(x->ids.id[i]));
     }
-    free(seen);
-    free(work.p);
-    return found;
+    moxi_free_newick(&placed);
+    free(ids);
+    return (size_t)tips.n_found;
 }
 
 static uint32_t add_nodes(builder *b, uint8_t type, const void *data, const uint8_t *ok, size_t n)
@@ -999,68 +985,36 @@ static uint32_t add_nodes(builder *b, uint8_t type, const void *data, const uint
 
 static void write_tree(builder *b, tree *r)
 {
-    tree_text *t = &r->t;
-    size_t n = b->axes[r->axis].ids.n, i, m = 0, total;
-    uint32_t *new_no = (uint32_t *)cli_alloc(t->n_inner, sizeof *new_no), v;
-    uint32_t *parent;
-    double *length, *support;
-    uint8_t *has_length, *has_support;
-    const char **label;
+    const axis *x = &b->axes[r->axis];
+    moxi_str *ids = ids_of(x);
+    moxi_newick t;
     moxi_tree_spec s;
-
-    /* Keep the internal nodes above a kept tip. Children come before their
-     * parents, so one pass is enough. */
-    for (i = 0; i < t->n_tips; i++)
-        if (r->tip[i] != CLI_NONE && t->tip_parent[i] != CLI_NONE) new_no[t->tip_parent[i]] = 1;
-    for (i = 0; i + 1 < t->n_inner; i++)
-        if (new_no[i]) new_no[t->inner_parent[i]] = 1;
-    for (i = 0; i < t->n_inner; i++) new_no[i] = new_no[i] ? (uint32_t)m++ : CLI_NONE;
-    if (n + m >= CLI_NONE) die("%s: the tree has too many nodes", r->path);
-    total = n + m;
-
-    parent = (uint32_t *)cli_alloc(total, sizeof *parent);
-    length = (double *)cli_alloc(total, sizeof *length);
-    support = (double *)cli_alloc(m, sizeof *support);
-    has_length = bitmap_new(total);
-    has_support = bitmap_new(m);
-    label = (const char **)cli_alloc(m, sizeof *label);
-    for (i = 0; i < total; i++) parent[i] = MOXI_NONE;
-    for (i = 0; i < t->n_tips; i++) {
-        if ((v = r->tip[i]) == CLI_NONE) continue;
-        if (t->tip_parent[i] != CLI_NONE) parent[v] = (uint32_t)n + new_no[t->tip_parent[i]];
-        length[v] = t->tip_length[i];
-        if (t->tip_has_length[i]) SET_BIT(has_length, v);
-    }
-    for (i = 0; i < t->n_inner; i++) {
-        if ((v = new_no[i]) == CLI_NONE) continue;
-        if (t->inner_parent[i] != CLI_NONE) parent[n + v] = (uint32_t)n + new_no[t->inner_parent[i]];
-        length[n + v] = t->inner_length[i];
-        if (t->inner_has_length[i]) SET_BIT(has_length, n + v);
-        support[v] = t->inner_support[i];
-        if (t->inner_has_support[i]) SET_BIT(has_support, v);
-        label[v] = t->inner_label[i];
-    }
+    char err[300] = "out of memory";
+    size_t m, i;
+    if (moxi_place_tips(&r->t, ids, x->ids.n, r->how, &t, NULL, err, sizeof err) != MOXI_OK) die("%s: %s", r->path, err);
+    m = (size_t)(t.n_nodes - t.n_tips);
     memset(&s, 0, sizeof s);
     s.name = r->name;
     s.name_len = strlen(r->name);
     s.axis = (uint32_t)r->axis;
     s.rooted = r->rooted;
-    s.n_nodes = total;
-    s.parent_array = add_nodes(b, MOXI_UINT32, parent, NULL, total);
-    s.length_array = t->has_lengths ? add_nodes(b, MOXI_FLOAT64, length, has_length, total) : MOXI_NONE;
+    s.n_nodes = t.n_nodes;
+    s.parent_array = add_nodes(b, MOXI_UINT32, t.parent, NULL, (size_t)t.n_nodes);
+    s.length_array = t.length != NULL ? add_nodes(b, MOXI_FLOAT64, t.length, t.has_length, (size_t)t.n_nodes) : MOXI_NONE;
     s.label_array = MOXI_NONE;
-    if (t->has_labels) W(b, moxi_add_strings(b->w, label, NULL, m, &s.label_array));
-    s.support_array = t->has_supports ? add_nodes(b, MOXI_FLOAT64, support, has_support, m) : MOXI_NONE;
+    if (t.label != NULL) {
+        const char **label = (const char **)cli_alloc(m, sizeof *label);
+        uint64_t *len = (uint64_t *)cli_alloc(m, sizeof *len);
+        for (i = 0; i < m; i++) label[i] = t.label[i].ptr, len[i] = t.label[i].len;
+        W(b, moxi_add_strings(b->w, label, len, m, &s.label_array));
+        free(label);
+        free(len);
+    }
+    s.support_array = t.support != NULL ? add_nodes(b, MOXI_FLOAT64, t.support, t.has_support, m) : MOXI_NONE;
     W(b, moxi_add_tree(b->w, &s, NULL));
-    free(new_no);
-    free(parent);
-    free(length);
-    free(support);
-    free(has_length);
-    free(has_support);
-    free((void *)label);
-    free(r->tip);
-    tree_text_free(t);
+    moxi_free_newick(&t);
+    moxi_free_newick(&r->t);
+    free(ids);
 }
 
 /* ---- the owners of attributes ---------------------------------------------- */

@@ -110,7 +110,7 @@ ds = moxi.Dataset(samples=moxi.Axis(["s1", "s2"], {"age": [31, None]}))
 ds.add_axis("asvs", ["asv1", "asv2", "asv3"], fields={"Genus": ["Blautia", None, None]})
 ds.add_matrix("16s", np.array([[5, 0, 3], [0, 9, 1]]), "asvs", attributes={"value_type": "count"})
 ds.add_hierarchy(["Genus"])
-ds.add_tree([3, 3, 4, 4, 5], length=[0.1, 0.2, 0.5, 0.3, 0])   # see help(moxi.Tree)
+ds.add_tree(newick="((asv1:0.1,asv2:0.2):0.3,asv3:0.5);")     # or a file, newick="phylogeny.nwk"
 ```
 
 Subjects, and what is known of them, are a table of their own. `add_ref()` makes the field
@@ -277,7 +277,6 @@ SciPy; when `Matrix.implicit` is `"missing"`, and not `"zero"`, they are unknown
   field attribute `tz` for it.
 - The datetime -2^63, some 292,000 years ago, is read as `NaT`.
 - The categories of a `Categorical` must be strings.
-- Newick text can be written but not read.
 
 ## Development
 

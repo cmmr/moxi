@@ -104,3 +104,49 @@ expect_error(moxi_add_tree(x, bad), "one length per edge")
 y <- moxi_add_tree(x, tree)
 y$trees$tree1$parent[1] <- 1L
 expect_error(moxi_write(y, temp_moxi()), "tree")
+
+
+# ---- Newick text -----------------------------------------------------------------
+
+x <- moxi_new(samples = c("a b", "c'd", "e_f", "g"))
+text <- "((a_b:1,('c''d':1e-07,g:.5):2)'95:x':3,e_f)0.5;"
+expect_error(moxi_add_tree(x, text, axis = "samples"), "where the tree has underscores; `underscores_as_blanks = TRUE` lets these stand for them")
+expect_error(moxi_add_tree(x, "(x,g);", axis = "samples"), "1 of the 2 tips are not on the axis, the first is 'x'; `prune = TRUE`")
+expect_error(moxi_add_tree(x, "(x,y);", axis = "samples"), "no tip of the tree")
+expect_error(moxi_add_tree(x, "((g);", axis = "samples"), "tree 'tree1': .*line 1: a '[(]' is never closed", class = "moxi_invalid")
+expect_error(moxi_add_tree(x, "no such file.nwk", axis = "samples"), "there is no file", class = "moxi_usage")
+expect_error(moxi_add_tree(x, tree, axis = "samples", prune = TRUE), "ape::keep.tip")
+y <- moxi_add_tree(x, text, axis = "samples", underscores_as_blanks = TRUE)
+t <- y$trees$tree1
+expect_equal(t$parent, c(6L, 5L, 7L, 5L, 6L, 7L, NA))
+expect_equal(t$length, c(1, 1e-7, NA, 0.5, 2, 3, NA))
+expect_equal(t$label, c(NA, "x", NA))
+expect_equal(t$support, c(NA, 95, NA))
+expect_true(t$rooted)
+newick <- "('e_f',('a b':1,('c''d':1e-07,g:0.5):2)'95:x':3);"
+expect_equal(moxi_newick(y), newick)
+expect_equal(moxi_newick(round_trip(y)), newick)
+expect_equal(round_trip(moxi_add_tree(x, newick, axis = "samples"))$trees$tree1[1:6], round_trip(y)$trees$tree1[1:6])
+
+# from a file, which gives the name
+file <- file.path(tempdir(), "clusters.nwk")
+writeLines(enc2utf8(c("[&U] (('a b',zz)70,", "e_f,(g,'\u00e9')57387);")), file, useBytes = TRUE)
+expect_warning(y <- moxi_add_tree(x, file, axis = "samples", prune = TRUE), "57387 is not from 0 to 100")
+expect_equal(names(y$trees), "clusters")
+expect_equal(y$trees$clusters$label, c("70", "57387", NA))
+expect_false(y$trees$clusters$rooted)
+y <- moxi_add_tree(x, readLines(file, encoding = "UTF-8"), axis = "samples", prune = TRUE, node_labels = "support")
+expect_equal(y$trees$tree1$support, c(70, 57387, NA))
+expect_equal(moxi_newick(y), "('e_f',('a b')70,(g)[&support=57387]);")
+
+# without an axis, as a "phylo" object
+phy <- moxi_read_newick("(b:1,('a 1':2,\u00e9:3)95:4);")
+expect_inherits(phy, "phylo")
+expect_equal(phy$tip.label, c("b", "a 1", "\u00e9"))
+expect_equal(phy$edge, rbind(c(4L, 1L), c(4L, 5L), c(5L, 2L), c(5L, 3L)))
+expect_equal(phy$edge.length, c(1, 4, 2, 3))
+expect_equal(phy$node.support, c(NA, 95))
+expect_null(phy$node.label)
+expect_equal(moxi_newick(phy), "(b:1,('a 1':2,\u00e9:3)95:4);")
+expect_equal(moxi_newick(moxi_read_newick(moxi_newick(tree))), moxi_newick(tree))
+expect_error(moxi_read_newick(5), "must be Newick text")

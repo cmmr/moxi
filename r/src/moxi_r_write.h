@@ -1,4 +1,4 @@
-/* The .Call routines of moxi_r_write.c. */
+/* The .Call routines of moxi_r_write.c and moxi_r_newick.c. */
 #ifndef MOXI_R_WRITE_H
 #define MOXI_R_WRITE_H
 
@@ -28,5 +28,9 @@ SEXP moxi_r_add_attr(SEXP ptr, SEXP owner_type, SEXP owner, SEXP key, SEXP array
 SEXP moxi_r_add_tree(SEXP ptr, SEXP name, SEXP axis, SEXP rooted, SEXP n_nodes, SEXP arrays);
 SEXP moxi_r_add_hierarchy(SEXP ptr, SEXP name, SEXP axis, SEXP fields, SEXP confidence);
 SEXP moxi_r_add_matrix(SEXP ptr, SEXP name, SEXP axes, SEXP dim, SEXP symmetric, SEXP unlisted, SEXP store, SEXP x, SEXP p, SEXP i);
+
+/* moxi_r_newick.c */
+SEXP moxi_r_read_newick(SEXP text, SEXP ids, SEXP how, SEXP node_labels);
+SEXP moxi_r_write_newick(SEXP ids, SEXP rooted, SEXP parent, SEXP length, SEXP label, SEXP support);
 
 #endif

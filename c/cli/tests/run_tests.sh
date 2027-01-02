@@ -1462,13 +1462,13 @@ refuses 1 "a quoted label is never closed" create $N $B --tree bad_quote.nwk
 refuses 1 "comment is never closed" create $N $B --tree bad_comment.nwk
 refuses 1 "is missing before '('" create $N $B --tree bad_no_comma.nwk
 refuses 1 "a tip has no name" create $N $B --tree bad_tip.nwk
-refuses 1 "the file must hold one tree" create $N $B --tree bad_two_trees.nwk
+refuses 1 "there must be one tree" create $N $B --tree bad_two_trees.nwk
 refuses 1 "the tip 'OTU_1' occurs twice" create $N $B --tree bad_twice.nwk
 refuses 1 "more than a length, a bootstrap value and a probability" create $N $B --tree bad_two_lengths.nwk
 refuses 1 "no tip of the tree is on the axis \`features\`" create $N $B --tree bad_none.nwk
 refuses 1 "NEXUS" create $N $B --tree bad_nexus.nwk
 refuses 1 "must begin with '('" create $N $B --tree bad_no_parens.nwk
-refuses 1 "the file holds no tree" create $N $B --tree bad_empty.nwk
+refuses 1 "there is no tree in the text" create $N $B --tree bad_empty.nwk
 refuses 1 "4 of the 6 tips are not on the axis \`features\`, the first is 'x1'; --prune drops them" create $N $B --tree tree_extra.nwk
 
 refuses 2 "--tree tree.nwk: there are several feature axes, \`features\`, \`its_cols\`; say which with --on" create $N --metadata "$T/samples.tsv" $B --from its.tsv --tree tree.nwk

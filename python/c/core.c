@@ -1323,6 +1323,202 @@ static PyType_Slot writer_slots[] = {
 
 static PyType_Spec writer_spec = {"moxi._core.Writer", sizeof(Writer), 0, Py_TPFLAGS_DEFAULT, writer_slots};
 
+/* ---- Newick text ------------------------------------------------------------------- */
+
+/* A sequence of str or None as the library wants it. The tuple keeps the strings, and so their
+ * UTF-8, alive. Returns NULL with an exception set; free() and Py_DECREF let go. */
+static moxi_str *strs_get(PyObject *from, PyObject **items, uint64_t *n)
+{
+    moxi_str *out;
+    Py_ssize_t i, size;
+    *items = PySequence_Tuple(from);
+    if (*items == NULL) return NULL;
+    size = PyTuple_Size(*items);
+    out = (moxi_str *)calloc((size_t)size + 1, sizeof *out);
+    if (out == NULL) PyErr_NoMemory();
+    for (i = 0; out != NULL && i < size; i++) {
+        PyObject *s = PyTuple_GetItem(*items, i); /* borrowed */
+        Py_ssize_t len = 0;
+        if (s == Py_None) continue;
+        out[i].ptr = PyUnicode_AsUTF8AndSize(s, &len);
+        if (out[i].ptr != NULL && (uint64_t)len >= MOXI_NONE) core_error("a name is too long");
+        if (PyErr_Occurred()) {
+            free(out);
+            out = NULL;
+            break;
+        }
+        out[i].len = (uint32_t)len;
+    }
+    if (out == NULL) Py_CLEAR(*items);
+    *n = (uint64_t)size;
+    return out;
+}
+
+static PyObject *strs_make(const moxi_str *s, uint64_t n)
+{
+    PyObject *out = PyTuple_New((Py_ssize_t)n);
+    uint64_t i;
+    for (i = 0; out != NULL && i < n; i++) {
+        PyObject *item = s[i].ptr != NULL ? core_str(s[i]) : (Py_INCREF(Py_None), Py_None);
+        if (item == NULL || PyTuple_SetItem(out, (Py_ssize_t)i, item) != 0) Py_CLEAR(out);
+    }
+    return out;
+}
+
+/* Bytes, or None for NULL. */
+static PyObject *bytes_make(const void *p, uint64_t size)
+{
+    if (p == NULL) Py_RETURN_NONE;
+    return PyBytes_FromStringAndSize((const char *)p, (Py_ssize_t)size);
+}
+
+static PyObject *str_or_none(moxi_str s)
+{
+    if (s.ptr == NULL) Py_RETURN_NONE;
+    return core_str(s);
+}
+
+/* read_newick(text, ids or None, how, node_labels) -> (message, n_with_blanks) when a tip is not on the
+ * axis, and otherwise (None, tips, rooted, parent, length, has_length, label, support, has_support,
+ * odd_number, with_blanks): the numbers as bytes, and None for what the tree does not have */
+static PyObject *core_read_newick(PyObject *module, PyObject *args)
+{
+    PyObject *ids, *items = NULL, *out = NULL;
+    const char *text;
+    Py_ssize_t len;
+    int how, rc;
+    uint64_t n = 0, m;
+    char msg[400] = "";
+    moxi_newick_options o;
+    moxi_newick read, placed;
+    const moxi_newick *t = &read;
+    moxi_tips tips;
+    moxi_str *names = NULL;
+    (void)module;
+    memset(&o, 0, sizeof o);
+    memset(&read, 0, sizeof read);
+    memset(&placed, 0, sizeof placed);
+    memset(&tips, 0, sizeof tips);
+    if (!PyArg_ParseTuple(args, "s#Oii:read_newick", &text, &len, &ids, &how, &o.node_labels)) return NULL;
+    if (ids != Py_None && (names = strs_get(ids, &items, &n)) == NULL) return NULL;
+    o.errbuf = msg;
+    o.errbuf_size = sizeof msg;
+    Py_BEGIN_ALLOW_THREADS
+    rc = moxi_read_newick(text, (size_t)len, &o, &read);
+    if (rc == MOXI_OK && names != NULL) {
+        rc = moxi_place_tips(&read, names, n, how, &placed, &tips, msg, sizeof msg);
+        t = &placed;
+    }
+    Py_END_ALLOW_THREADS
+    if (rc == MOXI_E_NOMEM) {
+        PyErr_NoMemory();
+    } else if (rc == MOXI_E_ARG && tips.n_unknown > 0) {
+        out = Py_BuildValue("sK", msg, (unsigned long long)tips.n_with_blanks);
+    } else if (rc != MOXI_OK) {
+        core_error(msg);
+    } else {
+        m = t->n_nodes - t->n_tips;
+        out = Py_BuildValue("ONiNNNNNNNN", Py_None, strs_make(t->tip, t->n_tips), t->rooted, bytes_make(t->parent, t->n_nodes * 4), bytes_make(t->length, t->n_nodes * 8),
+                            bytes_make(t->length != NULL ? t->has_length : NULL, (t->n_nodes + 7) / 8), t->label != NULL ? strs_make(t->label, m) : bytes_make(NULL, 0),
+                            bytes_make(t->support, m * 8), bytes_make(t->support != NULL ? t->has_support : NULL, (m + 7) / 8), str_or_none(read.odd_number), str_or_none(tips.with_blanks));
+    }
+    moxi_free_newick(&placed);
+    moxi_free_newick(&read);
+    free(names);
+    Py_XDECREF(items);
+    return out;
+}
+
+typedef struct {
+    char *p;
+    size_t n, cap;
+} Text;
+
+static int text_put(void *ctx, const void *p, size_t n)
+{
+    Text *t = (Text *)ctx;
+    if (t->cap - t->n < n) {
+        const size_t cap = 2 * t->cap + n + 4096;
+        char *q = (char *)realloc(t->p, cap);
+        if (q == NULL) return 1;
+        t->p = q;
+        t->cap = cap;
+    }
+    memcpy(t->p + t->n, p, n);
+    t->n += n;
+    return 0;
+}
+
+/* Part of a tree: a buffer of `size` bytes, or None. Returns -1 with an exception set. */
+static int part_get(PyObject *from, Py_buffer *b, uint64_t size, size_t align, const void **out)
+{
+    *out = NULL;
+    memset(b, 0, sizeof *b);
+    if (from == Py_None) return 0;
+    if (PyObject_GetBuffer(from, b, PyBUF_SIMPLE) != 0) return -1;
+    if ((uint64_t)b->len == size && (uintptr_t)b->buf % align == 0) {
+        *out = b->buf;
+        return 0;
+    }
+    core_error("a part of a tree has the wrong size");
+    return -1;
+}
+
+/* write_newick(ids, rooted, parent as uint32, length, has_length, label, support, has_support) -> text. The numbers are
+ * float64, and the other two bitmaps; None: the tree has no such thing, or no node lacks one */
+static PyObject *core_write_newick(PyObject *module, PyObject *args)
+{
+    PyObject *ids, *label, *part[5], *tip_items = NULL, *label_items = NULL, *out = NULL;
+    Py_buffer b[5];
+    const void *p[5];
+    moxi_newick t;
+    moxi_sink sink;
+    Text text = {NULL, 0, 0};
+    uint64_t m = 0, n_label = 0;
+    char msg[256] = "";
+    int i, rc;
+    (void)module;
+    memset(&t, 0, sizeof t);
+    memset(b, 0, sizeof b);
+    if (!PyArg_ParseTuple(args, "OpOOOOOO:write_newick", &ids, &t.rooted, &part[0], &part[1], &part[2], &label, &part[3], &part[4])) return NULL;
+    if ((t.tip = strs_get(ids, &tip_items, &t.n_tips)) == NULL) return NULL;
+    if (label != Py_None && (t.label = strs_get(label, &label_items, &n_label)) == NULL) goto done;
+    if (PyObject_GetBuffer(part[0], &b[0], PyBUF_SIMPLE) != 0) goto done;
+    p[0] = b[0].buf;
+    t.n_nodes = (uint64_t)b[0].len / 4;
+    if (t.n_nodes < t.n_tips || (uintptr_t)p[0] % 4 != 0 || (t.label != NULL && n_label != t.n_nodes - t.n_tips)) {
+        core_error("a part of a tree has the wrong size");
+        goto done;
+    }
+    m = t.n_nodes - t.n_tips;
+    if (part_get(part[1], &b[1], t.n_nodes * 8, 8, &p[1]) < 0 || part_get(part[2], &b[2], (t.n_nodes + 7) / 8, 1, &p[2]) < 0 || part_get(part[3], &b[3], m * 8, 8, &p[3]) < 0 ||
+        part_get(part[4], &b[4], (m + 7) / 8, 1, &p[4]) < 0)
+        goto done;
+    /* (moxi_write_newick changes nothing in the tree) */
+    t.parent = (uint32_t *)(uintptr_t)p[0];
+    t.length = (double *)(uintptr_t)p[1];
+    t.has_length = (uint8_t *)(uintptr_t)p[2];
+    t.support = (double *)(uintptr_t)p[3];
+    t.has_support = (uint8_t *)(uintptr_t)p[4];
+    sink.write = text_put;
+    sink.ctx = &text;
+    Py_BEGIN_ALLOW_THREADS
+    rc = moxi_write_newick(&t, &sink, msg, sizeof msg);
+    Py_END_ALLOW_THREADS
+    if (rc == MOXI_OK) out = PyUnicode_DecodeUTF8(text.p, (Py_ssize_t)text.n, "strict");
+    else if (rc == MOXI_E_NOMEM || rc == MOXI_E_IO) PyErr_NoMemory();
+    else core_raise(core_type(rc), msg);
+done:
+    for (i = 0; i < 5; i++)
+        if (b[i].obj != NULL) PyBuffer_Release(&b[i]);
+    free(text.p);
+    free(t.tip);
+    free(t.label);
+    Py_XDECREF(tip_items);
+    Py_XDECREF(label_items);
+    return out;
+}
+
 /* ---- module ------------------------------------------------------------------------ */
 
 static PyMethodDef core_methods[] = {
@@ -1332,6 +1528,8 @@ static PyMethodDef core_methods[] = {
     {"stored_type", core_stored_type, METH_VARARGS, "The type that numbers would be stored in."},
     {"key_type", core_key_type, METH_VARARGS, "The type that the format has for the key of an attribute."},
     {"check_tree", core_check_tree, METH_VARARGS, "Checks the parents of the nodes of a tree."},
+    {"read_newick", core_read_newick, METH_VARARGS, "Reads a tree from Newick text."},
+    {"write_newick", core_write_newick, METH_VARARGS, "Writes a tree as Newick text."},
     {NULL, NULL, 0, NULL},
 };
 

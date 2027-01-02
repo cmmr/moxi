@@ -30,6 +30,8 @@ packages are thin:
   exact.
 - `moxi_key_info()` says what the format wants an attribute or a column of the history to be, and
   `moxi_check_tree()` whether parent pointers make a tree.
+- `moxi_read_newick()` and `moxi_write_newick()` read and write trees as Newick text, with the
+  support values that other programs put into it, and `moxi_place_tips()` gives a tree the entries of an axis.
 - `moxi_biom.c`, a file of its own, turns BIOM tables into datasets and back.
 - Any number of threads may read from one open file at the same time. Several programs
   may use one path: readers always find a complete file, and writers take turns, or
@@ -51,7 +53,7 @@ cd c
 make            # library object, tests and tools, into ../build
 make test       # unit tests
 make test-cli   # tests of the command-line program, also on the test files
-make fuzz       # read 100,000 damaged files
+make fuzz       # read 100,000 damaged files; fuzz-biom and fuzz-newick do so with text
 cd ..
 bash tools/crosscheck.sh
 ```

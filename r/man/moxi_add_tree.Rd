@@ -3,6 +3,8 @@
 \name{moxi_add_tree}
 \alias{moxi_add_tree}
 \alias{moxi_phylo}
+\alias{moxi_newick}
+\alias{moxi_read_newick}
 \title{Trees}
 \usage{
 moxi_add_tree(
@@ -11,22 +13,31 @@ moxi_add_tree(
   name = NULL,
   axis = NULL,
   rooted = NULL,
+  prune = FALSE,
+  node_labels = c("auto", "name", "support"),
+  underscores_as_blanks = FALSE,
   attributes = list(),
   step = NULL
 )
 
 moxi_phylo(x, name = NULL, axis = NULL)
+
+moxi_newick(x, name = NULL, axis = NULL)
+
+moxi_read_newick(tree, node_labels = c("auto", "name", "support"))
 }
 \arguments{
 \item{x}{An object of class \code{"moxi"}, or for \code{moxi_add_tree()} the name
-of a file to add to; see \emph{Adding to a file}.}
+of a file to add to; see \emph{Adding to a file}. For \code{moxi_newick()}, it can also
+be a \code{"phylo"} object.}
 
-\item{tree}{A \code{"phylo"} object. Its tip labels must be entries of the
-axis. Entries that are not tips of the tree are allowed. To
-drop tips that are not on the axis, use \code{ape::keep.tip()}
-first. Nodes with one child or with more than two are fine.}
+\item{tree}{A \code{"phylo"} object; the name of a file in Newick format; or Newick text, which
+begins with \code{(} or \code{[}. Its tip labels must be entries of the
+axis. Entries that are not tips of the tree are allowed.
+Nodes with one child or with more than two are fine.}
 
-\item{name}{Name of the tree. When it is left out, \code{moxi_add_tree()} calls it
+\item{name}{Name of the tree. When it is left out, \code{moxi_add_tree()} calls a tree from a file
+after that, without the ending, and others
 \code{"tree1"}, \code{"tree2"} and so on: the first that nothing in \code{x} is called.
 For \code{moxi_phylo()} it can be left out when there is only one tree.}
 
@@ -37,7 +48,17 @@ tree on the sample axis is a dendrogram of the samples.}
 
 \item{rooted}{Is the tree rooted? The default follows the rule of
 \code{ape::is.rooted()}: it is, if it has a root edge or if its
-root has at most two children.}
+root has at most two children. For Newick text, \verb{[&R]} or \verb{[&U]} before the
+tree decides, and otherwise the number of children.}
+
+\item{prune}{For Newick text: \code{TRUE} leaves out tips that are not on the axis. They are an
+error otherwise. For a \code{"phylo"} object, use \code{ape::keep.tip()} first.}
+
+\item{node_labels}{What the labels of internal nodes are in Newick text: \code{"name"}, \code{"support"}, or
+\code{"auto"}, which takes numbers for support values when all of them are from 0 to 100.}
+
+\item{underscores_as_blanks}{\code{TRUE} lets underscores in the tip labels of Newick text stand for blanks,
+where the axis has such an entry and the label is not in quotes.}
 
 \item{attributes}{A named list of attributes, such as
 \code{list(method = "FastTree 2.1")}.}
@@ -48,19 +69,23 @@ with any of \code{citations}, \code{inputs}, \code{environment} and \code{durati
 }
 \value{
 \code{moxi_add_tree()} returns \code{x} with the tree added, or for a file its
-new hash, invisibly. \code{moxi_phylo()}
-returns a \code{"phylo"} object.
+new hash, invisibly. \code{moxi_phylo()} and \code{moxi_read_newick()}
+return a \code{"phylo"} object, and \code{moxi_newick()} returns a string.
 }
 \description{
-\code{moxi_add_tree()} stores a \code{"phylo"} object, the tree class of the ape
-package. \code{moxi_phylo()} turns a stored tree into one. Neither needs ape.
+\code{moxi_add_tree()} stores a tree: a \code{"phylo"} object, which is the tree class of the
+ape package, or a tree in Newick format. \code{moxi_phylo()} turns a stored tree into a \code{"phylo"} object, and
+\code{moxi_newick()} into Newick text. \code{moxi_read_newick()} reads a tree without storing it. None of
+them needs ape.
 }
 \details{
 \code{edge.length}, \code{node.label} and \code{root.edge} are kept. An empty node label is
 stored as missing, and a missing one is returned as an empty label. A tree in
 a file can also have a support value for every internal node, apart from the
 labels. ape has no place for them: \code{moxi_phylo()} returns them as the element
-\code{node.support}, and \code{moxi_add_tree()} stores an element of that name.
+\code{node.support}, and \code{moxi_add_tree()} stores an element of that name. So does \code{moxi_read_newick()}:
+what is a support value and what a name is told apart by the rules of the program \code{moxi}, which
+ape leaves to the user.
 
 The tips of the result are in the order of the axis. A \code{"phylo"} object has
 no mark for an unrooted tree whose root has two children, so \code{rooted} in
@@ -99,4 +124,8 @@ str(tree)
 y <- moxi_new(samples = "s1")
 y <- moxi_add_axis(y, "asvs", moxi_fields(x, "16s_features"), feature = TRUE)
 y <- moxi_add_tree(y, tree, name = "phylogeny")
+
+z <- moxi_new(samples = c("s1", "s2", "s3"))
+z <- moxi_add_tree(z, "((s1:1,s2:2)95:0.5,s3:3);", axis = "samples")
+moxi_newick(z)
 }

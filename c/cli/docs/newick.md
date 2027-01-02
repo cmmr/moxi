@@ -1,14 +1,17 @@
-# How `moxi` reads trees from Newick text
+# How moxi reads trees from Newick text
 
-`moxi create --tree` follows the rules on this page. They are not part of the
+The C library (`moxi_read_newick`) follows the rules on this page, and with it the program, the R package
+(`moxi_add_tree`, `moxi_read_newick`) and the Python package (`add_tree(newick=...)`, `read_newick`). The
+rules are not part of the
 [file format](../../../spec/file-format.md), which says how a tree is stored and
 not where it comes from. Other programs that read Newick are advised to follow
 them too, so that the same text gives the same tree whichever program reads it.
 
 A Newick string does not say whether its tree is rooted, and it has one slot
 after each closing parenthesis that programs use for a name, for a support
-value, or for both. Each rule can be overridden: `--rooted` and `--unrooted`,
-`--underscores-as-blanks`, and `--node-labels name` or `support`.
+value, or for both. Each rule can be overridden: with `--rooted` and `--unrooted`,
+`--underscores-as-blanks`, and `--node-labels name` or `support`, and in R and Python with the arguments
+`rooted`, `underscores_as_blanks` and `node_labels`.
 
 ## Rooting
 
@@ -65,3 +68,12 @@ Branch lengths and support values are stored as float64.
 | `)[&&NHX:B=95]` | | 95 |
 | `)[&bootstrap=95]`, `posterior`, `prob`, `support` (BEAST, FigTree, MrBayes) | | 95 |
 | `):0.1:95` (Rich Newick) | | 95 |
+
+## Writing
+
+All of them write the same text. Nodes stand in the order of the file, tips before the internal nodes
+next to them. A name is put in quotes when it has a blank, an underscore or a mark that means something
+in Newick text, and the name of an internal node also when it begins like a number. A node with a name
+and a support value becomes `'95:name'`. A support value outside of 0 to 100 becomes `[&support=950]`.
+`[&R]` or `[&U]` comes first when the number of children of the root does not say how the tree is
+rooted. Lengths and support values that are infinite or NaN are left out.

@@ -40,6 +40,8 @@ static const R_CallMethodDef call_methods[] = {
     ENTRY(moxi_r_add_tree, 6),
     ENTRY(moxi_r_add_hierarchy, 5),
     ENTRY(moxi_r_add_matrix, 10),
+    ENTRY(moxi_r_read_newick, 4),
+    ENTRY(moxi_r_write_newick, 6),
     {NULL, NULL, 0}
 };
 

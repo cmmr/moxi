@@ -7,7 +7,7 @@ taxonomies, the processing history and key-value attributes.
 Reading
     ``read()`` reads a whole file into a ``Dataset``, ``read_matrix()`` one
     matrix or some of its rows, ``info()`` lists what is in a file,
-    ``validate()`` checks one.
+    ``validate()`` checks one. ``read_newick()`` reads a tree from Newick text.
 
 Writing
     ``Dataset()`` puts matrices and metadata together; its ``add_`` methods add
@@ -87,7 +87,7 @@ Errors
 
 from ._add import add_axis, add_hierarchy, add_matrix, add_ref, add_tree, set_default
 from ._core import FileError, InvalidError, LimitError, MoxiError, UnsupportedError, UsageError
-from ._dataset import Axis, Dataset, FieldInfo, Hierarchy, Matrix, Tree
+from ._dataset import Axis, Dataset, FieldInfo, Hierarchy, Matrix, Tree, read_newick
 from ._info import Info
 from ._read import info, read, read_matrix, validate
 from ._types import CSR, Enum, Ref
@@ -96,6 +96,6 @@ from ._write import write
 
 __all__ = [
     "read", "read_matrix", "info", "validate", "write", "Dataset", "Axis", "Matrix", "Tree", "Hierarchy", "FieldInfo",
-    "add_axis", "add_matrix", "add_tree", "add_hierarchy", "add_ref", "set_default", "Info", "Enum", "Ref", "CSR", "MoxiError", "InvalidError", "UnsupportedError", "LimitError", "UsageError", "FileError",
+    "read_newick", "add_axis", "add_matrix", "add_tree", "add_hierarchy", "add_ref", "set_default", "Info", "Enum", "Ref", "CSR", "MoxiError", "InvalidError", "UnsupportedError", "LimitError", "UsageError", "FileError",
     "__version__",
 ]

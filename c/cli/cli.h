@@ -343,34 +343,13 @@ void lineages_free(lineages *l);
 
 /* ---- trees (newick.c) ---------------------------------------------------- */
 
-/* What the labels of internal nodes in Newick text are. */
-enum { LABELS_AUTO = 0, LABELS_NAME, LABELS_SUPPORT };
-
-/* A tree read from text. A child comes before its parent and the root is the
- * last internal node. */
-typedef struct tree_text {
-    size_t n_tips, n_inner;
-    const char **tip_name;
-    uint8_t *tip_quoted;
-    uint32_t *tip_parent; /* number of an internal node, or CLI_NONE */
-    double *tip_length;
-    uint8_t *tip_has_length;
-    uint32_t *inner_parent; /* CLI_NONE for the root */
-    double *inner_length, *inner_support;
-    uint8_t *inner_has_length, *inner_has_support;
-    const char **inner_label; /* NULL = none */
-    int rooted;
-    int has_lengths, has_supports, has_labels; /* are there such arrays? */
-    arena mem;
-} tree_text;
-/* Reads Newick text or a table of nodes; the file itself says which. */
-void read_tree(tree_text *t, const char *path, int node_labels, int sep, int quotes);
+/* Reads Newick text or a table of nodes; the file itself says which. moxi_free_newick, or for a table the
+ * end of the program, frees the tree; its names can be in mem. node_labels is as in moxi.h. */
+void read_tree(moxi_newick *t, arena *mem, const char *path, int node_labels, int sep, int quotes);
 /* The same for text that has been read already. */
-void read_tree_text(tree_text *t, const char *path, const char *text, size_t n, int node_labels, int sep, int quotes);
-void tree_text_free(tree_text *t);
+void read_tree_text(moxi_newick *t, arena *mem, const char *path, const char *text, size_t n, int node_labels, int sep, int quotes);
 void write_newick(FILE *f, moxi_file *m, uint32_t tree_no);
-/* Does read_tree give the very same tree for what write_newick writes, but
- * for the rooted flag? */
+/* Does the text that write_newick writes give the very same tree, but for the rooted flag? */
 int newick_is_exact(moxi_file *m, uint32_t tree_no);
 /* A node of a stored tree. The numbers of tips are those of their entries in the axis, and the internal nodes
  * follow. */

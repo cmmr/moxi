@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+import os
 import re
-from typing import Any, List, Optional
+import warnings
+from typing import Any, Optional, Tuple
 
 import numpy as np
 
 from . import _core
 from ._core import MoxiError, UsageError
-from ._types import NONE, split_mask
+from ._types import NONE, object_array, split_mask
 
-# Strict readers turn a plain underscore into a blank, so it is quoted too.
-_QUOTE = re.compile(r"[\x00-\x20()\[\]{}:;,'\"_]")
+LABELS = {"auto": 0, "name": 1, "support": 2}
+PRUNE, UNDERSCORES_AS_BLANKS = 1, 2
 
 
 def parent_array(parent: Any, what: str) -> np.ndarray:
@@ -44,37 +46,58 @@ def check_parents(p: np.ndarray, n: int, what: str) -> None:
         raise type(e)(f"{what}: {e}") from None
 
 
-def _name(text: str, force: bool = False) -> str:
-    if force or text == "" or _QUOTE.search(text):
-        return "'" + text.replace("'", "''") + "'"
-    return text
+def source_text(source: Any) -> Tuple[str, Optional[str]]:
+    """The Newick text that somebody means, and the name that its file gives to the tree. A str that
+    begins with a parenthesis or a bracket is the text itself, and any other a file."""
+    if hasattr(source, "read"):
+        text = source.read()
+        return (text.decode("utf-8") if isinstance(text, bytes) else text), None
+    if isinstance(source, str) and source.lstrip()[:1] in ("(", "["):
+        return source, None
+    if not isinstance(source, (str, os.PathLike)):
+        raise UsageError("`newick` must be Newick text, which begins with '(', or a file that has it")
+    with open(source, encoding="utf-8-sig", newline="") as f:
+        text = f.read()
+    return text, re.sub(r"(?<=.)(\.(nwk|tree|txt|gz))+$|(?<=.)\.[^.]*$", "", os.path.basename(os.fspath(source)), flags=re.I)
 
 
-def _node_name(label: Optional[str], support: str) -> str:
-    """The name of an internal node: its label, its support, or both as
-    'support:label'. A label that begins like a number is quoted, so that it
-    is not taken for a support value."""
-    if not label:
-        return support
-    if support:
-        return _name(f"{support}:{label}", True)
-    return _name(label, label[0] in "+-.0123456789")
+def from_newick(source: Any, ids: Any, what: str, prune: bool, rooted: Optional[bool], node_labels: str,
+                underscores_as_blanks: bool) -> Tuple[Tuple[str, ...], dict]:
+    """The names of the tips, and what a Tree needs: over the entries `ids`, or with None over the
+    tips as they come."""
+    text, _ = source if isinstance(source, tuple) else source_text(source)
+    if node_labels not in LABELS:
+        raise UsageError(f"`node_labels` must be 'auto', 'name' or 'support', not {node_labels!r}")
+    how = (PRUNE if prune else 0) | (UNDERSCORES_AS_BLANKS if underscores_as_blanks else 0)
+    try:
+        found = _core.read_newick(text, None if ids is None else list(ids), how, LABELS[node_labels])
+    except MoxiError as e:
+        raise type(e)(f"{what}: {e}") from None
+    if found[0] is not None:
+        raise UsageError(f"{what}: {found[0]}; " + ("`underscores_as_blanks=True` lets these stand for them" if found[1]
+                                                    else "`prune=True` leaves such tips out"))
+    _, tips, is_rooted, parent, length, has_length, label, support, has_support, odd, blanks = found
+    if odd is not None:
+        warnings.warn(f"{what}: the numbers at internal nodes are taken for names, since {odd} is not from 0 to 100; "
+                      "use node_labels='support' if they are support values", stacklevel=3)
+    if blanks is not None:
+        warnings.warn(f"{what}: the tip '{blanks}' is not on the axis, which has names with blanks; "
+                      "`underscores_as_blanks=True` lets underscores in the tree stand for them", stacklevel=3)
 
+    def numbers(data, has):
+        if data is None:
+            return None
+        v = np.frombuffer(data, np.float64).copy()
+        missing = np.unpackbits(np.frombuffer(has, np.uint8), count=len(v), bitorder="little") == 0
+        return np.ma.masked_array(v, mask=missing) if missing.any() else v
 
-def _number_texts(values: Any) -> List[str]:
-    """Numbers in the shortest form that gives them back; empty for missing."""
-    data, missing = split_mask(np.asanyarray(values))
-    if data.dtype != np.float32:
-        data = data.astype(np.float64)
-    texts = ["" if v != v else str(v)[:-2] if str(v).endswith(".0") else str(v) for v in data]
-    if missing is not None:
-        texts = ["" if gone else t for t, gone in zip(texts, missing)]
-    return texts
+    return tips, {"parent": from_file_parents(np.frombuffer(parent, np.uint32)), "rooted": bool(is_rooted) if rooted is None else bool(rooted),
+                  "length": numbers(length, has_length), "label": None if label is None else object_array(label),
+                  "support": numbers(support, has_support)}
 
 
 def to_newick(tree: Any, ids: np.ndarray) -> str:
-    """A Tree over the entries `ids` as Newick text, by the rules that the
-    command-line program follows too."""
+    """A Tree over the entries `ids` as Newick text."""
     n = len(ids)
     what = f"tree '{tree.name}'"
     p = parent_array(tree.parent, what)
@@ -84,38 +107,18 @@ def to_newick(tree: Any, ids: np.ndarray) -> str:
         raise UsageError(f"{what}: no entry of the axis is in this tree")
 
     def per_node(v, count, name):
-        if len(v) != count:
+        if v is not None and len(v) != count:
             raise UsageError(f"{what}: `{name}` must have {count} elements")
         return v
 
-    labels = [None] * (total - n) if tree.label is None else per_node(tree.label, total - n, "label")
-    support = [""] * (total - n) if tree.support is None else _number_texts(per_node(tree.support, total - n, "support"))
-    names = [_name(v) for v in ids] + [_node_name(v, x) for v, x in zip(labels, support)]
-    if tree.length is not None:
-        lengths = _number_texts(per_node(tree.length, total, "length"))
-        names = [f"{a}:{b}" if b else a for a, b in zip(names, lengths)]
+    def numbers(v):
+        if v is None:
+            return None, None
+        data, missing = split_mask(np.asanyarray(v))
+        return np.ascontiguousarray(data, np.float64), None if missing is None else np.packbits(~missing, bitorder="little")
 
-    children: List[List[int]] = [[] for _ in range(total - n)]
-    for i, up in enumerate(p.tolist()):
-        if up >= 0:
-            children[up - n].append(i)
-
-    out: List[str] = []
-    todo: List[Any] = [total - 1]
-    while todo:
-        item = todo.pop()
-        if isinstance(item, str):
-            out.append(item)
-        elif item < n:
-            out.append(names[item])
-        else:
-            out.append("(")
-            todo.append(")" + names[item])
-            for k, child in enumerate(reversed(children[item - n])):
-                if k > 0:
-                    todo.append(",")
-                todo.append(child)
-    # Say how the tree is rooted when its shape says otherwise.
-    shape = len(children[-1]) <= 2
-    mark = "" if bool(tree.rooted) == shape else "[&R] " if tree.rooted else "[&U] "
-    return mark + "".join(out) + ";"
+    label = per_node(tree.label, total - n, "label")
+    length, has_length = numbers(per_node(tree.length, total, "length"))
+    support, has_support = numbers(per_node(tree.support, total - n, "support"))
+    return _core.write_newick(list(ids), bool(tree.rooted), np.ascontiguousarray(file_parents(p)), length, has_length,
+                              None if label is None else list(label), support, has_support)

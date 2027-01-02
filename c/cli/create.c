@@ -982,9 +982,9 @@ static void tree_options(builder *b, const action *a)
 {
     const char *flag = a->self->name, *path = show(a->self->value[0]), *labels_are = value_of(a, "--node-labels");
     if (option(a, "--rooted") != NULL && option(a, "--unrooted") != NULL) die_usage(b->command, "%s %s: give --rooted or --unrooted, not both", flag, path);
-    b->node_labels = LABELS_AUTO;
-    if (labels_are != NULL && strcmp(labels_are, "name") == 0) b->node_labels = LABELS_NAME;
-    else if (labels_are != NULL && strcmp(labels_are, "support") == 0) b->node_labels = LABELS_SUPPORT;
+    b->node_labels = MOXI_LABELS_AUTO;
+    if (labels_are != NULL && strcmp(labels_are, "name") == 0) b->node_labels = MOXI_LABELS_NAME;
+    else if (labels_are != NULL && strcmp(labels_are, "support") == 0) b->node_labels = MOXI_LABELS_SUPPORT;
     else if (labels_are != NULL && strcmp(labels_are, "auto") != 0) die_usage(b->command, "--node-labels needs auto, name or support, not '%s'", show(labels_are));
     b->prune = option(a, "--prune") != NULL;
     b->underscores = option(a, "--underscores-as-blanks") != NULL;
@@ -1030,19 +1030,20 @@ static void results_tree(builder *b, const action *a)
     } else {
         memset(&tips, 0, sizeof tips);
         for (i = 0; i < t->t.n_tips; i++) {
+            const char *tip_name = keep(b, t->t.tip[i].ptr, t->t.tip[i].len);
             char *tip, *p;
-            add_label(b, &tips, t->t.tip_name[i], 0);
+            add_label(b, &tips, tip_name, 0);
             if (!b->underscores || t->t.tip_quoted[i]) continue;
-            tip = KEEP(b, t->t.tip_name[i]); /* with blanks, when that is a name and the other is none */
+            tip = KEEP(b, tip_name); /* with blanks, when that is a name and the other is none */
             for (p = tip; *p != '\0'; p++)
                 if (*p == '_') *p = ' ';
             for (found = 0; (size_t)found < b->n_axes; found++)
-                if (ids_find(&b->axes[found].ids, t->t.tip_name[i]) != CLI_NONE) break;
+                if (ids_find(&b->axes[found].ids, tip_name) != CLI_NONE) break;
             if ((size_t)found == b->n_axes) tips.id[i] = tip;
         }
         found = match_axis(b, &tips, 1, &part, &other);
         if (found == SEVERAL) die_usage(b->command, "--results %s: the tips of the tree are on several axes, `%s` and `%s`; say which one is meant with --on", show(path), show(b->axes[part].name), show(b->axes[other].name));
-        if (found == NONE_FOUND) die_usage(b->command, "--results %s: no tip of the tree ('%s' ...) is on an axis", show(path), t->t.n_tips > 0 ? show(t->t.tip_name[0]) : "");
+        if (found == NONE_FOUND) die_usage(b->command, "--results %s: no tip of the tree ('%s' ...) is on an axis", show(path), t->t.n_tips > 0 ? show_n(t->t.tip[0].ptr, t->t.tip[0].len) : "");
         t->axis = found == PARTIAL ? part : (size_t)found;
     }
     finish_tree(b, a, t);
@@ -1443,7 +1444,7 @@ static int run(const char *command, int argc, char **argv, int adding)
         b.quotes = option(a, "--no-quotes") == NULL;
         b.keep_nan = option(a, "--keep-nan") != NULL;
         b.prune = b.underscores = 0;
-        b.node_labels = LABELS_AUTO;
+        b.node_labels = MOXI_LABELS_AUTO;
         b.tags = read_tags(&b, a);
         n_axes = b.n_axes;
         switch (a->kind) {

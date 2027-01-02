@@ -7,6 +7,10 @@
   That goes for `moxi_new()` and `moxi_add_matrix()`.
 - A tree without a name is called `"tree1"`, `"tree2"` and so on, and a hierarchy `"hierarchy1"`.
 - `moxi_info()` and objects print as a tree, in the form of `moxi info`.
+- `moxi_add_tree()` also takes a tree in Newick format, as a file or as text, with the options of the
+  program `moxi`: `prune`, `node_labels` and `underscores_as_blanks`. `moxi_read_newick()` reads one without
+  storing it, and `moxi_newick()` writes one. None of them needs ape. The arguments `attributes` and `step`
+  of `moxi_add_tree()` come after the new ones.
 - Contains version 0.10.0 of the C library.
 
 # moxi 0.9.0

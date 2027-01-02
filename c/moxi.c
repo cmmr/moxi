@@ -30,6 +30,7 @@
 #include "moxi.h"
 
 #include <inttypes.h>
+#include <locale.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -3898,6 +3899,1025 @@ int moxi_validate(moxi_file *f)
     return mx_end(f, &call, mx_validate(f, &call));
 }
 
+/* ======================================================================== */
+/*  Trees as Newick text                                                     */
+/* ======================================================================== */
+
+/* The reader began as a port of src/core/read_tree.c of the R package mieco
+ * (https://github.com/cmmr/mieco, MIT License, copyright mieco authors). It scans the
+ * text twice, front to back, with a stack of its own: once to count nodes and to check
+ * that quotes, comments and parentheses are balanced, and once to build the tree.
+ * moxi.h and c/cli/docs/newick.md say what it takes for what. */
+
+/* ---- entries of an axis, by their identifiers ----------------------------- */
+
+typedef struct mx_entry {
+    const char *ptr;
+    uint32_t len, no;
+} mx_entry;
+
+static int mx_entry_cmp(const void *pa, const void *pb)
+{
+    const mx_entry *a = (const mx_entry *)pa, *b = (const mx_entry *)pb;
+    return mx_str_cmp(a->ptr, a->len, b->ptr, b->len);
+}
+
+/* The start of a text, for a message. */
+static const char *mx_short(char out[64], const char *s, uint64_t len)
+{
+    size_t n = len < 60 ? (size_t)len : 60;
+    while (n < len && n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--;
+    if (n > 0) memcpy(out, s, n);
+    snprintf(out + n, 4, "%s", n < len ? "..." : "");
+    return out;
+}
+
+/* The entry that has the identifier e, among n in order; MOXI_NONE when there is none. */
+static uint32_t mx_find_entry(const mx_entry *ids, uint64_t n, const mx_entry *e)
+{
+    uint64_t from = 0, to = n;
+    while (from < to) {
+        const uint64_t mid = from + (to - from) / 2;
+        if (mx_entry_cmp(&ids[mid], e) < 0) from = mid + 1;
+        else to = mid;
+    }
+    return from < n && mx_entry_cmp(&ids[from], e) == 0 ? ids[from].no : MOXI_NONE;
+}
+
+/* Gives the caller the message. */
+static void mx_tell(char *buf, size_t size, const mx_err *e)
+{
+    if (buf == NULL || size == 0) return;
+    snprintf(buf, size, "%.*s", mx_cut(e->msg, size - 1), e->msg);
+}
+
+/* ---- numbers ------------------------------------------------------------- */
+
+enum { MX_NUMBER = 40 };
+
+static int mx_is_digit(char c) { return c >= '0' && c <= '9'; }
+
+/* The decimal point of the locale, which strtod and printf use. */
+static char mx_point(void)
+{
+    const struct lconv *lc = localeconv();
+    return lc != NULL && lc->decimal_point != NULL && lc->decimal_point[0] != '\0' && lc->decimal_point[1] == '\0' ? lc->decimal_point[0] : '.';
+}
+
+/* Reads s[0 .. n-1], after which comes something that cannot belong to a number. Returns 0 when it
+ * is none, and for the words nan and inf and a number that is too large for a double. x may be NULL. */
+static int mx_real(const char *s, size_t n, double *x)
+{
+    char copy[512];
+    const char point = mx_point();
+    size_t i = n > 0 && (s[0] == '-' || s[0] == '+'), digits = 0;
+    int whole = 1;
+    double v;
+    for (; i < n && mx_is_digit(s[i]); i++) digits++;
+    if (i < n && s[i] == '.') {
+        whole = 0;
+        for (i++; i < n && mx_is_digit(s[i]); i++) digits++;
+    }
+    if (digits == 0) return 0;
+    if (i < n && (s[i] == 'e' || s[i] == 'E')) {
+        whole = 0;
+        i++;
+        if (i < n && (s[i] == '-' || s[i] == '+')) i++;
+        if (i == n) return 0;
+        while (i < n && mx_is_digit(s[i])) i++;
+    }
+    if (i != n) return 0;
+    if (point != '.') {
+        if (n >= sizeof copy) return 0;
+        memcpy(copy, s, n);
+        copy[n] = '\0';
+        for (i = 0; i < n; i++)
+            if (copy[i] == '.') copy[i] = point;
+        s = copy;
+    }
+    v = strtod(s, NULL);
+    if (v - v != 0) return 0;
+    if (whole && v == 0) v = 0; /* the integer -0 has no sign */
+    if (x != NULL) *x = v;
+    return 1;
+}
+
+/* The shortest text that gives the same finite number again. */
+static size_t mx_number_text(char out[MX_NUMBER], double v)
+{
+    int prec;
+    char *p;
+    if (v == 0) {
+        strcpy(out, 1 / v < 0 ? "-0.0" : "0");
+    } else if (v > -1e15 && v < 1e15 && v == (double)(int64_t)v) {
+        snprintf(out, MX_NUMBER, "%.0f", v);
+    } else {
+        for (prec = 15; prec <= 17; prec++) {
+            snprintf(out, MX_NUMBER, "%.*g", prec, v);
+            if (strtod(out, NULL) == v) break;
+        }
+        for (p = out; *p != '\0'; p++)
+            if (!mx_is_digit(*p) && *p != '-' && *p != '+' && *p != 'e') *p = '.';
+    }
+    return strlen(out);
+}
+
+/* ---- the memory of a tree -------------------------------------------------- */
+
+/* All in one piece, with room for text_size bytes of names, which *text points to. */
+static int mx_tree_new(const moxi_allocator *al, uint64_t n_tips, uint64_t n_nodes, uint64_t text_size, moxi_newick *t, char **text, mx_err *e)
+{
+    const uint64_t m = n_nodes - n_tips, bits = (n_nodes + 7) / 8 + (m + 7) / 8;
+    uint64_t need;
+    char *p;
+    memset(t, 0, sizeof *t);
+    if (n_nodes >= MOXI_NONE || text_size > UINT64_MAX / 4) return mx_fail(e, MOXI_E_LIMIT, "the tree has too many nodes");
+    need = (n_nodes + m) * sizeof(double) + n_nodes * sizeof(moxi_str) + n_nodes * sizeof(uint32_t) + bits + n_tips + text_size + 1;
+    p = (char *)mx_alloc(al, need);
+    if (p == NULL) return mx_fail(e, MOXI_E_NOMEM, "out of memory");
+    memset(p, 0, (size_t)(need - text_size));
+    t->allocator = *al;
+    t->memory = p;
+    t->n_tips = n_tips;
+    t->n_nodes = n_nodes;
+    t->length = (double *)(void *)p;
+    t->support = t->length + n_nodes;
+    t->tip = (moxi_str *)(void *)(t->support + m);
+    t->label = t->tip + n_tips;
+    t->parent = (uint32_t *)(void *)(t->label + m);
+    t->has_length = (uint8_t *)(t->parent + n_nodes);
+    t->has_support = t->has_length + (n_nodes + 7) / 8;
+    t->tip_quoted = t->has_support + (m + 7) / 8;
+    *text = (char *)t->tip_quoted + n_tips;
+    return MOXI_OK;
+}
+
+void moxi_free_newick(moxi_newick *t)
+{
+    if (t == NULL) return;
+    mx_free(&t->allocator, t->memory);
+    memset(t, 0, sizeof *t);
+}
+
+static void mx_set_bit(uint8_t *map, uint64_t i) { map[i >> 3] = (uint8_t)(map[i >> 3] | 1u << (i & 7)); }
+
+/* What no node has is NULL. */
+static void mx_tree_done(moxi_newick *t)
+{
+    const uint64_t m = t->n_nodes - t->n_tips;
+    uint64_t i;
+    for (i = 0; i < t->n_nodes && !MOXI_BIT(t->has_length, i); i++) {}
+    if (i == t->n_nodes) t->length = NULL, t->has_length = NULL;
+    for (i = 0; i < m && !MOXI_BIT(t->has_support, i); i++) {}
+    if (i == m) t->support = NULL, t->has_support = NULL;
+    for (i = 0; i < m && t->label[i].ptr == NULL; i++) {}
+    if (i == m) t->label = NULL;
+}
+
+/* ---- the characters of Newick text -------------------------------------------- */
+
+typedef struct mx_newick {
+    const char *s;
+    size_t n, pos;
+    mx_err *e;
+    char *pool;       /* the names so far, each with a terminating zero */
+    size_t used, len; /* the current label or number is pool[used .. used + len] */
+    int quoted;       /* the current label was quoted */
+    int notes;        /* look for support values in comments */
+    int after_length;
+    int found;        /* where the support value of this node was found, 0 = nowhere */
+    double support;
+} mx_newick;
+
+/* Fails at a position in the text. It is given as a line, and as a character of that line
+ * because trees are often one long line. */
+static int mx_nw_fail(const mx_newick *p, size_t pos, const char *fmt, ...)
+{
+    size_t from = pos < p->n ? pos : p->n, i, line = 1, column = 1;
+    char what[300];
+    va_list ap;
+    va_start(ap, fmt);
+    mx_trim(what, sizeof what, vsnprintf(what, sizeof what, fmt, ap));
+    va_end(ap);
+    while (from > 0 && p->s[from - 1] != '\n' && p->s[from - 1] != '\r') from--;
+    for (i = from; i < pos && i < p->n; i++)
+        if (((unsigned char)p->s[i] & 0xC0) != 0x80) column++;
+    for (i = 0; i < from; i++)
+        if (p->s[i] == '\n' || (p->s[i] == '\r' && !(i + 1 < p->n && p->s[i + 1] == '\n'))) line++;
+    return mx_fail(p->e, MOXI_E_FORMAT, "line %lu: %s (at character %lu)", (unsigned long)line, what, (unsigned long)column);
+}
+
+static int mx_is_blank(char c) { return c == ' ' || c == '\t'; }
+static int mx_is_newline(char c) { return c == '\n' || c == '\r'; }
+static int mx_is_share(double x) { return x >= 0 && x <= 100; } /* can it be a support value? */
+
+static int mx_is_word(const char *s, size_t n, const char *word) { return moxi_same_name(s, n, word, strlen(word)); }
+
+/* Places that give a support value, the best one last. */
+enum { MX_FROM_RICH = 1, MX_FROM_RAXML, MX_FROM_NHX, MX_FROM_PROB, MX_FROM_POSTERIOR, MX_FROM_BOOTSTRAP, MX_FROM_SUPPORT };
+
+static void mx_take_support(mx_newick *p, int from, const char *s, size_t n)
+{
+    double x;
+    while (n > 0 && (mx_is_blank(*s) || *s == '"')) s++, n--;
+    while (n > 0 && (mx_is_blank(s[n - 1]) || s[n - 1] == '"')) n--;
+    if (from <= p->found || n >= 64 || !mx_real(s, n, &x)) return;
+    /* The writer has [&support=...] for values outside of the range. */
+    if (from == MX_FROM_RAXML ? !mx_is_share(x) : from != MX_FROM_SUPPORT && x < 0) return;
+    p->found = from;
+    p->support = x;
+}
+
+/* Looks for a support value in a comment, given without its brackets. */
+static void mx_read_note(mx_newick *p, const char *s, size_t n)
+{
+    static const struct {
+        const char *key;
+        int from;
+    } KEYS[] = {{"support", MX_FROM_SUPPORT}, {"bootstrap", MX_FROM_BOOTSTRAP}, {"posterior", MX_FROM_POSTERIOR}, {"prob", MX_FROM_PROB}};
+    const int nhx = n >= 5 && memcmp(s, "&&NHX", 5) == 0;
+    const char next = nhx ? ':' : ',';
+    size_t i = nhx ? 5 : 1, k;
+    if (n == 0) return;
+    if (s[0] != '&') {
+        if (p->after_length) mx_take_support(p, MX_FROM_RAXML, s, n);
+        return;
+    }
+    for (; i < n; i++) {
+        size_t key = i, eq, depth = 0;
+        int quoted = 0;
+        while (i < n && s[i] != '=' && s[i] != next) i++;
+        eq = i;
+        for (; i < n && (depth > 0 || quoted || s[i] != next); i++) {
+            if (s[i] == '"') quoted = !quoted;
+            else if (s[i] == '{') depth++;
+            else if (s[i] == '}' && depth > 0) depth--;
+        }
+        while (key < eq && (mx_is_blank(s[key]) || s[key] == '!')) key++;
+        if (eq >= i) continue;
+        if (nhx) {
+            if (eq - key == 1 && s[key] == 'B') mx_take_support(p, MX_FROM_NHX, s + eq + 1, i - eq - 1);
+            continue;
+        }
+        for (k = 0; k < sizeof KEYS / sizeof KEYS[0]; k++)
+            if (mx_is_word(s + key, eq - key, KEYS[k].key)) mx_take_support(p, KEYS[k].from, s + eq + 1, i - eq - 1);
+    }
+}
+
+/* At a '['. Steps past the matching ']'. */
+static int mx_skip_comment(mx_newick *p)
+{
+    size_t start = p->pos, depth = 0;
+    do {
+        char c;
+        if (p->pos >= p->n) return mx_nw_fail(p, start, "a '[' comment is never closed with ']'");
+        c = p->s[p->pos++];
+        if (c == '[') depth++;
+        else if (c == ']') depth--;
+    } while (depth > 0);
+    if (p->notes) mx_read_note(p, p->s + start + 1, p->pos - start - 2);
+    return MOXI_OK;
+}
+
+static int mx_skip_ignorable(mx_newick *p)
+{
+    int rc = MOXI_OK;
+    while (rc == MOXI_OK && p->pos < p->n) {
+        const char c = p->s[p->pos];
+        if (mx_is_blank(c) || mx_is_newline(c)) p->pos++;
+        else if (c == '[') rc = mx_skip_comment(p);
+        else break;
+    }
+    return rc;
+}
+
+static void mx_nw_char(mx_newick *p, char c) { p->pool[p->used + p->len++] = c; }
+
+/* At an opening quote. Steps past the closing one. */
+static int mx_read_quoted(mx_newick *p, int store)
+{
+    size_t start = p->pos++;
+    for (;;) {
+        char c;
+        if (p->pos >= p->n) return mx_nw_fail(p, start, "a quoted label is never closed (inside quotes, write '' for one quote)");
+        c = p->s[p->pos++];
+        if (c == '\'') {
+            if (p->pos < p->n && p->s[p->pos] == '\'') p->pos++;
+            else return MOXI_OK;
+        }
+        if (store) mx_nw_char(p, c);
+    }
+}
+
+static void mx_drop_blanks(mx_newick *p)
+{
+    while (p->len > 0 && mx_is_blank(p->pool[p->used + p->len - 1])) p->len--;
+}
+
+/* Reads up to the next punctuation mark. */
+static int mx_read_unquoted(mx_newick *p)
+{
+    while (p->pos < p->n) {
+        const char c = p->s[p->pos];
+        if (c == '(' || c == ')' || c == ',' || c == ':' || c == ';' || c == '\'') break;
+        if (c == '[') {
+            int rc = mx_skip_comment(p);
+            if (rc != MOXI_OK) return rc;
+        } else if (mx_is_newline(c)) {
+            mx_drop_blanks(p);
+            while (p->pos < p->n && (mx_is_blank(p->s[p->pos]) || mx_is_newline(p->s[p->pos]))) p->pos++;
+        } else {
+            mx_nw_char(p, c);
+            p->pos++;
+        }
+    }
+    mx_drop_blanks(p);
+    p->pool[p->used + p->len] = '\0';
+    return MOXI_OK;
+}
+
+/* Reads an optional label; len is 0 when there is none. */
+static int mx_read_label(mx_newick *p)
+{
+    int rc = mx_skip_ignorable(p);
+    if (rc != MOXI_OK) return rc;
+    p->len = 0;
+    p->quoted = p->pos < p->n && p->s[p->pos] == '\'';
+    rc = p->quoted ? mx_read_quoted(p, 1) : mx_read_unquoted(p);
+    p->pool[p->used + p->len] = '\0';
+    return rc;
+}
+
+/* Keeps the label that was read. */
+static moxi_str mx_keep_label(mx_newick *p)
+{
+    moxi_str s;
+    s.ptr = p->pool + p->used;
+    s.len = (uint32_t)p->len;
+    p->used += p->len + 1;
+    return s;
+}
+
+/* Reads an optional ":length", which may go on as in Rich Newick:
+ * ":length:bootstrap:probability", where every field but the last may be empty. */
+static int mx_read_length(mx_newick *p, double *length, int *got, int after_number)
+{
+    int field, rc = mx_skip_ignorable(p);
+    *got = 0;
+    for (field = 0; rc == MOXI_OK && p->pos < p->n && p->s[p->pos] == ':'; field++) {
+        size_t start = p->pos++;
+        double x;
+        char name[64];
+        if (field == 3) return mx_nw_fail(p, start, "a node has more than a length, a bootstrap value and a probability");
+        if ((rc = mx_skip_ignorable(p)) != MOXI_OK) return rc;
+        p->len = 0;
+        p->after_length = 1;
+        rc = mx_read_unquoted(p);
+        p->after_length = 0;
+        if (rc != MOXI_OK) return rc;
+        if (p->len == 0) {
+            if (p->pos < p->n && p->s[p->pos] == ':') continue;
+            return mx_nw_fail(p, start, field == 0 ? "a branch length is missing after ':'" : "a number is missing after ':'");
+        }
+        if (!mx_real(p->pool + p->used, p->len, &x))
+            return mx_nw_fail(p, start + 1, "'%s' is not a %s%s", mx_short(name, p->pool + p->used, p->len), field == 0 ? "branch length" : "number",
+                              field == 0 && after_number ? "; a label such as 95:name must stand in single quotes" : "");
+        if (field == 0) {
+            *length = x;
+            *got = 1;
+        } else if (field == 1) {
+            mx_take_support(p, MX_FROM_RICH, p->pool + p->used, p->len);
+        }
+    }
+    return rc;
+}
+
+/* ---- the tree ------------------------------------------------------------------- */
+
+/* Pass 1: counts nodes and checks that everything opened is closed. */
+static int mx_count_tree(mx_newick *p, uint64_t *n_inner, uint64_t *n_tips, size_t *max_depth)
+{
+    size_t depth = 0, opened = 0, commas = 0, deepest = 0;
+    int rc = MOXI_OK;
+    while (rc == MOXI_OK && p->pos < p->n) {
+        const char c = p->s[p->pos];
+        if (c == '\'') {
+            rc = mx_read_quoted(p, 0);
+            continue;
+        }
+        if (c == '[') {
+            rc = mx_skip_comment(p);
+            continue;
+        }
+        if (c == ']') return mx_nw_fail(p, p->pos, "a ']' has no matching '['");
+        if (c == ';') break;
+        if (c == '(') {
+            opened++;
+            if (++depth > deepest) deepest = depth;
+        }
+        if (c == ',') commas++;
+        if (c == ')') {
+            if (depth == 0) return mx_nw_fail(p, p->pos, "a ')' has no matching '('");
+            depth--;
+        }
+        p->pos++;
+    }
+    if (rc == MOXI_OK && depth > 0) return mx_nw_fail(p, p->pos, "a '(' is never closed with ')'");
+    *n_inner = opened;
+    *n_tips = (uint64_t)commas + 1;
+    *max_depth = deepest;
+    return rc;
+}
+
+/* The last number of text such as 85.2/97. Returns 0 for other text. */
+static int mx_read_measures(const moxi_str *s, int any_size, double *x)
+{
+    size_t from = 0, i;
+    int n = 0;
+    for (i = 0; i <= s->len; i++) {
+        if (i < s->len && s->ptr[i] != '/') continue;
+        if (!mx_real(s->ptr + from, i - from, x) || (!any_size && !mx_is_share(*x))) return 0;
+        n++;
+        from = i + 1;
+    }
+    return n > 1;
+}
+
+/* Splits text such as 95:name. Returns 0 for other text. */
+static int mx_read_combined(const moxi_str *s, int any_size, double *x, moxi_str *name)
+{
+    size_t i = 0;
+    while (i < s->len && s->ptr[i] != ':') i++;
+    if (i + 1 >= s->len || !mx_real(s->ptr, i, x) || (!any_size && !mx_is_share(*x))) return 0;
+    name->ptr = s->ptr + i + 1;
+    name->len = (uint32_t)(s->len - i - 1);
+    return 1;
+}
+
+/* Decides which labels are support values. Until now label holds all of them, and support
+ * what the comments say. */
+static void mx_sort_labels(moxi_newick *t, const uint8_t *quoted, int node_labels)
+{
+    const int any_size = node_labels == MOXI_LABELS_SUPPORT;
+    const uint64_t m = t->n_nodes - t->n_tips;
+    uint64_t i, inside = 0, outside = 0;
+    double x = 0;
+    for (i = 0; i < m; i++) {
+        if (t->label[i].ptr == NULL || quoted[i] || !mx_real(t->label[i].ptr, t->label[i].len, &x)) continue;
+        if (mx_is_share(x)) inside++;
+        else if (outside++ == 0) t->odd_number = t->label[i];
+    }
+    if (node_labels != MOXI_LABELS_AUTO || inside == 0) memset(&t->odd_number, 0, sizeof t->odd_number);
+    for (i = 0; i < m; i++) {
+        const moxi_str s = t->label[i];
+        moxi_str name = {NULL, 0};
+        int got = 0;
+        if (s.ptr == NULL || node_labels == MOXI_LABELS_NAME) continue;
+        if (any_size || !quoted[i]) {
+            if (mx_real(s.ptr, s.len, &x)) got = any_size || outside == 0;
+            else if ((got = mx_read_measures(&s, any_size, &x)) != 0) name = s;
+        }
+        if (!got && (any_size || quoted[i])) got = mx_read_combined(&s, any_size, &x, &name);
+        if (!got) continue;
+        if (!MOXI_BIT(t->has_support, i)) {
+            mx_set_bit(t->has_support, i);
+            t->support[i] = x;
+        } else if (t->support[i] != x) {
+            name = s;
+        }
+        t->label[i] = name;
+    }
+}
+
+/* Reads the comments and blanks before the tree. *rooted becomes 1 for [&R], 0 for [&U], and
+ * stays when neither is there. */
+static int mx_read_rooting(mx_newick *p, int *rooted)
+{
+    for (;;) {
+        int rc;
+        while (p->pos < p->n && (mx_is_blank(p->s[p->pos]) || mx_is_newline(p->s[p->pos]))) p->pos++;
+        if (p->pos >= p->n || p->s[p->pos] != '[') return MOXI_OK;
+        if (p->n - p->pos >= 4 && p->s[p->pos + 1] == '&' && p->s[p->pos + 3] == ']') {
+            const char c = p->s[p->pos + 2];
+            if (c == 'R' || c == 'r') *rooted = 1;
+            if (c == 'U' || c == 'u') *rooted = 0;
+        }
+        if ((rc = mx_skip_comment(p)) != MOXI_OK) return rc;
+    }
+}
+
+/* Pass 2. quoted has a byte for each internal node, first_child one chain for each level of
+ * parentheses, and waiting is the next one in the chain of each node. */
+static int mx_build_tree(mx_newick *p, moxi_newick *t, uint8_t *quoted, uint32_t *first_child, uint32_t *waiting, int *root_children)
+{
+    const uint64_t n = t->n_tips, m = t->n_nodes - n;
+    uint64_t next_tip = 0, next_inner = 0;
+    size_t depth = 0;
+    int expect_child = 1;
+    for (;;) {
+        const int rc = mx_skip_ignorable(p);
+        const char c = p->pos < p->n ? p->s[p->pos] : '\0';
+        int got, number, rc2;
+        uint32_t v, k;
+        if (rc != MOXI_OK) return rc;
+        if (expect_child) {
+            if (c == '(') {
+                first_child[depth++] = MOXI_NONE;
+                p->pos++;
+                continue;
+            }
+            /* anything else is a tip */
+            if (depth == 0 || next_tip >= n) return mx_nw_fail(p, p->pos, "the tree cannot be read");
+            if ((rc2 = mx_read_label(p)) != MOXI_OK) return rc2;
+            if (p->len == 0) return mx_nw_fail(p, p->pos, "a tip has no name");
+            v = (uint32_t)next_tip++;
+            number = !p->quoted && mx_real(p->pool + p->used, p->len, NULL);
+            t->tip[v] = mx_keep_label(p);
+            t->tip_quoted[v] = (uint8_t)p->quoted;
+            if ((rc2 = mx_read_length(p, &t->length[v], &got, number)) != MOXI_OK) return rc2;
+            if (got) mx_set_bit(t->has_length, v);
+            waiting[v] = first_child[depth - 1];
+            first_child[depth - 1] = v;
+            expect_child = 0;
+            continue;
+        }
+        if (c == ',') {
+            p->pos++;
+            expect_child = 1;
+            continue;
+        }
+        if (c == ')') {
+            if (depth == 0 || next_inner >= m) return mx_nw_fail(p, p->pos, "the tree cannot be read");
+            depth--;
+            *root_children = 0;
+            v = (uint32_t)(n + next_inner);
+            for (k = first_child[depth]; k != MOXI_NONE; k = waiting[k]) {
+                t->parent[k] = v;
+                (*root_children)++;
+            }
+            p->pos++;
+            p->found = 0;
+            if ((rc2 = mx_read_label(p)) != MOXI_OK) return rc2;
+            number = !p->quoted && mx_real(p->pool + p->used, p->len, NULL);
+            quoted[next_inner] = (uint8_t)p->quoted;
+            if (p->len > 0) t->label[next_inner] = mx_keep_label(p);
+            if ((rc2 = mx_read_length(p, &t->length[v], &got, number)) != MOXI_OK || (rc2 = mx_skip_ignorable(p)) != MOXI_OK) return rc2;
+            if (got) mx_set_bit(t->has_length, v);
+            if (p->found != 0) {
+                mx_set_bit(t->has_support, next_inner);
+                t->support[next_inner] = p->support;
+            }
+            next_inner++;
+            if (depth == 0) {
+                t->parent[v] = MOXI_NONE;
+                break;
+            }
+            waiting[v] = first_child[depth - 1];
+            first_child[depth - 1] = v;
+            continue;
+        }
+        if (c == '\'') return mx_nw_fail(p, p->pos, "quotes must enclose a whole label");
+        if (c == '(') return mx_nw_fail(p, p->pos, "a ',' or ')' is missing before '('");
+        return mx_nw_fail(p, p->pos, "a ',' or ')' is expected here");
+    }
+    if (p->pos < p->n) {
+        int rc;
+        if (p->s[p->pos] == ',') return mx_nw_fail(p, p->pos, "a ',' follows the root; are the outermost parentheses missing?");
+        if (p->s[p->pos] != ';') return mx_nw_fail(p, p->pos, "a ';' is expected after the root");
+        p->pos++;
+        if ((rc = mx_skip_ignorable(p)) != MOXI_OK) return rc;
+        if (p->pos < p->n) return mx_nw_fail(p, p->pos, "text follows the tree; there must be one tree");
+    }
+    if (next_tip != n || next_inner != m) return mx_nw_fail(p, p->pos, "the tree cannot be read");
+    return MOXI_OK;
+}
+
+static int mx_parse_newick(const char *text, size_t n, int node_labels, const moxi_allocator *al, moxi_newick *t, mx_err *e)
+{
+    mx_newick p;
+    size_t start, max_depth = 0;
+    uint64_t n_inner = 0, n_tips = 0, size;
+    uint32_t *work;
+    uint8_t *quoted;
+    int rooted = -1, root_children = 0, rc;
+    memset(&p, 0, sizeof p);
+    p.s = text;
+    p.n = n;
+    p.e = e;
+    if (!mx_utf8_ok((const uint8_t *)text, n)) return mx_fail(e, MOXI_E_FORMAT, "the text is not valid UTF-8, or has a zero byte");
+    if ((rc = mx_read_rooting(&p, &rooted)) != MOXI_OK) return rc;
+    if (p.pos >= n) return mx_fail(e, MOXI_E_FORMAT, "there is no tree in the text");
+    if (n - p.pos >= 6 && mx_is_word(text + p.pos, 6, "#NEXUS")) return mx_fail(e, MOXI_E_FORMAT, "this is a NEXUS file; convert the tree to Newick format first");
+    if (text[p.pos] != '(') return mx_nw_fail(&p, p.pos, "a tree must begin with '('");
+    start = p.pos;
+    if ((rc = mx_count_tree(&p, &n_inner, &n_tips, &max_depth)) != MOXI_OK) return rc;
+    if (n_tips + n_inner >= MOXI_NONE - 1) return mx_fail(e, MOXI_E_LIMIT, "the tree has too many nodes");
+    /* a name is no longer than its text, and there is one more at work after the last one */
+    if ((rc = mx_tree_new(al, n_tips, n_tips + n_inner, (uint64_t)n + n_tips + n_inner + 2, t, &p.pool, e)) != MOXI_OK) return rc;
+    size = (max_depth + n_tips + n_inner) * sizeof *work + n_inner;
+    work = (uint32_t *)mx_alloc(al, size);
+    if (work == NULL) {
+        moxi_free_newick(t);
+        return mx_fail(e, MOXI_E_NOMEM, "out of memory");
+    }
+    memset(work, 0, (size_t)size);
+    quoted = (uint8_t *)(work + max_depth + n_tips + n_inner);
+    p.pos = start;
+    p.notes = 1;
+    rc = mx_build_tree(&p, t, quoted, work, work + max_depth, &root_children);
+    if (rc == MOXI_OK) {
+        mx_sort_labels(t, quoted, node_labels);
+        t->has_support[(n_inner - 1) >> 3] = (uint8_t)(t->has_support[(n_inner - 1) >> 3] & ~(1u << ((n_inner - 1) & 7))); /* no branch is above the root */
+        t->support[n_inner - 1] = 0;
+        t->rooted = rooted >= 0 ? rooted : root_children <= 2;
+        mx_tree_done(t);
+    }
+    mx_free(al, work);
+    if (rc != MOXI_OK) moxi_free_newick(t);
+    return rc;
+}
+
+int moxi_read_newick(const char *text, size_t n, const moxi_newick_options *options, moxi_newick *out)
+{
+    static const moxi_newick_options usual;
+    mx_err e;
+    int rc;
+    if (out == NULL) return MOXI_E_ARG;
+    memset(out, 0, sizeof *out);
+    if (options == NULL) options = &usual;
+    if (text == NULL && n > 0) return MOXI_E_ARG;
+    e.msg[0] = '\0';
+    if (options->node_labels < MOXI_LABELS_AUTO || options->node_labels > MOXI_LABELS_SUPPORT) rc = mx_fail(&e, MOXI_E_ARG, "node_labels is not one of the three");
+    else rc = mx_parse_newick(text != NULL ? text : "", n, options->node_labels, &options->allocator, out, &e);
+    if (rc != MOXI_OK) mx_tell(options->errbuf, options->errbuf_size, &e);
+    return rc;
+}
+
+/* ---- the tips, and the entries of an axis ------------------------------------------ */
+
+/* The start of a text, for a message. */
+static const char *mx_short_str(char out[64], const moxi_str *s) { return mx_short(out, s->ptr, s->len); }
+
+/* The entry of each tip, or MOXI_NONE. work has room for the longest name. */
+static void mx_match_tips(const moxi_newick *t, const mx_entry *sorted, uint64_t n, int underscores, uint32_t *entry, uint8_t *seen, char *work, moxi_tips *r)
+{
+    uint64_t i;
+    uint32_t k;
+    for (i = 0; i < t->n_tips; i++) {
+        mx_entry want;
+        want.ptr = t->tip[i].ptr;
+        want.len = t->tip[i].len;
+        entry[i] = mx_find_entry(sorted, n, &want);
+        if (entry[i] == MOXI_NONE && !t->tip_quoted[i]) {
+            for (k = 0; k < want.len; k++) work[k] = want.ptr[k] == '_' ? ' ' : want.ptr[k];
+            want.ptr = work;
+            entry[i] = mx_find_entry(sorted, n, &want);
+            if (entry[i] != MOXI_NONE && !underscores) {
+                entry[i] = MOXI_NONE;
+                if (r->n_with_blanks++ == 0) r->with_blanks = t->tip[i];
+            }
+        }
+        if (entry[i] == MOXI_NONE) {
+            if (r->n_unknown++ == 0) r->unknown = t->tip[i];
+        } else if (seen[entry[i]]) {
+            if (r->twice.ptr == NULL) r->twice = t->tip[i];
+        } else {
+            seen[entry[i]] = 1;
+            r->n_found++;
+        }
+    }
+}
+
+/* Puts the tips where their entries are, and leaves out the internal nodes that have none below
+ * them. new_no has room for a number for each of those. */
+static int mx_move_tips(const moxi_newick *t, const moxi_str *ids, uint64_t n, const uint32_t *entry, uint32_t *new_no, moxi_newick *out, mx_err *e)
+{
+    const uint64_t m = t->n_nodes - t->n_tips;
+    uint64_t i, kept = 0;
+    char *none;
+    int rc;
+    memset(new_no, 0, (size_t)m * sizeof *new_no);
+    for (i = 0; i < t->n_tips; i++)
+        if (entry[i] != MOXI_NONE && t->parent[i] != MOXI_NONE) new_no[t->parent[i] - t->n_tips] = 1;
+    for (i = 0; i + 1 < m; i++) /* a parent comes after its children */
+        if (new_no[i]) new_no[t->parent[t->n_tips + i] - t->n_tips] = 1;
+    for (i = 0; i < m; i++) new_no[i] = new_no[i] ? (uint32_t)kept++ : MOXI_NONE;
+    if (n + kept >= MOXI_NONE) return mx_fail(e, MOXI_E_LIMIT, "the tree has too many nodes");
+    if ((rc = mx_tree_new(&t->allocator, n, n + kept, 0, out, &none, e)) != MOXI_OK) return rc;
+    out->rooted = t->rooted;
+    out->odd_number = t->odd_number;
+    for (i = 0; i < n; i++) {
+        out->tip[i] = ids[i];
+        out->parent[i] = MOXI_NONE;
+        out->tip_quoted[i] = 1;
+    }
+    for (i = 0; i < t->n_nodes; i++) {
+        const int inner = i >= t->n_tips;
+        const uint32_t no = inner ? new_no[i - t->n_tips] : entry[i];
+        const uint64_t v = inner ? n + no : no;
+        if (no == MOXI_NONE) continue;
+        out->parent[v] = t->parent[i] != MOXI_NONE ? (uint32_t)n + new_no[t->parent[i] - t->n_tips] : MOXI_NONE;
+        if (t->length != NULL && MOXI_BIT(t->has_length, i)) {
+            out->length[v] = t->length[i];
+            mx_set_bit(out->has_length, v);
+        }
+        if (!inner) continue;
+        if (t->label != NULL) out->label[no] = t->label[i - t->n_tips];
+        if (t->support != NULL && MOXI_BIT(t->has_support, i - t->n_tips)) {
+            out->support[no] = t->support[i - t->n_tips];
+            mx_set_bit(out->has_support, no);
+        }
+    }
+    /* what the tree has stays there, also when no node is left that has it */
+    if (t->length == NULL) out->length = NULL, out->has_length = NULL;
+    if (t->support == NULL) out->support = NULL, out->has_support = NULL;
+    if (t->label == NULL) out->label = NULL;
+    return MOXI_OK;
+}
+
+static int mx_place_tips(const moxi_newick *t, const moxi_str *ids, uint64_t n, int how, moxi_newick *out, moxi_tips *r, mx_err *e)
+{
+    const moxi_allocator *al = &t->allocator;
+    const uint64_t m = t->n_nodes - t->n_tips;
+    mx_entry *sorted;
+    uint32_t *entry;
+    uint8_t *seen;
+    char *work, name[64];
+    uint64_t i, longest = 0;
+    int rc;
+    if (n >= MOXI_NONE) return mx_fail(e, MOXI_E_LIMIT, "the axis has too many entries");
+    if ((rc = moxi_check_tree(t->parent, t->n_nodes, t->n_tips, e->msg, sizeof e->msg)) != MOXI_OK) return rc;
+    for (i = 0; i < t->n_tips; i++)
+        if (t->tip[i].len > longest) longest = t->tip[i].len;
+    sorted = (mx_entry *)mx_alloc(al, n * sizeof *sorted + (t->n_tips + m) * sizeof *entry + n + longest);
+    if (sorted == NULL) return mx_fail(e, MOXI_E_NOMEM, "out of memory");
+    entry = (uint32_t *)(void *)(sorted + n);
+    seen = (uint8_t *)(entry + t->n_tips + m);
+    work = (char *)seen + n;
+    if (n > 0) memset(seen, 0, (size_t)n);
+    for (i = 0; i < n; i++) {
+        sorted[i].ptr = ids[i].ptr;
+        sorted[i].len = ids[i].len;
+        sorted[i].no = (uint32_t)i;
+    }
+    mx_sort(sorted, (size_t)n, sizeof *sorted, mx_entry_cmp);
+    mx_match_tips(t, sorted, n, (how & MOXI_TIPS_UNDERSCORES_AS_BLANKS) != 0, entry, seen, work, r);
+    if (r->twice.ptr != NULL) rc = mx_fail(e, MOXI_E_ARG, "the tip '%s' occurs twice", mx_short_str(name, &r->twice));
+    else if (r->n_found == 0 && t->n_tips > 0) rc = mx_fail(e, MOXI_E_ARG, "no tip of the tree is on the axis; the first tip is '%s'", mx_short_str(name, &t->tip[0]));
+    else if (r->n_unknown > 0 && (how & MOXI_TIPS_PRUNE) == 0)
+        rc = mx_fail(e, MOXI_E_ARG, "%" PRIu64 " of the %" PRIu64 " tips are not on the axis, the first is '%s'%s", MX_U(r->n_unknown), MX_U(t->n_tips), mx_short_str(name, &r->unknown),
+                     r->n_with_blanks > 0 ? "; the axis has names with blanks where the tree has underscores" : "");
+    else rc = mx_move_tips(t, ids, n, entry, entry + t->n_tips, out, e);
+    mx_free(al, sorted);
+    return rc;
+}
+
+int moxi_place_tips(const moxi_newick *tree, const moxi_str *ids, uint64_t n_ids, int how, moxi_newick *out, moxi_tips *report, char *err, size_t err_size)
+{
+    moxi_tips r;
+    mx_err e;
+    int rc;
+    if (out == NULL) return MOXI_E_ARG;
+    memset(out, 0, sizeof *out);
+    memset(&r, 0, sizeof r);
+    if (report != NULL) *report = r;
+    if (tree == NULL || (ids == NULL && n_ids > 0)) return MOXI_E_ARG;
+    e.msg[0] = '\0';
+    rc = mx_place_tips(tree, ids, n_ids, how, out, &r, &e);
+    if (report != NULL) *report = r;
+    if (rc != MOXI_OK) mx_tell(err, err_size, &e);
+    return rc;
+}
+
+/* ---- a tree of a file ------------------------------------------------------------- */
+
+static uint64_t mx_text_size(const moxi_array *a) { return a->length > 0 ? ((const uint64_t *)a->data)[a->length] : 0; }
+
+/* Copies the strings of an array, for which there is room at *text. */
+static void mx_copy_texts(const moxi_array *a, moxi_str *to, char **text)
+{
+    const uint64_t *off = (const uint64_t *)a->data;
+    uint64_t i;
+    for (i = 0; i < a->length; i++) {
+        const uint64_t n = off[i + 1] - off[i];
+        if (!MOXI_IS_VALID(a, i)) continue;
+        to[i].ptr = *text;
+        to[i].len = (uint32_t)n;
+        if (n > 0) memcpy(*text, a->extra + off[i], (size_t)n);
+        *text += n;
+    }
+}
+
+static int mx_copy_reals(const moxi_array *a, double *to, uint8_t *has)
+{
+    uint64_t i;
+    for (i = 0; i < a->length; i++)
+        if (MOXI_IS_VALID(a, i)) mx_set_bit(has, i);
+    return moxi_array_copy(a, MOXI_FLOAT64, to, NULL);
+}
+
+static int mx_read_tree(moxi_file *f, mx_call *call, uint32_t number, moxi_newick *out)
+{
+    enum { IDS, PARENT, LENGTH, LABEL, SUPPORT, N };
+    uint32_t no[N];
+    moxi_array a[N];
+    const moxi_tree *t;
+    uint64_t text_size;
+    char *text;
+    int k, rc = MOXI_OK;
+    if (number >= f->m.n_trees) return mx_fail(&call->err, MOXI_E_ARG, "there is no tree %u", number);
+    t = &f->m.trees[number];
+    no[IDS] = f->m.axes[t->axis].ids_array;
+    no[PARENT] = t->parent_array;
+    no[LENGTH] = t->length_array;
+    no[LABEL] = t->label_array;
+    no[SUPPORT] = t->support_array;
+    memset(a, 0, sizeof a);
+    for (k = 0; k < N && rc == MOXI_OK; k++)
+        if (no[k] != MOXI_NONE) rc = mx_read_array(f, call, no[k], &a[k]);
+    if (rc == MOXI_OK) {
+        text_size = mx_text_size(&a[IDS]) + (no[LABEL] != MOXI_NONE ? mx_text_size(&a[LABEL]) : 0);
+        rc = mx_tree_new(&f->al, a[IDS].length, t->n_nodes, text_size, out, &text, &call->err);
+    }
+    if (rc == MOXI_OK) {
+        out->rooted = (t->flags & MOXI_TREE_ROOTED) != 0;
+        if (t->n_nodes > 0) memcpy(out->parent, a[PARENT].data, (size_t)t->n_nodes * sizeof *out->parent);
+        memset(out->tip_quoted, 1, (size_t)out->n_tips);
+        mx_copy_texts(&a[IDS], out->tip, &text);
+        if (no[LABEL] != MOXI_NONE) mx_copy_texts(&a[LABEL], out->label, &text);
+        else out->label = NULL;
+        if (no[LENGTH] != MOXI_NONE) rc = mx_copy_reals(&a[LENGTH], out->length, out->has_length);
+        else out->length = NULL, out->has_length = NULL;
+        if (no[SUPPORT] == MOXI_NONE) out->support = NULL, out->has_support = NULL;
+        else if (rc == MOXI_OK) rc = mx_copy_reals(&a[SUPPORT], out->support, out->has_support);
+        if (rc != MOXI_OK) moxi_free_newick(out);
+    }
+    for (k = 0; k < N; k++) mx_free_array(&f->al, &a[k]);
+    return rc;
+}
+
+int moxi_read_tree(moxi_file *f, uint32_t number, moxi_newick *out)
+{
+    mx_call call;
+    if (out == NULL) return MOXI_E_ARG;
+    memset(out, 0, sizeof *out);
+    if (f == NULL) return MOXI_E_ARG;
+    mx_begin(&call, f);
+    return mx_end(f, &call, mx_read_tree(f, &call, number, out));
+}
+
+/* ---- writing ---------------------------------------------------------------------- */
+
+typedef struct mx_out {
+    const moxi_sink *sink;
+    char buf[4096];
+    size_t n;
+    int failed;
+} mx_out;
+
+static void mx_flush(mx_out *t)
+{
+    if (t->n > 0 && !t->failed && t->sink->write(t->sink->ctx, t->buf, t->n) != 0) t->failed = 1;
+    t->n = 0;
+}
+
+static void mx_put_char(mx_out *t, char c)
+{
+    if (t->n == sizeof t->buf) mx_flush(t);
+    t->buf[t->n++] = c;
+}
+
+static void mx_put(mx_out *t, const char *s, size_t n)
+{
+    size_t i;
+    for (i = 0; i < n; i++) mx_put_char(t, s[i]);
+}
+
+static void mx_put_inside(mx_out *t, const char *s, size_t n) /* of quotes */
+{
+    size_t i;
+    for (i = 0; i < n; i++) {
+        if (s[i] == '\'') mx_put_char(t, '\'');
+        mx_put_char(t, s[i]);
+    }
+}
+
+/* Quotes a name when plain text could be read as something else. Strict readers turn plain
+ * underscores into blanks, so those are quoted too. */
+static void mx_put_label(mx_out *t, const moxi_str *s, int force)
+{
+    uint32_t i;
+    int quote = force || s->len == 0;
+    for (i = 0; i < s->len && !quote; i++) quote = (unsigned char)s->ptr[i] <= ' ' || memchr("()[]{}:;,'\"_", s->ptr[i], 12) != NULL;
+    if (!quote) {
+        mx_put(t, s->ptr, s->len);
+        return;
+    }
+    mx_put_char(t, '\'');
+    mx_put_inside(t, s->ptr, s->len);
+    mx_put_char(t, '\'');
+}
+
+static int mx_is_finite(double x) { return x - x == 0; }
+
+/* The name of internal node j, its support value, or both as 'support:name'. */
+static void mx_put_node_name(mx_out *out, const moxi_newick *t, uint64_t j)
+{
+    moxi_str name = {NULL, 0};
+    char num[MX_NUMBER];
+    size_t n = 0;
+    int plain = 0;
+    if (t->label != NULL && t->label[j].ptr != NULL) name = t->label[j];
+    if (t->support != NULL && (t->has_support == NULL || MOXI_BIT(t->has_support, j)) && mx_is_finite(t->support[j])) {
+        n = mx_number_text(num, t->support[j]);
+        plain = mx_is_share(t->support[j]);
+    }
+    if (name.len > 0 && plain) {
+        mx_put_char(out, '\'');
+        mx_put(out, num, n);
+        mx_put_char(out, ':');
+        mx_put_inside(out, name.ptr, name.len);
+        mx_put_char(out, '\'');
+    } else if (name.len > 0) {
+        /* a name that looks like a number is quoted, so that it stays a name */
+        mx_put_label(out, &name, memchr("+-.0123456789", name.ptr[0], 13) != NULL);
+    } else if (plain) {
+        mx_put(out, num, n);
+    }
+    if (n > 0 && !plain) {
+        mx_put(out, "[&support=", 10);
+        mx_put(out, num, n);
+        mx_put_char(out, ']');
+    }
+}
+
+int moxi_write_newick(const moxi_newick *t, const moxi_sink *sink, char *err, size_t err_size)
+{
+    uint32_t *child, *sibling, v, k;
+    uint64_t i, n, total, root_children = 0;
+    char num[MX_NUMBER];
+    mx_out out;
+    mx_err e;
+    int rc;
+    if (t == NULL || sink == NULL || sink->write == NULL) return MOXI_E_ARG;
+    n = t->n_tips;
+    total = t->n_nodes;
+    if ((rc = moxi_check_tree(t->parent, total, n, err, err_size)) != MOXI_OK) return rc;
+    e.msg[0] = '\0';
+    if (total == n) {
+        mx_fail(&e, MOXI_E_ARG, "the tree is empty: none of its tips is in it");
+        mx_tell(err, err_size, &e);
+        return MOXI_E_ARG;
+    }
+    child = (uint32_t *)mx_alloc(&t->allocator, 2 * total * sizeof *child);
+    if (child == NULL) {
+        mx_fail(&e, MOXI_E_NOMEM, "out of memory");
+        mx_tell(err, err_size, &e);
+        return MOXI_E_NOMEM;
+    }
+    sibling = child + total;
+    for (i = 0; i < 2 * total; i++) child[i] = MOXI_NONE;
+    for (i = total; i-- > 0;) {
+        if (t->parent[i] == MOXI_NONE) continue;
+        sibling[i] = child[t->parent[i]];
+        child[t->parent[i]] = (uint32_t)i;
+        root_children += t->parent[i] == total - 1;
+    }
+    out.sink = sink;
+    out.n = 0;
+    out.failed = 0;
+    /* Say how the tree is rooted when its shape says otherwise. */
+    if ((t->rooted != 0) != (root_children <= 2)) mx_put(&out, t->rooted != 0 ? "[&R] " : "[&U] ", 5);
+    for (v = (uint32_t)total - 1; v >= n; v = child[v]) mx_put_char(&out, '(');
+    for (;;) { /* each node where its text ends, children before their parent */
+        if (v < n) {
+            mx_put_label(&out, &t->tip[v], 0);
+        } else {
+            mx_put_char(&out, ')');
+            mx_put_node_name(&out, t, v - n);
+        }
+        if (t->length != NULL && (t->has_length == NULL || MOXI_BIT(t->has_length, v)) && mx_is_finite(t->length[v])) {
+            mx_put_char(&out, ':');
+            mx_put(&out, num, mx_number_text(num, t->length[v]));
+        }
+        if (v == total - 1) break;
+        if (sibling[v] == MOXI_NONE) {
+            v = t->parent[v];
+            continue;
+        }
+        mx_put_char(&out, ',');
+        for (k = sibling[v]; k >= n; k = child[k]) mx_put_char(&out, '(');
+        v = k;
+    }
+    mx_put_char(&out, ';');
+    mx_flush(&out);
+    mx_free(&t->allocator, child);
+    if (!out.failed) return MOXI_OK;
+    mx_fail(&e, MOXI_E_IO, "the text cannot be written");
+    mx_tell(err, err_size, &e);
+    return MOXI_E_IO;
+}
+
 #ifndef MOXI_NO_WRITER
 
 /* ======================================================================== */
@@ -6509,17 +7529,6 @@ int moxi_add_step(moxi_writer *w, const moxi_step *step)
 
 /* ---- a field that becomes a ref ------------------------------------------------ */
 
-typedef struct mx_entry {
-    const char *ptr;
-    uint32_t len, no;
-} mx_entry;
-
-static int mx_entry_cmp(const void *pa, const void *pb)
-{
-    const mx_entry *a = (const mx_entry *)pa, *b = (const mx_entry *)pb;
-    return mx_str_cmp(a->ptr, a->len, b->ptr, b->len);
-}
-
 /* Element i of a string array. Its length is cut to what an identifier can have; no longer one
  * is in a list of entries. */
 static mx_entry mx_text_at(const moxi_array *a, uint64_t i)
@@ -6531,28 +7540,6 @@ static mx_entry mx_text_at(const moxi_array *a, uint64_t i)
     e.len = n > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)n;
     e.no = (uint32_t)i;
     return e;
-}
-
-/* The start of a text, for a message. */
-static const char *mx_short(char out[64], const char *s, uint64_t len)
-{
-    size_t n = len < 60 ? (size_t)len : 60;
-    while (n < len && n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--;
-    if (n > 0) memcpy(out, s, n);
-    snprintf(out + n, 4, "%s", n < len ? "..." : "");
-    return out;
-}
-
-/* The entry that has the identifier e, among n in order; MOXI_NONE when there is none. */
-static uint32_t mx_find_entry(const mx_entry *ids, uint64_t n, const mx_entry *e)
-{
-    uint64_t from = 0, to = n;
-    while (from < to) {
-        const uint64_t mid = from + (to - from) / 2;
-        if (mx_entry_cmp(&ids[mid], e) < 0) from = mid + 1;
-        else to = mid;
-    }
-    return from < n && mx_entry_cmp(&ids[from], e) == 0 ? ids[from].no : MOXI_NONE;
 }
 
 static uint32_t mx_code(const moxi_array *a, uint64_t i)

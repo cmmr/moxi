@@ -12,7 +12,7 @@ from ._cells import expand, is_scipy, is_symmetric, to_cells, to_float32, to_val
 from ._columns import Type, fits, pandas_or_none, table_columns, to_column
 from ._core import UsageError
 from ._refs import identifiers, make_ref, refer, show_ids, target
-from ._tree import check_parents, parent_array, to_newick
+from ._tree import check_parents, from_newick, parent_array, source_text, to_newick
 from ._types import CSR, IMPLICIT, SAMPLES, Ref, axis_name, fold, object_array, quoted
 
 
@@ -168,6 +168,21 @@ class Tree:
 
     def __repr__(self) -> str:
         return f"<Tree '{self.name}' on axis '{self.axis}', {len(self.parent)} nodes{'' if self.rooted else ', unrooted'}>"
+
+
+def read_newick(source: Any, ids: Any = None, *, prune: bool = False, rooted: Optional[bool] = None, node_labels: str = "auto",
+                underscores_as_blanks: bool = False) -> Tuple[Tree, List[str]]:
+    """Reads a tree in Newick format, and returns it with the names of its tips.
+
+    source:  a file, or the text itself, which begins with ``(`` or ``[``.
+    ids:     the identifiers that the tips are to be, in their order; the names that are returned
+             are then these. Without them, the tips are in the order of the text.
+
+    The other arguments are those of ``Dataset.add_tree()``, which reads a tree and adds it in one call.
+    The ``axis`` of the result is empty.
+    """
+    tips, parts = from_newick(source, ids, "the tree", prune, rooted, node_labels, underscores_as_blanks)
+    return Tree(axis="", **parts), list(tips)
 
 
 @dataclass(repr=False)
@@ -428,18 +443,48 @@ class Dataset:
         self.matrices[name] = m
         return m
 
-    def add_tree(self, parent: Any, *, name: Optional[str] = None, axis: Optional[str] = None, rooted: bool = True,
-                 length: Any = None, label: Any = None, support: Any = None,
-                 attributes: Optional[Dict[str, Any]] = None) -> Tree:
-        """Adds a tree and returns it. See Tree for the numbering of nodes. Without a
-        ``name``, it is ``tree1``, ``tree2`` and so on: the first that nothing is called."""
+    def add_tree(self, parent: Any = None, *, newick: Any = None, name: Optional[str] = None, axis: Optional[str] = None,
+                 rooted: Optional[bool] = None, length: Any = None, label: Any = None, support: Any = None, prune: bool = False,
+                 node_labels: str = "auto", underscores_as_blanks: bool = False, attributes: Optional[Dict[str, Any]] = None) -> Tree:
+        """Adds a tree and returns it.
+
+        parent:     the parent of every node; see Tree for the numbering, and for ``length``,
+                    ``label`` and ``support``.
+        newick:     in place of these four, a tree in Newick format: a file, or the text itself,
+                    which begins with ``(`` or ``[``. The names of its tips are identifiers of the axis.
+        name:       when it is left out, the tree is called after its file, without the ending, or
+                    else ``tree1``, ``tree2`` and so on: the first that nothing is called.
+        rooted:     when it is left out, a tree from text is rooted when the text has ``[&R]``, or has no
+                    ``[&U]`` and a root with at most two children. Others are rooted.
+
+        For Newick text:
+
+        prune:      leave out tips that are not on the axis, which are an error otherwise.
+        node_labels: what the labels of internal nodes are: ``"name"``, ``"support"``, or
+                    ``"auto"``, which takes numbers for support values when all are from 0 to 100.
+        underscores_as_blanks: let underscores in names without quotes stand for blanks, where the
+                    axis has such a name.
+        """
         axis = self._feature_axis(axis)
+        what = "a tree" if name is None else f"tree '{name}'"
+        if (parent is None) == (newick is None):
+            raise UsageError(f"{what}: give either `parent` or `newick`")
+        if newick is not None:
+            if length is not None or label is not None or support is not None:
+                raise UsageError(f"{what}: with `newick`, the lengths, labels and support values are those of the text")
+            source = source_text(newick)
+            name = source[1] if name is None else name
+            parts = from_newick(source, self.axes[axis].ids, what if name is None else f"tree '{name}'", prune, rooted, node_labels, underscores_as_blanks)[1]
+        else:
+            if prune or node_labels != "auto" or underscores_as_blanks:
+                raise UsageError(f"{what}: `prune`, `node_labels` and `underscores_as_blanks` are for `newick`")
+            parts = {"parent": parent, "rooted": True if rooted is None else bool(rooted), "length": length, "label": label, "support": support}
         name = self._free_name("tree") if name is None else name
         self._new_name(name, "a tree")
         what = f"tree '{name}'"
-        parent = parent_array(parent, what)
-        check_parents(parent, len(self.axes[axis]), what)
-        tree = Tree(parent, axis, name, bool(rooted), length, label, support, dict(attributes or {}))
+        parts["parent"] = parent_array(parts["parent"], what)
+        check_parents(parts["parent"], len(self.axes[axis]), what)
+        tree = Tree(axis=axis, name=name, attributes=dict(attributes or {}), **parts)
         self.trees.append(tree)
         return tree
 
@@ -582,7 +627,8 @@ class Dataset:
         An internal node is named by its label, or its support, or by both as
         ``'support:label'``. Names are quoted where a reader could take them for
         something else. The text begins with ``[&R]`` or ``[&U]`` if the shape
-        of the tree does not show that it is rooted or unrooted.
+        of the tree does not show that it is rooted or unrooted. ``read_newick()`` and
+        ``add_tree(newick=...)`` read it back.
         """
         t = self.tree(name, axis)
         return to_newick(t, self.axes[t.axis].ids)

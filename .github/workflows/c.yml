@@ -135,6 +135,8 @@ jobs:
           make -C c fuzz CC=clang CFLAGS="$SAN" SECONDS=60 SEED=$GITHUB_RUN_ID
           make -C c fuzz-biom CC=clang CFLAGS="$SAN" RUNS=200000
           make -C c fuzz-biom CC=clang CFLAGS="$SAN" SECONDS=60 SEED=$GITHUB_RUN_ID
+          make -C c fuzz-newick CC=clang CFLAGS="$SAN" RUNS=500000
+          make -C c fuzz-newick CC=clang CFLAGS="$SAN" SECONDS=30 SEED=$GITHUB_RUN_ID
       - name: Reader, libFuzzer
         run: |
           make -C c libfuzzer
@@ -148,6 +150,7 @@ jobs:
           path: |
             c/fuzz-crash.moxi
             c/fuzz-crash.biom
+            c/fuzz-crash.nwk
             build/crash-*
             build/leak-*
             build/timeout-*

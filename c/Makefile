@@ -17,6 +17,7 @@
 #                   SECONDS=..., for a time; best with CC and CFLAGS that turn
 #                   on sanitizers, see .github/workflows/c.yml
 #   make fuzz-biom  the same for the reader of BIOM tables, moxi_biom.c
+#   make fuzz-newick  the same for the reader of Newick text
 #   make libfuzzer  build ../build/libfuzzer (needs clang) and its first
 #                   inputs, ../build/seeds
 #   make clean
@@ -157,6 +158,12 @@ BIOMS    = $(addprefix cli/tests/data/,biom_rich.json biom_format.json biom.tsv 
 fuzz-biom: $(B)/fuzz_biom$(EXE)
 	$(B)/fuzz_biom$(EXE) $(if $(SECONDS),--seconds $(SECONDS),--runs $(RUNS)) --seed $(or $(SEED),1) $(BIOMS)
 
+$(B)/fuzz_newick$(EXE): tests/fuzz/fuzz_newick.c $(B)/moxi.o $(ZSTD)
+	$(CC) $(CFLAGS) $(WARN) $(INC) tests/fuzz/fuzz_newick.c $(B)/moxi.o $(ZSTD) $(LIBS) -o $@
+
+fuzz-newick: $(B)/fuzz_newick$(EXE)
+	$(B)/fuzz_newick$(EXE) $(if $(SECONDS),--seconds $(SECONDS),--runs $(RUNS)) --seed $(or $(SEED),1) tests/fuzz/trees.nwk
+
 # Checksums are most of the work, and not what is looked for: they run without
 # the sanitizers here (they have them in `make fuzz`).
 FUZZSAN  = -O2 -g -fsanitize-ignorelist=tests/fuzz/checksums.txt -fsanitize-coverage-ignorelist=tests/fuzz/checksums.txt -fno-omit-frame-pointer -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined
@@ -164,7 +171,7 @@ libfuzzer: $(B)/seeds
 	clang $(FUZZSAN) $(WARN) $(INC) -DMOXI_LIBFUZZER tests/fuzz/fuzz_moxi.c $(if $(ZSTD),vendor/zstd/zstd.c) $(LIBS) -o $(B)/libfuzzer$(EXE)
 
 clean:
-	rm -f $(B)/moxi.o $(B)/moxi_biom.o $(B)/moxi_flip.o $(B)/zstd.o $(BINS) $(B)/fuzz_moxi$(EXE) $(B)/fuzz_biom$(EXE) $(B)/libfuzzer$(EXE)
+	rm -f $(B)/moxi.o $(B)/moxi_biom.o $(B)/moxi_flip.o $(B)/zstd.o $(BINS) $(B)/fuzz_moxi$(EXE) $(B)/fuzz_biom$(EXE) $(B)/fuzz_newick$(EXE) $(B)/libfuzzer$(EXE)
 	rm -rf $(B)/seeds $(B)/tsan $(B)/processes
 
-.PHONY: all moxi test tsan test-cli fuzz fuzz-biom libfuzzer clean
+.PHONY: all moxi test tsan test-cli fuzz fuzz-biom fuzz-newick libfuzzer clean

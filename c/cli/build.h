@@ -123,8 +123,8 @@ typedef struct tree {
     const char *path, *name;
     size_t axis;
     int rooted; /* 1, 0, or -1 for what the tree itself says */
-    tree_text t;
-    uint32_t *tip; /* the axis entry of each tip, or CLI_NONE */
+    moxi_newick t;
+    int how; /* --prune and --underscores-as-blanks, as in moxi.h */
 } tree;
 
 typedef struct hierarchy {

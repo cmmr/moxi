@@ -770,8 +770,9 @@ reads the one form that BIOM has. The tests compare the two.
 - **A second implementation.** `tools/pyref` reads and writes the format in pure Python. It was written
   from the specification alone, to show that the specification is complete, and
   `tools/crosscheck.sh` compares it with the C library.
-- **Damaged input.** Continuous integration runs the tests under ASan and UBSan, and fuzzes three
-  inputs with them: the reader (`c/tests/fuzz/fuzz_moxi.c`), BIOM tables (`c/tests/fuzz/fuzz_biom.c`)
+- **Damaged input.** Continuous integration runs the tests under ASan and UBSan, and fuzzes four
+  inputs with them: the reader (`c/tests/fuzz/fuzz_moxi.c`), BIOM tables (`c/tests/fuzz/fuzz_biom.c`),
+  Newick text (`c/tests/fuzz/fuzz_newick.c`)
   and the text that the command-line program reads (`c/cli/tests/fuzz_text.py`). The first takes valid
   files apart, damages records and decoded array data, and puts them together with correct checksums,
   so that the damage gets past the CRCs. It then opens and validates the file, reads everything in it,
@@ -780,8 +781,8 @@ reads the one form that BIOM has. The tests compare the two.
   and `moxi create FILE --from DIR` packs it again. It allows inspection, diffs and hand editing. Its layout is
   in [c/cli/docs/text-form.md](../c/cli/docs/text-form.md).
 
-The specification describes storage only. How Newick text is read, and the text form, are matters of the
-command-line program and are in its documentation.
+The specification describes storage only. How Newick text is read is a matter of the library, and the text form one of the
+command-line program. Both are in the documentation of that.
 
 ## 11. Naming
 
