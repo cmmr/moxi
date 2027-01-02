@@ -47,18 +47,20 @@ from R, Python and mieco set it where they store results.
 
 ### `--format tsv` (when left out): a folder of tables
 
-`--to DIR`. One object, one file, named after the object, in a folder named after its purpose:
+`--to DIR`. One object, one file, named after the object. Names are unique in the whole file
+([names.md](names.md)), so one flat folder serves:
 
 ```
 study/
-  metadata/samples.tsv  asvs.tsv  subjects.tsv  runs.tsv  proteins.tsv  metabolites.tsv
-  features/16s.tsv  proteins.tsv  metabolite_runs.tsv  metabolites.tsv
-  results/pcoa.tsv  drug_effect.tsv
-  trees/phylogeny.nwk
+  samples.tsv  asvs.tsv  subjects.tsv  runs.tsv  proteins.tsv  metabolites.tsv     axes
+  16s.tsv  proteomics.tsv  metabolite_runs.tsv  metabolite_means.tsv               matrices
+  pcoa.tsv  pcs.tsv  drug_effect.tsv                                               results
+  phylogeny.nwk
   attributes.tsv  history.tsv  moxi.tsv
 ```
 
-- The folders keep names apart: the README's study has a matrix `proteins` and an axis `proteins`.
+- `attributes.tsv`, `history.tsv` and `moxi.tsv` are moxi's own. An object with one of these names
+  gets `%` before its file name, and `moxi.tsv` says so.
 - Every table is plain: one header line, tabs, `NA` for missing, no comment lines.
   `readr::read_tsv("study/metadata/samples.tsv")` and `pandas.read_csv(..., sep="\t")` read it as it
   is. A ref is the identifier that it points to, so tables join on it.
@@ -88,8 +90,7 @@ statements, in one transaction. It is written so that SQLite, DuckDB and Postgre
 | attributes | `moxi_attributes`: object, key, value |
 | the history | `moxi_history` |
 
-Tables are written in an order in which every foreign key finds its table. A matrix that has the name
-of an axis gets `_values` after its name, and a comment in the file says so.
+Tables are written in an order in which every foreign key finds its table. Names are unique in the whole file, so every table has the name of its object.
 
 ### `--format biom`
 
@@ -155,8 +156,8 @@ of Newick move from the program into `moxi.c`, as two functions, and:
 
 1. The attribute `result`, set by `--results`? Without it, `export --results` and `--metadata` cannot
    tell a table of tests from a table of subjects. Recommended: yes.
-2. Folders by purpose (`metadata/`, `features/`, `results/`, `trees/`) in the export of tables?
-   Recommended: yes; file names alone clash.
+2. Folders by purpose in the export of tables: agreed at first, then withdrawn the same day for one
+   flat folder, since names became unique in the whole file.
 3. Types and refs in one `moxi.tsv` beside plain tables, in place of a line of types in each table?
    Recommended: yes; it is what makes readr and pandas read the tables as they are.
 4. One SQL dialect that SQLite, DuckDB and PostgreSQL all take, and no `--dialect`? Recommended: yes,
