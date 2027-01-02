@@ -30,12 +30,16 @@ Decided by the owner, 2027-01-01. Nothing is implemented.
     `metabolites` needs another name than its axis.
   - `--metadata FILE` and a table of `--results FILE` still call a new axis after the file; that is
     not a matrix.
-  - The defaults `phylogeny` and `taxonomy` serve for the first tree and hierarchy of a file; a second
-    one needs `--name`.
+  - A tree is called after its file when `--name` is left out, under `--tree` and under `--results`.
+    There is no built-in name `phylogeny`. The README's `tree.nwk` becomes `phylogeny.nwk`, so that the
+    tree keeps its name there. A tree from standard input needs `--name`.
+  - A hierarchy comes from no file. `taxonomy` stays its name when `--name` is left out, which serves
+    once in a file. (Open: the owner spoke of trees only.)
   - `--on NAME` for an attribute is then unambiguous for everything but fields. The options
     `--on-axis-tree` and `--on-axis-hierarchy` go; `--on-tree NAME` says it all.
 - **Export:** a file name or a table name in SQL is the name of the object, with no clash on systems
   and databases that ignore case.
-- **R and Python:** the same refusals; defaults that call a matrix and its axis alike go.
+- **R and Python:** the same refusals; defaults that call a matrix and its axis alike go. A tree
+  has no file there, so its name has to be given; the default `phylogeny` goes.
 - **mieco:** to be checked for files in which a matrix, an axis or a tree share a name (results are
   the likely place), then the sync.
