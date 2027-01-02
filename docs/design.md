@@ -776,7 +776,7 @@ reads the one form that BIOM has. The tests compare the two.
   files apart, damages records and decoded array data, and puts them together with correct checksums,
   so that the damage gets past the CRCs. It then opens and validates the file, reads everything in it,
   makes datasets of it and writes them. The R and Python bindings are not fuzzed.
-- **A lossless text form.** `moxi export FILE --all DIR` writes a folder of tab-separated files plus a manifest,
+- **A lossless text form.** `moxi export FILE --all --to DIR` writes a folder of plain tables and a list of them, `moxi.tsv`,
   and `moxi create FILE --from DIR` packs it again. It allows inspection, diffs and hand editing. Its layout is
   in [c/cli/docs/text-form.md](../c/cli/docs/text-form.md).
 

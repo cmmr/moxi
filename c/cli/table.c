@@ -142,14 +142,6 @@ int table_next(table *t)
     return 1;
 }
 
-int rows_next(table *t)
-{
-    do {
-        if (!read_row(t)) return 0;
-    } while (t->n_cells == 0);
-    return 1;
-}
-
 /* ---- the header ---------------------------------------------------------- */
 
 /* Is this a usual name for the column of identifiers? */
@@ -202,12 +194,6 @@ static void start_file(table *t, const char *path, int quotes)
     fill(t);
     check_text(t->path, t->in, t->in_n);
     if (t->in_n >= 3 && memcmp(t->in, "\xEF\xBB\xBF", 3) == 0) t->in_at = 3;
-}
-
-void rows_open(table *t, const char *path, int sep)
-{
-    start_file(t, path, 1);
-    t->sep = sep;
 }
 
 void table_open(table *t, const char *path, int sep, int quotes)

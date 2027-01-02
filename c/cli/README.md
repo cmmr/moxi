@@ -38,7 +38,7 @@ moxi create study.moxi \
 # a BIOM table in JSON, with the metadata and the taxonomy that it holds, and back
 biom convert --to-json -i study.biom -o study.json     # when it is HDF5
 moxi create study.moxi --from study.json --store integer
-moxi export study.moxi --biom json --output again.json
+moxi export study.moxi --format biom json --to again.json
 
 # two matrices over the same samples, and a taxonomy for the features of one
 moxi create study.moxi \
@@ -75,14 +75,19 @@ moxi add study.moxi --attr "sampling site" "Houston, TX"
 
 moxi info study.moxi
 moxi validate study.moxi
-moxi export study.moxi --matrix counts --biom --output counts.biom.tsv
-moxi export study.moxi --matrix counts --rows 1 10 --output first_samples.tsv
-moxi export study.moxi --fields --types --output metadata.tsv
-moxi export study.moxi --fields --on patients
-moxi export study.moxi --tree phylogeny --output phylogeny.nwk
+
+# one table on standard output, or in a file; a matrix for a program that reads BIOM
+moxi export study.moxi patients
+moxi export study.moxi counts --to counts.csv
+moxi export study.moxi counts --format biom --to counts.biom.tsv
+moxi export study.moxi phylogeny --to phylogeny.nwk
+
+# all metadata, trees and attributes as a folder of tables, or only what has a tag
+moxi export study.moxi --to study_metadata
+moxi export study.moxi --tagged result --to results
 
 # everything as text, and back
-moxi export study.moxi --all study
+moxi export study.moxi --all --to study
 moxi create study2.moxi --from study
 ```
 
@@ -153,8 +158,8 @@ another.
 ## How text is read
 
 [docs/newick.md](docs/newick.md) has the rules for trees and
-[docs/text-form.md](docs/text-form.md) those for the folder of `--all` and
-`--from`. The rest is in the comments at the top of these files.
+[docs/text-form.md](docs/text-form.md) those for the folder that `export` writes and
+`--from` reads. The rest is in the comments at the top of these files.
 
 | Topic | File |
 |---|---|
@@ -164,6 +169,8 @@ another.
 | Types of columns, and how lists and missing values are written | `values.c` |
 | What `create` decides about a matrix; the library does the rest | `matrix.c` |
 | Attributes: owners, keys, types | `attrs.c` |
+| What `export` writes | `export.c` |
+| Plain tables, and the folder of them with `moxi.tsv` | `tables.c`, `folder.c` |
 | Delimited text: separators, quotes, comments, the header | `table.c` |
 | BIOM tables in JSON next to other files | `biom.c` |
 | BIOM tables themselves, and lineages: rank prefixes, placeholder names, names of the levels | `../moxi_biom.h` |
@@ -189,7 +196,7 @@ In short:
   `biom convert --to-tsv`, which writes a count as `5.0`: `--store integer`
   stores such a matrix as integers, and `--type COLUMN integer` a column. The
   type `number` follows the same rule. Going the other way, `export` writes the
-  shortest text, `5` for 5.0, so keep the types with `--types` or `--all`.
+  shortest text, `5` for 5.0, and a folder keeps the types in `moxi.tsv`.
 - A matrix over the same entries on both sides is stored as symmetric when it
   is. `--store` overrides that, the number type and the layout.
 - The program stores a matrix in whichever way is the smallest: dense, sparse
@@ -223,7 +230,7 @@ name. `0.98:g__X:0.3` without quotes is an error; `0.98:12:95` has the length 12
 `export` writes a support value as a number, a name as text (in quotes when it
 begins like a number), and both as `'95:name'`. Support values outside of 0 to 100
 are written as `[&support=950]`. A name such as `95:x` without a support value
-cannot be told from the two in Newick text; `export --nodes` writes a table of
+cannot be told from the two in Newick text; `moxi export FILE TREE --nodes` writes a table of
 nodes instead, which holds everything, and `create --tree` reads it.
 
 ## BIOM tables
@@ -243,45 +250,42 @@ hierarchy. Further actions add other metadata. `--features` does not read BIOM t
 | `type` | `feature_type` of the features, unless it is `OTU table` |
 | `generated_by`, `date`, `format` | not kept: they are about that file |
 
-`export --biom` writes a matrix as a classic table with its taxonomy, and `--biom json` as BIOM
+`export --format biom` writes a matrix as a classic table with its taxonomy, and `--format biom json` as BIOM
 1.0 with the metadata of its samples and features. Not in it, because BIOM has no place for them:
 other matrices, trees, other hierarchies (their levels are ordinary metadata), the history,
 other attributes, and samples and features that the matrix does not cover. Enums are written as
 their text, dates as text, and references as the identifiers that they stand for.
 
-## A whole dataset as text
+## Tables and folders
 
-`moxi export FILE --all DIR` writes a new folder with one table for every axis,
-matrix and tree, for the history and the attributes, and `manifest.tsv`, which
-says what each file is:
+`moxi export FILE NAME` writes one object as a table, and `--to DIR` writes a folder with a table for
+every object that is asked for. Each file is called after its object, since names are unique in a
+dataset:
 
 ```
-moxi-text	version=1
-original	sha256=a233...	file=original.tsv
-axis	name=samples	feature=no	file=axis_samples.tsv
-axis	name=asvs	feature=yes	file=axis_asvs.tsv
-matrix	name=counts	rows=samples	cols=asvs	type=uint32	layout=sparse	implicit=zero	symmetric=no	file=matrix_counts.tsv
-tree	axis=asvs	name=phylogeny	rooted=yes	file=tree_asvs_phylogeny.nwk
-hierarchy	axis=asvs	name=hierarchy1	level=Kingdom	confidence=Kingdom conf.	level=Genus
-history	file=history.tsv
-attributes	file=attributes.tsv
+study/
+  samples.tsv  asvs.tsv  patients.tsv     the axes, with their fields
+  counts.tsv  its.tsv                     the matrices
+  phylogeny.nwk
+  attributes.tsv  history.tsv  moxi.tsv
 ```
 
-[docs/text-form.md](docs/text-form.md) lists all keys. A folder can also be written by hand; what is left out,
-such as `type=` or a line of types, is chosen as for single tables.
-[tests/data/everything](tests/data/everything) has one of everything.
+The tables are plain: one line with the names of the columns, tabs, `NA` for what is missing, and no
+comments. `readr::read_tsv("study/samples.tsv")` and `pandas.read_csv("study/samples.tsv", sep="\t")`
+read them as they are. A ref is the identifier that it points to, so tables can be joined on it.
 
-`moxi create FILE --from DIR` makes a new file, with a new `file_written` and
-`file_writer`, and names the original in `derived_from`. When nothing in the
-folder was changed, `--reencode` keeps these attributes and `file_author` as they
-were, and `moxi dump` then prints the same for both files, but for the hash.
+`moxi.tsv` says what a plain table cannot: what each file is, and the type of every column.
+[docs/text-form.md](docs/text-form.md) describes it. A folder can also be written by hand; what is left out is
+chosen as for single tables. [tests/data/everything](tests/data/everything) has one of everything.
 
-What is not in the folder: how blocks are compressed and filtered, the numbers
-of arrays and blocks, and tables that this version of the format does not know.
+`moxi create FILE --from DIR` makes a new file, with a new `file_written` and `file_writer`, and names
+the original in `derived_from`. When nothing in the folder was changed, `--reencode` keeps these
+attributes and `file_author` as they were, and `moxi dump` then prints the same for both files, but for
+the hash.
 
 ## Limits
 
 - BIOM files in HDF5 (BIOM 2.x) are refused; convert them with
   `biom convert --to-json`.
-- A matrix is written as text with all its cells, also when it is sparse.
+- A matrix is written as text with all its cells, also when it is sparse, unless `--long` is given.
 - Axes, the sides of a matrix, and trees have at most 2^32 - 2 entries or nodes.

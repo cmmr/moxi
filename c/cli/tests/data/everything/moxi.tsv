@@ -1,0 +1,53 @@
+file	object	name	column	type	axis	cols	options
+moxi.tsv	folder	NA	NA	NA	NA	NA	version=1 sha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+samples.tsv	axis	samples	NA	NA	NA	NA	NA
+samples.tsv	axis	samples	age	uint8	NA	NA	NA
+samples.tsv	axis	samples	age (reason)	reason(age;ordered16(not_collected;never used;restricted_access))	NA	NA	NA
+samples.tsv	axis	samples	site	enum(gut;skin;\ outer blanks\ ;a\;b;\NA)	NA	NA	NA
+samples.tsv	axis	samples	size	ordered32(small;large)	NA	NA	NA
+samples.tsv	axis	samples	note	string	NA	NA	NA
+samples.tsv	axis	samples	day	date	NA	NA	NA
+samples.tsv	axis	samples	time	datetime	NA	NA	NA
+samples.tsv	axis	samples	partner	ref(asvs)	NA	NA	NA
+samples.tsv	axis	samples	tags	list(string)	NA	NA	NA
+samples.tsv	axis	samples	kinds	list(enum(x;y))	NA	NA	NA
+samples.tsv	axis	samples	scores	list(float32)	NA	NA	NA
+samples.tsv	axis	samples	ph	float64	NA	NA	NA
+samples.tsv	axis	samples	=odd	int64	NA	NA	NA
+samples.tsv	axis	samples	control	bool	NA	NA	NA
+samples.tsv	axis	samples	never	string	NA	NA	NA
+asvs.tsv	axis	asvs	NA	NA	NA	NA	features
+asvs.tsv	axis	asvs	Kingdom	string	NA	NA	NA
+asvs.tsv	axis	asvs	Kingdom conf.	float32	NA	NA	NA
+asvs.tsv	axis	asvs	Genus	enum(Bacillus;g__odd)	NA	NA	NA
+asvs.tsv	axis	asvs	Taxon	string	NA	NA	NA
+GO terms%2FBP.tsv	axis	GO terms/BP	NA	NA	NA	NA	NA
+nothing.tsv	axis	nothing	NA	NA	NA	NA	NA
+nothing.tsv	axis	nothing	x	enum()	NA	NA	NA
+counts.tsv	matrix	counts	NA	uint64	samples	asvs	sparse implicit-zero row-map chunk-rows=1;2
+counts_attached_rows.tsv	attached_rows	counts	NA	NA	NA	NA	NA
+counts_attached_rows.tsv	attached_rows	counts	run	enum(r1;r2)	NA	NA	NA
+counts_attached_rows.tsv	attached_rows	counts	run_date	date	NA	NA	NA
+counts_attached_cols.tsv	attached_cols	counts	NA	NA	NA	NA	NA
+counts_attached_cols.tsv	attached_cols	counts	drift	float32	NA	NA	NA
+membership.tsv	matrix	membership	NA	bool	asvs	GO terms/BP	sparse implicit-zero
+all true.tsv	matrix	all true	NA	bool	asvs	GO terms/BP	sparse implicit-zero true-values
+distance.tsv	matrix	distance	NA	float32	samples	samples	sparse implicit-zero symmetric row-map col-map
+Distance 2.tsv	matrix	Distance 2	NA	float64	samples	samples	dense full
+empty.tsv	matrix	empty	NA	int8	nothing	asvs	dense
+narrow.tsv	matrix	narrow	NA	int16	samples	nothing	dense
+phylogeny.nwk	tree	phylogeny	NA	NA	asvs	NA	rooted
+every kind of node.tsv	tree	every kind of node	NA	NA	asvs	NA	unrooted
+no nodes.tsv	tree	no nodes	NA	NA	asvs	NA	rooted
+clusters.nwk	tree	clusters	NA	NA	samples	NA	unrooted
+NA	hierarchy	taxonomy	NA	NA	asvs	NA	NA
+NA	hierarchy	taxonomy	Kingdom	level	NA	NA	NA
+NA	hierarchy	taxonomy	Kingdom conf.	confidence	NA	NA	NA
+NA	hierarchy	taxonomy	Genus	level	NA	NA	NA
+NA	hierarchy	place	NA	NA	samples	NA	NA
+NA	hierarchy	place	site	level	NA	NA	NA
+history.tsv	history	NA	NA	NA	NA	NA	NA
+history.tsv	history	NA	time	datetime	NA	NA	NA
+history.tsv	history	NA	tool	string	NA	NA	NA
+history.tsv	history	NA	parameters	string	NA	NA	NA
+attributes.tsv	attributes	NA	NA	NA	NA	NA	NA

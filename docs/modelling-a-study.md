@@ -557,7 +557,7 @@ The table that `moxi export` prints, without the column `parameters`:
 
 | step | time | tool | version | action | citations | duration | inputs |
 |---|---|---|---|---|---|---|---|
-| 1 | 2026-01-20T09:30:00Z | dada2 | 1.30.0 | denoise | [10.1038/nmeth.3869] | 840 | |
+| 1 | 2026-01-20T09:30:00Z | dada2 | 1.30.0 | denoise | [10.1038/nmeth.3869] | 840 | NA |
 | 2 | 2027-01-01T08:35:46Z | moxi-cli | 0.10.0 | add | [10.1021/ac051437y] | 95 | [02808a67…] |
 
 `moxi add` writes the time, the tool, the version and the action. It also writes `inputs`, the

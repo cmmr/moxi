@@ -651,47 +651,48 @@ char *join_path(const char *dir, const char *name)
     return s;
 }
 
-void make_folder(const char *path)
+int make_folder(const char *path)
 {
-    int made, exists, empty = 1;
 #if defined(_WIN32)
     wchar_t *wide = wide_path(path);
+    int made, exists;
     errno = 0;
     made = wide != NULL && _wmkdir(wide) == 0;
     exists = errno == EEXIST;
-    if (!made && exists) {
-        struct _wfinddata_t entry;
-        intptr_t at;
-        strbuf all = {NULL, 0, 0};
-        wchar_t *pattern;
-        buf_put(&all, path, strlen(path));
-        buf_put(&all, "/*", 2);
-        pattern = wide_path(all.p);
-        at = _wfindfirst(pattern, &entry);
-        if (at == -1) die("%s: cannot create the folder: a file has this name", path);
-        do {
-            if (wcscmp(entry.name, L".") != 0 && wcscmp(entry.name, L"..") != 0) empty = 0;
-        } while (empty && _wfindnext(at, &entry) == 0);
-        _findclose(at);
-        free(pattern);
-        free(all.p);
-    }
     free(wide);
 #else
+    int made, exists;
     errno = 0;
     made = mkdir(path, 0777) == 0;
     exists = errno == EEXIST;
-    if (!made && exists) {
-        DIR *d = opendir(path);
-        struct dirent *entry;
-        if (d == NULL) die("%s: cannot create the folder: a file has this name", path);
-        while (empty && (entry = readdir(d)) != NULL)
-            if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0) empty = 0;
-        closedir(d);
-    }
 #endif
     if (!made && !exists) die("%s: cannot create the folder: %s", path, errno != 0 ? strerror(errno) : "unknown error");
-    if (!empty) die("%s: the folder is not empty; give the name of a new one", path);
+    return made;
+}
+
+int is_directory(const char *path)
+{
+#if defined(_WIN32)
+    wchar_t *wide = wide_path(path);
+    struct _stat64 s;
+    const int found = wide != NULL && _wstat64(wide, &s) == 0 && (s.st_mode & _S_IFDIR) != 0;
+    free(wide);
+    return found;
+#else
+    struct stat s;
+    return stat(path, &s) == 0 && S_ISDIR(s.st_mode);
+#endif
+}
+
+void remove_file(const char *path)
+{
+#if defined(_WIN32)
+    wchar_t *wide = wide_path(path);
+    if (wide != NULL) _wremove(wide);
+    free(wide);
+#else
+    remove(path);
+#endif
 }
 
 /* Whether a file of this name can be read. */
@@ -734,6 +735,14 @@ int is_terminal(void)
 #else
     return isatty(STDOUT_FILENO);
 #endif
+}
+
+FILE *open_new(const char *path, int force)
+{
+    if (path == NULL || strcmp(path, "-") == 0) return open_output("-");
+    if (is_directory(path)) die("%s: this is a folder, and what is asked for is one file", path);
+    if (!force && is_input(path)) die("%s: there is a file of this name already; --force writes over it", path);
+    return open_output(path);
 }
 
 FILE *open_output(const char *path)

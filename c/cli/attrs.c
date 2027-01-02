@@ -3,23 +3,16 @@
  * the columns of the history.
  *
  * An attribute belongs to the file or to an object in it. The actions of `create` and `add`
- * name the object with options (find_target). A table of attributes, which a folder of
- * `moxi export --all` has, writes the owner as a path:
- *
- *   axis/AXIS          field/AXIS/FIELD        row-field/MATRIX/FIELD
- *   matrix/MATRIX      tree/AXIS/TREE          col-field/MATRIX/FIELD
- *   hierarchy/AXIS/HIERARCHY                   history-field/FIELD
- *
- * and leaves it out for the file. In a name, \/ stands for a slash and \\ for a backslash.
+ * name the object with options (find_target). The table of attributes of a folder (folder.c) has the
+ * columns kind, object and field for it (read_owner), and then key, type and value.
  *
  * A key that the format registers for this kind of owner (spec U2) has a value
  * of the type listed there; a file with another is invalid (spec D13.1), so another
  * is refused here. Any other key is the user's own, and is text unless a type is
  * given.
  *
- * A table of attributes has the columns owner, key, type and value. A type with [] after
- * it is a sequence of values, even when there is only one, and is written like a list,
- * [a;b;c].
+ * In such a table, a type with [] after it is a sequence of values, even when there is only one, and is
+ * written like a list, [a;b;c].
  *
  * SPDX-License-Identifier: MIT
  */
@@ -30,43 +23,58 @@
 
 /* ---- owners ----------------------------------------------------------------- */
 
-static const struct {
-    const char *word, *what;
-    int n_names;
-} OWNERS[] = {{"file", "the file", 0},          {"axis", "an axis", 1},          {"field", "a field", 2},
-              {"matrix", "a matrix", 1},        {"tree", "a tree", 2},           {"hierarchy", "a hierarchy", 2},
-              {"row-field", "a field", 2},      {"col-field", "a field", 2},     {"history-field", "a field", 1}};
-enum { N_OWNERS = sizeof OWNERS / sizeof OWNERS[0] };
+/* An owner in words, and how many names it has; see OWN_FILE and its like. */
+static const char *const OWNER_WORDS[] = {"the file", "an axis", "a field", "a matrix", "a tree", "a hierarchy", "a field", "a field", "a field"};
+static const int N_NAMES[] = {0, 1, 2, 1, 2, 2, 2, 2, 1};
 
-void read_owner(builder *b, const char *s, owner *o, const char *path, uint64_t line)
+/* The words of a table of attributes for what has one. With a field, the attribute is that field's. The same
+ * words stand in the list of a folder (folder.c). */
+enum { K_FILE, K_AXIS, K_MATRIX, K_ROWS, K_COLS, K_TREE, K_HIERARCHY, K_HISTORY, N_KINDS };
+static const char *const KINDS[N_KINDS] = {"file", "axis", "matrix", "attached_rows", "attached_cols", "tree", "hierarchy", "history"};
+
+/* Reads the columns kind, object and field; what is missing is empty. Returns 0 when this program has made no
+ * such thing, and when it is not in the file that is added to. */
+static int read_owner(builder *b, const char *kind, const char *object, const char *field, owner *o, const char *path, uint64_t line)
 {
-    const char *all = s;
-    size_t n = strspn(s, "abcdefghijklmnopqrstuvwxyz-");
-    int i, k;
+    int k;
     memset(o, 0, sizeof *o);
-    if (*s == '\0') return;
-    for (i = 0; i < N_OWNERS && (strlen(OWNERS[i].word) != n || memcmp(OWNERS[i].word, s, n) != 0); i++) {}
-    if (i == N_OWNERS || (s[n] != '/' && s[n] != '\0'))
-        bad_input(path, line, "'%s' is not an owner; use axis/NAME, matrix/NAME, field/AXIS/NAME, tree/AXIS/NAME, hierarchy/AXIS/NAME, "
-                  "row-field/MATRIX/NAME, col-field/MATRIX/NAME or history-field/NAME", show(s));
-    o->kind = i;
-    s += n;
-    for (k = 0; k < OWNERS[i].n_names; k++) {
-        strbuf name = {NULL, 0, 0};
-        buf_put(&name, "", 0);
-        if (*s == '/')
-            for (s++; *s != '\0' && *s != '/'; s++) {
-                if (*s == '\\' && s[1] != '\0') s++;
-                buf_char(&name, *s);
-            }
-        if (name.n == 0) bad_input(path, line, "'%s' lacks a name; the owner is written as %s/%s", show(all), OWNERS[i].word,
-                                   OWNERS[i].n_names == 2 ? "NAME/NAME" : "NAME");
-        o->name[k] = keep(b, name.p, name.n);
-        if (k == 0 && (i == OWN_AXIS || i == OWN_FIELD || i == OWN_TREE || i == OWN_HIERARCHY) && moxi_means_samples(name.p, name.n)) o->name[k] = MOXI_SAMPLES;
-        free(name.p);
+    for (k = 0; k < N_KINDS && strcmp(kind, KINDS[k]) != 0; k++) {}
+    if (k == N_KINDS && *kind == '\0') k = K_FILE;
+    if (k == N_KINDS) die_at(path, line, "the column 'kind' has one of file, axis, matrix, attached_rows, attached_cols, tree, hierarchy and history, and not '%s'", show(kind));
+    if (*object == '\0' ? k != K_FILE && k != K_HISTORY : k == K_FILE || k == K_HISTORY) die_at(path, line, "an attribute of %s %s a name in the column 'object'", KINDS[k], *object == '\0' ? "needs" : "has not");
+    if (*field == '\0' ? k == K_ROWS || k == K_COLS || k == K_HISTORY : k == K_FILE || k == K_MATRIX || k == K_TREE || k == K_HIERARCHY)
+        die_at(path, line, "an attribute of %s %s a name in the column 'field'", KINDS[k], *field == '\0' ? "needs" : "has not");
+    switch (k) {
+    case K_FILE: return 1;
+    case K_HISTORY:
+        o->kind = OWN_HISTORY_FIELD;
+        o->name[0] = KEEP(b, field);
+        return has_field(&b->history, field);
+    case K_ROWS:
+    case K_COLS: {
+        const size_t no = find_matrix(b, object, strlen(object));
+        const uint32_t old = ids_find(&b->old_mats, object);
+        const fieldset *of = old != CLI_NONE ? &b->old_mat[old].fields[k == K_COLS] : no < b->n_mats ? &b->mats[no].side[k == K_COLS].fields : NULL;
+        o->kind = k == K_ROWS ? OWN_ROW_FIELD : OWN_COL_FIELD;
+        o->name[0] = KEEP(b, object);
+        o->name[1] = of != NULL ? folder_field(b, of, KEEP(b, field)) : KEEP(b, field);
+        return of != NULL && has_field(of, o->name[1]);
     }
-    if (*s != '\0') bad_input(path, line, "'%s' does not fit the form %s/%s", show(all), OWNERS[i].word,
-                              OWNERS[i].n_names == 2 ? "NAME/NAME" : OWNERS[i].n_names == 1 ? "NAME" : "");
+    default: {
+        static const int want[N_KINDS] = {0, OWN_AXIS, OWN_MATRIX, 0, 0, OWN_TREE, OWN_HIERARCHY, 0};
+        size_t no;
+        if (!find_object(b, object, o) || o->kind != want[k]) {
+            o->kind = want[k];
+            o->name[0] = o->name[1] = KEEP(b, object);
+            return 0;
+        }
+        if (*field == '\0') return 1;
+        no = find_axis(b, object, strlen(object));
+        o->kind = OWN_FIELD;
+        o->name[1] = folder_field(b, &b->axes[no].fields, KEEP(b, field));
+        return has_field(&b->axes[no].fields, o->name[1]);
+    }
+    }
 }
 
 /* ---- what --on means -------------------------------------------------------- */
@@ -157,61 +165,7 @@ owner find_target(builder *b, const char *option, char *const *value, int n)
     return l.own[0];
 }
 
-static void put_path_name(strbuf *b, moxi_str s)
-{
-    uint32_t i;
-    buf_char(b, '/');
-    for (i = 0; i < s.len; i++) {
-        if (s.ptr[i] == '/' || s.ptr[i] == '\\') buf_char(b, '\\');
-        buf_char(b, s.ptr[i]);
-    }
-}
-
 static void put_word(strbuf *b, const char *s) { buf_put(b, s, strlen(s)); }
-
-void put_owner(strbuf *b, moxi_file *m, uint8_t owner_type, uint32_t no)
-{
-    moxi_axis x;
-    moxi_matrix mat;
-    if (owner_type == MOXI_OWNER_AXIS) {
-        moxi_get_axis(m, no, &x);
-        put_word(b, "axis");
-        put_path_name(b, x.name);
-    } else if (owner_type == MOXI_OWNER_MATRIX) {
-        moxi_get_matrix(m, no, &mat);
-        put_word(b, "matrix");
-        put_path_name(b, mat.name);
-    } else if (owner_type == MOXI_OWNER_FIELD) {
-        moxi_field f;
-        moxi_get_field(m, no, &f);
-        if (f.owner_type == MOXI_OWNER_AXIS) {
-            moxi_get_axis(m, f.owner, &x);
-            put_word(b, "field");
-            put_path_name(b, x.name);
-        } else if (f.owner_type == MOXI_OWNER_HISTORY) {
-            put_word(b, "history-field");
-        } else {
-            moxi_get_matrix(m, f.owner, &mat);
-            put_word(b, f.owner_type == MOXI_OWNER_MATRIX_ROWS ? "row-field" : "col-field");
-            put_path_name(b, mat.name);
-        }
-        put_path_name(b, f.name);
-    } else if (owner_type == MOXI_OWNER_TREE) {
-        moxi_tree t;
-        moxi_get_tree(m, no, &t);
-        moxi_get_axis(m, t.axis, &x);
-        put_word(b, "tree");
-        put_path_name(b, x.name);
-        put_path_name(b, t.name);
-    } else if (owner_type == MOXI_OWNER_HIERARCHY) {
-        moxi_hierarchy h;
-        moxi_get_hierarchy(m, no, &h);
-        moxi_get_axis(m, h.axis, &x);
-        put_word(b, "hierarchy");
-        put_path_name(b, x.name);
-        put_path_name(b, h.name);
-    }
-}
 
 /* ---- registered keys (spec U2) ------------------------------------------------ */
 
@@ -287,7 +241,7 @@ static int same_owner(const owner *a, const owner *b)
 {
     int k;
     if (a->kind != b->kind) return 0;
-    for (k = 0; k < OWNERS[a->kind].n_names; k++)
+    for (k = 0; k < N_NAMES[a->kind]; k++)
         if (strcmp(a->name[k], b->name[k]) != 0) return 0;
     return 1;
 }
@@ -320,7 +274,7 @@ static void add_attribute(builder *b, const owner *o, const char *key, const vty
             usual.kind = n > 0 && value[0].text != NULL && parse_date(value[0].text, 1, &day) ? T_DATE : T_DATETIME;
         }
     }
-    if (k != NULL && !fits_key(k, type, scalar)) bad_input(path, line, "the attribute '%s' of %s must be %s", show(key), OWNERS[o->kind].what, in_words(k));
+    if (k != NULL && !fits_key(k, type, scalar)) bad_input(path, line, "the attribute '%s' of %s must be %s", show(key), OWNER_WORDS[o->kind], in_words(k));
     for (i = 0; i < b->n_attrs && (strcmp(b->attrs[i].key, key) != 0 || !same_owner(&b->attrs[i].own, o)); i++) {}
     if (i == b->n_attrs) {
         GROW(b->attrs, b->cap_attrs, i + 1);
@@ -401,60 +355,68 @@ void attr_action(builder *b, const owner *o, char *const *value, int n, const vt
 
 /* ---- tables of attributes ------------------------------------------------------ */
 
-void read_attrs_table(builder *b, const char *path, int sep, int quotes)
+void read_attrs_table(builder *b, const char *path, int part)
 {
-    static const char *const names[] = {"owner", "key", "type", "value"};
+    enum { KIND, OBJECT, FIELD, KEY, TYPE, VALUE, N_COLUMNS };
+    static const char *const names[N_COLUMNS] = {"kind", "object", "field", "key", "type", "value"};
     table t;
-    size_t at[4], j, k, n_left = 0;
-    table_open(&t, path, sep, quotes);
+    size_t at[N_COLUMNS], j, k, n_left = 0;
+    table_open(&t, path, '\t', 1);
+    table_distinct(&t);
     path = KEEP(b, t.path);
-    for (k = 0; k < 4; k++) at[k] = 0;
+    memset(at, 0, sizeof at);
     for (j = 0; j <= t.n_names; j++) {
         const char *name = j == 0 ? t.label : t.names[j - 1];
-        for (k = 0; k < 4 && strcmp(name, names[k]) != 0; k++) {}
-        if (k == 4) die_at(path, 1, "a table of attributes has the columns owner, key, type and value, and not '%s'", show(name));
+        for (k = 0; k < N_COLUMNS && strcmp(name, names[k]) != 0; k++) {}
+        if (k == N_COLUMNS) die_at(path, 1, "a table of attributes has the columns kind, object, field, key, type and value, and not '%s'", show(name));
         at[k] = j + 1;
     }
-    if (at[1] == 0 || at[3] == 0) die_at(path, 1, "a table of attributes needs the columns key and value");
+    if (at[KEY] == 0 || at[VALUE] == 0) die_at(path, 1, "a table of attributes needs the columns key and value");
     while (table_next(&t)) {
-        const char *part[4], *key;
+        const char *cells[N_COLUMNS], *key;
         size_t len, n = 1;
-        int typed = 0, scalar = 1;
+        int typed = 0, scalar = 1, found;
         vtype type;
         owner o;
         cell c, *values = &c;
-        for (k = 0; k < 4; k++) part[k] = at[k] > 0 && at[k] <= t.n_cells ? CELL(&t, at[k] - 1) : "";
-        if (!t.quoted[0] && CELL(&t, 0)[0] == '#') continue;
-        read_owner(b, part[0], &o, path, t.line);
-        if (o.kind == OWN_FIELD || o.kind == OWN_ROW_FIELD || o.kind == OWN_COL_FIELD) { /* (it may have got another name) */
-            const size_t x = o.kind == OWN_FIELD ? find_axis(b, o.name[0], strlen(o.name[0])) : find_matrix(b, o.name[0], strlen(o.name[0]));
-            static const fieldset none;
-            o.name[1] = folder_field(b, o.kind == OWN_FIELD ? (x < b->n_axes ? &b->axes[x].fields : &none) : x < b->n_mats ? &b->mats[x].side[o.kind == OWN_COL_FIELD].fields : &none, o.name[1]);
+        for (k = 0; k < N_COLUMNS; k++) {
+            const int there = at[k] > 0 && at[k] <= t.n_cells;
+            cells[k] = there ? CELL(&t, at[k] - 1) : "";
+            if (k != VALUE && there && is_na(cells[k]) && !t.quoted[at[k] - 1]) cells[k] = "";
         }
-        key = part[1];
-        len = strlen(part[2]);
+        if (!t.quoted[0] && CELL(&t, 0)[0] == '#') continue;
+        found = read_owner(b, cells[KIND], cells[OBJECT], cells[FIELD], &o, path, t.line);
+        key = cells[KEY];
+        if (!b->reencode && o.kind == OWN_FILE && is_file_key(key)) continue; /* this is about the file that the folder is from */
+        if (!found) {
+            if (part) continue; /* it is not in the folder */
+            die_at(path, t.line, "nothing here is the %s `%s`%s%s", show(cells[KIND]), show(cells[OBJECT]), *cells[FIELD] != '\0' ? " with the field " : "", show(cells[FIELD]));
+        }
+        len = strlen(cells[TYPE]);
         if (len > 0) {
             char err[256];
-            char *text = keep(b, part[2], len);
+            char *text = keep(b, cells[TYPE], len);
             if (len >= 2 && strcmp(text + len - 2, "[]") == 0) {
                 scalar = 0;
                 text[len - 2] = '\0';
             }
             if (!parse_type(text, &type, NULL, err)) die_at(path, t.line, "%s", err);
             if (type.kind == T_REASON) die_at(path, t.line, "an attribute cannot be a reason");
+            if (part && ((type.kind == T_REF && find_axis(b, type.name, strlen(type.name)) == b->n_axes) ||
+                         (type.kind == T_LIST && type.child->kind == T_REF && find_axis(b, type.child->name, strlen(type.child->name)) == b->n_axes)))
+                continue;
             typed = 1;
         } else if (has_type(known_key(o.kind, key), "strings")) {
             scalar = 0;
         }
-        if (!b->reencode && o.kind == OWN_FILE && (strcmp(key, "file_written") == 0 || strcmp(key, "file_writer") == 0))
-            die_at(path, t.line, "every new file has its own `%s`; remove this row%s", key, key[8] == 't' ? " and use --file-written" : "");
         if (b->adding && owner_is_old(b, &o)) { /* what the file has is not for the folder to change */
             n_left++;
             continue;
         }
-        c.text = at[3] <= t.n_cells ? part[3] : NULL;
+        c.text = at[VALUE] <= t.n_cells ? cells[VALUE] : NULL;
         c.line = t.line;
-        c.quoted = at[3] <= t.n_cells && t.quoted[at[3] - 1];
+        c.quoted = at[VALUE] <= t.n_cells && t.quoted[at[VALUE] - 1];
+        if (part && o.kind == OWN_FILE && strcmp(key, "default") == 0 && c.text != NULL && !has_matrix(b, c.text)) continue;
         if (!scalar) {
             if (c.text == NULL || is_na(c.text)) {
                 /* a sequence is never missing as a whole; without a type it is one value */
@@ -471,62 +433,122 @@ void read_attrs_table(builder *b, const char *path, int sep, int quotes)
     if (n_left > 0) warn("%s: %lu attributes of the file, and of what it has already, are left out", path, (unsigned long)n_left);
 }
 
-int is_about_file(const moxi_attr *t)
+static void take_name(strbuf *to, moxi_str s)
 {
-    char key[16] = "";
-    if (t->owner_type != MOXI_OWNER_FILE || t->key.len < 6) return 0;
-    memcpy(key, t->key.ptr, t->key.len < sizeof key ? t->key.len : sizeof key - 1);
-    return memchr(t->key.ptr, ':', t->key.len) == NULL && is_file_key(key);
+    to->n = 0;
+    buf_put(to, s.ptr, s.len);
 }
 
-void write_attrs_table(moxi_file *m, FILE *out, int which, int sep)
+static void describe_owner(moxi_file *m, uint8_t type, uint32_t no, attr_text_row *r)
+{
+    moxi_axis x;
+    moxi_matrix mat;
+    moxi_field f;
+    moxi_tree t;
+    moxi_hierarchy h;
+    int k = K_FILE;
+    r->object.n = r->field.n = 0;
+    if (type == MOXI_OWNER_FIELD) {
+        moxi_get_field(m, no, &f);
+        take_name(&r->field, f.name);
+        type = f.owner_type;
+        no = f.owner;
+    }
+    switch (type) {
+    case MOXI_OWNER_AXIS:
+        moxi_get_axis(m, no, &x);
+        take_name(&r->object, x.name);
+        k = K_AXIS;
+        break;
+    case MOXI_OWNER_MATRIX:
+    case MOXI_OWNER_MATRIX_ROWS:
+    case MOXI_OWNER_MATRIX_COLS:
+        moxi_get_matrix(m, no, &mat);
+        take_name(&r->object, mat.name);
+        k = type == MOXI_OWNER_MATRIX ? K_MATRIX : type == MOXI_OWNER_MATRIX_ROWS ? K_ROWS : K_COLS;
+        break;
+    case MOXI_OWNER_TREE:
+        moxi_get_tree(m, no, &t);
+        take_name(&r->object, t.name);
+        k = K_TREE;
+        break;
+    case MOXI_OWNER_HIERARCHY:
+        moxi_get_hierarchy(m, no, &h);
+        take_name(&r->object, h.name);
+        k = K_HIERARCHY;
+        break;
+    case MOXI_OWNER_HISTORY: k = K_HISTORY; break;
+    default: break;
+    }
+    r->kind = KINDS[k];
+}
+
+void describe_attr(moxi_file *m, uint32_t attr_no, attr_text_row *r)
+{
+    moxi_attr t;
+    values v;
+    uint64_t k;
+    moxi_get_attr(m, attr_no, &t);
+    describe_owner(m, t.owner_type, t.owner, r);
+    r->key = t.key;
+    r->type.n = r->value.n = 0;
+    put_type(&r->type, m, t.array);
+    values_open(m, t.array, &v);
+    buf_put(&r->value, "", 0);
+    if ((t.flags & MOXI_ATTR_SCALAR) != 0) {
+        r->is_missing = !put_value(&r->value, &v, 0);
+    } else {
+        r->is_missing = 0;
+        put_word(&r->type, "[]");
+        buf_char(&r->value, '[');
+        for (k = 0; k < v.a.length; k++) {
+            if (k > 0) buf_char(&r->value, ';');
+            if (values_are_text(&v) && MOXI_IS_VALID(&v.a, k)) {
+                moxi_str s = values_str(&v, k);
+                put_item(&r->value, s.ptr, s.len);
+            } else if (!put_value(&r->value, &v, k)) {
+                put_word(&r->value, "NA");
+            }
+        }
+        buf_char(&r->value, ']');
+    }
+    values_close(m, &v);
+}
+
+void attr_text_free(attr_text_row *r)
+{
+    free(r->object.p);
+    free(r->field.p);
+    free(r->type.p);
+    free(r->value.p);
+}
+
+void write_attrs_table(moxi_file *m, FILE *out, int sep)
 {
     moxi_info info;
-    strbuf text = {NULL, 0, 0};
+    attr_text_row r;
     uint32_t i;
-    uint64_t k;
+    memset(&r, 0, sizeof r);
     moxi_get_info(m, &info);
-    fprintf(out, "owner%ckey%ctype%cvalue\n", sep, sep, sep);
+    fprintf(out, "kind%cobject%cfield%ckey%ctype%cvalue\n", sep, sep, sep, sep, sep);
     for (i = 0; i < info.n_attrs; i++) {
-        moxi_attr t;
-        values v;
-        int scalar;
-        moxi_get_attr(m, i, &t);
-        if ((which & (is_about_file(&t) ? ATTRS_FILE : ATTRS_DATA)) == 0) continue;
-        scalar = (t.flags & MOXI_ATTR_SCALAR) != 0;
-        text.n = 0;
-        put_owner(&text, m, t.owner_type, t.owner);
-        if (text.n > 0) put_cell(out, text.p, text.n, sep, 0);
+        describe_attr(m, i, &r);
+        fprintf(out, "%s%c", r.kind, sep);
+        if (r.object.n > 0) put_cell(out, r.object.p, r.object.n, sep, 0);
+        else fputs("NA", out);
         putc(sep, out);
-        put_cell(out, t.key.ptr, t.key.len, sep, 0);
+        if (r.field.n > 0) put_cell(out, r.field.p, r.field.n, sep, 0);
+        else fputs("NA", out);
         putc(sep, out);
-        text.n = 0;
-        put_type(&text, m, t.array);
-        if (!scalar) buf_put(&text, "[]", 2);
-        put_cell(out, text.p, text.n, sep, 0);
+        put_cell(out, r.key.ptr, r.key.len, sep, 0);
         putc(sep, out);
-        values_open(m, t.array, &v);
-        text.n = 0;
-        if (scalar) {
-            if (put_value(&text, &v, 0)) put_cell(out, text.p != NULL ? text.p : "", text.n, sep, 0);
-        } else {
-            buf_char(&text, '[');
-            for (k = 0; k < v.a.length; k++) {
-                if (k > 0) buf_char(&text, ';');
-                if (values_are_text(&v) && MOXI_IS_VALID(&v.a, k)) {
-                    moxi_str s = values_str(&v, k);
-                    put_item(&text, s.ptr, s.len);
-                } else if (!put_value(&text, &v, k)) {
-                    buf_put(&text, "NA", 2);
-                }
-            }
-            buf_char(&text, ']');
-            put_cell(out, text.p, text.n, sep, 0);
-        }
+        put_cell(out, r.type.p, r.type.n, sep, 0);
+        putc(sep, out);
+        if (r.is_missing) fputs("NA", out);
+        else put_cell(out, r.value.p, r.value.n, sep, 0);
         putc('\n', out);
-        values_close(m, &v);
     }
-    free(text.p);
+    attr_text_free(&r);
 }
 
 /* ---- writing ------------------------------------------------------------------- */

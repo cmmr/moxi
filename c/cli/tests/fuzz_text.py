@@ -122,7 +122,7 @@ def main():
                 shutil.copytree(everything, folder)
                 for name in r.sample(files, r.choice([1, 1, 2])):
                     if r.random() < 0.4:
-                        name = "manifest.tsv"
+                        name = "moxi.tsv"
                     with open(os.path.join(folder, name), "rb") as f:
                         data = damage(r, f.read())
                     with open(os.path.join(folder, name), "wb") as f:
@@ -175,7 +175,7 @@ def main():
                 if done.returncode:
                     bad = "wrote an invalid file: %r" % done.stderr
                 again = os.path.join(tmp, "again")
-                done = subprocess.run([moxi, "export", out, "--all", again],
+                done = subprocess.run([moxi, "export", out, "--all", "--to", again],
                                       capture_output=True)
                 if done.returncode:
                     bad = "cannot be exported: %r" % done.stderr

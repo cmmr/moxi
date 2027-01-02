@@ -2,7 +2,7 @@
  * build.h - a dataset that is being put together from text.
  *
  * create.c turns the actions of `moxi create` and `moxi add` into calls of the functions below,
- * from left to right, and folder.c does the same for the manifest of a folder. build.c and
+ * from left to right, and folder.c does the same for the list of a folder. build.c and
  * attrs.c hold the functions.
  *
  * SPDX-License-Identifier: MIT
@@ -88,7 +88,8 @@ typedef struct side {
 typedef struct matrix {
     const char *name, *path;
     side side[2];  /* rows and columns, as stored */
-    int as_is;     /* keep the order of the table: it comes from a folder */
+    int as_is;     /* it comes from a folder: keep the order of the table, if it has one, and its numbers */
+    int is_long;   /* a table of row, column and value, whose order is that of the axes */
     /* how to store it; 0 and -1 leave the choice to the program */
     uint8_t type, layout, implicit;
     int integers; /* without a type: the narrowest integer type */
@@ -321,8 +322,11 @@ void add_cell(matrix *m, uint32_t row, uint32_t col, uint8_t tag, uint64_t bits)
 /* Reads a table of numbers: the cells, and the identifiers of its rows (ids[0]) and columns. When
  * lineage is not NULL, a last column of lineages becomes the column of that frame. */
 void read_numbers(builder *b, matrix *m, labels ids[2], frame *lineage);
-/* Exchanges the rows and the columns of the cells. */
-void turn_cells(matrix *m);
+/* The same for a table of three columns: row, column and value. What it does not list is zero, or missing
+ * when that is what the matrix says of such cells. */
+void read_long(builder *b, matrix *m, labels ids[2]);
+/* Exchanges the rows and the columns. */
+void turn_matrix(matrix *m);
 /* Says what the rows (which 0) or columns (1) of a matrix are. */
 void bind_side(builder *b, matrix *m, int which, const labels *l, size_t axis_no, int is_new);
 
@@ -370,9 +374,6 @@ void link_old(fieldset *f, size_t no, size_t to);
 
 /* ---- attrs.c --------------------------------------------------------------- */
 
-/* Reads the owner of an attribute in a table of attributes, such as field/samples/age; an empty text
- * is the file. */
-void read_owner(builder *b, const char *s, owner *o, const char *path, uint64_t line);
 /* The thing that `--on NAME`, `--on OWNER FIELD` or `--on-history FIELD` means. */
 owner find_target(builder *b, const char *option, char *const *value, int n);
 /* --attr KEY VALUE...; type is NULL without --as. */
@@ -381,14 +382,16 @@ void attr_action(builder *b, const owner *o, char *const *value, int n, const vt
 void attr_tag(builder *b, const owner *o, const tag *t);
 /* A text attribute of the file, or one more value of it when it is a sequence. */
 void attr_text(builder *b, const char *option, const char *key, const char *value);
-void read_attrs_table(builder *b, const char *path, int sep, int quotes);
+/* Reads the attributes of a folder, which has only a part of its file when `part` is set: what the rest has
+ * is left out then. */
+void read_attrs_table(builder *b, const char *path, int part);
 void write_attrs(builder *b);
 /* The types of the columns of the history with registered names. */
 void apply_history(builder *b);
 
 /* ---- folder.c -------------------------------------------------------------- */
 
-/* Is there a manifest in this folder? */
+/* Is there a moxi.tsv in this folder? */
 int is_folder(const char *path);
 /* Reads a folder. What the dataset has already is completed, and never changed. */
 void read_folder(builder *b, const char *dir);

@@ -101,17 +101,17 @@ create biom $B --store integer
 same "biom: the matrix" "samples,OTU_1,OTU_2,OTU_3,OTU_4
 s1,0,1,300,0
 s2,5,0,0,0
-s3,2,0,0,7" "$MOXI" export "$T/biom.moxi" --sep comma
+s3,2,0,0,7" "$MOXI" export "$T/biom.moxi" matrix --sep comma
 same "biom: samples in columns" "features${TAB}s1${TAB}s2${TAB}s3
 OTU_1${TAB}0${TAB}5${TAB}2
 OTU_2${TAB}1${TAB}0${TAB}0
 OTU_3${TAB}300${TAB}0${TAB}0
-OTU_4${TAB}0${TAB}0${TAB}7" "$MOXI" export "$T/biom.moxi" --samples-in-columns
-same "biom: the taxonomy" "feature-id${TAB}Kingdom${TAB}Phylum${TAB}Class${TAB}Order${TAB}Family${TAB}Genus${TAB}Species
-OTU_1${TAB}Bacteria${TAB}Firmicutes${TAB}Bacilli${TAB}Lactobacillales${TAB}${TAB}${TAB}
-OTU_2${TAB}Bacteria${TAB}Bacteroidota${TAB}${TAB}${TAB}${TAB}${TAB}
-OTU_3${TAB}${TAB}${TAB}${TAB}${TAB}${TAB}${TAB}
-OTU_4${TAB}Archaea${TAB}${TAB}${TAB}${TAB}${TAB}${TAB}" "$MOXI" export "$T/biom.moxi" --fields --on features
+OTU_4${TAB}0${TAB}0${TAB}7" "$MOXI" export "$T/biom.moxi" matrix --cols samples
+same "biom: the taxonomy" "id${TAB}Kingdom${TAB}Phylum${TAB}Class${TAB}Order${TAB}Family${TAB}Genus${TAB}Species
+OTU_1${TAB}Bacteria${TAB}Firmicutes${TAB}Bacilli${TAB}Lactobacillales${TAB}NA${TAB}NA${TAB}NA
+OTU_2${TAB}Bacteria${TAB}Bacteroidota${TAB}NA${TAB}NA${TAB}NA${TAB}NA${TAB}NA
+OTU_3${TAB}NA${TAB}NA${TAB}NA${TAB}NA${TAB}NA${TAB}NA${TAB}NA
+OTU_4${TAB}Archaea${TAB}NA${TAB}NA${TAB}NA${TAB}NA${TAB}NA${TAB}NA" "$MOXI" export "$T/biom.moxi" --metadata features
 says "biom: what was found" "biom.tsv: a BIOM table, which becomes the matrix \`matrix\`; its columns are the samples (3), its rows are a new feature axis \`features\` (4)" biom
 has "biom: uint16" "<uint16: 3 samples × 4 features" "$T/biom.info"
 create biomreal $B
@@ -122,14 +122,14 @@ create biomname --from biom.tsv
 has "biom: the name of the file" "biom <float64: 3 samples × 4 biom_cols>" "$T/biomname.info"
 
 # BIOM text and back: the second file has the same bytes, so the same content.
-"$MOXI" export "$T/biom.moxi" --biom --output "$T/again.tsv"
+"$MOXI" export "$T/biom.moxi" --format biom --to "$T/again.tsv"
 create biom2 --from "$T/again.tsv" --name matrix --cols features
 if cmp -s "$T/biom.moxi" "$T/biom2.moxi"; then good; else bad "biom: the round trip changed the file"; fi
 
 # BIOM in JSON. biom_format.json is what `biom convert --to-json` makes of biom.tsv.
 create biomjson --from biom_format.json --name matrix --cols features --store integer
 if cmp -s "$T/biom.moxi" "$T/biomjson.moxi"; then good; else bad "biom json: not the file that the table makes"; fi
-"$MOXI" export "$T/biom.moxi" --biom json --output "$T/again.json"
+"$MOXI" export "$T/biom.moxi" --format biom json --to "$T/again.json"
 create biomjson2 --from "$T/again.json" --name matrix --cols features
 if cmp -s "$T/biom.moxi" "$T/biomjson2.moxi"; then good; else bad "biom json: the round trip changed the file"; fi
 for v in biom_format.json biom.tsv; do
@@ -140,40 +140,40 @@ create rich --from biom_rich.json --name matrix --cols features
 same "biom json: the matrix" "features${TAB}s1${TAB}s$(printf '\303\251')2
 g1${TAB}0${TAB}1.5
 g2${TAB}2${TAB}0
-g\"3\"${TAB}NA${TAB}-0.001" "$MOXI" export "$T/rich.moxi" --samples-in-columns
-same "biom json: types of metadata" "sample-id${TAB}site${TAB}ph${TAB}fresh${TAB}note${TAB}both
-#moxi:types${TAB}string${TAB}float64${TAB}bool${TAB}string${TAB}string
+g\"3\"${TAB}NA${TAB}-0.001" "$MOXI" export "$T/rich.moxi" matrix --cols samples
+same "biom json: types of metadata" "id${TAB}site${TAB}ph${TAB}fresh${TAB}note${TAB}both
 s1${TAB}gut${TAB}7${TAB}true${TAB}\"NA\"${TAB}1
-s$(printf '\303\251')2${TAB}\"\"${TAB}6.25${TAB}false${TAB}${TAB}one" "$MOXI" export "$T/rich.moxi" --fields --types
-same "biom json: lineages without prefixes" "feature-id${TAB}Rank1${TAB}Rank2${TAB}length${TAB}tags
+s$(printf '\303\251')2${TAB}\"\"${TAB}6.25${TAB}false${TAB}NA${TAB}one" "$MOXI" export "$T/rich.moxi" --metadata samples
+for x in "site <string>" "ph <float64>" "fresh <bool>" "note <string: 1 missing>" "both <string>"; do has "biom json: types of metadata" "$x" "$T/rich.info"; done
+same "biom json: lineages without prefixes" "id${TAB}Rank1${TAB}Rank2${TAB}length${TAB}tags
 g1${TAB}Bacteria${TAB}Bacilli${TAB}900${TAB}[x;y\\;z]
-g2${TAB}Bacteria${TAB}${TAB}${TAB}[]
-g\"3\"${TAB}${TAB}${TAB}1200${TAB}" "$MOXI" export "$T/rich.moxi" --fields --on features
+g2${TAB}Bacteria${TAB}NA${TAB}NA${TAB}[]
+g\"3\"${TAB}NA${TAB}NA${TAB}1200${TAB}NA" "$MOXI" export "$T/rich.moxi" --metadata features
 has "biom json: its comment" "one of every kind of metadata" "$T/rich.info"
 has "biom json: its type" "@feature_type gene" "$T/rich.info"
-"$MOXI" export "$T/rich.moxi" --biom json --output "$T/rich.json"
+"$MOXI" export "$T/rich.moxi" --format biom json --to "$T/rich.json"
 create rich2 --from "$T/rich.json" --name matrix --cols features
 if cmp -s "$T/rich.moxi" "$T/rich2.moxi"; then good; else bad "biom json: the round trip changed the rich table"; fi
 printf 'id\tdepth\ns1\t3\n' > "$T/depth.tsv"
 create richer --from biom_rich.json --ranks Kingdom "Class, or so" --attr identifier mine --metadata "$T/depth.tsv" --on biom_rich
 has "biom json: an attribute has the last word" "@identifier mine" "$T/richer.info"
 has "biom json: names for the levels, with a comma" "<hierarchy: Kingdom, Class, or so>" "$T/richer.info"
-same "biom json: two rows" "# Constructed from biom file
-#OTU ID${TAB}s2${TAB}s3${TAB}taxonomy
-OTU_1${TAB}5${TAB}2${TAB}k__Bacteria; p__Firmicutes; c__Bacilli; o__Lactobacillales; f__; g__; s__
-OTU_2${TAB}0${TAB}0${TAB}k__Bacteria; p__Bacteroidota; c__; o__; f__; g__; s__
-OTU_3${TAB}0${TAB}0${TAB}k__; p__; c__; o__; f__; g__; s__
-OTU_4${TAB}0${TAB}7${TAB}k__Archaea; p__; c__; o__; f__; g__; s__" "$MOXI" export "$T/biom.moxi" --biom --rows 2 3
+same "biom: the lineages with their prefixes" "# Constructed from biom file
+#OTU ID${TAB}s1${TAB}s2${TAB}s3${TAB}taxonomy
+OTU_1${TAB}0${TAB}5${TAB}2${TAB}k__Bacteria; p__Firmicutes; c__Bacilli; o__Lactobacillales; f__; g__; s__
+OTU_2${TAB}1${TAB}0${TAB}0${TAB}k__Bacteria; p__Bacteroidota; c__; o__; f__; g__; s__
+OTU_3${TAB}300${TAB}0${TAB}0${TAB}k__; p__; c__; o__; f__; g__; s__
+OTU_4${TAB}0${TAB}0${TAB}7${TAB}k__Archaea; p__; c__; o__; f__; g__; s__" "$MOXI" export "$T/biom.moxi" --format biom
 refuses 2 "--features biom.tsv: this is a BIOM table; read it with --from" create $N --features biom.tsv
 refuses 2 "--features biom_rich.json: this is a BIOM table; read it with --from" create $N --features biom_rich.json
 refuses 2 "--features everything: this is a folder of moxi text; read it with --from" create $N --features everything
 refuses 2 "--from distance.csv: this is neither a BIOM table" create $N --from distance.csv
 refuses 2 "--cols names the axis of the features, and \`Sample\` is that of the samples" create $N --from biom.tsv --cols Sample
 refuses 2 "--metadata biom_rich.json: this is a BIOM table; read it with --from" create $N $B --metadata biom_rich.json
-refuses 2 "--biom takes \`json\` or \`table\`, not 'hdf5'" export "$T/biom.moxi" --biom hdf5
-refuses 2 "has no meaning for JSON" export "$T/biom.moxi" --biom json --sep comma
-refuses 2 "has the samples in columns anyway" export "$T/biom.moxi" --biom --samples-in-columns
-refuses 2 "has the samples in columns anyway" export "$T/biom.moxi" --samples-in-columns --biom
+refuses 2 "'hdf5' is not a form of it; only biom has two" export "$T/biom.moxi" --format biom hdf5
+refuses 2 "and --sep has no meaning for it" export "$T/biom.moxi" --format biom json --sep comma
+refuses 2 "and --cols has no meaning for it" export "$T/biom.moxi" --format biom --cols samples
+refuses 2 "and --cols has no meaning for it" export "$T/biom.moxi" --cols samples --format biom
 
 # The same table with CR LF, with CR, with a byte order mark and no final line end.
 sed 's/$/\r/' biom.tsv > "$T/crlf.tsv"
@@ -192,7 +192,7 @@ create union --metadata "$T/samples.tsv" --from biom.tsv --name 16s --from its.t
 same "union: the second table keeps its samples, in axis order" "its_cols${TAB}s1${TAB}s3${TAB}s4
 its1${TAB}NA${TAB}1.5${TAB}0
 its2${TAB}NA${TAB}0${TAB}-2
-its3${TAB}NA${TAB}0${TAB}0.001" "$MOXI" export "$T/union.moxi" --samples-in-columns
+its3${TAB}NA${TAB}0${TAB}0.001" "$MOXI" export "$T/union.moxi" its --cols samples
 has "union: samples" "<n = 4>" "$T/union.info"
 has "union: default" "its <float64: 3 samples × 3 its_cols, default>" "$T/union.info"
 stored "union: some of the samples" "dense, part of 4 × 3, default>" "$T/union.moxi" its
@@ -206,19 +206,19 @@ create rows --features by_sample.csv
 same "rows" "by_sample_cols${TAB}s1${TAB}s2
 f1${TAB}1${TAB}0
 f,2${TAB}2${TAB}0
-f3${TAB}3${TAB}4" "$MOXI" export "$T/rows.moxi" --samples-in-columns
+f3${TAB}3${TAB}4" "$MOXI" export "$T/rows.moxi" by_sample --cols samples
 create mixed --features by_sample.csv --name x --features r_table.tsv --name y --rows genes --strict
 same "mixed: samples in columns are found" "genes${TAB}s1${TAB}s2
 f1${TAB}1${TAB}2
-f2${TAB}3${TAB}4" "$MOXI" export "$T/mixed.moxi" --matrix y --samples-in-columns
+f2${TAB}3${TAB}4" "$MOXI" export "$T/mixed.moxi" y --cols samples
 create comments --features comments.csv --cols samples
 same "comments" "comments_rows${TAB}s1${TAB}s2
 f1${TAB}1${TAB}2
-f2${TAB}3${TAB}4" "$MOXI" export "$T/comments.moxi" --samples-in-columns
+f2${TAB}3${TAB}4" "$MOXI" export "$T/comments.moxi" comments --cols samples
 create hash --features no_header_comment.tsv --cols samples
 same "hash: an identifier with # is quoted" "no_header_comment_rows${TAB}s1
 \"#f1\"${TAB}1
-f2${TAB}2" "$MOXI" export "$T/hash.moxi" --samples-in-columns
+f2${TAB}2" "$MOXI" export "$T/hash.moxi" no_header_comment --cols samples
 
 # ---- what moxi finds out from a file ------------------------------------------------
 
@@ -304,10 +304,10 @@ create alias --features "$D/counts.tsv" --rows SAMPLE --metadata "$D/ages.tsv" -
 has "other spellings of \`samples\`" "samples <n = 3>" "$T/alias.info"
 has "other spellings: a ref" "sample <ref → samples>" "$T/alias.info"
 has "other spellings: a tree" "<tree: rooted" "$T/alias.info"
-same "other spellings: export" "sample-id${TAB}age
+same "other spellings: export" "id${TAB}age
 s1${TAB}30
-s2${TAB}
-s3${TAB}40" "$MOXI" export "$T/alias.moxi" --fields --on SAMPLE
+s2${TAB}NA
+s3${TAB}40" "$MOXI" export "$T/alias.moxi" --metadata SAMPLE
 refuses 2 "the samples are there already; --on samples adds fields to them" create $N $C --metadata "$D/ages.tsv" --name Samples
 
 # ---- create and add, and what their arguments look like -------------------------------
@@ -396,10 +396,10 @@ has "odd names: of a field" "@unit years, or so" "$T/odd.info"
 has "odd names: of a tree" "@method by hand: =" "$T/odd.info"
 has "odd names: the levels" "<enum: 2 levels, 1 missing>" "$T/odd.info"
 same "odd names: export" "x: of a tree
-(asv1,asv2);" sh -c 'echo "x: of a tree"; "$1" export "$2" --tree "a b" --on "$3 2"' sh "$MOXI" "$T/odd.moxi" "$O2"
+(asv1,asv2);" sh -c 'echo "x: of a tree"; "$1" export "$2" "a b"' sh "$MOXI" "$T/odd.moxi" "$O2"
 same "odd names: a table" "id${TAB}k
-p 1, x:y=z${TAB}1" "$MOXI" export "$T/odd.moxi" --fields --on "$O2"
-"$MOXI" export "$T/odd.moxi" --all "$T/odd-folder"
+p 1, x:y=z${TAB}1" "$MOXI" export "$T/odd.moxi" --metadata "$O2"
+"$MOXI" export "$T/odd.moxi" --all --to "$T/odd-folder"
 create odd2 --from "$T/odd-folder" --reencode
 if [ "$("$MOXI" dump "$T/odd.moxi" | grep -v sha256)" = "$("$MOXI" dump "$T/odd2.moxi" | grep -v sha256)" ]; then good; else bad "odd names: the folder changed the file"; fi
 
@@ -415,55 +415,55 @@ levels lineage8 "Rank1, Rank2, Rank3, Rank4, Rank5, Rank6, Rank7, Rank8"
 levels lineage_silva "Rank1, Rank2"
 levels lineage_gaps "Domain, Phylum, Genus, Strain"
 levels lineage_mixed "Kingdom, Phylum"
-same "lineage3: placeholders" "feature-id${TAB}Rank1${TAB}Rank2${TAB}Rank3
+same "lineage3: placeholders" "id${TAB}Rank1${TAB}Rank2${TAB}Rank3
 a${TAB}Bacteria${TAB}Firmicutes${TAB}unclassified Bacilli
-b${TAB}Bacteria${TAB}${TAB}" "$MOXI" export "$T/lineage3.moxi" --fields --on features
-same "lineage_gaps: the prefix decides" "feature-id${TAB}Domain${TAB}Phylum${TAB}Genus${TAB}Strain
-a${TAB}Bacteria${TAB}${TAB}Foo${TAB}
-b${TAB}Bacteria${TAB}Bar${TAB}Baz${TAB}X1" "$MOXI" export "$T/lineage_gaps.moxi" --fields --on features
+b${TAB}Bacteria${TAB}NA${TAB}NA" "$MOXI" export "$T/lineage3.moxi" --metadata features
+same "lineage_gaps: the prefix decides" "id${TAB}Domain${TAB}Phylum${TAB}Genus${TAB}Strain
+a${TAB}Bacteria${TAB}NA${TAB}Foo${TAB}NA
+b${TAB}Bacteria${TAB}Bar${TAB}Baz${TAB}X1" "$MOXI" export "$T/lineage_gaps.moxi" --metadata features
 create ranks --from lineage8.tsv --name matrix --cols features --ranks Domain Supergroup Division Class Order Family Genus Species
 has "ranks" "<hierarchy: Domain, Supergroup, Division, Class, Order, Family, Genus, Species>" "$T/ranks.info"
 same "lineage3: as BIOM" "# Constructed from biom file
 #OTU ID${TAB}s1${TAB}taxonomy
 a${TAB}1${TAB}Bacteria; Firmicutes; unclassified Bacilli
-b${TAB}2${TAB}Bacteria" "$MOXI" export "$T/lineage3.moxi" --biom
+b${TAB}2${TAB}Bacteria" "$MOXI" export "$T/lineage3.moxi" --format biom
 
 cut -f 1-4 biom.tsv | sed '1d;s/#OTU ID/id/' > "$T/plain.tsv"
 PLAIN="--features $T/plain.tsv --cols samples $X"
 refuses 1 "qiime_taxonomy.tsv: 1 of its 4 identifiers is not on the axis \`features\`: 'OTU_9'" create $N $PLAIN --metadata qiime_taxonomy.tsv
 create qiime $PLAIN --metadata qiime_taxonomy.tsv --prune
-same "qiime taxonomy" "feature-id${TAB}Domain${TAB}Phylum${TAB}Genus${TAB}Confidence
+same "qiime taxonomy" "id${TAB}Domain${TAB}Phylum${TAB}Genus${TAB}Confidence
 OTU_1${TAB}Bacteria${TAB}Firmicutes${TAB}Lactobacillus${TAB}0.99
-OTU_2${TAB}${TAB}${TAB}${TAB}
-OTU_3${TAB}${TAB}${TAB}${TAB}0.5
-OTU_4${TAB}Archaea${TAB}${TAB}${TAB}1" "$MOXI" export "$T/qiime.moxi" --fields --on features
+OTU_2${TAB}NA${TAB}NA${TAB}NA${TAB}NA
+OTU_3${TAB}NA${TAB}NA${TAB}NA${TAB}0.5
+OTU_4${TAB}Archaea${TAB}NA${TAB}NA${TAB}1" "$MOXI" export "$T/qiime.moxi" --metadata features
 create columns $PLAIN --metadata features.csv --hierarchy Phylum Genus --clean-names
 has "columns" "<hierarchy: Phylum, Genus>" "$T/columns.info"
-same "columns" "feature-id${TAB}Phylum${TAB}Genus${TAB}Genus_prob${TAB}seq
-OTU_1${TAB}Firmicutes${TAB}${TAB}0.5${TAB}ACGT
-OTU_2${TAB}Bacteroidota${TAB}Bacteroides${TAB}${TAB}TTTT
-OTU_3${TAB}${TAB}${TAB}${TAB}
-OTU_4${TAB}${TAB}${TAB}1${TAB}" "$MOXI" export "$T/columns.moxi" --fields --on features
+same "columns" "id${TAB}Phylum${TAB}Genus${TAB}Genus_prob${TAB}seq
+OTU_1${TAB}Firmicutes${TAB}NA${TAB}0.5${TAB}ACGT
+OTU_2${TAB}Bacteroidota${TAB}Bacteroides${TAB}NA${TAB}TTTT
+OTU_3${TAB}NA${TAB}NA${TAB}NA${TAB}NA
+OTU_4${TAB}NA${TAB}NA${TAB}1${TAB}NA" "$MOXI" export "$T/columns.moxi" --metadata features
 
 # ---- metadata ------------------------------------------------------------------
 
 printf 'id\ns1\ns2\ns3\ns5\n' > "$T/all.tsv" # neither the metadata nor the counts have all
 create meta --metadata "$T/all.tsv" --metadata qiime_metadata.tsv $PLAIN
-same "metadata" "sample-id${TAB}age${TAB}zip${TAB}ph${TAB}control${TAB}day${TAB}seen${TAB}note
+same "metadata" "id${TAB}age${TAB}zip${TAB}ph${TAB}control${TAB}day${TAB}seen${TAB}note
 s1${TAB}34${TAB}77030${TAB}6.5${TAB}true${TAB}2020-02-29${TAB}2020-02-29T12:30:00Z${TAB}padded
-s2${TAB}${TAB}${TAB}7${TAB}false${TAB}1969-12-31${TAB}1969-12-31T23:59:59.500000Z${TAB}\"  kept  \"
-s3${TAB}${TAB}${TAB}${TAB}${TAB}${TAB}${TAB}
-s5${TAB}-3${TAB}02139${TAB}NaN${TAB}${TAB}${TAB}${TAB}" "$MOXI" export "$T/meta.moxi" --fields
+s2${TAB}NA${TAB}NA${TAB}7${TAB}false${TAB}1969-12-31${TAB}1969-12-31T23:59:59.500000Z${TAB}\"  kept  \"
+s3${TAB}NA${TAB}NA${TAB}NA${TAB}NA${TAB}NA${TAB}NA${TAB}NA
+s5${TAB}-3${TAB}02139${TAB}NaN${TAB}NA${TAB}NA${TAB}NA${TAB}NA" "$MOXI" export "$T/meta.moxi" --metadata samples
 for x in "age <int8: 2 missing>" "zip <string: 2 missing>" "control <bool: 2" \
     "day <date: 2" "seen <datetime: 2" "ph <float64: 1"; do
     has "metadata types" "$x" "$T/meta.info"
 done
-"$MOXI" export "$T/meta.moxi" --fields --types --output "$T/meta.tsv"
+"$MOXI" export "$T/meta.moxi" --metadata samples --to "$T/meta.tsv"
 create meta2 --metadata "$T/meta.tsv" $PLAIN
 if cmp -s "$T/meta.moxi" "$T/meta2.moxi"; then good; else bad "metadata: the round trip changed the file"; fi
 create map --metadata qiime1_map.tsv
 has "map: no matrix, 007 is text" "Plate <string>" "$T/map.info"
-"$MOXI" export "$T/map.moxi" --fields --types --sep comma --output "$T/map.csv"
+"$MOXI" export "$T/map.moxi" --metadata samples --sep comma --to "$T/map.csv"
 create map2 --metadata "$T/map.csv"
 if cmp -s "$T/map.moxi" "$T/map2.moxi"; then good; else bad "map: the round trip changed the file"; fi
 create types --metadata types.tsv
@@ -483,8 +483,8 @@ has "ident: integers beyond int64 are text" "number <string>" "$T/ident.info"
 create short --metadata short_rows.tsv
 has "short rows" "b <uint8: 2 missing>" "$T/short.info"
 create quotes --metadata bad_after_quote.csv --no-quotes
-same "no quotes" "sample-id${TAB}a
-x${TAB}\"\"\"one\"\" two\"" "$MOXI" export "$T/quotes.moxi" --fields
+same "no quotes" "id${TAB}a
+x${TAB}\"\"\"one\"\" two\"" "$MOXI" export "$T/quotes.moxi" --metadata samples
 create sep --metadata "$(printf 'id|a,b\nx|1\n' > "$T/bar.txt"; echo "$T/bar.txt")" --sep '|'
 has "sep" "a,b <uint8>" "$T/sep.info"
 
@@ -492,9 +492,9 @@ has "sep" "a,b <uint8>" "$T/sep.info"
 
 create tree $B --tree tree.nwk
 same "tree" "(('OTU_1':0.1,'OTU_2':0.25)0.95:0.05,('OTU_3':0.001,'OTU_4')'Clade_A')'the root':0.01;" \
-    "$MOXI" export "$T/tree.moxi" --tree
+    "$MOXI" export "$T/tree.moxi" tree
 says "tree" "tree.nwk: a tree \`tree\` over \`features\`, with 4 of its 4 entries as tips" tree
-"$MOXI" export "$T/tree.moxi" --tree tree --on features --output "$T/tree.nwk"
+"$MOXI" export "$T/tree.moxi" tree --to "$T/tree.nwk"
 create tree2 $B --tree "$T/tree.nwk"
 if cmp -s "$T/tree.moxi" "$T/tree2.moxi"; then good; else bad "tree: the round trip changed the file"; fi
 has "tree: internal nodes" "tree <tree: rooted, 3 internal nodes, branch lengths, node labels, support values>" <("$MOXI" info --verbose "$T/tree.moxi")
@@ -502,15 +502,15 @@ has "tree: rooted" "tree <tree: rooted, branch lengths, node labels, support val
 create poly $B --tree tree_poly.nwk --tree tree_poly_rooted.nwk --name second --on features
 has "poly" "tree_poly <tree: unrooted>" "$T/poly.info"
 has "poly, marked" "second <tree: rooted>" "$T/poly.info"
-same "poly, marked" "[&R] ('OTU_1','OTU_2',('OTU_3','OTU_4'));" "$MOXI" export "$T/poly.moxi" --tree second
+same "poly, marked" "[&R] ('OTU_1','OTU_2',('OTU_3','OTU_4'));" "$MOXI" export "$T/poly.moxi" second
 create subset $B --tree tree_subset.nwk
-same "subset" "('OTU_2':3,('OTU_1':1,'OTU_4':2)'it''s':1);" "$MOXI" export "$T/subset.moxi" --tree
+same "subset" "('OTU_2':3,('OTU_1':1,'OTU_4':2)'it''s':1);" "$MOXI" export "$T/subset.moxi" tree_subset
 create prune $B --tree tree_extra.nwk --prune
-same "prune" "((('OTU_1':1)0.9:1)0.7:1,('OTU_2':2):1);" "$MOXI" export "$T/prune.moxi" --tree
+same "prune" "((('OTU_1':1)0.9:1)0.7:1,('OTU_2':2):1);" "$MOXI" export "$T/prune.moxi" tree_extra
 says "prune" "tree_extra.nwk: a tree \`tree_extra\` over \`features\`, with 2 of its 4 entries as tips; 4 other tips are left out" prune
 create blanks --features blanks.tsv --cols samples --tree tree_blanks.nwk --underscores-as-blanks
 refuses 1 "--underscores-as-blanks lets" create $N --features blanks.tsv --cols samples --tree tree_blanks.nwk
-same "blanks" "('a b':1,('c d':2,'e_f':3):1);" "$MOXI" export "$T/blanks.moxi" --tree
+same "blanks" "('a b':1,('c d':2,'e_f':3):1);" "$MOXI" export "$T/blanks.moxi" tree_blanks
 
 # ---- attributes ------------------------------------------------------------------
 
@@ -533,7 +533,7 @@ if [ "$(sed 's/, dense>/>/; s/, sparse .*%)>/>/; s/, features>/>/' "$T/attrs.ver
 if [ "$(sed -n 2p "$T/attrs.info" | cut -c 1-3)" != "$(sed -n 2p "$T/attrs.info")" ] && [ "$(sed -n 1p "$T/biom.info")" = "$T/biom.moxi" ] && [ "$(sed -n 3p "$T/biom.info")" = axes ]; then good; else bad "info: the first lines: $(head -4 "$T/biom.info")"; fi
 for x in "${TAB}lab:run_no${TAB}string${TAB}7" "${TAB}lab:Run:no${TAB}uint8${TAB}7" "${TAB}one${TAB}string[]${TAB}[x]" "${TAB}two${TAB}string[]${TAB}[x;y]" \
     "${TAB}days${TAB}date[]${TAB}[2020-01-01;2020-01-02]" "${TAB}tags${TAB}list(string)${TAB}[a;b]" "${TAB}data_owner${TAB}string[]${TAB}[A;B]"; do
-    has "attributes: types" "$x" <("$MOXI" export "$T/attrs.moxi" --attributes)
+    has "attributes: types" "$x" <("$MOXI" export "$T/attrs.moxi" --attr)
 done
 
 # What an attribute is for. All objects have names of their own, and a field can have the name of an
@@ -555,26 +555,26 @@ targets() { # LABEL OWNER OPTION...: an attribute with these options is for this
     shift 2
     rm -f "$T/x.moxi"
     if ! "$MOXI" create "$T/x.moxi" $THINGS --attr k v "$@" 2> "$T/err"; then bad "$label: $(tail -n 1 "$T/err")"; return; fi
-    has "$label: in create" "$owner${TAB}k${TAB}string${TAB}v" <("$MOXI" export "$T/x.moxi" --attributes)
+    has "$label: in create" "$owner${TAB}k${TAB}string${TAB}v" <("$MOXI" export "$T/x.moxi" --attr)
     cp "$T/things.moxi" "$T/x.moxi"
     if ! "$MOXI" add "$T/x.moxi" --attr k v "$@" 2> "$T/err"; then bad "$label: add: $(tail -n 1 "$T/err")"; return; fi
-    has "$label: in add" "$owner${TAB}k${TAB}string${TAB}v" <("$MOXI" export "$T/x.moxi" --attributes)
+    has "$label: in add" "$owner${TAB}k${TAB}string${TAB}v" <("$MOXI" export "$T/x.moxi" --attr)
     if "$MOXI" validate "$T/x.moxi" > /dev/null 2> "$T/err"; then good; else bad "$label: $(cat "$T/err")"; fi
 }
 create things $THINGS
-targets "--on: a matrix" matrix/d --on d
-targets "--on: a matrix, and not a field of that name" matrix/same --on same
-targets "--on: an axis" axis/samples --on Sample
-targets "--on: a field" field/samples/one --on one
-targets "--on: a field of one side of a matrix" col-field/same/col --on col
-targets "--on: a tree" tree/samples/alone --on alone
-targets "--on: a tree that is called after its file" tree/f/t1 --on t1
-targets "--on: a hierarchy" hierarchy/samples/kind --on kind
-targets "--on: a hierarchy without a name of the user's" hierarchy/f/hierarchy1 --on hierarchy1
-targets "--on: a field of an axis" field/f/twice --on f twice
-targets "--on: a field of the samples" field/samples/twice --on SAMPLES twice
-targets "--on: a field that has the name of a matrix" field/samples/same --on samples same
-targets "--on: a field of a matrix" row-field/same/only --on same only
+targets "--on: a matrix" "matrix${TAB}d${TAB}NA" --on d
+targets "--on: a matrix, and not a field of that name" "matrix${TAB}same${TAB}NA" --on same
+targets "--on: an axis" "axis${TAB}samples${TAB}NA" --on Sample
+targets "--on: a field" "axis${TAB}samples${TAB}one" --on one
+targets "--on: a field of one side of a matrix" "attached_cols${TAB}same${TAB}col" --on col
+targets "--on: a tree" "tree${TAB}alone${TAB}NA" --on alone
+targets "--on: a tree that is called after its file" "tree${TAB}t1${TAB}NA" --on t1
+targets "--on: a hierarchy" "hierarchy${TAB}kind${TAB}NA" --on kind
+targets "--on: a hierarchy without a name of the user's" "hierarchy${TAB}hierarchy1${TAB}NA" --on hierarchy1
+targets "--on: a field of an axis" "axis${TAB}f${TAB}twice" --on f twice
+targets "--on: a field of the samples" "axis${TAB}samples${TAB}twice" --on SAMPLES twice
+targets "--on: a field that has the name of a matrix" "axis${TAB}samples${TAB}same" --on samples same
+targets "--on: a field of a matrix" "attached_rows${TAB}same${TAB}only" --on same only
 A="create $N $THINGS --attr k v"
 refuses 2 "--on: 2 things have a field 'twice'; say which one is meant: --on samples twice, or --on f twice" $A --on twice
 refuses 2 "--on: the rows and the columns of the matrix \`same\` both have a field 'side', which this option cannot tell apart; the packages for R and Python can" $A --on side
@@ -598,17 +598,14 @@ printf 'id\ts\na\t1\nb\t2\nc\t3\nd\t4\n' > "$T/four.tsv"
 FOUR="--features $T/four.tsv --cols samples $X"
 create typed --metadata typed.csv --type site enum --type why 'reason(age;enum(not_collected;not_provided))' \
     --ordered grade a b --type tags 'list(string)' --ref twin samples --type age float32 --type n int16 --type Taxon string
-same "typed" "sample-id${TAB}site${TAB}age${TAB}age (reason)${TAB}grade${TAB}tags${TAB}twin${TAB}when${TAB}n${TAB}Taxon
-#moxi:types${TAB}enum(gut;skin)${TAB}float32${TAB}reason(age;enum(not_collected;not_provided))${TAB}ordered(a;b)${TAB}list(string)${TAB}ref(samples)${TAB}date${TAB}int16${TAB}string
-a${TAB}gut${TAB}34${TAB}${TAB}b${TAB}[x;y]${TAB}b${TAB}2020-01-01${TAB}300${TAB}k__A
-b${TAB}skin${TAB}${TAB}not_collected${TAB}a${TAB}[]${TAB}a${TAB}${TAB}2${TAB}k__B
-c${TAB}gut${TAB}${TAB}${TAB}${TAB}[NA;\"\";\\NA]${TAB}${TAB}1999-12-31${TAB}7${TAB}" "$MOXI" export "$T/typed.moxi" --fields --types
+same "typed" "id${TAB}site${TAB}age${TAB}age (reason)${TAB}grade${TAB}tags${TAB}twin${TAB}when${TAB}n${TAB}Taxon
+a${TAB}gut${TAB}34${TAB}NA${TAB}b${TAB}[x;y]${TAB}b${TAB}2020-01-01${TAB}300${TAB}k__A
+b${TAB}skin${TAB}NA${TAB}not_collected${TAB}a${TAB}[]${TAB}a${TAB}NA${TAB}2${TAB}k__B
+c${TAB}gut${TAB}NA${TAB}NA${TAB}NA${TAB}[NA;\"\";\\NA]${TAB}NA${TAB}1999-12-31${TAB}7${TAB}NA" "$MOXI" export "$T/typed.moxi" --metadata samples
 has "typed: info" "2 missing, 1 with a reason>" "$T/typed.info"
-"$MOXI" export "$T/typed.moxi" --fields --types --sep comma --output "$T/typed.csv"
-create typed2 --metadata "$T/typed.csv"
+"$MOXI" export "$T/typed.moxi" --all --to "$T/typed"
+create typed2 --from "$T/typed" --reencode
 if cmp -s "$T/typed.moxi" "$T/typed2.moxi"; then good; else bad "typed: the round trip changed the file"; fi
-same "typed: for QIIME 2" "#q2:types${TAB}categorical${TAB}numeric${TAB}categorical${TAB}categorical${TAB}categorical${TAB}${TAB}numeric${TAB}categorical" \
-    sh -c '"$1" export "$2" --fields --types q2 2> /dev/null | sed -n 2p' sh "$MOXI" "$T/typed.moxi"
 create typed3 --metadata typed.csv --reason why age --enum site gut skin "a; b" --type Taxon string
 has "types: a reason" "age <uint8: 2 missing, 1 with a reason>" "$T/typed3.info"
 has "types: levels that no sample has" "site <enum: 3 levels>" "$T/typed3.info"
@@ -616,8 +613,8 @@ create reflist --metadata "$(printf 'id\tfrom\ns1\ta;b\ns2\tb\n' > "$T/from.tsv"
     --metadata "$(printf 'id\tparents\ns1\ta;b\ns2\tb\n' > "$T/par.tsv"; echo "$T/par.tsv")" --ref-list parents swabs
 has "types: a list of refs" "parents <list of ref → swabs>" "$T/reflist.info"
 create typed_row --metadata typed_row.csv --type age uint8
-same "a row of types, and an option that wins" "#moxi:types${TAB}enum(oral;gut;skin)${TAB}uint8${TAB}reason(age;enum(not_collected))" \
-    sh -c '"$1" export "$2" --fields --types | sed -n 2p' sh "$MOXI" "$T/typed_row.moxi"
+"$MOXI" export "$T/typed_row.moxi" --to "$T/typed_row"
+same "a row of types, and an option that wins" "enum(oral;gut;skin) uint8 reason(age;enum(not_collected)) " sh -c 'grep "^samples.tsv" "$1" | sed 1d | cut -f 5 | tr "\n" " "; echo' sh "$T/typed_row/moxi.tsv"
 create untyped --metadata typed.csv
 has "text is not turned into an enum" "site <string>" "$T/untyped.info"
 
@@ -626,13 +623,13 @@ has "text is not turned into an enum" "site <string>" "$T/untyped.info"
 create big --from big.tsv --store float64
 printf 'id\ts1\nf1\t18446744073709551615\nf2\t9007199254740993\n' > "$T/big.tsv"
 create exact --features "$T/big.tsv" --cols samples $X
-same "integers keep all digits" "$(sed "s/^id/features/" "$T/big.tsv")" "$MOXI" export "$T/exact.moxi" --samples-in-columns
+same "integers keep all digits" "$(sed "s/^id/features/" "$T/big.tsv")" "$MOXI" export "$T/exact.moxi" matrix --cols samples
 create distance --features distance.csv --keep-nan
 has "distance" "<float64: 3 samples × 3 samples, symmetric>" "$T/distance.info"
 same "distance: NaN and missing" "samples,a,b,c
 a,0,0.5,NA
 b,0.5,0,NaN
-c,NA,NaN,0" "$MOXI" export "$T/distance.moxi" --sep comma
+c,NA,NaN,0" "$MOXI" export "$T/distance.moxi" distance --sep comma
 create full --features distance.csv --store full sparse float32
 has "full" "distance <float32: 3 samples × 3 samples>" "$T/full.info"
 stored "full" "sparse implicit-missing, 5 cells stored" "$T/full.moxi" distance
@@ -648,20 +645,17 @@ printf 'id\ts1\ts2\ts3\nP1\t0\tNA\t2.5\nP2\tNA\tNA\tNA\nP3\t0\t0\tNA\n' > "$T/lf
 create lfq --features "$T/lfq.tsv" --cols samples $X --store sparse implicit-missing
 has "implicit missing" "<float64: 3 samples × 3 features>" "$T/lfq.info"
 stored "implicit missing" "sparse implicit-missing, 4 cells stored" "$T/lfq.moxi" matrix
-same "implicit missing: every cell comes back" "$(sed "s/^id/features/" "$T/lfq.tsv")" "$MOXI" export "$T/lfq.moxi" --samples-in-columns
-same "implicit missing: some rows" "samples,P1,P2,P3
-s2,NA,NA,0
-s3,2.5,NA,NA" "$MOXI" export "$T/lfq.moxi" --rows 2 3 --sep comma
+same "implicit missing: every cell comes back" "$(sed "s/^id/features/" "$T/lfq.tsv")" "$MOXI" export "$T/lfq.moxi" matrix --cols samples
 create lfqd --features distance.csv --store sparse implicit-missing --keep-nan
 has "implicit missing and symmetric" ", symmetric>" "$T/lfqd.info"
 stored "implicit missing and symmetric" "sparse implicit-missing, 5 cells stored" "$T/lfqd.moxi" distance
 create lfqb $ONE --features member.tsv --rows genes --cols terms --store bool sparse implicit-missing
 stored "implicit missing: false is stored, too" "sparse implicit-missing, 5 cells stored" "$T/lfqb.moxi" member
-"$MOXI" export "$T/lfq.moxi" --all "$T/lfq.dir"
-has "implicit missing in the manifest" "layout=sparse${TAB}implicit=missing" "$T/lfq.dir/manifest.tsv"
-"$MOXI" export "$T/lfq.moxi" --biom --output "$T/lfq.biom.tsv"
+"$MOXI" export "$T/lfq.moxi" --all --to "$T/lfq.dir"
+has "implicit missing in the manifest" "sparse implicit-missing" "$T/lfq.dir/moxi.tsv"
+"$MOXI" export "$T/lfq.moxi" --format biom --to "$T/lfq.biom.tsv"
 has "implicit missing as a BIOM table" "P1${TAB}0${TAB}NA${TAB}2.5" "$T/lfq.biom.tsv"
-"$MOXI" export "$T/lfq.moxi" --biom json --output "$T/lfq.json"
+"$MOXI" export "$T/lfq.moxi" --format biom json --to "$T/lfq.json"
 has "implicit missing as BIOM in JSON, where only zeros can be left out" '"matrix_type": "dense"' "$T/lfq.json"
 has "implicit missing as BIOM in JSON" "[0,null,2.5]" "$T/lfq.json"
 # the program chooses the smallest: a table of mostly NA, of mostly 0, and one of neither
@@ -677,9 +671,9 @@ stored "mostly missing" "sparse implicit-missing, $MOST cells stored" "$T/mostNA
 stored "mostly zero" "sparse implicit-zero, $MOST cells stored" "$T/most0.moxi" matrix
 for v in dense "sparse implicit-zero" "sparse implicit-missing"; do # and the cells are the same in every way
     create "way_${v##* }" --features "$T/mostNA.tsv" --cols samples $X --store $v
-    same "one table, stored as $v" "$(sed "s/^id/features/" "$T/mostNA.tsv")" "$MOXI" export "$T/way_${v##* }.moxi" --samples-in-columns
+    same "one table, stored as $v" "$(sed "s/^id/features/" "$T/mostNA.tsv")" "$MOXI" export "$T/way_${v##* }.moxi" matrix --cols samples
 done
-"$MOXI" export "$T/mostNA.moxi" --biom json --output "$T/mostNA.json"
+"$MOXI" export "$T/mostNA.moxi" --format biom json --to "$T/mostNA.json"
 create mostNA2 --from "$T/mostNA.json" --name matrix --cols features
 if cmp -s "$T/mostNA.moxi" "$T/mostNA2.moxi"; then good; else "$MOXI" info "$T/mostNA2.moxi"; bad "implicit missing: from BIOM in JSON"; fi
 # BIOM in JSON with a zero that is listed, which is a zero, and a cell that is null
@@ -695,7 +689,7 @@ s0,0,0
 s1,NA,0
 s2,0,0
 s3,0,2.5
-s4,0,0" sh -c "'$MOXI' export '$T/zeros.moxi' --sep comma | head -6"
+s4,0,0" sh -c "'$MOXI' export '$T/zeros.moxi' zeros --sep comma | head -6"
 create chunks $B --chunk-cells 3 --compression none
 has "no compression" "storage                not compressed" <("$MOXI" info --verbose "$T/chunks.moxi")
 create level $B --compression zstd 19
@@ -711,7 +705,7 @@ create related --metadata rel_samples.tsv --metadata rel_subjects.tsv --name sub
 has "related: a ref to the samples" "of <ref → samples>" "$T/related.info"
 if [ "$(grep -c "subject <ref → subjects" "$T/related.info")" = 2 ]; then good; else bad "related: two links"; fi
 if grep -q "^note" "$T/related.said"; then bad "related: a note on what is linked: $(cat "$T/related.said")"; else good; fi
-"$MOXI" export "$T/related.moxi" --all "$T/related"
+"$MOXI" export "$T/related.moxi" --all --to "$T/related"
 create related2 --from "$T/related" --reencode
 if [ "$("$MOXI" dump "$T/related.moxi" | grep -v sha256)" = "$("$MOXI" dump "$T/related2.moxi" | grep -v sha256)" ]; then good; else bad "related: the folder changed the file"; fi
 # with --no-refs the text stays, and notes say what could be linked, in words that can be run
@@ -756,7 +750,7 @@ has "add: a tree" "second" "$T/one.info"
 has "add: one step, with its actions" '{"actions":[{"features":"its","as":"matrix","rows":"samples","cols":"its_rows"},{"metadata":"drugs","as":"axis","fields":["name"]},{"metadata":"medications","as":"axis","fields":["subject","drug","date","dose"]},{"attr":"value_type","on":"its","value":["intensity"]},{"metadata":"samples","as":"fields","fields":["weight"]},{"tree":"second","as":"tree","on":"features"},{"attr":"method","on":["features","second"],"value":["hand"]}]}' "$T/one.steps"
 if [ "$(wc -l < "$T/one.steps")" -eq 2 ]; then good; else bad "add: one row in the history"; fi
 has "add: a column" "weight <float64: 2 missing>" "$T/one.info"
-same "add: what was there" "$("$MOXI" export "$T/grow.moxi" --matrix matrix)" "$MOXI" export "$T/one.moxi" --matrix matrix
+same "add: what was there" "$("$MOXI" export "$T/grow.moxi" matrix)" "$MOXI" export "$T/one.moxi" matrix
 printf 'id,label\nD1,a\nD2,b\n' > tmp_in6.txt
 "$MOXI" add "$T/one.moxi" --from biom.tsv --name again --store integer --metadata tmp_in6.txt --hierarchy label --on drugs --name kind \
     --metadata rel_drug.tsv --name more 2> "$T/err" || bad "add: a second time: $(cat "$T/err")"
@@ -783,14 +777,14 @@ if "$MOXI" info --verbose "$O" | grep -q "$hash"; then good; else bad "add: a fa
 # an attribute of something that the file has, new or in place of another
 "$MOXI" add "$O" --attr value_type other --on its --attr unit kg --on weight --attr method "by eye" --on second --attr title T 2> "$T/err" || bad "add: attributes: $(cat "$T/err")"
 "$MOXI" validate "$O" > /dev/null 2> "$T/err" || bad "add: attributes: $(cat "$T/err")"
-"$MOXI" export "$O" --attributes > "$T/attrs.tsv"
-for x in "matrix/its${TAB}value_type${TAB}string${TAB}other" "field/samples/weight${TAB}unit${TAB}string${TAB}kg" "tree/features/second${TAB}method${TAB}string${TAB}by eye" "${TAB}title${TAB}string${TAB}T"; do
+"$MOXI" export "$O" --attr > "$T/attrs.tsv"
+for x in "matrix${TAB}its${TAB}NA${TAB}value_type${TAB}string${TAB}other" "axis${TAB}samples${TAB}weight${TAB}unit${TAB}string${TAB}kg" "tree${TAB}second${TAB}NA${TAB}method${TAB}string${TAB}by eye" "${TAB}title${TAB}string${TAB}T"; do
     has "add: attributes" "$x" "$T/attrs.tsv"
 done
 if grep -q "intensity\|hand" "$T/attrs.tsv"; then bad "add: the older value of an attribute stayed"; else good; fi
 # a folder, and what the file has of it
-"$MOXI" export "$T/related.moxi" --all "$T/more-folder"
-sed -i.bak "s/name=biopsies/name=probes/" "$T/more-folder/manifest.tsv"
+"$MOXI" export "$T/related.moxi" --all --to "$T/more-folder"
+sed -i.bak "s/${TAB}biopsies/${TAB}probes/g" "$T/more-folder/moxi.tsv"
 cp "$T/related.moxi" "$T/merged.moxi"
 create bare --metadata "$T/samples.tsv" --attr title mine
 "$MOXI" add "$T/bare.moxi" --from "$T/more-folder" 2> "$T/err" || bad "add --from: $(cat "$T/err")"
@@ -824,10 +818,10 @@ adds "link" --metadata tmp_in16.txt --name people --link who --to people
 has "link" "who <ref → people: 1 missing>" "$T/linked.info"
 has "link: the attributes of the field stay" "@lab:note x" "$T/linked.info"
 has "link: the step" '{"actions":[{"metadata":"people","as":"axis","fields":["height"]},{"link":"who","on":"samples","to":"people"}]}' "$T/linked.tsv"
-same "link: the values" "sample-id${TAB}who${TAB}site${TAB}n
+same "link: the values" "id${TAB}who${TAB}site${TAB}n
 S1${TAB}anna${TAB}gut${TAB}1
-S2${TAB}${TAB}skin${TAB}2
-S3${TAB}ben${TAB}gut${TAB}3" "$MOXI" export "$T/linked.moxi" --fields
+S2${TAB}NA${TAB}skin${TAB}2
+S3${TAB}ben${TAB}gut${TAB}3" "$MOXI" export "$T/linked.moxi" --metadata samples
 refuses 2 "--link: the field \`samples.who\` refers to the axis \`people\` already" add "$T/linked.moxi" --link who --to people
 # an enum, whose level `oral` no sample has, and an axis that the file has already
 printf 'id\tcm\ngut\t700\nskin\t0.2\n' > tmp_in17.txt
@@ -848,17 +842,17 @@ refuses 2 "the field \`samples.site\` is a level of a hierarchy, and stays text"
 # the default matrix: of the file, of the same step, and another one in its place
 cp "$T/grow.moxi" "$T/default.moxi"
 "$MOXI" add "$T/default.moxi" --attr default matrix 2> "$T/err" || bad "default: $(cat "$T/err")"
-has "default: alone" "default${TAB}string${TAB}matrix" <("$MOXI" export "$T/default.moxi" --attributes) # (`info` marks it among several)
+has "default: alone" "default${TAB}string${TAB}matrix" <("$MOXI" export "$T/default.moxi" --attr) # (`info` marks it among several)
 "$MOXI" add "$T/default.moxi" --features tmp_in5.txt --name its 2> "$T/err" || bad "default: $(cat "$T/err")"
-same "default: a step that does not set it leaves it" "$("$MOXI" export "$T/default.moxi" --matrix matrix)" "$MOXI" export "$T/default.moxi"
+has "default: a step that does not set it leaves it" ", default>" <("$MOXI" info "$T/default.moxi" | grep "── matrix <")
 "$MOXI" add "$T/default.moxi" --attr default its 2> "$T/err" || bad "default: another one: $(cat "$T/err")"
 "$MOXI" validate "$T/default.moxi" > /dev/null 2> "$T/err" || bad "default: another one: $(cat "$T/err")"
 if [ -n "$PY" ]; then "$PY" "$REF" check --canonical "$T/default.moxi" > /dev/null 2> "$T/err" || bad "default: moxiref check: $(cat "$T/err")"; fi
 "$MOXI" info "$T/default.moxi" > "$T/default.info"
 has "default: a new one" "its <float64: 2 samples × 2 its_rows, default>" "$T/default.info"
 if [ "$(grep -c ", default>$" "$T/default.info")" = 1 ]; then good; else bad "default: the older one has gone"; fi
-same "default: the one that the attribute names" "$("$MOXI" export "$T/default.moxi" --matrix its)" "$MOXI" export "$T/default.moxi"
-same "no default: the first matrix" "$("$MOXI" export "$T/shared.moxi" --matrix a)" "$MOXI" export "$T/shared.moxi"
+same "BIOM: the matrix that the attribute names" "$("$MOXI" export "$T/default.moxi" its --format biom)" "$MOXI" export "$T/default.moxi" --format biom
+same "BIOM: no default: the first matrix" "$("$MOXI" export "$T/shared.moxi" a --format biom)" "$MOXI" export "$T/shared.moxi" --format biom
 hash=$("$MOXI" info --verbose "$T/default.moxi" | awk '$1 == "sha256" { print $2 }')
 refuses 2 "moxi: --attr: default: there is no matrix \`x\`" add "$T/default.moxi" --attr default x
 refuses 2 "there is no matrix \`c\`" create $N $B --attr default c
@@ -892,9 +886,9 @@ third=$("$MOXI" info --verbose "$T/four.moxi" | awk '$1 == "sha256" { print $2 }
 "$MOXI" add "$T/four.moxi" --metadata rel_drug.tsv --name more --step-duration 0 2> "$T/err" || bad "add: a duration of 0: $(cat "$T/err")"
 if [ -n "$PY" ]; then "$PY" "$REF" check --canonical "$T/four.moxi" > /dev/null 2> "$T/err" || bad "add: details of a step: moxiref check: $(cat "$T/err")"; fi
 same "add: details of a step" "inputs${TAB}citations${TAB}environment${TAB}duration
-[$first]${TAB}${TAB}${TAB}
+[$first]${TAB}NA${TAB}NA${TAB}NA
 [$hash;$first]${TAB}[10.1/x;A. Person\\; 2025]${TAB}{\"os\":\"linux\"}${TAB}0.5
-[$third]${TAB}${TAB}${TAB}0" sh -c '"$1" export "$2" --history | cut -f 7-' sh "$MOXI" "$T/four.moxi"
+[$third]${TAB}NA${TAB}NA${TAB}0" sh -c '"$1" export "$2" --history | cut -f 7-' sh "$MOXI" "$T/four.moxi"
 O=$T/four.moxi
 refuses 2 "--step-duration needs a number of seconds, not 'fast'" add "$O" $M --name x --step-duration fast
 refuses 2 "--step-duration needs a number of seconds, not '-1'" add "$O" $M --name x --step-duration -1
@@ -910,7 +904,7 @@ same "create: a step" "step${TAB}time${TAB}tool${TAB}version${TAB}action${TAB}pa
 create step2 $B --history history.csv --step-environment here
 "$MOXI" export "$T/step2.moxi" --history --sep comma > "$T/step2.csv"
 has "create: a step after those of a table" "3,2026-01-02T03:04:05Z,moxi-cli,create," "$T/step2.csv"
-has "create: the steps of the table" "1,2020-01-01T00:00:00Z,dada2,denoise,,,NONE" <(sed 's/$/NONE/' "$T/step2.csv")
+has "create: the steps of the table" "1,2020-01-01T00:00:00Z,dada2,denoise,NA,NA" "$T/step2.csv"
 
 # hashes that are none, which another program has left in a file, are no reason to refuse it
 if [ -n "$PY" ]; then
@@ -929,7 +923,7 @@ END
     "$MOXI" add "$T/odd.moxi" $M --step-input "$T/grow.moxi" 2> "$T/err" || bad "add: to a file with odd hashes: $(cat "$T/err")"
     has "add: odd hashes stay" "[y.moxi]" <("$MOXI" export "$T/odd.moxi" --history)
     has "add: and the new one is there, after that of the file" "[$hash;$first]" <("$MOXI" export "$T/odd.moxi" --history)
-    "$MOXI" export "$T/odd.moxi" --all "$T/odd" 2> "$T/err" || bad "odd hashes: export: $(cat "$T/err")"
+    "$MOXI" export "$T/odd.moxi" --all --to "$T/odd" 2> "$T/err" || bad "odd hashes: export: $(cat "$T/err")"
     refuses 1 "\`inputs\` lists the SHA-256 of files" create $N --from "$T/odd" # but who writes them anew is told
     refuses 1 "\`inputs\` lists the SHA-256 of files" create $N --from "$T/odd" --reencode
     rm -r "$T/odd.moxi" "$T/odd"
@@ -1044,20 +1038,20 @@ says "results: a table" "$P/tests.tsv: a table; a new axis \`tests\` (2); \`test
 has "results: not one of features" "tests <n = 2>" "$T/tables.verbose"
 same "results: the identifiers are those of the first column" "id${TAB}asv${TAB}lfc${TAB}p
 a1${TAB}a1${TAB}1.5${TAB}0.01
-a3${TAB}a3${TAB}-2${TAB}0.5" "$MOXI" export "$T/tables.moxi" --fields --on tests
+a3${TAB}a3${TAB}-2${TAB}0.5" "$MOXI" export "$T/tables.moxi" --metadata tests
 same "results: or the numbers of the rows" "id${TAB}asv${TAB}term${TAB}p
 1${TAB}a1${TAB}day${TAB}0.1
 2${TAB}a1${TAB}drug${TAB}0.2
-3${TAB}a2${TAB}day${TAB}0.3" "$MOXI" export "$T/tables.moxi" --fields --on terms
+3${TAB}a2${TAB}day${TAB}0.3" "$MOXI" export "$T/tables.moxi" --metadata terms
 same "results: a first column that is on no axis" "id${TAB}R2
 day${TAB}0.1
-drug${TAB}0.2" "$MOXI" export "$T/tables.moxi" --fields --on model
+drug${TAB}0.2" "$MOXI" export "$T/tables.moxi" --metadata model
 says "results: a comparison of two samples" "$P/pairs.tsv: a table; a new axis \`pairs\` (2); \`pairs.first\` refers to \`samples\`, \`pairs.second\` to \`samples\`" tables
 says "results: scores without --cols" "$P/pcoa.tsv: a table; a new axis \`pcoa\` (3); \`pcoa.sample\` refers to \`samples\`" tables
 create numbered $K --results "$P/terms.tsv" --name "my tests" --results "$(printf 'what\tp\nx\t1\nx\t2\n' > "$P/twice.tsv"; echo "$P/twice.tsv")"
 same "results: a first column that is on no axis and repeats itself is kept" "id${TAB}what${TAB}p
 1${TAB}x${TAB}1
-2${TAB}x${TAB}2" "$MOXI" export "$T/numbered.moxi" --fields --on twice
+2${TAB}x${TAB}2" "$MOXI" export "$T/numbered.moxi" --metadata twice
 has "results: --name" "my tests <n = 3>" "$T/numbered.info"
 # what R writes: names of rows without a name of their own, or numbers
 printf '"","lfc"\n"a1",1\n"a2",2\n' > "$P/r_names.csv"
@@ -1067,7 +1061,7 @@ says "results: names of rows" "$P/r_names.csv: a table; a new axis \`r_names\` (
 same "results: numbers of rows" "id${TAB}asv${TAB}lfc
 1${TAB}a1${TAB}1
 2${TAB}a2${TAB}2
-3${TAB}a2${TAB}4" "$MOXI" export "$T/fromr.moxi" --fields --on r_numbers
+3${TAB}a2${TAB}4" "$MOXI" export "$T/fromr.moxi" --metadata r_numbers
 refuses 2 "the first column has no name; give it one in the header" create $N $K --results "$(printf ',lfc\nz,1\nz,2\n' > "$P/noname.csv"; echo "$P/noname.csv")"
 # identifiers that are numbers
 create numeric --features "$(printf 'sample\t101\t102\ns1\t1\t2\n' > "$P/taxids.tsv"; echo "$P/taxids.tsv")" --results "$(printf 'taxon\tlfc\n101\t1\n102\t2\n' > "$P/taxtest.tsv"; echo "$P/taxtest.tsv")"
@@ -1186,10 +1180,10 @@ says "numbers of rows are not identifiers of anything" "$P/plates.tsv: a new axi
 create tagged $K --metadata "$P/alpha.tsv" --tag result --tag "my key" "a=b, c" --tag unit nats --results "$P/tests.tsv" --tag result \
     --metadata "$P/side.tsv" --on counts --tag from "a list" --metadata typed.csv --name typed --reason why age --type tags 'list(string)' --type Taxon string --no-refs --tag t \
     --attr result no --on p
-"$MOXI" export "$T/tagged.moxi" --attributes > "$T/tagged.attrs"
-for x in "field/samples/shannon${TAB}result${TAB}bool${TAB}true" "field/samples/shannon${TAB}my key${TAB}string${TAB}a=b, c" "field/samples/shannon${TAB}unit${TAB}string${TAB}nats" \
-    "field/tests/asv${TAB}result${TAB}bool${TAB}true" "field/tests/lfc${TAB}result${TAB}bool${TAB}true" "field/tests/p${TAB}result${TAB}string${TAB}no" \
-    "row-field/counts/subject${TAB}from${TAB}string${TAB}a list" "field/typed/age${TAB}t${TAB}bool${TAB}true"; do
+"$MOXI" export "$T/tagged.moxi" --attr > "$T/tagged.attrs"
+for x in "axis${TAB}samples${TAB}shannon${TAB}result${TAB}bool${TAB}true" "axis${TAB}samples${TAB}shannon${TAB}my key${TAB}string${TAB}a=b, c" "axis${TAB}samples${TAB}shannon${TAB}unit${TAB}string${TAB}nats" \
+    "axis${TAB}tests${TAB}asv${TAB}result${TAB}bool${TAB}true" "axis${TAB}tests${TAB}lfc${TAB}result${TAB}bool${TAB}true" "axis${TAB}tests${TAB}p${TAB}result${TAB}string${TAB}no" \
+    "attached_rows${TAB}counts${TAB}subject${TAB}from${TAB}string${TAB}a list" "axis${TAB}typed${TAB}age${TAB}t${TAB}bool${TAB}true"; do
     has "--tag" "$x" "$T/tagged.attrs"
 done
 if grep -q "typed/why" "$T/tagged.attrs"; then bad "--tag: a column of reasons is no field"; else good; fi
@@ -1200,26 +1194,26 @@ refuses 2 "--tag takes two values, and 'c' is one too many" create $N $K --metad
 refuses 2 "--tag is not an option of --attr but of --features, --metadata, --tree, --results, --hierarchy, --from, and" create $N $K --attr x y --tag x
 # the first column of a table, when it is only its identifiers, is no field that could have a tag
 create tagmodel $K --results "$P/model.tsv" --tag result
-same "--tag: on the axis and its fields" "owner${TAB}key${TAB}type${TAB}value
-axis/model${TAB}result${TAB}bool${TAB}true
-field/model/R2${TAB}result${TAB}bool${TAB}true" "$MOXI" export "$T/tagmodel.moxi" --attributes
+same "--tag: on the axis and its fields" "kind${TAB}object${TAB}field${TAB}key${TAB}type${TAB}value
+axis${TAB}model${TAB}NA${TAB}result${TAB}bool${TAB}true
+axis${TAB}model${TAB}R2${TAB}result${TAB}bool${TAB}true" sh -c '"$1" export "$2" --attr | grep -v "^file"' sh "$MOXI" "$T/tagmodel.moxi"
 
 # everything that an action adds, and nothing that was there
 create tagall $K --tag counted --metadata "$P/alpha.tsv" --tree "$(echo '(a1,a2);' > "$P/phy.nwk"; echo "$P/phy.nwk")" --tag t yes --results "$P/pcoa.tsv" --cols pcs --tag result --results "$P/clusters.nwk" --tag result \
     --metadata "$P/stay.tsv" --tag s --hierarchy in --tag h --attr result no --on pcs
-same "--tag: of every action" "owner${TAB}key${TAB}type${TAB}value
-axis/samples${TAB}counted${TAB}bool${TAB}true
-axis/asvs${TAB}counted${TAB}bool${TAB}true
-axis/pcs${TAB}result${TAB}string${TAB}no
-field/asvs/name${TAB}s${TAB}bool${TAB}true
-field/asvs/in${TAB}s${TAB}bool${TAB}true
-matrix/counts${TAB}counted${TAB}bool${TAB}true
-matrix/pcoa${TAB}result${TAB}bool${TAB}true
-tree/asvs/phy${TAB}t${TAB}string${TAB}yes
-tree/samples/clusters${TAB}result${TAB}bool${TAB}true
-hierarchy/asvs/hierarchy1${TAB}h${TAB}bool${TAB}true" "$MOXI" export "$T/tagall.moxi" --attributes
+same "--tag: of every action" "kind${TAB}object${TAB}field${TAB}key${TAB}type${TAB}value
+axis${TAB}samples${TAB}NA${TAB}counted${TAB}bool${TAB}true
+axis${TAB}asvs${TAB}NA${TAB}counted${TAB}bool${TAB}true
+axis${TAB}pcs${TAB}NA${TAB}result${TAB}string${TAB}no
+axis${TAB}asvs${TAB}name${TAB}s${TAB}bool${TAB}true
+axis${TAB}asvs${TAB}in${TAB}s${TAB}bool${TAB}true
+matrix${TAB}counts${TAB}NA${TAB}counted${TAB}bool${TAB}true
+matrix${TAB}pcoa${TAB}NA${TAB}result${TAB}bool${TAB}true
+tree${TAB}phy${TAB}NA${TAB}t${TAB}string${TAB}yes
+tree${TAB}clusters${TAB}NA${TAB}result${TAB}bool${TAB}true
+hierarchy${TAB}hierarchy1${TAB}NA${TAB}h${TAB}bool${TAB}true" sh -c '"$1" export "$2" --attr | grep -v "^file"' sh "$MOXI" "$T/tagall.moxi"
 create tagbiom --from biom.tsv --tag raw
-if [ "$("$MOXI" export "$T/tagbiom.moxi" --attributes | grep -c "${TAB}raw${TAB}bool${TAB}true")" = 11 ]; then good; else bad "--tag: a BIOM table with 2 axes, 7 fields, a matrix and a hierarchy"; fi
+if [ "$("$MOXI" export "$T/tagbiom.moxi" --attr | grep -c "${TAB}raw${TAB}bool${TAB}true")" = 11 ]; then good; else bad "--tag: a BIOM table with 2 axes, 7 fields, a matrix and a hierarchy"; fi
 
 # options of the action name a column as the file has it, and everything else the field as it is stored
 create prefixed $K --metadata typed.csv --name typed --prefix q_ --reason why age --enum site gut skin --type Taxon string --no-refs --hierarchy q_site --on typed --name h \
@@ -1238,9 +1232,10 @@ has "the same name as a field" "again.tsv: the column 'shannon' becomes the fiel
 has "the same name but for letter case" "again.tsv: the column 'Shannon' becomes the field \`Shannon_3\`, because \`samples\` has a field 'shannon' already" "$T/collide.said"
 has "the same name twice in a table" "again.tsv: the column 'x' becomes the field \`x_1\`, because another column has that name" "$T/collide.said"
 if [ "$(grep -c "warning" "$T/collide.said")" = 3 ]; then good; else bad "collide: warnings: $(cat "$T/collide.said")"; fi
-same "collide: types go by the names in the file" "sample-id${TAB}shannon${TAB}shannon_2${TAB}Shannon_3${TAB}x${TAB}x_1${TAB}shannon_1
-#moxi:types${TAB}float64${TAB}float32${TAB}uint8${TAB}int16${TAB}uint8${TAB}string
-s1${TAB}1.5${TAB}1${TAB}2${TAB}3${TAB}4${TAB}5" sh -c '"$1" export "$2" --fields --types | sed -n 1,3p' sh "$MOXI" "$T/collide.moxi"
+"$MOXI" export "$T/collide.moxi" samples --to "$T/collide"
+same "collide: types go by the names in the file" "shannon float64, shannon_2 float32, Shannon_3 uint8, x int16, x_1 uint8, shannon_1 string, " \
+    sh -c 'grep "^samples.tsv" "$1" | awk -F "\t" "NR > 1 { printf \"%s %s, \", \$4, \$5 } END { print \"\" }"' sh "$T/collide/moxi.tsv"
+same "collide: the values" "s1${TAB}1.5${TAB}1${TAB}2${TAB}3${TAB}4${TAB}5" sed -n 2p "$T/collide/samples.tsv"
 create collidep $K --metadata "$P/alpha.tsv" --prefix a_ --metadata "$P/alpha.tsv" --prefix A_ --tag second --attr unit nats --on A_shannon_1
 has "collide: after --prefix" "alpha.tsv: the column 'shannon' becomes the field \`A_shannon_1\`, because \`samples\` has a field 'a_shannon' already" "$T/collidep.said"
 create collider $K --metadata "$P/samples.tsv" --no-refs --metadata typed.csv --name t --type why 'reason(age)' --type Taxon string --no-refs --metadata "$(printf 'id,age,why\na,,lost\nb,3,\n' > "$P/why.csv"; echo "$P/why.csv")" --on t --reason why age
@@ -1260,7 +1255,7 @@ has "--prefix: lineages" "hierarchy1 <hierarchy: Domain, Phylum, Genus>" "$T/lin
 has "--prefix: a second taxonomy" "hierarchy2 <hierarchy: gtdb_Domain, gtdb_Phylum, gtdb_Genus>" "$T/lineages.info"
 # --from
 create biomprefix --from biom_rich.json --name matrix --cols features --prefix b_
-same "--prefix: BIOM" "feature-id${TAB}b_Rank1${TAB}b_Rank2${TAB}b_length${TAB}b_tags" sh -c '"$1" export "$2" --fields --on features | sed -n 1p' sh "$MOXI" "$T/biomprefix.moxi"
+same "--prefix: BIOM" "id${TAB}b_Rank1${TAB}b_Rank2${TAB}b_length${TAB}b_tags" sh -c '"$1" export "$2" --metadata features | sed -n 1p' sh "$MOXI" "$T/biomprefix.moxi"
 has "--prefix: BIOM, the samples" "b_site" "$T/biomprefix.info"
 "$MOXI" add "$T/merged.moxi" --from "$T/more-folder" --prefix two_ 2> "$T/err" || bad "--prefix: a folder: $(cat "$T/err")"
 if "$MOXI" validate "$T/merged.moxi" > /dev/null 2> "$T/err"; then good; else bad "--prefix: a folder: $(cat "$T/err")"; fi
@@ -1275,28 +1270,30 @@ printf 'id,depth\ns3,9\ns1,7\n' > "$T/rows.csv"
 printf 'id,drift\nOTU_2,0.5\n' > "$T/cols.csv"
 create sides $B --metadata "$T/rows.csv" --on matrix --metadata "$T/cols.csv" --on matrix --type drift float32 \
     --history history.csv --attr unit reads --on depth --attr lab:x y --on-history tool
-same "rows of a matrix" "sample-id${TAB}depth
+"$MOXI" export "$T/sides.moxi" matrix --to "$T/sides"
+same "rows of a matrix" "id${TAB}depth
 s1${TAB}7
-s2${TAB}
-s3${TAB}9" "$MOXI" export "$T/sides.moxi" --fields --on-matrix-side matrix rows
-same "columns of a matrix" "#moxi:types${TAB}float32" sh -c '"$1" export "$2" --fields --on-matrix-side matrix cols --types | sed -n 2p' sh "$MOXI" "$T/sides.moxi"
-has "an attribute of a field of its rows" "row-field/matrix/depth${TAB}unit" <("$MOXI" export "$T/sides.moxi" --attributes)
-has "an attribute of a column of the history" "history-field/tool${TAB}lab:x" <("$MOXI" export "$T/sides.moxi" --attributes)
+s2${TAB}NA
+s3${TAB}9" "$MOXI" export "$T/sides.moxi" matrix_attached_rows
+has "columns of a matrix" "matrix_attached_cols.tsv${TAB}attached_cols${TAB}matrix${TAB}drift${TAB}float32" "$T/sides/moxi.tsv"
+has "an attribute of a field of its rows" "attached_rows${TAB}matrix${TAB}depth${TAB}unit" <("$MOXI" export "$T/sides.moxi" --attr)
+has "an attribute of a column of the history" "history${TAB}NA${TAB}tool${TAB}lab:x" <("$MOXI" export "$T/sides.moxi" --attr)
 same "history" "step,time,tool,action
 1,2020-01-01T00:00:00Z,dada2,denoise
-2,,moxi,create" "$MOXI" export "$T/sides.moxi" --history --sep comma
+2,NA,moxi,create" "$MOXI" export "$T/sides.moxi" --history --sep comma
 has "history: info" "history <table: 2 steps>" "$T/sides.info"
 # the registered columns have their types without being told, also where the text looks like something else
 HASH=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 printf 'step\tversion\tcitations\tinputs\tenvironment\tduration\tcost\n1\t1.2\t10.1/x;A. Person (2025) T\\; U\t%s\t{"R":"4.5"}\t0.5\t3\n2\t2\t\t[]\t7\t60\t\n' "$HASH" > "$T/steps.tsv"
 create steps $B --history "$T/steps.tsv"
 same "history: types" "step${TAB}version${TAB}citations${TAB}inputs${TAB}environment${TAB}duration${TAB}cost
-#moxi:types${TAB}string${TAB}list(string)${TAB}list(string)${TAB}string${TAB}float64${TAB}uint8
 1${TAB}1.2${TAB}[10.1/x;A. Person \\(2025\\) T\\; U]${TAB}[$HASH]${TAB}{\"R\":\"4.5\"}${TAB}0.5${TAB}3
-2${TAB}2${TAB}${TAB}[]${TAB}7${TAB}60${TAB}" "$MOXI" export "$T/steps.moxi" --history --types
-"$MOXI" export "$T/steps.moxi" --all "$T/steps"
+2${TAB}2${TAB}NA${TAB}[]${TAB}7${TAB}60${TAB}NA" "$MOXI" export "$T/steps.moxi" --history
+"$MOXI" export "$T/steps.moxi" --all --to "$T/steps"
+has "history: types" "history.tsv${TAB}history${TAB}NA${TAB}duration${TAB}float64" "$T/steps/moxi.tsv"
+has "history: types" "history.tsv${TAB}history${TAB}NA${TAB}citations${TAB}list(string)" "$T/steps/moxi.tsv"
 create again --from "$T/steps"
-same "history: from a folder" "$("$MOXI" export "$T/steps.moxi" --history --types)" "$MOXI" export "$T/again.moxi" --history --types
+same "history: from a folder" "$("$MOXI" export "$T/steps.moxi" --history)" "$MOXI" export "$T/again.moxi" --history
 H="$B --history $T/steps.tsv"
 refuses 1 "the column 'version' of the history must have the type string" create $N $H --type version number
 refuses 1 "the column 'citations' of the history must have the type list(string)" create $N $H --type citations string
@@ -1321,9 +1318,9 @@ inner() {
     rm -f "$T/again.moxi"
     create $name $FOUR --tree "$T/in.nwk" "$@"
     same "inner: $label" "$want" sh -c \
-        '"$1" export "$2" --tree --nodes --sep "|" | awk -F "|" "BEGIN { l = s = 0 } NR == 1 { for (i = 1; i <= NF; i++) { if (\$i == \"label\") l = i; if (\$i == \"support\") s = i } next } NR > 2 && \$3 == \"\" { printf \"%s%s;%s\", sep, l ? \$l : \"\", s ? \$s : \"\"; sep = \" \" } END { print \"\" }"' \
+        '"$1" export "$2" in --nodes --sep "|" | awk -F "|" "BEGIN { l = s = 0 } NR == 1 { for (i = 1; i <= NF; i++) { if (\$i == \"label\") l = i; if (\$i == \"support\") s = i } next } \$3 == \"NA\" { printf \"%s%s;%s\", sep, l && \$l != \"NA\" ? \$l : \"\", s && \$s != \"NA\" ? \$s : \"\"; sep = \" \" } END { print \"\" }"' \
         sh "$MOXI" "$T/$name.moxi"
-    "$MOXI" export "$T/$name.moxi" --tree --output "$T/out.nwk"
+    "$MOXI" export "$T/$name.moxi" in --to "$T/out.nwk" --force
     create again $FOUR --tree "$T/out.nwk" --name in
     if cmp -s "$T/$name.moxi" "$T/again.moxi"; then good; else bad "inner: $label: changed by the round trip: $(cat "$T/out.nwk")"; fi
 }
@@ -1357,7 +1354,7 @@ has "unrooted by option" "two <tree: unrooted, branch lengths, node labels>" "$T
 refuses 2 "give --rooted or --unrooted, not both" create $N $FOUR --tree "$T/ids.nwk" --unrooted --rooted
 printf 'node,parent,length\na,y,1\nb,y,2\ny,z,\nc,z,3\nz,,\n' > "$T/nodes.csv"
 create nodes $FOUR --tree "$T/nodes.csv"
-same "a table of nodes" "(c:3,(a:1,b:2));" "$MOXI" export "$T/nodes.moxi" --tree
+same "a table of nodes" "(c:3,(a:1,b:2));" "$MOXI" export "$T/nodes.moxi" nodes
 
 # ---- a whole dataset as text --------------------------------------------------------------
 
@@ -1365,20 +1362,20 @@ same "a table of nodes" "(c:3,(a:1,b:2));" "$MOXI" export "$T/nodes.moxi" --tree
 # hash of the file.
 hashless() { sed 's/sha256=[0-9a-f]*/sha256=/' "$1"; }
 if "$MOXI" create "$T/all.moxi" --from everything --reencode 2> "$T/err" && "$MOXI" validate "$T/all.moxi" > /dev/null &&
-    "$MOXI" export "$T/all.moxi" --all "$T/all" 2>> "$T/err"; then
-    hashless everything/manifest.tsv > "$T/want"
-    hashless "$T/all/manifest.tsv" > "$T/got"
-    cp "$T/all/manifest.tsv" "$T/manifest.tsv"
-    cp everything/manifest.tsv "$T/all/manifest.tsv"
+    "$MOXI" export "$T/all.moxi" --all --to "$T/all" 2>> "$T/err"; then
+    hashless everything/moxi.tsv > "$T/want"
+    hashless "$T/all/moxi.tsv" > "$T/got"
+    cp "$T/all/moxi.tsv" "$T/moxi.tsv"
+    cp everything/moxi.tsv "$T/all/moxi.tsv"
     if cmp -s "$T/want" "$T/got" && diff -r everything "$T/all" > "$T/diff"; then good; else bad "everything: $(head -5 "$T/diff")"; fi
-    cp "$T/manifest.tsv" "$T/all/manifest.tsv"
+    cp "$T/moxi.tsv" "$T/all/moxi.tsv"
 else
     bad "everything: $(cat "$T/err")"
 fi
-# written by hand: an axis that does not say it has features has none
-cp -r everything "$T/byhand" && sed "s/${TAB}feature=no//" everything/manifest.tsv > "$T/byhand/manifest.tsv"
+# written by hand: the columns that say nothing, and the types that are found anyway, can be left out
+cp -r everything "$T/byhand" && grep -v "${TAB}=odd${TAB}int64" everything/moxi.tsv > "$T/byhand/moxi.tsv"
 "$MOXI" create "$T/byhand.moxi" --from "$T/byhand" --reencode 2> "$T/err" || bad "by hand: $(cat "$T/err")"
-if cmp -s "$T/byhand.moxi" "$T/all.moxi"; then good; else bad "by hand: feature=no left out"; fi
+if cmp -s "$T/byhand.moxi" "$T/all.moxi"; then good; else bad "by hand: a column that is not listed"; fi
 # Without --reencode it is a new file, made from the old one.
 "$MOXI" create "$T/new.moxi" --from "$T/all" --file-written 2026-01-02T03:04:05Z --attr title New --derived-from "$T/biom.moxi" 2> "$T/err" || bad "a folder: $(cat "$T/err")"
 "$MOXI" info "$T/new.moxi" --verbose > "$T/new.info"
@@ -1392,7 +1389,7 @@ if grep -q file_author "$T/new.info"; then bad "file_author was carried over"; e
 roundtrip() {
     local f=$1 n=$2
     rm -rf "$T/folder"
-    if "$MOXI" export "$f" --all "$T/folder" 2> "$T/err" && rm -f "$T/back.moxi" && "$MOXI" create "$T/back.moxi" --from "$T/folder" --reencode 2>> "$T/err"; then
+    if "$MOXI" export "$f" --all --to "$T/folder" 2> "$T/err" && rm -f "$T/back.moxi" && "$MOXI" create "$T/back.moxi" --from "$T/folder" --reencode 2>> "$T/err"; then
         "$MOXI" dump "$f" | grep -v '^  "sha256": ' > "$T/one.json"
         "$MOXI" dump "$T/back.moxi" | grep -v '^  "sha256": ' > "$T/two.json"
         if cmp -s "$T/one.json" "$T/two.json"; then good; else bad "round trip: $n: $(diff "$T/one.json" "$T/two.json" | head -4 | cut -c 1-200)"; fi
@@ -1553,44 +1550,48 @@ refuses 2 "--name is for a BIOM table, and this is a folder" create $N --from ev
 refuses 2 "--from must be the only action of \`moxi create\`" create $N --from everything --reencode --attr a b
 refuses 2 "--reencode goes with a folder" create $N $B --reencode
 refuses 1 "..: " create $N --from ..
-refuses 1 "the folder is not empty" export "$T/biom.moxi" --all "$T/folder"
-refuses 1 "a file has this name" export "$T/biom.moxi" --all "$T/biom.moxi"
-refuses 2 "takes neither --output nor --sep" export "$T/biom.moxi" --all "$T/f" --output x
+refuses 1 "there is a file or a folder of this name already; --force writes over it" export "$T/biom.moxi" --all --to "$T/folder"
+refuses 1 "there is a file or a folder of this name already; --force writes over it" export "$T/biom.moxi" --all --to "$T/biom.moxi"
+refuses 1 "this is a file, and tables go into a folder" export "$T/biom.moxi" --all --to "$T/biom.moxi" --force
+refuses 2 "--sep is for one table" export "$T/biom.moxi" --all --to "$T/f" --sep comma
 # spoil TEXT SED-SCRIPT [FILE]: a change to the folder that must be refused.
 spoil() {
     rm -rf "$T/spoilt"
     cp -r everything "$T/spoilt"
-    sed "$2" "everything/${3:-manifest.tsv}" > "$T/spoilt/${3:-manifest.tsv}"
+    sed "$2" "everything/${3:-moxi.tsv}" > "$T/spoilt/${3:-moxi.tsv}"
     refuses 1 "$1" create $N --from "$T/spoilt"
 }
-spoil "this is not a manifest" 1d
-spoil "version=2 of the text form is not known" 's/version=1/version=2/'
-spoil "manifest.tsv:3: the row 'axis' needs name=..." '3s/name=samples//'
-spoil "the first axis holds the samples" '3s/feature=no/feature=yes/'
-spoil "feature= must be yes or no" '4s/feature=yes/feature=x/'
-spoil "two axes are called \`samples\`" '4s/name=asvs/name=Sample/'
-spoil "the first axis holds the samples, so its name is \`samples\`, and not \`swabs\`" '3s/name=samples/name=swabs/'
-spoil "'colour' is not one of axis" '4s/^axis/colour/'
-spoil "has no key 'colour'" "4s/\$/${TAB}colour=red/"
-spoil "is not of the form key=value" "4s/\$/${TAB}red/"
-spoil "there is no axis \`x\`" 's/rows=nothing/rows=x/'
-spoil "is not the name of a file in the folder" 's/file=history.tsv/file=..\/history.tsv/'
-spoil "is not the name of a file in the folder" 's/file=history.tsv/file=\/etc\/passwd/'
-spoil "does not add up to the 3 rows" 's/chunk_rows=1;2/chunk_rows=1;1/'
-spoil "chunk_rows= must be numbers" 's/chunk_rows=1;2/chunk_rows=x/'
-spoil "layout= must be dense or sparse" 's/layout=dense/layout=x/'
-spoil "implicit= must be zero or missing" "s/layout=dense/implicit=x/"
-spoil "cannot have implicit=missing" "s/layout=dense/layout=dense${TAB}implicit=missing/"
-spoil "symmetric= must be yes or no" 's/symmetric=no/symmetric=x/'
-spoil "a matrix cannot have type=string" 's/type=bool/type=string/'
-spoil "does not fit the type uint8" 's/type=uint64/type=uint8/'
-spoil "a confidence= must follow" 's/level=Kingdom//'
-spoil "a second row 'history'" '$s/attributes/history/'
+spoil "this is not the list of a folder that moxi has written: it has a column 'moxi.tsv'" 1d
+spoil "its first row must be about the folder" 2d
+spoil "version=2 of such a folder is not known" 's/version=1/version=2/'
+spoil "version= of such a folder is not known" 's/version=1 //'
+spoil "moxi.tsv:3: the row of axis \`\` needs something in the column 'name'" "3s/axis${TAB}samples/axis${TAB}NA/; /^samples.tsv${TAB}axis${TAB}samples${TAB}[^N]/d"
+spoil "the first axis holds the samples, so it cannot be one of features" '3s/NA$/features/'
+spoil "two axes are called \`samples\`" "s/axis${TAB}nothing/axis${TAB}Sample/"
+spoil "the first axis holds the samples, so its name is \`samples\`, and not \`swabs\`" "s/axis${TAB}samples/axis${TAB}swabs/"
+spoil "'colour' is not one of folder, axis" "s/${TAB}tree${TAB}/${TAB}colour${TAB}/"
+spoil "tree has no option 'colour'" 's/unrooted/colour/'
+spoil "or it is given twice" 's/implicit-zero/sparse/'
+spoil "there is no axis \`x\`" "s/int8${TAB}nothing/int8${TAB}x/"
+spoil "the column 'age' does not stand below its object" 3d
+spoil "samples.tsv has no column 'aeg'" "s/${TAB}age${TAB}/${TAB}aeg${TAB}/"
+spoil "is not the name of a file in the folder" 's/^history.tsv/..\/history.tsv/'
+spoil "is not the name of a file in the folder" 's/^history.tsv/\/etc\/passwd/'
+spoil "does not add up to the 3 rows" 's/chunk-rows=1;2/chunk-rows=1;1/'
+spoil "chunk-rows= must be numbers" 's/chunk-rows=1;2/chunk-rows=x/'
+spoil "a matrix is dense or sparse, and not both" 's/implicit-zero/dense/'
+spoil "cannot have the option implicit-missing" "s/dense full/dense implicit-missing/"
+spoil "a matrix cannot have the type string" "s/NA${TAB}bool/NA${TAB}string/"
+spoil "does not fit the type uint8" 's/uint64/uint8/'
+spoil "a confidence must follow" "/${TAB}Kingdom${TAB}level/d"
+spoil "has the type level or confidence, and not 'x'" "s/${TAB}confidence${TAB}/${TAB}x${TAB}/"
+spoil "the hierarchy \`place\` has no level" "/${TAB}site${TAB}level/d"
+spoil "a second row 'history'" '$s/attributes/history/g'
 spoil "sha256= must be 64 digits" 's/sha256=0/sha256=x/'
-spoil "'s9' is not on the axis \`samples\`" 's/^s4/s9/' matrix_counts.tsv
+spoil "'s9' is not on the axis \`samples\`" 's/^s4/s9/' counts.tsv
 spoil "the attribute 'title' of the file must be one string" 's/	title	string	/	title	uint8	5/' attributes.tsv
-spoil "the column 'tool' of the history must have the type string" '2s/datetime	string/datetime	enum/' history.tsv
-spoil "is not one of the 5 levels" 's/	gut	/	elbow	/' axis_samples.tsv
+spoil "the column 'tool' of the history must have the type string" "s/tool${TAB}string/tool${TAB}enum/"
+spoil "is not one of the 5 levels" 's/	gut	/	elbow	/' samples.tsv
 # a file that cannot be built leaves nothing behind, and an older one as it was
 mkdir "$T/atomic"
 cp "$T/biom.moxi" "$T/atomic/x.moxi"
@@ -1608,46 +1609,149 @@ for v in "--from big.tsv --name b" "--from biom.tsv --name b --store uint8" "--m
 done
 refuses 1 "cannot create" create "$T/no/such/folder.moxi" $B
 
-spoil "every new file has its own" 's/title/file_writer/' attributes.tsv
+spoil "nothing here is the axis \`x\`" 's/^axis	samples/axis	x/' attributes.tsv
+spoil "nothing here is the tree \`counts\`" 's/^matrix/tree/' attributes.tsv
+spoil "with the field aeg" 's/	age	/	aeg	/' attributes.tsv
+spoil "an attribute of matrix has not a name in the column 'field'" 's/^matrix	counts	NA/matrix	counts	run/' attributes.tsv
+spoil "an attribute of history needs a name in the column 'field'" 's/^history	NA	time/history	NA	NA/' attributes.tsv
+spoil "the column 'kind' has one of file" 's/^matrix/thing/' attributes.tsv
 spoil "is given twice" 's/title/default/' attributes.tsv
 
-# some rows of a matrix: samples, in rows or in columns of the text
-same "rows: in columns" "features${TAB}s2${TAB}s3
-OTU_1${TAB}5${TAB}2
-OTU_2${TAB}0${TAB}0
-OTU_3${TAB}0${TAB}0
-OTU_4${TAB}0${TAB}7" "$MOXI" export "$T/biom.moxi" --rows 2 3 --samples-in-columns
-same "rows: one, in a row" "samples,OTU_1,OTU_2,OTU_3,OTU_4
-s3,2,0,0,7" "$MOXI" export "$T/biom.moxi" --sep comma --rows 3
-same "rows: of a matrix that lacks some samples" "samples${TAB}its1${TAB}its2${TAB}its3
-s3${TAB}1.5${TAB}0${TAB}0" "$MOXI" export "$T/union.moxi" --matrix its --rows 2
-"$MOXI" export "$T/chunks.moxi" > "$T/all.tsv"
-rows=$(($(wc -l < "$T/all.tsv") - 1))
-"$MOXI" export "$T/chunks.moxi" --rows 2 $rows > "$T/some.tsv"
-if cmp -s <(sed 2d "$T/all.tsv") "$T/some.tsv"; then good; else bad "rows: all but the first"; fi
-refuses 1 "the matrix has only 3 rows" export "$T/biom.moxi" --rows 3 4
-refuses 2 "--rows needs the numbers" export "$T/biom.moxi" --rows 0 1
-refuses 2 "--rows needs the numbers" export "$T/biom.moxi" --rows 3 2
-refuses 2 "--rows needs the numbers" export "$T/biom.moxi" --rows 1-2
-refuses 2 "--rows is for a matrix" export "$T/biom.moxi" --fields --rows 1
-# a table that is exported is read back without options
-"$MOXI" export "$T/shared.moxi" --matrix a --output "$T/a.tsv"
-create shared2 --features "$T/a.tsv" --cols otus
-same "export and create" "$(cat "$T/a.tsv")" "$MOXI" export "$T/shared2.moxi"
+# ---- what export writes, and where to -----------------------------------------------
 
-refuses 1 "there is no matrix \`x\`" export "$T/biom.moxi" --matrix x
-refuses 1 "there is no axis \`x\`" export "$T/biom.moxi" --fields --on x
-refuses 1 "the file has no tree" export "$T/biom.moxi" --tree
-refuses 1 "there is no such tree" export "$T/poly.moxi" --tree x
-refuses 1 "there is no such tree" export "$T/poly.moxi" --tree --on samples
-refuses 1 "there are 2 such trees, \`tree_poly\` on \`features\`, \`second\` on \`features\`; say which with --tree NAME and --on AXIS" export "$T/poly.moxi" --tree
-refuses 1 "the file has no matrix" export "$T/map.moxi"
-refuses 2 "--matrix and --fields: one thing at a time" export "$T/biom.moxi" --matrix matrix --fields
-refuses 2 "--on is for --fields and --tree" export "$T/biom.moxi" --on samples
-refuses 2 "--types is for --fields and --history" export "$T/biom.moxi" --types
+# A study with samples s1 to s4; two matrices, one of them without features; a tree and a hierarchy; tags
+# on a matrix, on fields and on a tree; and names that are moxi's own, or that no system takes for a file.
+E=$T/E
+mkdir "$E"
+printf 'id\tage\tsite\tshannon\ns1\t30\tgut\t1.5\ns2\t\tskin\t2\ns3\t41\tgut\t2.5\ns4\t8\tskin\t3\n' > "$E/s.tsv"
+printf 'id\ts1\ts2\ts4\na1\t5\t0\t1\na2\t0\t0\t0\na3\t0\t7\t0\n' > "$E/16s.tsv"
+printf 'id\tPC1\tPC2\ns1\t0.5\t1\ns2\t-1\t0\ns3\t0\t0.25\ns4\t1\t1\n' > "$E/pcoa.tsv"
+printf 'id\tGenus\tSpecies\na1\tA\tx\na2\tB\t\na3\tB\ty\n' > "$E/tax.tsv"
+printf 'id\tdepth\ns1\t10\ns2\t20\ns4\t30\n' > "$E/depth.tsv"
+printf '((a1,a2),a3);' > "$E/phylo.nwk"
+create study --metadata "$E/s.tsv" --features "$E/16s.tsv" --rows asvs --tag raw --metadata "$E/tax.tsv" --on asvs --hierarchy Genus Species --on asvs --name tax \
+    --tree "$E/phylo.nwk" --tag who me --results "$E/pcoa.tsv" --cols pcs --tag result --metadata "$E/depth.tsv" --on 16s --tag result no --attr result true --as bool --on shannon \
+    --attr result true --as bool --on Species
+X=$T/study.moxi
+out() { "$MOXI" export "$X" "$@" 2> "$T/err" || { echo "status $?"; cat "$T/err"; }; }
+# files LABEL NAMES ARGS...: the folder has these files, and moxi.tsv
+files() {
+    local label=$1 want=$2 got
+    shift 2
+    rm -rf "$T/dir"
+    "$MOXI" export "$X" "$@" --to "$T/dir" 2> "$T/err" || { bad "$label: $(cat "$T/err")"; return; }
+    if [ -s "$T/err" ]; then bad "$label: it said $(cat "$T/err")"; fi
+    got=$(cd "$T/dir" && printf '%s ' *)
+    if [ "$got" = "$want " ]; then good; else bad "$label: $got"; fi
+}
+REST="asvs.tsv attributes.tsv moxi.tsv"
+files "export: everything but matrices" "$REST pcs.tsv phylo.nwk samples.tsv"
+files "export: --all" "16s.tsv 16s_attached_rows.tsv $REST pcoa.tsv pcs.tsv phylo.nwk samples.tsv" --all
+files "export: names" "16s.tsv 16s_attached_rows.tsv moxi.tsv samples.tsv" Sample 16s
+files "export: a hierarchy and a tree" "asvs.tsv moxi.tsv phylo.nwk" tax phylo
+files "export: --metadata" "asvs.tsv moxi.tsv pcs.tsv samples.tsv" --metadata
+files "export: --metadata AXIS..." "asvs.tsv moxi.tsv samples.tsv" --metadata samples asvs
+files "export: --features" "16s.tsv 16s_attached_rows.tsv moxi.tsv" --features
+files "export: --tagged" "asvs.tsv moxi.tsv pcoa.tsv pcs.tsv samples.tsv" --tagged result
+files "export: --tagged, true in words" "asvs.tsv moxi.tsv pcoa.tsv pcs.tsv samples.tsv" --tagged result true
+files "export: --tagged, a field of one side of a matrix" "16s_attached_rows.tsv moxi.tsv" --tagged result no
+files "export: --tagged, twice" "16s.tsv 16s_attached_rows.tsv asvs.tsv moxi.tsv phylo.nwk" --tagged raw --tagged who me
+files "export: --long names a matrix" "16s.tsv 16s_attached_rows.tsv $REST pcs.tsv phylo.nwk samples.tsv" --long 16s
+files "export: --long and --wide" "moxi.tsv pcoa.tsv pcs.tsv" pcs --long --wide pcoa
+has "export: --wide" "samples${TAB}pcs${TAB}dense" "$T/dir/moxi.tsv"
+same "export: of one that is tagged" "id${TAB}shannon
+s1${TAB}1.5
+s2${TAB}2
+s3${TAB}2.5
+s4${TAB}3" sh -c '"$1" export "$2" --tagged result --to "$3" --force && cat "$3/samples.tsv"' sh "$MOXI" "$X" "$T/dir"
+same "export: one matrix, long" "samples${TAB}pcs${TAB}value
+s1${TAB}PC1${TAB}0.5
+s1${TAB}PC2${TAB}1
+s2${TAB}PC1${TAB}-1
+s2${TAB}PC2${TAB}0
+s3${TAB}PC1${TAB}0
+s3${TAB}PC2${TAB}0.25
+s4${TAB}PC1${TAB}1
+s4${TAB}PC2${TAB}1" out pcoa --long
+same "export: --cols samples" "asvs${TAB}s1${TAB}s2${TAB}s4
+a1${TAB}5${TAB}0${TAB}1
+a2${TAB}0${TAB}0${TAB}0
+a3${TAB}0${TAB}7${TAB}0" out 16s --cols samples
+same "export: --rows samples" "$(out 16s)" out 16s --rows samples
+same "export: --fields" "id,shannon,age
+s1,1.5,30
+s2,2,NA
+s3,2.5,41
+s4,3,8" sh -c '"$1" export "$2" --metadata samples --fields shannon age --sep comma | awk -F, "{ print \$1 \",\" \$3 \",\" \$2 }"' sh "$MOXI" "$X"
+same "export: a hierarchy is its levels" "id${TAB}Genus${TAB}Species
+a1${TAB}A${TAB}x
+a2${TAB}B${TAB}NA
+a3${TAB}B${TAB}y" out tax
+same "export: --nodes" "node${TAB}parent${TAB}tip
+0${TAB}3${TAB}a1
+1${TAB}3${TAB}a2
+2${TAB}4${TAB}a3
+3${TAB}4${TAB}NA
+4${TAB}NA${TAB}NA" out phylo --nodes
+# --force takes the files of an older export away, and nothing else
+rm -rf "$T/dir"
+"$MOXI" export "$X" --all --to "$T/dir" 2> "$T/err" && echo mine > "$T/dir/notes.txt"
+files_now() { (cd "$T/dir" && printf '%s ' *); }
+"$MOXI" export "$X" samples --to "$T/dir" --force --verbose 2> "$T/said" || bad "export: --force: $(cat "$T/said")"
+if [ "$(files_now)" = "moxi.tsv notes.txt samples.tsv " ]; then good; else bad "export: --force: $(files_now)"; fi
+if [ "$(plain < "$T/said" | tr '\\' / | tr '\n' ' ')" = "T/dir/samples.tsv T/dir/moxi.tsv " ]; then good; else bad "export: --verbose: $(cat "$T/said")"; fi
+refuses 1 "there is a file of this name already" export "$X" samples --to "$T/dir/samples.tsv"
+"$MOXI" export "$X" samples --to "$T/dir/samples.csv" && "$MOXI" export "$X" pcoa --to "$T/dir/samples.csv" --force
+if [ "$(head -1 "$T/dir/samples.csv" | tr -d '\r')" = samples,PC1,PC2 ]; then good; else bad "export: a .csv file has commas: $(head -1 "$T/dir/samples.csv")"; fi
+# a part of a file makes a file of its own, without what is said about the rest
+for what in "--metadata" "samples 16s asvs" "samples asvs --features" "" "samples --tagged result" "asvs --attr" "samples pcs --history --attr"; do
+    case "$what" in *history*) "$MOXI" add "$T/study.moxi" --attr title T; X=$T/study.moxi ;; esac
+    rm -rf "$T/dir" "$T/part.moxi"
+    "$MOXI" export "$X" $what --to "$T/dir" 2> "$T/err" && case "$what" in *samples*|--metadata|"") "$MOXI" create "$T/part.moxi" --from "$T/dir" 2>> "$T/err" && "$MOXI" validate "$T/part.moxi" > /dev/null 2>> "$T/err" ;; esac
+    if [ $? = 0 ] && [ ! -s "$T/err" ]; then good; else bad "export: a part, '$what': $(cat "$T/err")"; fi
+done
+# a long table of a folder gives the same matrix
+"$MOXI" export "$X" --all --long --to "$T/longer" 2> "$T/err" || bad "export: --all --long: $(cat "$T/err")"
+has "export: --all --long" "samples${TAB}asvs${TAB}long dense row-map" "$T/longer/moxi.tsv"
+"$MOXI" create "$T/longer.moxi" --from "$T/longer" --reencode 2> "$T/err" || bad "a folder with long tables: $(cat "$T/err")"
+if cmp -s <("$MOXI" dump "$X" | grep -v '"sha256"') <("$MOXI" dump "$T/longer.moxi" | grep -v '"sha256"'); then good; else bad "a folder with long tables: another file"; fi
+sed -i.bak '2p' "$T/longer/16s.tsv"
+refuses 1 "a second line for the row 's1' and the column 'a1'" create $N --from "$T/longer"
+# names that are moxi's own or that no system takes, and two that some systems cannot tell apart
+set --
+for x in moxi History attributes 'a/b\c*?"<>|%' .hidden con.1 LPT1; do printf 'id\nx\n' > "$E/x.tsv"; set -- "$@" --metadata "$E/x.tsv" --name "$x"; done
+create names --metadata "$E/s.tsv" "$@" --tree "$(printf '(x,x2);' > "$E/x.nwk"; echo "$E/x.nwk")" --on moxi --name "$(printf 'n%.0s' $(seq 1 200))" --prune
+set --
+files2=$(rm -rf "$T/dir"; "$MOXI" export "$T/names.moxi" --all --to "$T/dir" && cd "$T/dir" && LC_ALL=C ls -A | cut -c 1-40 | tr '\n' ' ')
+if [ "$files2" = "%2Ehidden.tsv %4CPT1.tsv %63on.1.tsv %History.tsv %attributes.tsv %moxi.tsv a%2Fb%5Cc%2A%3F%22%3C%3E%7C%25.tsv attributes.tsv moxi.tsv nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn samples.tsv " ]; then good; else bad "export: names that cannot be those of files: $files2"; fi
+# a table that is exported is read back without options
+"$MOXI" export "$T/shared.moxi" a --to "$T/a.tsv"
+create shared2 --features "$T/a.tsv" --cols otus
+same "export and create" "$(cat "$T/a.tsv")" "$MOXI" export "$T/shared2.moxi" a
+
+refuses 1 "there is no axis, matrix, tree or hierarchy \`x\`" export "$T/biom.moxi" x
+refuses 1 "there is one that differs in letter case" export "$T/biom.moxi" MATRIX
+refuses 1 "there is no axis, matrix, tree or hierarchy \`x\`" export "$T/biom.moxi" --metadata x
+refuses 1 "--metadata: \`matrix\` is not an axis" export "$T/biom.moxi" --metadata matrix
+refuses 1 "--long: \`features\` is not a matrix" export "$T/biom.moxi" --long features
+refuses 1 "the rows of this matrix have no fields of their own" export "$T/biom.moxi" matrix_attached_rows
+refuses 1 "nothing has the attribute 'x' with the value true" export "$T/biom.moxi" --tagged x
+refuses 1 "the file has no history" export "$T/biom.moxi" --history
+refuses 1 "has no field 'x'" export "$T/biom.moxi" --metadata samples --fields x
+refuses 1 "no matrix has a feature axis" export "$T/map.moxi" --features
+refuses 2 "--fields is for the table of one axis" export "$T/biom.moxi" --metadata --fields x
+refuses 2 "--fields is for the table of one axis" export "$T/biom.moxi" matrix --fields x
+refuses 2 "here are 2 tables, which go into a folder; name it with --to" export "$T/biom.moxi" matrix samples
+refuses 2 "--format takes tsv, sql or biom, not 'csv'" export "$T/biom.moxi" matrix --format csv
+refuses 2 "only biom has two" export "$T/biom.moxi" matrix --format tsv json
+refuses 2 "--force is about the file or the folder of --to" export "$T/biom.moxi" matrix --force
+refuses 2 "and not in both" export "$T/biom.moxi" matrix --rows samples --cols samples
+refuses 2 "--rows takes \`samples\`, and not 'features'" export "$T/biom.moxi" matrix --rows features
+refuses 2 "are both about every matrix" export "$T/biom.moxi" --long --wide
+refuses 2 "--all is given twice" export "$T/biom.moxi" --all --all
+refuses 2 "no file given; it comes first" export --all
 refuses 2 "no file given" export
-refuses 2 "unexpected argument '-m'" export "$T/biom.moxi" -m matrix
-refuses 2 "unknown option '--samples'" export "$T/biom.moxi" --samples
+refuses 2 "unknown option '--samples'" export "$T/biom.moxi" matrix --samples
 refuses 1 "cannot open" info nothing.moxi
 
 # ---- validate and dump -------------------------------------------------------------

@@ -60,6 +60,13 @@ static void format_cell(char out[NUMBER_TEXT], const void *values, const uint8_t
     else format_whole(out, get_int(values, type, (size_t)i));
 }
 
+const char *sheet_cell(const sheet *s, uint64_t i, char num[NUMBER_TEXT])
+{
+    if (s->validity != NULL && !MOXI_BIT(s->validity, i)) return NULL;
+    format_cell(num, s->values, NULL, s->type, i);
+    return num;
+}
+
 void put_row(FILE *out, const sheet *s, uint64_t row, int sep)
 {
     char num[NUMBER_TEXT];
@@ -322,7 +329,7 @@ void write_matrix(builder *b, matrix *m)
     spec.name_len = strlen(m->name);
     spec.row_axis = (uint32_t)m->side[0].axis;
     spec.col_axis = (uint32_t)m->side[1].axis;
-    for (i = 0; i < 2; i++) need_map[i] = order_side(b, &m->side[i], m->as_is);
+    for (i = 0; i < 2; i++) need_map[i] = order_side(b, &m->side[i], m->as_is && !m->is_long);
     spec.n_rows = m->side[0].n;
     spec.n_cols = m->side[1].n;
     for (i = 0; i < m->n; i++) {
@@ -343,7 +350,7 @@ void write_matrix(builder *b, matrix *m)
             id_of(b, m, 1, bad[1]));
     for (i = 0; i < m->n_chunk_rows && m->chunk_rows[i] > 0 && m->chunk_rows[i] <= s.n_rows - total; i++) total += m->chunk_rows[i];
     if (m->n_chunk_rows > 0 && (i < m->n_chunk_rows || total != s.n_rows))
-        die("%s: `chunk_rows` in the manifest does not add up to the %lu rows of the matrix `%s`; leave it out to have them divided anew",
+        die("%s: `chunk-rows=` in moxi.tsv does not add up to the %lu rows of the matrix `%s`; leave it out to have them divided anew",
             m->path, (unsigned long)s.n_rows, show(m->name));
 
     memset(&c, 0, sizeof c);

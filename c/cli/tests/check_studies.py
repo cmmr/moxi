@@ -97,16 +97,16 @@ def from_export(moxi, study, model, tmp):
     through the lineage column of a BIOM table."""
     old = os.path.join(ROOT, "testdata", "moxi", study + ".moxi")
     args = ["--metadata", os.path.join(tmp, "samples.tsv")]
-    run(moxi, "export", old, "--fields", "--types", "--output", args[1])
+    run(moxi, "export", old, "samples", "--to", args[1])
     for m in model["matrices"]:
         name = m["name"]
         path = os.path.join(tmp, name)
-        run(moxi, "export", old, "--matrix", name, "--biom", "--output",
+        run(moxi, "export", old, name, "--format", "biom", "--to",
             path + ".tsv")
         axis = model["axes"][m["col_axis"]]["name"]
         args += ["--from", path + ".tsv", "--name", name, "--cols", axis]
         if any(t["axis"] == m["col_axis"] for t in model["trees"]):
-            run(moxi, "export", old, "--tree", "--on", axis, "--output",
+            run(moxi, "export", old, name + "_phylogeny", "--to",
                 path + ".nwk")
             args += ["--tree", path + ".nwk", "--on", axis, "--name",
                      name + "_phylogeny"]

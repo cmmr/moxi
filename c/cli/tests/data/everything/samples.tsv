@@ -1,0 +1,6 @@
+id	age	age (reason)	site	size	note	day	time	partner	tags	kinds	scores	ph	=odd	control	never
+s1	34	NA	gut	large	""	1960-01-01	1969-12-31T23:59:59.999999Z	asv3	[a;b\;c;NA;\NA;""]	[x;y;NA]	[0.1;NaN;-Inf]	NaN	-9223372036854775808	true	NA
+s2	NA	not_collected	"NA"	NA	"NA"	-0044-03-15	2020-02-29T00:00:00Z	NA	[]	NA	[NA]	-0.0	9223372036854775807	false	NA
+"#s3"	NA	restricted_access	" outer blanks "	small	"tab	 ""quote"" and
+line"	+12020-01-01	+12020-01-01T00:00:00Z	asv1	NA	[NA]	[]	0.1	0	NA	NA
+s4	0	NA	a;b	small	007	NA	NA	asv1	[ä]	[]	NA	Inf	NA	true	NA

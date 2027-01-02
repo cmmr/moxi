@@ -150,11 +150,15 @@ void format_datetime(char out[NUMBER_TEXT], int64_t microseconds);
 FILE *open_input(const char *path);
 int is_input(const char *path);
 FILE *open_output(const char *path);
+/* The same for a file that must not be there yet, unless force is set; path NULL is standard output. */
+FILE *open_new(const char *path, int force);
 /* Is standard output a terminal that takes escape sequences, and does NO_COLOR not forbid them? */
 int is_terminal(void);
 char *join_path(const char *dir, const char *name);
-/* Makes a folder. One that exists must be empty. */
-void make_folder(const char *path);
+/* Makes a folder. Returns 0 when there is a folder or a file of this name, and dies when it cannot. */
+int make_folder(const char *path);
+int is_directory(const char *path);
+void remove_file(const char *path);
 /* Reads a whole text file, checks that it is UTF-8, and skips a byte order
  * mark. *text ends with a zero and is to be freed through *base. */
 void read_text(const char *path, char **base, char **text, size_t *n);
@@ -228,9 +232,6 @@ void table_distinct(const table *t);
 /* Steps to the next row that is not blank. Returns 0 at the end. A row never
  * has more cells than the header; it may have fewer. */
 int table_next(table *t);
-/* The same for text without a header: every row is handed out as it is. */
-void rows_open(table *t, const char *path, int sep);
-int rows_next(table *t);
 void table_close(table *t);
 #define CELL(t, j) ((t)->text.p + (t)->start[j])
 
@@ -316,6 +317,8 @@ typedef struct sheet {
  * the columns of the sheet. */
 void sheet_read(moxi_file *m, uint32_t matrix_no, uint64_t first, uint64_t n, int flip, sheet *s);
 void sheet_free(moxi_file *m, sheet *s);
+/* The text of value i of the sheet, or NULL when it is missing. */
+const char *sheet_cell(const sheet *s, uint64_t i, char num[NUMBER_TEXT]);
 /* Writes the cells of a row, each after a separator. */
 void put_row(FILE *out, const sheet *s, uint64_t row, int sep);
 
@@ -371,33 +374,107 @@ void write_newick(FILE *f, moxi_file *m, uint32_t tree_no);
 int newick_is_exact(moxi_file *m, uint32_t tree_no);
 void write_nodes(FILE *f, moxi_file *m, uint32_t tree_no, int sep);
 
-/* ---- tables written by export (export.c) ---------------------------------- */
+/* ---- plain tables (tables.c) ----------------------------------------------- */
 
-enum { TYPES_NONE = 0, TYPES_MOXI, TYPES_Q2 };
-/* The fields of one owner. */
-void write_fields_table(moxi_file *m, FILE *out, uint8_t owner_type, uint32_t owner, int sep, int types);
-/* A matrix as it is stored: its rows are rows. */
-void write_stored_matrix(moxi_file *m, FILE *out, uint32_t matrix_no, int sep);
+/* The name of the column of identifiers, or of the numbers of steps, and that of the column of reasons
+ * of a field. No field of the owner is called so, whatever the letter case. */
+void name_label(strbuf *name, moxi_file *m, uint8_t owner_type, uint32_t owner);
+void name_reasons(strbuf *name, moxi_file *m, uint8_t owner_type, uint32_t owner, moxi_str field);
+/* The type of that column, as parse_type reads it. */
+void put_reason_type(strbuf *to, moxi_file *m, const moxi_field *f);
+
 /* The entry of the axis that each row or column of a matrix describes. */
 uint32_t *read_map(moxi_file *m, uint32_t array_no, uint64_t n);
 
+/* The fields of an axis, of one side of a matrix, or of the history, in memory. */
+typedef struct owner_column {
+    moxi_field field;
+    values v, why;
+    int has_reasons;
+} owner_column;
+typedef struct owner_table {
+    uint64_t n;       /* rows */
+    uint32_t axis;    /* whose identifiers they have */
+    int has_ids;      /* the history has none */
+    values ids;
+    uint32_t *map;
+    owner_column *col;
+    uint32_t n_cols;
+} owner_table;
+/* chosen is NULL, or has a 1 for each field that is wanted, by its number in the file. */
+void owner_open(moxi_file *m, uint8_t owner_type, uint32_t owner, const uint8_t *chosen, owner_table *t);
+void owner_close(moxi_file *m, owner_table *t);
+moxi_str owner_id(const owner_table *t, uint64_t i);
+void write_fields_table(moxi_file *m, FILE *out, uint8_t owner_type, uint32_t owner, int sep, const uint8_t *chosen);
+
+/* A matrix, with the identifiers of its rows (0) and columns. */
+typedef struct matrix_table {
+    sheet s;
+    uint32_t axis[2];
+    moxi_axis ax[2];
+    uint32_t *map[2];
+    values ids[2];
+} matrix_table;
+/* Which side of a matrix is the samples: 0 the rows, 1 the columns, and -1 neither or both. */
+int samples_side(moxi_file *m, uint32_t matrix_no);
+/* With flip, the rows of the table are the columns of the matrix. */
+void table_open_matrix(moxi_file *m, uint32_t matrix_no, int flip, matrix_table *t);
+void table_close_matrix(moxi_file *m, matrix_table *t);
+moxi_str matrix_id(const matrix_table *t, int side, uint64_t i);
+/* The names of the three columns of a long table: the two axes, and `value`. */
+void name_long(const matrix_table *t, strbuf name[3]);
+/* Calls f for each stored cell, with text NULL for a missing one. With cover, a row or a column without
+ * any has one call as well, with what the cell counts as. */
+typedef void cell_fn(void *ctx, uint64_t row, uint64_t col, const char *text);
+void each_cell(const sheet *s, int cover, cell_fn *f, void *ctx);
+enum { LONG = 1, WIDE = 2 };
+void write_matrix_table(moxi_file *m, FILE *out, uint32_t matrix_no, int shape, int flip, int cover, int sep);
+
+/* ---- what export writes (export.c) ------------------------------------------ */
+
+typedef struct selection {
+    moxi_file *m;
+    moxi_info n;
+    uint8_t *axis;      /* its table */
+    uint8_t *field;     /* in the table of its owner */
+    uint8_t *matrix;    /* 0, LONG or WIDE */
+    uint8_t *side;      /* the fields of the rows (2 * number) and of the columns of a matrix */
+    uint8_t *tree, *hierarchy;
+    int attributes, history;
+    int samples_in_columns, nodes, verbose;
+} selection;
+/* Is the table of a matrix turned, so that the samples are on the side that is asked for? */
+int is_turned(const selection *s, uint32_t matrix_no);
+
 /* ---- BIOM (biom.c) ---------------------------------------------------------- */
 
-/* Writes n rows of a matrix from `first` on as a BIOM table: the classic one, or JSON. */
-void export_biom(moxi_file *m, FILE *out, uint32_t matrix_no, int json, uint64_t first, uint64_t n);
+/* Writes a matrix as a BIOM table: the classic one, or JSON. */
+void export_biom(moxi_file *m, FILE *out, uint32_t matrix_no, int json);
 
 /* ---- attributes (attrs.c) -------------------------------------------------- */
 
-/* The name of the owner of an attribute, such as field/sample/age. */
-void put_owner(strbuf *b, moxi_file *m, uint8_t owner_type, uint32_t owner);
-/* Does this attribute describe the file and not the data in it? */
-int is_about_file(const moxi_attr *t);
-enum { ATTRS_DATA = 1, ATTRS_FILE = 2 };
-void write_attrs_table(moxi_file *m, FILE *out, int which, int sep);
+/* An attribute in words: what has it, and its type and value. object and field are empty when there is
+ * none. is_missing says that it has no value. */
+typedef struct attr_text_row {
+    const char *kind;
+    strbuf object, field, type, value;
+    moxi_str key;
+    int is_missing;
+} attr_text_row;
+void describe_attr(moxi_file *m, uint32_t attr_no, attr_text_row *r);
+void attr_text_free(attr_text_row *r);
+/* All attributes as a table with the columns kind, object, field, key, type and value. */
+void write_attrs_table(moxi_file *m, FILE *out, int sep);
 
-/* ---- a whole dataset as text (folder.c) ------------------------------------ */
+/* ---- a folder of tables (folder.c) ------------------------------------------ */
 
-void export_folder(moxi_file *m, const char *dir);
+void export_folder(const selection *s, const char *dir, int force);
+
+/* ---- SQL (sql.c) ------------------------------------------------------------- */
+
+/* Dies when SQL cannot hold the selection, before anything is written. */
+void check_sql(const selection *s);
+void export_sql(const selection *s, FILE *out);
 
 /* ---- commands ------------------------------------------------------------ */
 

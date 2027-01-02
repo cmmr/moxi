@@ -20,7 +20,7 @@
  *     is an ordinary value.
  *   - `moxi add` leaves the columns that the file has as they are, but for those of text
  *     that become references (refs.c), and enums that --link makes references.
- * A folder that `moxi export --all` wrote is read as it stands: rows and columns keep their
+ * A folder that `moxi export` wrote is read as it stands: rows and columns keep their
  * order.
  *
  * An error leaves no output behind: the file gets its name when it is complete
@@ -534,10 +534,70 @@ void read_numbers(builder *b, matrix *m, labels ids[2], frame *lineage)
     table_close(&t);
 }
 
-void turn_cells(matrix *m)
+/* A cell that a long table lists. */
+typedef struct listed {
+    uint32_t row, col;
+    uint64_t line;
+} listed;
+
+static int by_cell(const void *x, const void *y)
 {
+    const listed *a = (const listed *)x, *b = (const listed *)y;
+    if (a->row != b->row) return a->row < b->row ? -1 : 1;
+    if (a->col != b->col) return a->col < b->col ? -1 : 1;
+    return a->line < b->line ? -1 : a->line > b->line;
+}
+
+void read_long(builder *b, matrix *m, labels ids[2])
+{
+    table t;
+    idset known[2];
+    listed *at = NULL;
+    size_t n = 0, cap = 0, i;
+    uint32_t r, c;
+    int k;
+    memset(known, 0, sizeof known);
+    open_table(b, &t, m->path);
+    m->path = KEEP(b, t.path);
+    if (t.n_names != 2) die_at(t.path, t.header_line, "a long table of a matrix has three columns: the row, the column and the value");
+    while (table_next(&t)) {
+        uint32_t no[2];
+        uint8_t tag;
+        uint64_t bits;
+        if (t.n_cells < 3) die_at(t.path, t.line, "the line has %lu cells, and not three", (unsigned long)t.n_cells);
+        for (k = 0; k < 2; k++) {
+            no[k] = ids_add(&known[k], CELL(&t, k));
+            if (no[k] == ids[k].n) add_label(b, &ids[k], CELL(&t, k), t.line);
+        }
+        GROW(at, cap, n + 1);
+        at[n].row = no[0];
+        at[n].col = no[1];
+        at[n++].line = t.line;
+        if (read_cell(b, m, &t, 1, &tag, &bits)) add_cell(m, no[0], no[1], tag, bits);
+    }
+    if (n > 0) qsort(at, n, sizeof *at, by_cell);
+    for (i = 1; i < n; i++)
+        if (at[i].row == at[i - 1].row && at[i].col == at[i - 1].col)
+            die_at(t.path, at[i].line, "a second line for the row '%s' and the column '%s'", show(ids[0].id[at[i].row]), show(ids[1].id[at[i].col]));
+    if (m->implicit == MOXI_IMPLICIT_MISSING) { /* what is not listed is missing, and not zero */
+        for (i = 0, r = 0; r < ids[0].n; r++)
+            for (c = 0; c < ids[1].n; c++) {
+                if (i < n && at[i].row == r && at[i].col == c) i++;
+                else add_cell(m, r, c, V_MISSING, 0);
+            }
+    }
+    free(at);
+    for (k = 0; k < 2; k++) ids_free(&known[k]);
+    table_close(&t);
+}
+
+void turn_matrix(matrix *m)
+{
+    const side s = m->side[0];
     uint32_t *p = m->row;
     size_t cap = m->cap_row;
+    m->side[0] = m->side[1];
+    m->side[1] = s;
     m->row = m->col;
     m->cap_row = m->cap_col;
     m->col = p;

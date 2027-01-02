@@ -530,11 +530,7 @@ static void log_matrix(builder *b, const action *a, const matrix *m)
 /* Puts the samples into the rows of a matrix over them and something else. */
 static void samples_first(matrix *m)
 {
-    side s = m->side[0];
-    if (m->side[0].axis == 0 || m->side[1].axis != 0) return;
-    m->side[0] = m->side[1];
-    m->side[1] = s;
-    turn_cells(m);
+    if (m->side[0].axis != 0 && m->side[1].axis == 0) turn_matrix(m);
 }
 
 /* Is the header of a file that of a classic BIOM table: does it begin with #OTU ID, or end with a column
@@ -1372,7 +1368,7 @@ static void run_from(builder *b, const action *a, size_t n_actions)
     if (!is_folder(path)) {
         const char *name = own_name(b, a); /* (before a pipe is read) */
         const int json = is_json(path);
-        if (option(a, "--reencode") != NULL) die_usage(b->command, "--reencode goes with a folder that `moxi export --all` wrote");
+        if (option(a, "--reencode") != NULL) die_usage(b->command, "--reencode goes with a folder that `moxi export --all --to FOLDER` wrote");
         if (!json && strcmp(path, "-") != 0 && !is_classic_biom(b, path))
             die_usage(b->command, "--from %s: this is neither a BIOM table (JSON, or text whose header begins with `#OTU ID`) nor a folder with a file manifest.tsv. Read a plain table with --features or --metadata", show(path));
         need_free(b, a, name, "this one", "--name");

@@ -4,7 +4,7 @@
 
 For each matrix of the studies in testdata/moxi:
 
-  1. `moxi export --biom json` writes it, and what Python reads in that is compared with
+  1. `moxi export --format biom json` writes it, and what Python reads in that is compared with
      testdata/source, which was made from the published BIOM files by other programs:
      identifiers, counts, metadata of the samples, and taxonomy;
   2. `moxi create` makes a file of it, and that is exported again, as JSON and as a
@@ -69,7 +69,7 @@ def expected(text):
 def check(moxi, study, table, tmp):
     path = os.path.join(ROOT, "testdata", "moxi", study + ".moxi")
     name = table["name"]
-    first = run(moxi, "export", path, "--matrix", name, "--biom", "json")
+    first = run(moxi, "export", path, name, "--format", "biom", "json")
     biom = json.loads(first)
     bad = []
 
@@ -121,11 +121,11 @@ def check(moxi, study, table, tmp):
         f.write(first)
     run(moxi, "create", moxi_path, "--from", json_path, "--name", name,
         "--cols", "x")
-    if expected(run(moxi, "export", moxi_path, "--biom", "json")) != \
+    if expected(run(moxi, "export", moxi_path, "--format", "biom", "json")) != \
             expected(first):
         bad.append("the JSON of the second file")
-    if run(moxi, "export", moxi_path, "--biom") != \
-            expected(run(moxi, "export", path, "--matrix", name, "--biom")):
+    if run(moxi, "export", moxi_path, "--format", "biom") != \
+            expected(run(moxi, "export", path, name, "--format", "biom")):
         bad.append("the table of the second file")
     print("%s %s/%s: %d x %d, %s, %d cells, %d columns of metadata" % (
         "FAIL" if bad else "ok  ", study, name, *biom["shape"],

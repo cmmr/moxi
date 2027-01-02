@@ -1,0 +1,6 @@
+node	parent	tip	length	label	support
+0	4	asv1	0.1	NA	NA
+1	NA	asv2	0	NA	NA
+2	3	asv3	NaN	NA	NA
+3	4	NA	-1	""	0.95
+4	NA	NA	NA	85.2/97	NA

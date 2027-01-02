@@ -500,8 +500,8 @@ moxi create hmp50.moxi --from hmp50.json --store integer
 integers. To convert a moxi file to BIOM:
 
 ```sh
-moxi export hmp50.moxi --biom json --output back.json    # BIOM 1.0
-moxi export hmp50.moxi --biom --output back.tsv          # classic text
+moxi export hmp50.moxi --format biom json --to back.json    # BIOM 1.0
+moxi export hmp50.moxi --format biom --to back.tsv          # classic text
 ```
 
 Identifiers, values, sample and feature metadata and the taxonomy are converted in both

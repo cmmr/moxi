@@ -577,7 +577,6 @@ static void read_nodes(tree_text *t, const char *path, const char *text, size_t 
     table in;
     idset names;
     node_row *row = NULL;
-    static const uint8_t type[N_COLUMNS] = {MOXI_UINT32, MOXI_STRING, MOXI_FLOAT64, MOXI_STRING, MOXI_FLOAT64};
     int where[N_COLUMNS], k;
     size_t n_rows = 0, cap = 0, i, j, last = 0, root_children = 0;
 
@@ -595,19 +594,7 @@ static void read_nodes(tree_text *t, const char *path, const char *text, size_t 
     while (table_next(&in)) {
         node_row *r;
         const char *name = CELL(&in, 0);
-        if (!in.quoted[0] && name[0] == '#') {
-            if (!same_nocase(name, TYPES_ROW)) continue;
-            for (k = 0; k < N_COLUMNS; k++) {
-                char err[256];
-                vtype v;
-                if (where[k] < 0 || (size_t)where[k] >= in.n_cells) continue;
-                if (!parse_type(CELL(&in, where[k]), &v, NULL, err)) die_at(path, in.line, "%s", err);
-                if (v.kind != T_AUTO && (v.kind != T_PLAIN || v.type != type[k]))
-                    die_at(path, in.line, "the column '%s' has the type %s, not '%s'", NODE_COLUMNS[k], moxi_type_name(type[k]),
-                           show(CELL(&in, where[k])));
-            }
-            continue;
-        }
+        if (!in.quoted[0] && name[0] == '#') continue;
         if (name[0] == '\0') die_at(path, in.line, "a node has no name");
         if (n_rows >= CLI_NONE - 2) die("%s: the tree has too many nodes", path);
         if (ids_add(&names, name) != n_rows) die_at(path, in.line, "the node '%s' occurs twice", show(name));
@@ -912,40 +899,34 @@ void write_nodes(FILE *f, moxi_file *m, uint32_t tree_no, int sep)
     stored_tree s;
     strbuf text = {NULL, 0, 0};
     size_t v;
+    int k;
     tree_open(m, tree_no, &s);
     fprintf(f, "node%cparent%ctip", sep, sep);
     if (s.has_length) fprintf(f, "%clength", sep);
     if (s.has_label) fprintf(f, "%clabel", sep);
     if (s.has_support) fprintf(f, "%csupport", sep);
-    fprintf(f, "\n%s%c%s%cstring", TYPES_ROW, sep, moxi_type_name(MOXI_UINT32), sep);
-    if (s.has_length) fprintf(f, "%cfloat64", sep);
-    if (s.has_label) fprintf(f, "%cstring", sep);
-    if (s.has_support) fprintf(f, "%cfloat64", sep);
     putc('\n', f);
     for (v = 0; v < s.total; v++) {
         int inner = v >= s.n, has_length = s.has_length && MOXI_IS_VALID(&s.length.a, v);
         if (!inner && s.parent[v] == MOXI_NONE && !has_length) continue; /* not in the tree */
         fprintf(f, "%lu%c", (unsigned long)v, sep);
         if (s.parent[v] < s.total) fprintf(f, "%lu", (unsigned long)s.parent[v]);
+        else fputs("NA", f);
         putc(sep, f);
         if (!inner) {
             moxi_str id = values_str(&s.ids, v);
             put_cell(f, id.ptr, id.len, sep, 0);
+        } else {
+            fputs("NA", f);
         }
-        if (s.has_length) {
+        for (k = 0; k < 3; k++) {
+            const values *of = k == 0 ? &s.length : k == 1 ? &s.label : &s.support;
+            if (!(k == 0 ? s.has_length : k == 1 ? s.has_label : s.has_support)) continue;
             putc(sep, f);
             text.n = 0;
-            if (put_value(&text, &s.length, v)) fwrite(text.p, 1, text.n, f);
-        }
-        if (s.has_label) {
-            putc(sep, f);
-            text.n = 0;
-            if (inner && put_value(&text, &s.label, v - s.n)) put_cell(f, text.p != NULL ? text.p : "", text.n, sep, 0);
-        }
-        if (s.has_support) {
-            putc(sep, f);
-            text.n = 0;
-            if (inner && put_value(&text, &s.support, v - s.n)) fwrite(text.p, 1, text.n, f);
+            buf_put(&text, "", 0);
+            if (k == 0 ? put_value(&text, of, v) : inner && put_value(&text, of, v - s.n)) put_cell(f, text.p, text.n, sep, 0);
+            else fputs("NA", f);
         }
         putc('\n', f);
     }

@@ -38,7 +38,9 @@ TEXTS = ["", "NA", " a ", "a\tb", "x\ny", "r\r\ns", '"q"', 'q"r', "#c", "=x",
          "1", "007", "true", "2020-01-01", "95", "57387", "85.2/97", "0.9:foo",
          "120:x", "it's", "''", "\u65e5\u672c", "\x01\x7f", "{json", "node",
          "\\NA", "a_b", "a b", "[&support=5]", "-", "nan", "x" * 300,
-         "#moxi:types", "\u00a0", "a,b", "Taxon", "taxonomy", "10%", "..", "A"]
+         "#moxi:types", "\u00a0", "a,b", "Taxon", "taxonomy", "10%", "..", "A",
+         "moxi", "History", "attributes", ".x", "con", "Aux.1", "value",
+         "step", "id", "x (reason)"]
 INTS = {"int8": (-128, 127), "int16": (-2**15, 2**15 - 1),
         "int32": (-2**31, 2**31 - 1), "int64": (-2**63, 2**63 - 1),
         "uint8": (0, 255), "uint16": (0, 65535), "uint32": (0, 2**32 - 1),
@@ -367,7 +369,7 @@ def check(moxi, path, tmp):
         return os.path.join(tmp, name)
     old = dump(moxi, path)
     run(moxi, "info", path)
-    run(moxi, "export", path, "--all", at("one"))
+    run(moxi, "export", path, "--all", "--to", at("one"))
     run(moxi, "create", at("a.moxi"), "--from", at("one"), "--reencode")
     new = dump(moxi, at("a.moxi"))
     if new != old:
@@ -381,16 +383,18 @@ def check(moxi, path, tmp):
     if without_file(dump(moxi, at("b.moxi"))) != without_file(old):
         raise Failure("the dumps differ without --reencode")
     mx.read(at("b.moxi"))     # the other implementation takes it as well
-    run(moxi, "export", at("a.moxi"), "--all", at("two"))
+    run(moxi, "export", at("a.moxi"), "--all", "--to", at("two"))
     names = sorted(os.listdir(at("one")))
     if names != sorted(os.listdir(at("two"))):
         raise Failure("the second folder has other files")
     for name in names:
-        if name != "manifest.tsv" and not filecmp.cmp(
+        if name != "moxi.tsv" and not filecmp.cmp(
                 os.path.join(at("one"), name), os.path.join(at("two"), name),
                 False):
             raise Failure("%s differs in the second folder" % name)
-    return names
+    with open(at("one/moxi.tsv"), encoding="utf-8") as f:
+        trees = [x.split("\ttree\t")[0] for x in f if "\ttree\t" in x]
+    return trees
 
 
 def main():
@@ -410,14 +414,13 @@ def main():
                 path = os.path.join(tmp, "random.moxi")
                 mx.write(Maker(job).model(), path, codec="none")
             try:
-                names = check(moxi, path, tmp)
+                trees = check(moxi, path, tmp)
             except Failure as e:
                 failed += 1
                 print("FAIL %s: %s" % (job, e))
                 continue
-            n_newick += sum(x.endswith(".nwk") for x in names)
-            n_nodes += sum(x.startswith("tree") and x.endswith(".tsv")
-                           for x in names)
+            n_newick += sum(x.endswith(".nwk") for x in trees)
+            n_nodes += sum(not x.endswith(".nwk") for x in trees)
     print("round trip: %d files, %d failed (%d trees as Newick text, %d as "
           "tables)" % (len(jobs), failed, n_newick, n_nodes))
     sys.exit(1 if failed else 0)

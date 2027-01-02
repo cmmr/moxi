@@ -222,28 +222,11 @@ void biom_attributes(builder *b, size_t feature_axis)
 
 static int put_bytes(void *ctx, const void *p, size_t n) { return fwrite(p, 1, n, (FILE *)ctx) == n ? 0 : 1; }
 
-void export_biom(moxi_file *m, FILE *out, uint32_t no, int json, uint64_t first, uint64_t n)
+void export_biom(moxi_file *m, FILE *out, uint32_t no, int json)
 {
     moxi_biom_options o;
     moxi_sink sink;
-    moxi_matrix x;
-    moxi_file *part = NULL;
     char err[300] = "";
-    moxi_get_matrix(m, no, &x);
-    if (n != MOXI_ALL || first > 0) { /* some of its rows: a dataset with those entries of their axis */
-        moxi_writer *w = NULL;
-        moxi_change ch;
-        uint32_t *map = read_map(m, x.row_map, x.n_rows);
-        memset(&ch, 0, sizeof ch);
-        ch.axis = x.row_axis;
-        ch.entries = map + first;
-        ch.n_entries = n == MOXI_ALL ? x.n_rows - first : n;
-        if (moxi_writer_open_dataset(NULL, &w) != MOXI_OK || moxi_add_dataset(w, m, &ch) != MOXI_OK || moxi_writer_finish_dataset(w, &part) != MOXI_OK)
-            die("cannot read the file: %s", moxi_writer_errmsg(w));
-        moxi_writer_close(w);
-        free(map);
-        m = part;
-    }
     memset(&o, 0, sizeof o);
     o.errbuf = err;
     o.errbuf_size = sizeof err;
@@ -252,5 +235,4 @@ void export_biom(moxi_file *m, FILE *out, uint32_t no, int json, uint64_t first,
     sink.write = put_bytes;
     sink.ctx = out;
     if (moxi_write_biom(m, no, &o, &sink) != MOXI_OK) die("%s", err);
-    moxi_close(part);
 }
