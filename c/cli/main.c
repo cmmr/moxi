@@ -311,6 +311,7 @@ static const char HELP_EXPORT[] =
     "  moxi export study.moxi samples                    one table, on standard output\n"
     "  moxi export study.moxi 16s --to 16s.tsv\n"
     "  moxi export study.moxi --tagged result --to results\n"
+    "  moxi export study.moxi --all --format sql --to study.sql\n"
     "  moxi export study.moxi 16s --format biom json --to 16s.biom\n"
     "\n"
     "What to write. When nothing is named, it is everything but the matrices\n"
@@ -336,18 +337,24 @@ static const char HELP_EXPORT[] =
     "  --force                  write over what is there. Of a folder, the files of an older\n"
     "                           export are removed, and others stay\n"
     "  --verbose                list the files that are written\n"
-    "\n"
+    "\n";
+
+static const char HELP_EXPORT_2[] =
     "How to write it\n"
     "  --format tsv             tables of text. This is so when --format is left out\n"
+    "  --format sql             statements that make a database of it, for SQLite, DuckDB and\n"
+    "                           PostgreSQL: `sqlite3 study.db < study.sql`\n"
     "  --format biom [table]    one matrix as a classic BIOM table, with a column for the\n"
     "                           taxonomy of its features. It is the matrix that is named, or\n"
     "                           the default matrix of the file, or its first one\n"
     "  --format biom json       the same as BIOM 1.0, with the metadata of its samples and\n"
     "                           features\n"
     "  --wide [MATRIX...]       a matrix as a table with a column for each entry of one axis.\n"
-    "                           This is so when neither is given\n"
+    "                           This is so for text when neither is given. SQL takes up to\n"
+    "                           1,000 columns\n"
     "  --long [MATRIX...]       a matrix as a table of row, column and value, with a line for\n"
-    "                           each cell that the file stores\n"
+    "                           each cell that the file stores. This is so for SQL when\n"
+    "                           neither is given\n"
     "                           Without names, both options are for all matrices. With names,\n"
     "                           they are for those, which are written in any case\n"
     "  --rows samples           tables of matrices have the samples in rows. This is so when\n"
@@ -361,7 +368,12 @@ static const char HELP_EXPORT[] =
     "\n"
     "A table has one line with the names of its columns. NA is a missing value, and a ref is\n"
     "the identifier that it points to. Text that would be read back as something else is\n"
-    "written in double quotes.\n";
+    "written in double quotes.\n"
+    "\n"
+    "In SQL, an axis is a table with its identifiers as the primary key, and a ref is a\n"
+    "foreign key. A list of refs is a table of pairs, AXIS_FIELD. A matrix has a foreign key\n"
+    "to each axis. A tree is a table of nodes, each with its parent. The history is the table\n"
+    "moxi_history, and the attributes and hierarchies are in moxi_attributes.\n";
 
 static const char HELP_TYPES[] =
     "Types of columns and attributes\n"
@@ -440,7 +452,7 @@ static const struct {
 } COMMANDS[] = {{"create", {HELP_CREATE, HELP_SHORT, HELP_CREATE_ONLY, HELP_TARGETS, HELP_CREATE_2}},
                 {"add", {HELP_ADD, HELP_SHORT, HELP_TARGETS, HELP_ADD_2, NULL}},
                 {"actions", {HELP_ACTIONS, HELP_ACTIONS_2, HELP_ACTIONS_3, HELP_ACTIONS_4, NULL}},
-                {"export", {HELP_EXPORT, NULL, NULL, NULL, NULL}},
+                {"export", {HELP_EXPORT, HELP_EXPORT_2, NULL, NULL, NULL}},
                 {"info", {HELP_INFO, NULL, NULL, NULL, NULL}},
                 {"validate", {HELP_VALIDATE, NULL, NULL, NULL, NULL}},
                 {"dump", {HELP_DUMP, NULL, NULL, NULL, NULL}},

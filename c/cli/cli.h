@@ -372,6 +372,19 @@ void write_newick(FILE *f, moxi_file *m, uint32_t tree_no);
 /* Does read_tree give the very same tree for what write_newick writes, but
  * for the rooted flag? */
 int newick_is_exact(moxi_file *m, uint32_t tree_no);
+/* A node of a stored tree. The numbers of tips are those of their entries in the axis, and the internal nodes
+ * follow. */
+typedef struct tree_node {
+    uint64_t number;
+    uint32_t parent;               /* MOXI_NONE: none */
+    moxi_str tip, label;           /* ptr is NULL: none */
+    const double *length, *support; /* NULL: missing */
+    int has[3];                    /* does the tree have lengths, labels and support values? */
+} tree_node;
+/* Calls f for every node, children before their parents. Entries that are not in the tree are left out. */
+typedef void node_fn(void *ctx, const tree_node *node);
+void each_node(moxi_file *m, uint32_t tree_no, node_fn *f, void *ctx);
+/* A table of them. */
 void write_nodes(FILE *f, moxi_file *m, uint32_t tree_no, int sep);
 
 /* ---- plain tables (tables.c) ----------------------------------------------- */

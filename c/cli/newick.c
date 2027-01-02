@@ -894,42 +894,67 @@ int newick_is_exact(moxi_file *m, uint32_t tree_no)
     return good;
 }
 
-void write_nodes(FILE *f, moxi_file *m, uint32_t tree_no, int sep)
+void each_node(moxi_file *m, uint32_t tree_no, node_fn *f, void *ctx)
 {
     stored_tree s;
-    strbuf text = {NULL, 0, 0};
+    tree_node node;
     size_t v;
-    int k;
     tree_open(m, tree_no, &s);
-    fprintf(f, "node%cparent%ctip", sep, sep);
-    if (s.has_length) fprintf(f, "%clength", sep);
-    if (s.has_label) fprintf(f, "%clabel", sep);
-    if (s.has_support) fprintf(f, "%csupport", sep);
-    putc('\n', f);
     for (v = 0; v < s.total; v++) {
-        int inner = v >= s.n, has_length = s.has_length && MOXI_IS_VALID(&s.length.a, v);
-        if (!inner && s.parent[v] == MOXI_NONE && !has_length) continue; /* not in the tree */
-        fprintf(f, "%lu%c", (unsigned long)v, sep);
-        if (s.parent[v] < s.total) fprintf(f, "%lu", (unsigned long)s.parent[v]);
-        else fputs("NA", f);
-        putc(sep, f);
-        if (!inner) {
-            moxi_str id = values_str(&s.ids, v);
-            put_cell(f, id.ptr, id.len, sep, 0);
-        } else {
-            fputs("NA", f);
-        }
-        for (k = 0; k < 3; k++) {
-            const values *of = k == 0 ? &s.length : k == 1 ? &s.label : &s.support;
-            if (!(k == 0 ? s.has_length : k == 1 ? s.has_label : s.has_support)) continue;
-            putc(sep, f);
-            text.n = 0;
-            buf_put(&text, "", 0);
-            if (k == 0 ? put_value(&text, of, v) : inner && put_value(&text, of, v - s.n)) put_cell(f, text.p, text.n, sep, 0);
-            else fputs("NA", f);
-        }
-        putc('\n', f);
+        const int inner = v >= s.n, has_length = s.has_length && MOXI_IS_VALID(&s.length.a, v);
+        double length = 0, support = 0;
+        memset(&node, 0, sizeof node);
+        node.parent = s.parent[v] < s.total ? s.parent[v] : MOXI_NONE;
+        if (!inner && node.parent == MOXI_NONE && !has_length) continue; /* not in the tree */
+        node.number = v;
+        node.has[0] = s.has_length;
+        node.has[1] = s.has_label;
+        node.has[2] = s.has_support;
+        if (!inner) node.tip = values_str(&s.ids, v);
+        if (has_length) length = real_at(&s.length, v), node.length = &length;
+        if (inner && s.has_label) node.label = values_str(&s.label, v - s.n);
+        if (inner && s.has_support && MOXI_IS_VALID(&s.support.a, v - s.n)) support = real_at(&s.support, v - s.n), node.support = &support;
+        f(ctx, &node);
     }
-    free(text.p);
     tree_close(m, &s);
+}
+
+typedef struct node_table {
+    FILE *f;
+    int sep;
+} node_table;
+
+static void put_node(void *ctx, const tree_node *n)
+{
+    const node_table *t = (const node_table *)ctx;
+    int k;
+    fprintf(t->f, "%" PRIu64 "%c", n->number, t->sep);
+    if (n->parent != MOXI_NONE) fprintf(t->f, "%" PRIu32, n->parent);
+    else fputs("NA", t->f);
+    for (k = 0; k < 4; k++) {
+        char num[NUMBER_TEXT] = "";
+        const double *x = k == 1 ? n->length : n->support;
+        const moxi_str s = k == 0 ? n->tip : n->label;
+        if (k > 0 && !n->has[k - 1]) continue;
+        putc(t->sep, t->f);
+        if (k % 2 == 0 ? s.ptr == NULL : x == NULL) fputs("NA", t->f);
+        else if (k % 2 == 0) put_cell(t->f, s.ptr, s.len, t->sep, 0);
+        else format_number(num, *x), fputs(num, t->f);
+    }
+    putc('\n', t->f);
+}
+
+void write_nodes(FILE *f, moxi_file *m, uint32_t tree_no, int sep)
+{
+    moxi_tree t;
+    node_table to;
+    to.f = f;
+    to.sep = sep;
+    moxi_get_tree(m, tree_no, &t);
+    fprintf(f, "node%cparent%ctip", sep, sep);
+    if (t.length_array != MOXI_NONE) fprintf(f, "%clength", sep);
+    if (t.label_array != MOXI_NONE) fprintf(f, "%clabel", sep);
+    if (t.support_array != MOXI_NONE) fprintf(f, "%csupport", sep);
+    putc('\n', f);
+    each_node(m, tree_no, put_node, &to);
 }

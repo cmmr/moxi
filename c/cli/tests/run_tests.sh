@@ -1724,6 +1724,36 @@ create names --metadata "$E/s.tsv" "$@" --tree "$(printf '(x,x2);' > "$E/x.nwk";
 set --
 files2=$(rm -rf "$T/dir"; "$MOXI" export "$T/names.moxi" --all --to "$T/dir" && cd "$T/dir" && LC_ALL=C ls -A | cut -c 1-40 | tr '\n' ' ')
 if [ "$files2" = "%2Ehidden.tsv %4CPT1.tsv %63on.1.tsv %History.tsv %attributes.tsv %moxi.tsv a%2Fb%5Cc%2A%3F%22%3C%3E%7C%25.tsv attributes.tsv moxi.tsv nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn samples.tsv " ]; then good; else bad "export: names that cannot be those of files: $files2"; fi
+# ---- SQL (check_sql.py loads it into databases) ----------------------------------------
+
+"$MOXI" export "$X" --format sql --all --to "$T/study.sql" || bad "sql: an error"
+for x in '  "id" TEXT NOT NULL PRIMARY KEY,' '  "age" BIGINT,' '  "shannon" DOUBLE PRECISION' "('s2', NULL, 'skin', 2)," '  "samples" TEXT NOT NULL REFERENCES "samples" ("id"),' "('s2', 'a3', 7)," \
+    'CREATE TABLE "16s_attached_rows" (' '  "parent" BIGINT,' '  "tip" TEXT REFERENCES "asvs" ("id")' "('hierarchy', 'tax', 'Species', 'moxi:level', 'uint32', '2')" 'COMMIT;'; do
+    has "sql" "$x" "$T/study.sql"
+done
+same "sql: on standard output" "$(cat "$T/study.sql")" "$MOXI" export "$X" --all --format sql
+if [ "$("$MOXI" export "$X" --format sql | grep "^CREATE" | tr -d '\r' | tr '\n' ' ')" = 'CREATE TABLE "samples" ( CREATE TABLE "asvs" ( CREATE TABLE "pcs" ( CREATE TABLE "phylo" ( CREATE TABLE "moxi_history" ( CREATE TABLE "moxi_attributes" ( ' ]; then good; else bad "sql: no WHAT"; fi
+same "sql: --wide --cols samples" "CREATE TABLE \"16s\" (
+  \"asvs\" TEXT NOT NULL PRIMARY KEY REFERENCES \"asvs\" (\"id\"),
+  \"s1\" BIGINT,
+  \"s2\" BIGINT,
+  \"s4\" BIGINT
+);
+INSERT INTO \"16s\" VALUES
+('a1', 5, 0, 1),
+('a2', 0, 0, 0),
+('a3', 0, 7, 0);
+COMMIT;" sh -c '"$1" export "$2" --wide 16s --tagged raw --cols samples --format sql | sed -n "/16s\" (/,/COMMIT/p" | grep -v attached | sed "/^CREATE TABLE .moxi/,/^);/d; /^  .id/,/^(.s4., 30);/d; /^  .kind/d"' sh "$MOXI" "$X"
+awk 'BEGIN { printf "id"; for (i = 1; i <= 1000; i++) printf "\tf%d", i; print ""; for (r = 1; r <= 2; r++) { printf "s%d", r; for (i = 1; i <= 1000; i++) printf "\t%d", i % 7; print "" } }' > "$T/wide.tsv"
+create toowide --features "$T/wide.tsv"
+refuses 1 "the matrix \`wide\` would be a table with 1001 columns. PostgreSQL takes 1600, and no more than 1000 numbers in a row, and SQLite takes 2000 columns. Use --long" export "$T/toowide.moxi" --wide --all --format sql
+if "$MOXI" export "$T/toowide.moxi" wide --format sql > /dev/null 2> "$T/err" && "$MOXI" export "$T/toowide.moxi" wide --wide --cols samples --format sql > /dev/null 2>> "$T/err"; then good; else bad "sql: long, or the other way: $(cat "$T/err")"; fi
+printf 'id\ta\tA\ns1\t1\t2\n' > "$T/case.tsv"
+create case --features "$T/case.tsv"
+refuses 1 "since there is another one like 'A' but for letter case. Use --long" export "$T/case.moxi" --wide --all --format sql
+refuses 2 "--sep is not for --format sql" export "$X" samples --format sql --sep comma
+refuses 2 "--nodes is not for --format sql" export "$X" phylo --format sql --nodes
+
 # a table that is exported is read back without options
 "$MOXI" export "$T/shared.moxi" a --to "$T/a.tsv"
 create shared2 --features "$T/a.tsv" --cols otus

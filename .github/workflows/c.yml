@@ -100,6 +100,8 @@ jobs:
           bash c/cli/tests/run_tests.sh build/moxi.exe
           python c/cli/tests/check_roundtrip.py build/moxi.exe --count 50
           python c/cli/tests/check_biom.py build/moxi.exe
+          python -m pip install duckdb
+          python c/cli/tests/check_sql.py build/moxi.exe --count 20
 
   sanitizers:
     name: ASan and UBSan, fuzzing
@@ -245,6 +247,7 @@ jobs:
       - name: Reference implementation's tests
         run: |
           python -m venv .venv
+          .venv/bin/python -m pip install duckdb
           .venv/bin/python tools/pyref/test_moxiref.py
           .venv/bin/python tools/pyref/check_fixtures.py
       - name: Cross-check C against the reference

@@ -171,6 +171,7 @@ another.
 | Attributes: owners, keys, types | `attrs.c` |
 | What `export` writes | `export.c` |
 | Plain tables, and the folder of them with `moxi.tsv` | `tables.c`, `folder.c` |
+| SQL for three databases | `sql.c` |
 | Delimited text: separators, quotes, comments, the header | `table.c` |
 | BIOM tables in JSON next to other files | `biom.c` |
 | BIOM tables themselves, and lineages: rank prefixes, placeholder names, names of the levels | `../moxi_biom.h` |
@@ -282,6 +283,46 @@ chosen as for single tables. [tests/data/everything](tests/data/everything) has 
 the original in `derived_from`. When nothing in the folder was changed, `--reencode` keeps these
 attributes and `file_author` as they were, and `moxi dump` then prints the same for both files, but for
 the hash.
+
+## SQL
+
+`--format sql` writes statements that make a database, for SQLite, DuckDB and PostgreSQL alike:
+
+```sh
+moxi export study.moxi --all --format sql --to study.sql
+sqlite3 study.db < study.sql
+duckdb study.duckdb < study.sql
+psql -v ON_ERROR_STOP=1 -f study.sql mydatabase
+```
+
+R reads the database with `dplyr::tbl(DBI::dbConnect(RSQLite::SQLite(), "study.db"), "samples")`.
+
+| In the file | In the database |
+|---|---|
+| an axis | a table with its name. `id` is the primary key, and the fields are columns |
+| a field | `TEXT`, `BIGINT`, `DOUBLE PRECISION`, `BOOLEAN`, `DATE`, or `TIMESTAMP` in UTC. Enums are text. Integers from 2^63 on are `NUMERIC(20, 0)`, which SQLite rounds. Dates are text when one of the column is not in the years 1 to 9999. Reasons for missing values are a column such as `age (reason)` |
+| a ref | a foreign key |
+| a list of refs | a table of pairs, `samples_drugs` for the field `drugs` of `samples` |
+| another list | its text, `[a;b;c]` |
+| a matrix | a table of row, column and `value`, with a foreign key to each axis. It has the stored cells. For a sparse matrix, `moxi_attributes` says with the key `moxi:cells_not_listed` whether the others are `0` or `missing` |
+| a matrix with `--wide` | a table with a column for each entry of one axis, which `--cols samples` chooses. An error when there are more than 1,000 numbers in a row, or when the identifiers cannot be names of columns |
+| the fields of one side of a matrix | `MATRIX_attached_rows` or `MATRIX_attached_cols` |
+| a tree | a table with `node`, `parent`, `tip`, and `length`, `label` and `support` when it has them |
+| attributes | `moxi_attributes`, with the columns `kind`, `object`, `field`, `key`, `type` and `value` |
+| a hierarchy | rows of `moxi_attributes` with the keys `moxi:axis`, `moxi:level` and `moxi:confidence` |
+| the history | `moxi_history` |
+
+- The three databases have different limits, and the script keeps to all of them. PostgreSQL cuts a
+  name after 63 bytes, takes 1,600 columns, and keeps a row within 8,160 bytes, about 1,000 numbers.
+  SQLite takes 2,000 columns, and keeps names that begin with `sqlite_` for itself. PostgreSQL also has
+  `xmin` and a few other columns in every table, and calls indexes `TABLE_pkey`. An object or a field
+  whose name does not fit gets another one, and a row of `moxi_attributes` with the key
+  `moxi:sql_name` gives it.
+- A foreign key leads to a table that the script has filled before. A ref to its own axis, the parent of
+  a node, and the last ref of a circle of axes have none.
+- `NaN` and the infinities are the text `NaN`, `Infinity` and `-Infinity` in SQLite, which has no
+  literals for them. R takes a column with such a value for one of text when it reads from SQLite.
+- A ref to an axis that is not exported is plain text.
 
 ## Limits
 
