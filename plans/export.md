@@ -15,13 +15,24 @@ Names are unique in the whole file ([names.md](names.md)), so WHAT is mostly nam
 |---|---|
 | `NAME...` | the axes, matrices, trees and hierarchies of those names |
 | `--metadata` | the table of every axis: identifiers and fields |
-| `--tagged KEY [VALUE]` | everything that has this attribute with this value; with the boolean true when VALUE is left out. Repeatable |
+| `--features` | every matrix that has a feature axis |
+| `--tagged KEY [VALUE]` | everything that has this attribute with this value; with the boolean true when VALUE is left out. Repeatable. For tagged fields: a table of their axis with the identifiers and those fields only |
 | `--attr` | the attributes of the file and of everything in it |
 | `--history` | the processing steps |
 | `--all` | everything, matrices too |
 
 With no WHAT at all: everything but matrices. A matrix is written only when it is named, tagged, or
-`--all` is given.
+`--features` or `--all` is given.
+
+`--to` refuses a folder or a file that exists. `--force` writes over it.
+
+`--tag KEY [VALUE]` of `create` and `add` is for every action that adds something, and tags all that
+the action adds: the matrix, an axis that it makes, the tree, and the fields. (It was for fields
+only.)
+
+The fields that belong to one side of a matrix are the table `MATRIX_attached_rows` or
+`MATRIX_attached_cols`, as a file and in SQL. These names are therefore taken: no object may have a
+name that is a matrix's name followed by `_attached_rows` or `_attached_cols`.
 
 Nothing in a file says what is a result, and `--results` of `add` sets no mark (the owner,
 2027-01-01, withdrawing the attribute `result` that was agreed earlier that day). Who wants to export
@@ -131,9 +142,12 @@ Python users (polars, DuckDB and pandas take Arrow tables), and can wait.
 
 ## 3. Newick in the library, for Python
 
-Python's package writes Newick and cannot read it; the reader is in the program (`c/cli/newick.c`,
-about 950 lines). R takes trees as ape's `phylo`. With one library for all, the reader and the writer
-of Newick move from the program into `moxi.c`, as two functions, and:
+Python's package writes Newick and cannot read it; the program has a reader (`c/cli/newick.c`, about
+950 lines), and mieco's core has one (`src/core/`, MIT, the same owner). The owner's direction: copy
+mieco's parser into moxi. The worker compares the two first and reports what the program's reader does
+that mieco's does not (`--node-labels`, `--underscores-as-blanks`, quotes, a table of nodes), so that
+nothing the program can do today is lost. With one library for all, the reader and the writer of
+Newick are then two functions of `moxi.c`, and:
 
 - Python gets `add_tree(newick=...)` and `read_newick()`, with the program's options (`prune`,
   `rooted`, `node_labels`, `underscores_as_blanks`).

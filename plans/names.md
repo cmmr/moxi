@@ -8,8 +8,9 @@ Decided by the owner, 2027-01-01. Nothing is implemented.
   letter case does not tell two names apart: a matrix `Proteins` and an axis `proteins` cannot both be
   in a file. (Today names are unique within one kind, trees and hierarchies within one axis, and are
   compared byte for byte.)
-- Field names are not in that set. They stay unique within their owner, and a field may have the name
-  of an axis (`samples.subject` and the axis `subject` are fine).
+- Field names are not in that set, and a field may have the name of an axis (`samples.subject` and
+  the axis `subject` are fine). Within one owner they are unique, and letter case does not tell two
+  of them apart either: `Age` and `age` cannot both be fields of `samples`.
 - So `samples`, in any letter case, is the sample axis and nothing else: no matrix, tree or hierarchy
   has that name.
 - "Letter case" means the 26 letters of ASCII. Other letters are compared as they are, so that the
