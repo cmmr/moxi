@@ -100,7 +100,7 @@ jobs:
           bash c/cli/tests/run_tests.sh build/moxi.exe
           python c/cli/tests/check_roundtrip.py build/moxi.exe --count 50
           python c/cli/tests/check_biom.py build/moxi.exe
-          python -m pip install duckdb
+          python -m pip install duckdb zstandard
           python c/cli/tests/check_sql.py build/moxi.exe --count 20
 
   sanitizers:
