@@ -16,5 +16,5 @@ So `moxi.c` is not divided into a reader, a writer and a file for editing, and n
 - `moxi_open()`, the form that takes a source of the caller, has no caller in the program, the
   packages or the tests.
 
-New features go into the one library when R, Python or mieco need them (Newick, see
-[export.md](export.md)), and into the program when only the program does (SQL).
+New features go into the one library when R, Python or mieco need them, as Newick text does, and into the
+program when only the program does, as SQL.
