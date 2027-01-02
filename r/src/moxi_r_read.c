@@ -67,6 +67,7 @@
  *       reason        factor of the same length: why a value is missing; or
  *                     NULL when the field has no reasons
  *       reason_type   string: physical type of the reasons, or NA
+ *       length        count of values
  *     matrices        list, one element per matrix:
  *       name          string
  *       row_axis      integer: axis number
@@ -630,8 +631,9 @@ static SEXP mxr_axis_record(mxr_ctx *x, uint32_t i, int arrays)
 static SEXP mxr_field_record(mxr_ctx *x, uint32_t i, int arrays)
 {
     static const char *const names[] = {"name", "owner_type", "owner", "type", "logical", "values",
-                                        "reason", "reason_type", NULL};
+                                        "reason", "reason_type", "length", NULL};
     moxi_field r;
+    moxi_array_info a;
     SEXP out = PROTECT(mxr_list(names));
     moxi_get_field(x->file, i, &r);
     SET_VECTOR_ELT(out, 0, mxr_string(r.name));
@@ -644,6 +646,8 @@ static SEXP mxr_field_record(mxr_ctx *x, uint32_t i, int arrays)
         SET_VECTOR_ELT(out, 6, mxr_vector_or_null(x, r.reason_array));
     }
     SET_VECTOR_ELT(out, 7, mxr_type_or_na(x, r.reason_array));
+    moxi_get_array(x->file, r.array, &a);
+    SET_VECTOR_ELT(out, 8, mxr_count(a.length));
     UNPROTECT(1);
     return out;
 }

@@ -70,12 +70,18 @@ typedef struct moxi_biom_options {
      * exponent. `biom convert` writes counts as 5.0, and as "float": MOXI_INTEGER makes
      * integers of them, and fails with MOXI_E_RANGE when one is not whole. */
     uint8_t store;
-    /* The metadata that holds the lineages. NULL: the first that is called `taxonomy`,
-     * `taxon`, `lineage`, `ConsensusLineage` or `classification`, in any case; in a table it
-     * must be the last column. "": none, so that they become an ordinary field. */
+    /* The metadata that holds the lineages. NULL: what is called `taxonomy`, or else the first
+     * that is called `taxon`, `lineage`, `ConsensusLineage` or `classification`, in any case; in
+     * JSON only when all of its values are texts or lists of names, and in a table only when it is
+     * the last column. "": none, so that they become an ordinary field. */
     const char *taxonomy;
     /* Names for the levels of the taxonomy, separated by commas; see moxi_split_lineages. */
     const char *ranks;
+    /* Two columns of metadata in JSON can have names that differ only by letter case, which fields
+     * cannot, and one can be called like a level of the taxonomy. The field is then called NAME_1, or
+     * by the next number that is free. Optional: is called for each of them. */
+    void (*renamed)(void *ctx, moxi_str column, moxi_str field);
+    void *renamed_ctx;
 
     /* ---- for moxi_write_biom */
 

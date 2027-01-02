@@ -50,6 +50,15 @@ moxi_add_hierarchy(file, "Phylum", name = "again", axis = "asv", step = list())
 z <- moxi_read(file)
 n <- nrow(z$history)
 expect_equal(n, nrow(y$history) + 3L)
+# the summary says how many steps there are, and names the columns when one is the user's own
+info <- moxi_info(file)
+expect_equal(info$n_steps, n)
+expect_true(any(format(info) == paste0("history <table: ", info$n_steps, " steps>")))
+own <- moxi_new(samples = "s1")
+own$history <- data.frame(tool = "x")
+expect_equal(tail(format(summary(own)), 1), "history <table: 1 step>")
+own$history$cost <- 3
+expect_equal(sub("^.* ", "", tail(format(summary(own)), 2)), c("tool", "cost"))
 expect_equal(tail(z$history$action, 3), c("moxi_add_axis", "moxi_add_tree", "moxi_add_hierarchy"))
 expect_identical(unclass(z$history$citations)[n - 3:0], list(NULL, c("10.1/a", "Pers\u00f6n (2025) T; U"), character(), NULL))
 inputs <- unclass(z$history$inputs)[n - 2:0]

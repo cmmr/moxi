@@ -287,6 +287,73 @@ static void test_json(void)
     moxi_close(f);
 }
 
+static char renames[200];
+static void note_renamed(void *ctx, moxi_str column, moxi_str field)
+{
+    (void)ctx;
+    sprintf(renames + strlen(renames), "%.*s > %.*s; ", (int)column.len, column.ptr, (int)field.len, field.ptr);
+}
+
+/* Is field `no` of an axis called so? */
+static int is_field(moxi_file *f, uint32_t axis, uint32_t no, const char *name)
+{
+    uint32_t first, n;
+    moxi_field x;
+    moxi_fields_of(f, MOXI_OWNER_AXIS, axis, &first, &n);
+    return no < n && moxi_get_field(f, first + no, &x) == MOXI_OK && bm_is(x.name, name);
+}
+
+/* Metadata that is called like a lineage and is none, and names that fields cannot have together. */
+static void test_names_of_metadata(void)
+{
+#define BIOM_TABLE(rows, columns)                                                                                                         \
+    "{\"matrix_type\": \"dense\", \"matrix_element_type\": \"int\", \"data\": [[1]], \"rows\": [{\"id\": \"f\", \"metadata\": " rows \
+    "}], \"columns\": [{\"id\": \"s\", \"metadata\": " columns "}]}"
+    /* (found by the fuzzer: what had been written was not read again) */
+    static const char number[] = BIOM_TABLE("{\"taxon\": 900, \"taxonomy\": [\"Bacteria\"], \"length\": 1200}", "{}");
+    static const char both[] = BIOM_TABLE("{\"taxon\": \"x\", \"Taxonomy\": \"k__A; p__B\"}", "null");
+    static const char none[] = BIOM_TABLE("{\"classification\": {\"a\": 1}, \"lineage\": [1, 2], \"taxonomy\": 5}", "null");
+    static const char clash[] = BIOM_TABLE("{\"kingdom\": 5, \"taxonomy\": \"k__A; p__B\", \"Phylum\": true}", "{\"Site\": 1, \"site\": \"gut\", \"SITE_1\": 2, \"sITE\": 3}");
+    moxi_biom_options o = defaults();
+    moxi_file *f;
+    moxi_info n;
+    int rc;
+    o.renamed = note_renamed;
+    renames[0] = '\0';
+    f = read_n(number, sizeof number - 1, &o, &rc);
+    CHECK(f != NULL && is_field(f, 1, 0, "taxon") && is_field(f, 1, 1, "Rank1") && is_field(f, 1, 2, "length") && !is_field(f, 1, 3, ""));
+    if (f != NULL) {
+        text t = {NULL, 0, 0};
+        moxi_sink sink;
+        moxi_file *g;
+        sink.write = put_text;
+        sink.ctx = &t;
+        CHECK(moxi_write_biom(f, 0, &o, &sink) == MOXI_OK);
+        g = read_n(t.p, t.n, &o, &rc);
+        CHECK(g != NULL && is_field(g, 1, 0, "Rank1") + is_field(g, 1, 0, "taxon") == 1);
+        moxi_close(g);
+        free(t.p);
+        moxi_close(f);
+    }
+    f = read_n(both, sizeof both - 1, &o, &rc);
+    CHECK(f != NULL && is_field(f, 1, 0, "taxon") && is_field(f, 1, 1, "Kingdom") && is_field(f, 1, 2, "Phylum"));
+    moxi_close(f);
+    f = read_n(none, sizeof none - 1, &o, &rc);
+    CHECK(f != NULL && moxi_get_info(f, &n) == MOXI_OK && n.n_hierarchies == 0 && is_field(f, 1, 0, "classification") && is_field(f, 1, 1, "lineage") && is_field(f, 1, 2, "taxonomy"));
+    moxi_close(f);
+    CHECK(renames[0] == '\0');
+    f = read_n(clash, sizeof clash - 1, &o, &rc);
+    CHECK(f != NULL && is_field(f, 0, 0, "Site") && is_field(f, 0, 1, "site_2") && is_field(f, 0, 2, "SITE_1") && is_field(f, 0, 3, "sITE_3"));
+    CHECK(f != NULL && is_field(f, 1, 0, "kingdom_1") && is_field(f, 1, 1, "Kingdom") && is_field(f, 1, 2, "Phylum") && is_field(f, 1, 3, "Phylum_1"));
+    CHECK(strcmp(renames, "kingdom > kingdom_1; Phylum > Phylum_1; site > site_2; sITE > sITE_3; ") == 0);
+    moxi_close(f);
+    o.taxonomy = "taxon"; /* who names the metadata wants to know when it is no lineage */
+    f = read_n(number, sizeof number - 1, &o, &rc);
+    CHECK(f == NULL && rc == MOXI_E_FORMAT && strstr(message, "neither a text nor a list of names") != NULL);
+    moxi_close(f);
+#undef BIOM_TABLE
+}
+
 static void test_table(void)
 {
     static const char T[] = "# Constructed from biom file\r\n#OTU ID\ts1\ts2\ttaxonomy\r\nf1\t0.0\t5.0\tk__A; p__B\r\nf2\tNA\t1.0\t\r\n";
@@ -478,7 +545,6 @@ static void test_refusals(void)
         {PARTS("[{\"id\": \"a\", \"metadata\": 3}]", "[]", "\"sparse\"", "\"int\"", "[]"), MOXI_E_FORMAT, "metadata at byte 34 is not an object"},
         {PARTS("[{\"id\": \"a\", \"metadata\": {\"x\": 1, \"x\": 2}}]", "[]", "\"sparse\"", "\"int\"", "[]"), MOXI_E_FORMAT, "'x' twice"},
         {PARTS("[{\"id\": \"a\", \"metadata\": {\"\": 1}}]", "[]", "\"sparse\"", "\"int\"", "[]"), MOXI_E_FORMAT, "without a name"},
-        {PARTS("[{\"id\": \"a\", \"metadata\": {\"taxonomy\": 1}}]", "[]", "\"sparse\"", "\"int\"", "[]"), MOXI_E_FORMAT, "neither a text nor a list"},
         {PARTS("[{\"id\": \"a\\u0000\"}]", "[]", "\"sparse\"", "\"int\"", "[]"), MOXI_E_FORMAT, "zero byte"},
         {PARTS("[{\"id\": \"a\\ud800\"}]", "[]", "\"sparse\"", "\"int\"", "[]"), MOXI_E_FORMAT, "half a character"},
         {PARTS("[{\"id\": \"a\xff\"}]", "[]", "\"sparse\"", "\"int\"", "[]"), MOXI_E_ARG, "UTF-8"},
@@ -561,6 +627,7 @@ int main(void)
     test_dates();
     test_lineages();
     test_json();
+    test_names_of_metadata();
     test_table();
     test_other_types();
     test_refusals();

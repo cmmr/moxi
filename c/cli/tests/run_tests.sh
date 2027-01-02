@@ -158,6 +158,13 @@ printf 'id\tdepth\ns1\t3\n' > "$T/depth.tsv"
 create richer --from biom_rich.json --ranks Kingdom "Class, or so" --attr identifier mine --metadata "$T/depth.tsv" --on biom_rich
 has "biom json: an attribute has the last word" "@identifier mine" "$T/richer.info"
 has "biom json: names for the levels, with a comma" "<hierarchy: Kingdom, Class, or so>" "$T/richer.info"
+# metadata `taxon` that is a number is no lineage, next to one that is; and names that differ by case
+create taxon --from biom_taxon.json
+for x in "taxon <uint16: 2 missing>" "Rank1 <string: 2 missing>" "hierarchy1 <hierarchy: Rank1>"; do has "biom json: a taxon that is a number" "$x" "$T/taxon.info"; done
+sed 's/"ph": 7.0/"Site": 3, "site_1": 4, "ph": 7.0/; s/"length": 1200/"length": 1200, "rank1": 5/' biom_taxon.json > "$T/case.json"
+create biomcase --from "$T/case.json"
+says "biom json: names that differ by case" "moxi: warning: $T/case.json: the column 'Site' becomes the field \`Site_2\`, because another column has that name" biomcase
+for x in "Site_2 <uint8: 1 missing>" "site_1 <uint8: 1 missing>" "rank1_1 <uint8: 2 missing>"; do has "biom json: names that differ by case" "$x" "$T/biomcase.info"; done
 same "biom: the lineages with their prefixes" "# Constructed from biom file
 #OTU ID${TAB}s1${TAB}s2${TAB}s3${TAB}taxonomy
 OTU_1${TAB}0${TAB}5${TAB}2${TAB}k__Bacteria; p__Firmicutes; c__Bacilli; o__Lactobacillales; f__; g__; s__
@@ -530,7 +537,7 @@ for x in "format                 moxi 0." "sha256                 " "storage    
     if grep -q "${x%% *}" "$T/attrs.info"; then bad "attributes: '${x%% *}' without --verbose"; else good; fi
 done
 if [ "$(sed 's/, dense>/>/; s/, sparse .*%)>/>/; s/, features>/>/' "$T/attrs.verbose" | grep -v '^  [a-z]')" = "$(cat "$T/attrs.info")" ]; then good; else bad "info: --verbose does not only add"; fi
-if [ "$(sed -n 2p "$T/attrs.info" | cut -c 1-3)" != "$(sed -n 2p "$T/attrs.info")" ] && [ "$(sed -n 1p "$T/biom.info")" = "$T/biom.moxi" ] && [ "$(sed -n 3p "$T/biom.info")" = axes ]; then good; else bad "info: the first lines: $(head -4 "$T/biom.info")"; fi
+if [ "$(sed -n 2p "$T/attrs.info" | cut -c 1-3)" != "$(sed -n 2p "$T/attrs.info")" ] && [ "$(sed -n 1p "$T/biom.info")" = biom.moxi ] && [ "$(sed -n 3p "$T/biom.info")" = axes ]; then good; else bad "info: the first lines: $(head -4 "$T/biom.info")"; fi
 for x in "${TAB}lab:run_no${TAB}string${TAB}7" "${TAB}lab:Run:no${TAB}uint8${TAB}7" "${TAB}one${TAB}string[]${TAB}[x]" "${TAB}two${TAB}string[]${TAB}[x;y]" \
     "${TAB}days${TAB}date[]${TAB}[2020-01-01;2020-01-02]" "${TAB}tags${TAB}list(string)${TAB}[a;b]" "${TAB}data_owner${TAB}string[]${TAB}[A;B]"; do
     has "attributes: types" "$x" <("$MOXI" export "$T/attrs.moxi" --attr)
@@ -1282,10 +1289,15 @@ same "history" "step,time,tool,action
 1,2020-01-01T00:00:00Z,dada2,denoise
 2,NA,moxi,create" "$MOXI" export "$T/sides.moxi" --history --sep comma
 has "history: info" "history <table: 2 steps>" "$T/sides.info"
+# its columns are shown when one is the user's own or has an attribute, and otherwise with --verbose
+has "history: info: a column with an attribute" "@lab:x y" "$T/sides.info"
+if [ "$(tail -n 1 "$T/step.info")" = "history <table: 1 step>" ]; then good; else bad "history: info: usual columns: $(tail -n 2 "$T/step.info")"; fi
+has "history: info: --verbose" "── tool <string>" "$T/step.verbose"
 # the registered columns have their types without being told, also where the text looks like something else
 HASH=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 printf 'step\tversion\tcitations\tinputs\tenvironment\tduration\tcost\n1\t1.2\t10.1/x;A. Person (2025) T\\; U\t%s\t{"R":"4.5"}\t0.5\t3\n2\t2\t\t[]\t7\t60\t\n' "$HASH" > "$T/steps.tsv"
 create steps $B --history "$T/steps.tsv"
+has "history: info: a column of the user's own" "── cost <uint8: 1 missing>" "$T/steps.info"
 same "history: types" "step${TAB}version${TAB}citations${TAB}inputs${TAB}environment${TAB}duration${TAB}cost
 1${TAB}1.2${TAB}[10.1/x;A. Person \\(2025\\) T\\; U]${TAB}[$HASH]${TAB}{\"R\":\"4.5\"}${TAB}0.5${TAB}3
 2${TAB}2${TAB}NA${TAB}[]${TAB}7${TAB}60${TAB}NA" "$MOXI" export "$T/steps.moxi" --history
@@ -1309,6 +1321,22 @@ has "hierarchy of samples" "place <hierarchy: site>" "$T/hierarchy.info"
 
 # ---- labels of internal nodes ---------------------------------------------------------
 
+# inner_nodes FILE: label;support of the internal nodes of the tree `in`, as they come in a table of nodes.
+inner_nodes() {
+    "$MOXI" export "$1" in --nodes --sep "|" | tr -d '\r' | awk -F '|' '
+        NR == 1 { for (i = 4; i <= NF; i++) column[$i] = i; next }
+        $3 == "NA" {
+            label = support = ""
+            if ("label" in column) label = $(column["label"])
+            if ("support" in column) support = $(column["support"])
+            if (label == "NA") label = ""
+            if (support == "NA") support = ""
+            line = line sep label ";" support
+            sep = " "
+        }
+        END { print line }'
+}
+
 # inner LABEL TREE EXPECTED [ARGS]: the internal nodes as label|support, and the
 # tree must come back the same from Newick text.
 inner() {
@@ -1317,9 +1345,7 @@ inner() {
     shift 3
     rm -f "$T/again.moxi"
     create $name $FOUR --tree "$T/in.nwk" "$@"
-    same "inner: $label" "$want" sh -c \
-        '"$1" export "$2" in --nodes --sep "|" | awk -F "|" "BEGIN { l = s = 0 } NR == 1 { for (i = 1; i <= NF; i++) { if (\$i == \"label\") l = i; if (\$i == \"support\") s = i } next } \$3 == \"NA\" { printf \"%s%s;%s\", sep, l && \$l != \"NA\" ? \$l : \"\", s && \$s != \"NA\" ? \$s : \"\"; sep = \" \" } END { print \"\" }"' \
-        sh "$MOXI" "$T/$name.moxi"
+    same "inner: $label" "$want" inner_nodes "$T/$name.moxi"
     "$MOXI" export "$T/$name.moxi" in --to "$T/out.nwk" --force
     create again $FOUR --tree "$T/out.nwk" --name in
     if cmp -s "$T/$name.moxi" "$T/again.moxi"; then good; else bad "inner: $label: changed by the round trip: $(cat "$T/out.nwk")"; fi
@@ -1634,6 +1660,8 @@ create study --metadata "$E/s.tsv" --features "$E/16s.tsv" --rows asvs --tag raw
     --attr result true --as bool --on Species
 X=$T/study.moxi
 out() { "$MOXI" export "$X" "$@" 2> "$T/err" || { echo "status $?"; cat "$T/err"; }; }
+# the files of the folder, in the order of their bytes in every locale
+list_dir() { (export LC_ALL=C; cd "$T/dir" && printf '%s ' *); }
 # files LABEL NAMES ARGS...: the folder has these files, and moxi.tsv
 files() {
     local label=$1 want=$2 got
@@ -1641,7 +1669,7 @@ files() {
     rm -rf "$T/dir"
     "$MOXI" export "$X" "$@" --to "$T/dir" 2> "$T/err" || { bad "$label: $(cat "$T/err")"; return; }
     if [ -s "$T/err" ]; then bad "$label: it said $(cat "$T/err")"; fi
-    got=$(cd "$T/dir" && printf '%s ' *)
+    got=$(list_dir)
     if [ "$got" = "$want " ]; then good; else bad "$label: $got"; fi
 }
 REST="asvs.tsv attributes.tsv moxi.tsv"
@@ -1696,9 +1724,8 @@ same "export: --nodes" "node${TAB}parent${TAB}tip
 # --force takes the files of an older export away, and nothing else
 rm -rf "$T/dir"
 "$MOXI" export "$X" --all --to "$T/dir" 2> "$T/err" && echo mine > "$T/dir/notes.txt"
-files_now() { (cd "$T/dir" && printf '%s ' *); }
 "$MOXI" export "$X" samples --to "$T/dir" --force --verbose 2> "$T/said" || bad "export: --force: $(cat "$T/said")"
-if [ "$(files_now)" = "moxi.tsv notes.txt samples.tsv " ]; then good; else bad "export: --force: $(files_now)"; fi
+if [ "$(list_dir)" = "moxi.tsv notes.txt samples.tsv " ]; then good; else bad "export: --force: $(list_dir)"; fi
 if [ "$(plain < "$T/said" | tr '\\' / | tr '\n' ' ')" = "T/dir/samples.tsv T/dir/moxi.tsv " ]; then good; else bad "export: --verbose: $(cat "$T/said")"; fi
 refuses 1 "there is a file of this name already" export "$X" samples --to "$T/dir/samples.tsv"
 "$MOXI" export "$X" samples --to "$T/dir/samples.csv" && "$MOXI" export "$X" pcoa --to "$T/dir/samples.csv" --force

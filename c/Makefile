@@ -154,7 +154,7 @@ fuzz: $(B)/fuzz_moxi$(EXE) $(B)/seeds
 $(B)/fuzz_biom$(EXE): tests/fuzz/fuzz_biom.c moxi_biom.c moxi_biom.h $(B)/moxi.o $(ZSTD)
 	$(CC) $(CFLAGS) $(WARN) $(INC) tests/fuzz/fuzz_biom.c moxi_biom.c $(B)/moxi.o $(ZSTD) $(LIBS) -o $@
 
-BIOMS    = $(addprefix cli/tests/data/,biom_rich.json biom_format.json biom.tsv biom1.json)
+BIOMS    = $(addprefix cli/tests/data/,biom_rich.json biom_format.json biom.tsv biom1.json biom_taxon.json)
 fuzz-biom: $(B)/fuzz_biom$(EXE)
 	$(B)/fuzz_biom$(EXE) $(if $(SECONDS),--seconds $(SECONDS),--runs $(RUNS)) --seed $(or $(SEED),1) $(BIOMS)
 

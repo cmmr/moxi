@@ -248,8 +248,9 @@ def test_info(tmp_path):
     text = repr(info)
     for part in ("<moxi> x.moxi\n", "\u2500 @title Everything\n", "\u2500 asv <n = 5, 4 fields>\n",
                  "\u2500 counts <uint32: 4 samples \u00d7 5 asv, default>\n", "\u2500 clusters <tree: unrooted>\n",
-                 "\u2500 hierarchy1 <hierarchy: Kingdom, Phylum>\n", "\nhistory <table: time, tool, version, action, parameters>"):
+                 "\u2500 hierarchy1 <hierarchy: Kingdom, Phylum>\n", "\nhistory <table: 2 steps>"):
         assert part in text
+    assert text.endswith(">") and info.n_steps == 2
     assert "file_written" not in text and info.attributes["file_writer"] == "tests 1.0"
     assert "@title Everything" in repr(moxi.read(path)) and "counts <int64: 4 samples \u00d7 5 asv" in repr(moxi.read(path))
     assert repr(full_dataset())

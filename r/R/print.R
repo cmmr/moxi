@@ -13,7 +13,7 @@
 #'   \item{`default`}{name of the matrix that [moxi_matrix()] returns when none is named, or `NA`
 #'     when there is no matrix}
 #'   \item{`attributes`}{the attributes of the file}
-#'   \item{`history`}{names of the columns of the history table}
+#'   \item{`history`, `n_steps`}{names of the columns of the history table, and the number of its rows}
 #'   \item{`axes`}{data frame: `name`, `feature`, `length`, `n_fields`}
 #'   \item{`matrices`}{data frame: `name`, `row_axis`, `col_axis`, `n_rows`,
 #'     `n_cols`, `type`, `layout`, `implicit`, `symmetric`, `n_stored`. `implicit` is what
@@ -37,7 +37,8 @@ moxi_info <- function (file) {
   len   <- member(d$axes, "length", 0)
   tree_axis <- member(d$trees, "axis", 0L) + 1L
   new_info(
-    file = file, file_size = d$file_size, history = field[owner == "history 0"], version = paste(d$version, collapse = "."), sha256 = d$sha256,
+    file = file, file_size = d$file_size, history = field[owner == "history 0"],
+    n_steps = max(0, member(d$fields, "length", 0)[owner == "history 0"]), version = paste(d$version, collapse = "."), sha256 = d$sha256,
     default = if (is.na(d$default_matrix)) NA_character_ else names[[d$default_matrix + 1L]],
     attributes = read_attributes(Filter(function (a) a$owner_type == "file", d$attributes)),
     axes = list(
@@ -86,7 +87,8 @@ summary.moxi <- function (object, ...) {
   if (is.null(default)) default <- if (length(matrix) > 0L) names(matrix)[[1L]] else NA_character_
   tree_n  <- vapply(x$trees, function (t) length(t$parent) - nrow(x$axes[[t$axis]]$fields), 0L)
   new_info(
-    file = NA_character_, file_size = NA_real_, history = as.character(names(x$history)), version = x$version,
+    file = NA_character_, file_size = NA_real_, history = as.character(names(x$history)),
+    n_steps = if (is.null(x$history)) 0 else as.double(nrow(x$history)), version = x$version,
     sha256 = if (is.null(x$sha256)) NA_character_ else x$sha256, default = default, attributes = x$attributes,
     axes = list(
       name = if (length(x$axes) > 0L) names(x$axes) else character(), feature = member(x$axes, "feature", NA),
@@ -129,6 +131,8 @@ format.moxi_info <- function (x, width = getOption("width"), ...) {
   }
   section <- function (title, items) if (length(items) > 0L) c("", title, tree(items))
 
+  # the columns of the history are shown when one of them is the user's own
+  own  <- !all(vapply(x$history, function (key) nzchar(key_type("history", key)), NA))
   a    <- x$attributes
   a    <- a[!(names(a) %in% c("derived_from", "file_writer", "file_written"))]
   text <- function (v) paste(gsub("[[:space:]]+", " ", as_text(v)), collapse = "; ")
@@ -149,7 +153,7 @@ format.moxi_info <- function (x, width = getOption("width"), ...) {
     if (length(a) > 0L) tree(Map(function (key, v) paste0("@", key, " ", text(v)), names(a), a)),
     section("axes", each(x$axes, axis)),
     section("matrices", each(mx, matrix)),
-    if (length(x$history) > 0L) c("", paste0("history <table: ", paste(x$history, collapse = ", "), ">"))))
+    if (length(x$history) > 0L) c("", paste0("history <table: ", num(x$n_steps), if (x$n_steps == 1) " step>" else " steps>"), if (own) tree(as.list(x$history)))))
 }
 
 as_text <- function (v) {

@@ -27,7 +27,7 @@ moxi add study.moxi --metadata subjects.tsv
 moxi info study.moxi
 
 # 6. a proteomics matrix
-moxi add study.moxi --features proteins.tsv
+moxi add study.moxi --features proteins.tsv --name proteomics --cols proteins
 moxi info study.moxi
 
 # 7. three runs of a metabolite panel for each sample
@@ -52,7 +52,7 @@ moxi create study2.moxi \
     --hierarchy Domain Phylum Family Genus \
     --tree phylogeny.nwk \
     --metadata subjects.tsv \
-    --features proteins.tsv \
+    --features proteins.tsv --name proteomics --cols proteins \
     --metadata runs.tsv \
     --features metabolite_runs.tsv --cols metabolites \
     --features metabolite_means.tsv \

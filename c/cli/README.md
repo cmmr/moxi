@@ -247,7 +247,8 @@ hierarchy. Further actions add other metadata. `--features` does not read BIOM t
 | ids and cells; `null` or `NaN` for a missing one | identifiers and matrix |
 | `matrix_element_type` | integers or float64. `biom convert` calls counts `float`; use `--store integer` |
 | metadata | fields: text, numbers, true and false, and lists of these. A column with texts and numbers becomes text. Objects, and lists of lists, are kept as their JSON text |
-| the metadata `taxonomy` of the features | a hierarchy, by the same rules as in text. `--ranks` names its levels |
+| the metadata `taxonomy` of the features, or else the first that is called `taxon`, `lineage` or similar | a hierarchy, by the same rules as in text. `--ranks` names its levels. When a value is neither text nor a list of names, it is an ordinary field |
+| two metadata whose names differ only by letter case | the second gets a number after its name, with a warning |
 | `id`, `comment` | the attributes `identifier` and `comment` |
 | `type` | `feature_type` of the features, unless it is `OTU table` |
 | `generated_by`, `date`, `format` | not kept: they are about that file |
@@ -324,6 +325,8 @@ R reads the database with `dplyr::tbl(DBI::dbConnect(RSQLite::SQLite(), "study.d
 - `NaN` and the infinities are the text `NaN`, `Infinity` and `-Infinity` in SQLite, which has no
   literals for them. R takes a column with such a value for one of text when it reads from SQLite.
 - A ref to an axis that is not exported is plain text.
+- Some versions of SQLite, 3.46 among them, read some decimal numbers as the double next to the right one. The
+  script has all digits that are needed; the difference is in the 16th.
 
 ## Limits
 

@@ -54,7 +54,7 @@ static const char HELP_CREATE[] =
 static const char HELP_ADD[] =
     "usage: moxi add FILE ACTION...        add to FILE, which must exist\n"
     "\n"
-    "  moxi add study.moxi --features proteins.tsv\n"
+    "  moxi add study.moxi --features proteins.tsv --name proteomics --cols proteins\n"
     "\n"
     "  moxi add study.moxi --metadata subjects.tsv\n"
     "\n"
@@ -422,14 +422,15 @@ static const char HELP_INFO[] =
     "usage: moxi info FILE [--verbose | --json]\n"
     "\n"
     "Show what is in a file: its attributes, which begin with `@`; the axes, with their\n"
-    "fields, trees and hierarchies; the matrices; and the columns of the history. The data\n"
-    "are not checked; see `moxi validate`.\n"
+    "fields, trees and hierarchies; the matrices; and the number of steps in the history,\n"
+    "with its columns when some are not those that every step has. The data are not checked;\n"
+    "see `moxi validate`.\n"
     "\n"
     "  --verbose    also what moxi finds or writes by itself: the version of the format, the\n"
     "               size, the hash, the compression, `derived_from`, `file_writer` and\n"
     "               `file_written`; which axes are of features; for a matrix, how it is\n"
-    "               stored, and the size of its axes when it covers only a part of them; and\n"
-    "               the number of internal nodes of a tree\n"
+    "               stored, and the size of its axes when it covers only a part of them; the\n"
+    "               number of internal nodes of a tree; and the columns of the history\n"
     "  --json       the same as `moxi dump`\n";
 
 static const char HELP_VALIDATE[] =

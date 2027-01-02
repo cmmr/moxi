@@ -1371,7 +1371,7 @@ static void run_from(builder *b, const action *a, size_t n_actions)
         const int json = is_json(path);
         if (option(a, "--reencode") != NULL) die_usage(b->command, "--reencode goes with a folder that `moxi export --all --to FOLDER` wrote");
         if (!json && strcmp(path, "-") != 0 && !is_classic_biom(b, path))
-            die_usage(b->command, "--from %s: this is neither a BIOM table (JSON, or text whose header begins with `#OTU ID`) nor a folder with a file manifest.tsv. Read a plain table with --features or --metadata", show(path));
+            die_usage(b->command, "--from %s: this is neither a BIOM table (JSON, or text whose header begins with `#OTU ID`) nor a folder with a file moxi.tsv. Read a plain table with --features or --metadata", show(path));
         need_free(b, a, name, "this one", "--name");
         run_biom(b, a, name, json);
         return;

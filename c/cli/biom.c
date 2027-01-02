@@ -61,6 +61,26 @@ static const char *lineage_text(builder *b, const values *v, uint64_t i, strbuf 
 }
 
 /* The fields of one axis of a dataset as a table, with the identifiers. Lineages are one text each. */
+/* The field of n with the lineages of the features, as the library finds it: the one that is called
+ * `taxonomy`, or else the first with such a name, if it has texts or lists of them. Returns n without one. */
+static uint32_t lineage_column(moxi_file *f, uint32_t first, uint32_t n)
+{
+    uint32_t k, found = n;
+    for (k = 0; k < n; k++) {
+        moxi_field x;
+        moxi_array_info a;
+        const char *name;
+        moxi_get_field(f, first + k, &x);
+        moxi_get_array(f, x.array, &a);
+        if (a.type == MOXI_LIST) moxi_get_array(f, a.child_array, &a);
+        name = x.name.len < 60 ? show_n(x.name.ptr, x.name.len) : "";
+        if (a.type != MOXI_STRING || !is_lineage_name(name)) continue;
+        if (same_nocase(name, "taxonomy")) return k;
+        if (found == n) found = k;
+    }
+    return found;
+}
+
 static void take_fields(builder *b, moxi_file *f, uint32_t from, frame *to, const char *path)
 {
     strbuf text = {NULL, 0, 0};
@@ -68,7 +88,7 @@ static void take_fields(builder *b, moxi_file *f, uint32_t from, frame *to, cons
     moxi_axis ax;
     values ids;
     uint64_t r;
-    int had_lineage = from == 0;
+    uint32_t lineages_in; /* the column that split_taxonomy takes, or n */
     memset(to, 0, sizeof *to);
     to->path = path;
     moxi_get_axis(f, from, &ax);
@@ -79,6 +99,7 @@ static void take_fields(builder *b, moxi_file *f, uint32_t from, frame *to, cons
     }
     values_close(f, &ids);
     moxi_fields_of(f, MOXI_OWNER_AXIS, from, &first, &n);
+    lineages_in = from == 0 ? n : lineage_column(f, first, n);
     to->n_col = n;
     to->col = (column *)cli_alloc(n, sizeof *to->col);
     for (k = 0; k < n; k++) {
@@ -87,15 +108,13 @@ static void take_fields(builder *b, moxi_file *f, uint32_t from, frame *to, cons
         values v;
         char err[256];
         size_t i;
-        int lineage;
+        const int lineage = k == lineages_in;
         moxi_get_field(f, first + k, &rec);
         values_open(f, rec.array, &v);
         c->name = c->in_file = keep(b, rec.name.ptr, rec.name.len);
         c->path = path;
         c->n = (size_t)v.a.length;
         c->cells = (cell *)cli_alloc(c->n, sizeof *c->cells);
-        lineage = !had_lineage && is_lineage_name(c->name); /* as split_taxonomy has it */
-        had_lineage |= lineage;
         for (i = 0; i < c->n; i++) {
             text.n = 0;
             buf_put(&text, "", 0);
@@ -151,6 +170,11 @@ static void take_attr(builder *b, moxi_file *f, uint8_t type, uint32_t no, const
 static moxi_file *read_table = NULL;
 static const char *table_path;
 
+static void say_renamed(void *ctx, moxi_str column, moxi_str field)
+{
+    warn("%s: the column '%s' becomes the field `%s`, because another column has that name", (const char *)ctx, show_n(column.ptr, column.len), show_n(field.ptr, field.len));
+}
+
 void read_biom(builder *b, matrix *m, frame meta[2])
 {
     strbuf bytes = {NULL, 0, 0};
@@ -168,6 +192,8 @@ void read_biom(builder *b, matrix *m, frame meta[2])
     o.errbuf_size = sizeof err;
     o.form = MOXI_BIOM_JSON;
     o.taxonomy = ""; /* split_taxonomy does that */
+    o.renamed = say_renamed;
+    o.renamed_ctx = (void *)(uintptr_t)path;
     if (moxi_writer_open_dataset(NULL, &w) != MOXI_OK || moxi_read_biom(bytes.p, bytes.n, &o, w) != MOXI_OK) die("%s: %s", path, err);
     if (moxi_writer_finish_dataset(w, &f) != MOXI_OK) die("%s: %s", path, moxi_writer_errmsg(w));
     moxi_writer_close(w);

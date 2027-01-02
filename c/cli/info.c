@@ -324,13 +324,40 @@ static void put_facts(moxi_file *m, const moxi_info *n)
     }
 }
 
+/* The name of a file without its folder. */
+static const char *base_name(const char *path)
+{
+    const char *s = path, *p;
+    for (p = path; *p != '\0'; p++)
+#if defined(_WIN32)
+        if (*p == '/' || *p == '\\' || *p == ':') s = p + 1;
+#else
+        if (*p == '/') s = p + 1;
+#endif
+    return *s != '\0' ? s : path;
+}
+
+/* Is there more to say of the n columns of the history than that it is one: a column of the user's own, or
+ * an attribute of one? */
+static int has_own_columns(moxi_file *m, uint32_t first, uint32_t n)
+{
+    uint32_t i, count;
+    for (i = first; i < first + n; i++) {
+        moxi_field f;
+        moxi_get_field(m, i, &f);
+        moxi_attrs_of(m, MOXI_OWNER_FIELD, i, NULL, &count);
+        if (count > 0 || moxi_key_info(MOXI_OWNER_HISTORY, f.name.ptr, f.name.len) == NULL) return 1;
+    }
+    return 0;
+}
+
 static void put_summary(moxi_file *m, const char *path)
 {
     moxi_info n;
     uint32_t i, k, chosen = MOXI_NONE;
 
     moxi_get_info(m, &n);
-    printf("%s\n", path);
+    printf("%s\n", base_name(path));
     if (verbose) put_facts(m, &n);
     put_attributes(m, MOXI_OWNER_FILE, 0, 0);
 
@@ -352,7 +379,7 @@ static void put_summary(moxi_file *m, const char *path)
         n_details = 0;
         detail("%" PRIu64 " step%s", a.length, plural(a.length));
         end_object();
-        put_fields(m, MOXI_OWNER_HISTORY, 0, 0);
+        if (verbose || has_own_columns(m, i, k)) put_fields(m, MOXI_OWNER_HISTORY, 0, 0);
     }
     free(lead.p);
 }

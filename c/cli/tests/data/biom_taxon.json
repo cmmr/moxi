@@ -1,0 +1,21 @@
+{"id": "rich",
+"format": "Biological Observation Matrix 1.0.0",
+"format_url": "http://biom-format.org",
+"generated_by": "moxi-c 0.10.0",
+"date": "2027-01-02T02:46:44",
+"type": "Gene table",
+"comment": "one of every kind of metadata",
+"matrix_type": "dense",
+"matrix_element_type": "float",
+"shape": [3, 2],
+"data": [
+[0,1.5],
+[2,0],
+[null,-0.001]],
+"rows": [
+{"id": "g1", "metadata": {"taxon": 900, "tags": ["x", "y;z"], "taxonomy": null, "length": null}},
+{"id": "g2", "metadata": {"taxon": null, "tags": [], "taxonomy": ["Bacteria"], "length": null}},
+{"id": "g\"3\"", "metadata": {"taxon": null, "tags": null, "taxonomy": [], "length": 1200}}],
+"columns": [
+{"id": "s1", "metadata": {"site": "gut", "ph": 7.0, "fresh": true, "note": "NaNNA", "both": "1"}},
+{"id": "sé2", "metadata": {"site": "", "ph": 6.25, "fresh": false, "note": null, "both": "one"}}]}

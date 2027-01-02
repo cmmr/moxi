@@ -211,17 +211,17 @@ s4      18.4    14.8
 ```
 
 ```sh
-moxi add study.moxi --features proteins.tsv
+moxi add study.moxi --features proteins.tsv --name proteomics --cols proteins
 ```
 
-This file defines a second matrix, and moxi finds the samples in its rows. The matrix is called
-after the file, and the new axis of its columns is called `proteins_cols`, since the command
-gives no names. The matrix has three rows, one for each sample that was measured.
+This file defines a second matrix, `proteomics`, and moxi finds the samples in its rows. The columns
+are a new axis, `proteins`. Without these names, the matrix would be called after the file, and the
+axis `proteins_cols`. The matrix has three rows, one for each sample that was measured.
 
 ```console
 matrices
 ├── 16s <uint8: 4 samples × 3 asvs>
-└── proteins <float64: 3 samples × 2 proteins_cols>
+└── proteomics <float64: 3 samples × 2 proteins>
 ```
 
 Every axis, matrix, tree and hierarchy has a name of its own, and letter case does not tell two
@@ -354,7 +354,7 @@ moxi create study2.moxi \
     --hierarchy Domain Phylum Family Genus \
     --tree phylogeny.nwk \
     --metadata subjects.tsv \
-    --features proteins.tsv \
+    --features proteins.tsv --name proteomics --cols proteins \
     --metadata runs.tsv \
     --features metabolite_runs.tsv --cols metabolites \
     --features metabolite_means.tsv \
@@ -389,7 +389,7 @@ axes
 ├── subjects <n = 2>
 │   ├── sex <string>
 │   └── birth_year <uint16>
-├── proteins_cols <n = 2>
+├── proteins <n = 2>
 ├── runs <n = 12>
 │   ├── sample <ref → samples>
 │   └── replicate <uint8>
@@ -402,23 +402,18 @@ axes
 
 matrices
 ├── 16s <uint8: 4 samples × 3 asvs>
-├── proteins <float64: 3 samples × 2 proteins_cols>
+├── proteomics <float64: 3 samples × 2 proteins>
 ├── metabolite_runs <float64: 12 runs × 2 metabolites>
 ├── metabolite_means <float64: 4 samples × 2 metabolites>
 └── pcoa <float64: 4 samples × 2 pcs>
 
 history <table: 7 steps>
-├── time <datetime>
-├── tool <string>
-├── version <string>
-├── action <string>
-├── parameters <string>
-└── inputs <list of string>
 ```
 
 Each `moxi add` wrote a row of the history. The column `inputs` has the hash of the file as it
 was before that step. `moxi info --verbose` also shows what moxi finds or writes by itself: the
-size of the file, its hash, the program and the time that wrote it, and how each matrix is stored.
+size of the file, its hash, the program and the time that wrote it, how each matrix is stored, and the
+columns of the history.
 
 In R:
 

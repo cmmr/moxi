@@ -18,7 +18,7 @@ An object of class \code{"moxi_info"}: a list of
 \item{\code{default}}{name of the matrix that \code{\link[=moxi_matrix]{moxi_matrix()}} returns when none is named, or \code{NA}
 when there is no matrix}
 \item{\code{attributes}}{the attributes of the file}
-\item{\code{history}}{names of the columns of the history table}
+\item{\code{history}, \code{n_steps}}{names of the columns of the history table, and the number of its rows}
 \item{\code{axes}}{data frame: \code{name}, \code{feature}, \code{length}, \code{n_fields}}
 \item{\code{matrices}}{data frame: \code{name}, \code{row_axis}, \code{col_axis}, \code{n_rows},
 \code{n_cols}, \code{type}, \code{layout}, \code{implicit}, \code{symmetric}, \code{n_stored}. \code{implicit} is what

@@ -15,7 +15,8 @@ once wide, and runs the script in
 
 What the tables hold is compared with what the independent implementation in
 tools/pyref reads in the file: the rows of every table, and the values of every
-column and matrix.
+column and matrix. SQLite may have a number that differs in the last digit of a
+double, since not every version of it reads decimals exactly.
 """
 
 import argparse
@@ -171,6 +172,9 @@ def side_ids(model, x, which, axis):
 
 # ---- what a database holds -------------------------------------------------------
 
+inexact = False         # may the database miss a double by the last bit or two?
+
+
 def same(got, want):
     if want is ...:
         return got is not None
@@ -183,7 +187,9 @@ def same(got, want):
             return got == want or (got != got and want != want)
         if isinstance(want, Single):
             return struct.unpack("<f", struct.pack("<f", got))[0] == want
-        return float(got) == want
+        # (some versions of SQLite, such as 3.46, read 0.025896746 as the double next to it)
+        return float(got) == want or (inexact and math.isclose(
+            got, want, rel_tol=1e-15, abs_tol=8 * math.ulp(0.0)))
     if isinstance(want, datetime.datetime):
         if isinstance(got, datetime.date) and not isinstance(got, datetime.datetime):
             got = datetime.datetime(got.year, got.month, got.day)
@@ -311,6 +317,8 @@ def objects(model):
 # ---- databases ---------------------------------------------------------------------
 
 def in_sqlite(script, model, wide):
+    global inexact
+    inexact = True
     con = sqlite3.connect(":memory:")
     con.execute("PRAGMA foreign_keys = ON")
     con.executescript(script)
@@ -331,6 +339,8 @@ def in_sqlite(script, model, wide):
 
 
 def in_duckdb(script, model, wide):
+    global inexact
+    inexact = False
     con = duckdb.connect()
     con.execute(script)
 

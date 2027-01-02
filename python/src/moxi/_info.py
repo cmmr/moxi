@@ -11,7 +11,8 @@ from typing import Any, Dict, List, NamedTuple, Optional
 
 import numpy as np
 
-from ._types import Enum, Ref
+from . import _core
+from ._types import OWNER_CODES, Enum, Ref
 
 
 class AxisInfo(NamedTuple):
@@ -62,6 +63,7 @@ class Info:
     trees: List[TreeInfo]
     hierarchies: List[HierarchyInfo]
     history: List[str]          # names of the columns
+    n_steps: int = 0            # rows of the history
 
     def __repr__(self) -> str:
         width = shutil.get_terminal_size().columns
@@ -97,7 +99,8 @@ class Info:
         if self.matrices:
             lines += ["", "matrices", *tree([(matrix(m), ()) for m in self.matrices])]
         if self.history:
-            lines += ["", f"history <table: {', '.join(self.history)}>"]
+            own = [c for c in self.history if _core.key_type(OWNER_CODES["history"], c) is None]
+            lines += ["", f"history <table: {self.n_steps:,} step{'' if self.n_steps == 1 else 's'}>", *tree([(c, ()) for c in (self.history if own else [])])]
         return lines
 
 
@@ -135,4 +138,5 @@ def summary(ds: Any) -> Info:
         trees=[TreeInfo(t.name, t.axis, bool(t.rooted), len(t.parent) - (len(ds.axes[t.axis]) if t.axis in ds.axes else 0))
                for t in ds.trees],
         hierarchies=[HierarchyInfo(h.name, h.axis, list(h.levels)) for h in ds.hierarchies],
-        history=[] if ds.history is None else [str(c) for c in ds.history])
+        history=[] if ds.history is None else [str(c) for c in ds.history],
+        n_steps=0 if ds.history is None else max((len(ds.history[c]) for c in ds.history), default=0))

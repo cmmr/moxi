@@ -82,7 +82,7 @@ def info(path: Any) -> Info:
     The result has the attributes ``path``, ``file_size``, ``version``,
     ``sha256``, ``default`` (name of the matrix to use when none is named),
     ``attributes``, ``axes``, ``matrices``, ``trees``, ``hierarchies`` (lists of named tuples)
-    and ``history`` (names of columns).
+    and ``history`` (names of columns) with ``n_steps`` (its rows).
     """
     with _open(path) as file:
         reader = _Reader(file, None)
@@ -101,7 +101,8 @@ def info(path: Any) -> Info:
             trees=[TreeInfo(t[0], names[t[1]], t[2], t[3] - axes[t[1]][3]) for t in d["trees"]],
             hierarchies=[HierarchyInfo(name, names[axis], [fields[f][0] for f, _ in d["levels"][first:first + n]])
                          for name, axis, first, n in d["hierarchies"]],
-            history=[fields[i][0] for i in reader.owned("fields", "history", 0)])
+            history=[fields[i][0] for i in reader.owned("fields", "history", 0)],
+            n_steps=max((file.array_info(fields[i][3])[5] for i in reader.owned("fields", "history", 0)[:1]), default=0))
 
 
 def validate(path: Any) -> None:

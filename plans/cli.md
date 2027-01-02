@@ -132,8 +132,8 @@ row of tests for each ASV), and one whose identifiers are the numbers of its row
 
 `create` and `add` print nothing unless something is wrong. Errors and warnings go to standard error. With
 `--verbose`, every action that reads a file gets one line with what was detected:
-``proteins.tsv: a matrix `proteins`; rows are the samples (3 of 4), columns are a new feature axis
-`proteins_cols` (2)``. The lines are printed at the end of the command, or before its error, since they name
+``proteins.tsv: a matrix `proteomics`; rows are the samples (3 of 4), columns are a new feature axis
+`proteins` (2)``. The lines are printed at the end of the command, or before its error, since they name
 the [refs](#refs). `info`, `dump` and `export` print what they are asked for, and `validate` its verdict.
 
 ### Feature axes
@@ -225,7 +225,7 @@ moxi create study.moxi \
     --hierarchy Domain Phylum Family Genus \
     --tree phylogeny.nwk \
     --metadata subjects.tsv \
-    --features proteins.tsv \
+    --features proteins.tsv --name proteomics --cols proteins \
     --metadata runs.tsv \
     --features metabolite_runs.tsv --cols metabolites \
     --features metabolite_means.tsv \
@@ -264,7 +264,7 @@ matrices
     └── @value_type count
 ```
 
-- The first line is the file. Below it are its attributes, as `@key value`, and then the sections `axes`,
+- The first line is the name of the file, without its folder. Below it are its attributes, as `@key value`, and then the sections `axes`,
   `matrices` and `history`, as far as the file has them.
 - What belongs to something stands below it: fields, trees and hierarchies below their axis, the fields of its
   rows and columns below a matrix, and attributes below what they describe.
@@ -272,6 +272,8 @@ matrices
   none: `<string: 1 missing>`, `<enum: 3 levels, ordered>`, `<list of string>`,
   `<tree: rooted, branch lengths, support values>`, `<float64: 4 samples × 4 samples, symmetric>`. A ref is
   `<ref → AXIS>`, a list of them `<list of ref → AXIS>`, and an axis `<n = 4>`.
+- The history is `<table: 7 steps>`. Its columns follow when one of them is the user's own or has an
+  attribute, or with `--verbose`.
 - `--verbose` adds what programs write by themselves: the format, the hash, the size and the compression, and the
   attributes `derived_from`, `file_writer` and `file_written`; `features` at an axis that has the flag; the number
   of internal nodes of a tree; and for a matrix whether it is dense or sparse, how many cells are stored, and

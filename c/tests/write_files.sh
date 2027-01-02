@@ -23,7 +23,7 @@ for f in "$out/example.moxi" "$root"/testdata/moxi/*.moxi; do
     # types, layout and chunks chosen afresh, by the library and by the program
     "$b/moxi_recode$exe" "$f" "$n-recode.moxi" > /dev/null
     "$b/moxi_recode$exe" --raw --none "$f" "$n-raw.moxi" > /dev/null
-    "$b/moxi$exe" export "$f" --all "$n-text"
+    "$b/moxi$exe" export "$f" --all --to "$n-text"
     "$b/moxi$exe" dump "$f" > "$n.json"
     "$b/moxi$exe" create "$n-create.moxi" --from "$n-text" --reencode
     "$b/moxi$exe" create "$n-chunks.moxi" --from "$n-text" --reencode --compression none --chunk-cells 1000

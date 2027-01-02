@@ -978,6 +978,21 @@ static int bm_lineage(bm *b, const char *p, const char *end, moxi_str *out)
     return b->rc;
 }
 
+/* Is every value a text or a list of names? A column that is called `taxon` and has numbers, for
+ * example, is metadata like any other. */
+static int bm_has_lineages(bm *b, const bm_column *x, const char *end)
+{
+    uint64_t r;
+    bm_iter i;
+    for (r = 0; r < x->n; r++) {
+        if (*x->at[r] == '"') continue;
+        if (*x->at[r] != '[') return 0;
+        for (bm_iterate(&i, x->at[r], end); bm_step(b, &i);)
+            if (*i.value != '"' && !bm_is_null(i.value, end)) return 0;
+    }
+    return b->rc == MOXI_OK;
+}
+
 static int bm_read_json(bm *b, const char *p, const char *end, const moxi_biom_options *o, bm_table *t)
 {
     static const char *const names[] = {"rows", "columns", "data", "shape", "matrix_type", "matrix_element_type", "id", "comment", "type"};
@@ -1025,10 +1040,17 @@ static int bm_read_json(bm *b, const char *p, const char *end, const moxi_biom_o
     if (at[COMMENT] != NULL && *at[COMMENT] == '"' && bm_text(b, at[COMMENT], end, &t->comment) != MOXI_OK) return b->rc;
     if (at[TYPE] != NULL && *at[TYPE] == '"' && bm_text(b, at[TYPE], end, &t->type) != MOXI_OK) return b->rc;
 
-    for (c = 0; c < t->side[0].n_col && t->lineage_col < 0; c++) {
-        const moxi_str name = t->side[0].col[c].name;
-        if (o->taxonomy == NULL ? moxi_is_lineage_name(name.ptr, name.len) : name.len > 0 && bm_is(name, o->taxonomy)) t->lineage_col = (int64_t)c;
+    for (c = 0; c < t->side[0].n_col; c++) {
+        const bm_column *x = &t->side[0].col[c];
+        const int is_usual = bm_is_nocase(x->name.ptr, x->name.len, "taxonomy");
+        if (o->taxonomy != NULL) {
+            if (x->name.len > 0 && bm_is(x->name, o->taxonomy)) t->lineage_col = (int64_t)c;
+        } else if ((t->lineage_col < 0 || is_usual) && moxi_is_lineage_name(x->name.ptr, x->name.len) && bm_has_lineages(b, x, end)) {
+            t->lineage_col = (int64_t)c;
+            if (is_usual) break;
+        }
     }
+    if (b->rc != MOXI_OK) return b->rc;
     if (t->lineage_col >= 0) {
         const bm_column *x = &t->side[0].col[t->lineage_col];
         if ((t->lineage = (moxi_str *)bm_new(b, t->side[0].n, sizeof *t->lineage)) == NULL) return b->rc;
@@ -1172,18 +1194,56 @@ static int bm_add_column(bm *b, moxi_writer *w, uint32_t axis, const bm_column *
 }
 
 /* Adds the levels of the taxonomy as fields, and the hierarchy. */
-static int bm_add_taxonomy(bm *b, moxi_writer *w, const bm_table *t, const char *ranks)
+static int bm_add_taxonomy(bm *b, moxi_writer *w, const moxi_lineages *l)
 {
-    moxi_lineages l;
     uint32_t field[256], k, no;
-    memset(&l, 0, sizeof l);
-    if (bm_lineages(b, t->lineage, t->side[0].n, ranks, &l) != MOXI_OK) return b->rc;
-    for (k = 0; k < l.n_levels; k++) {
-        if (bm_add_strings(b, w, l.values + k * l.n, l.n, &no) != MOXI_OK ||
-            bm_w(b, w, moxi_add_field(w, MOXI_OWNER_AXIS, 1, l.names[k].ptr, l.names[k].len, no, MOXI_NONE, &field[k])) != MOXI_OK)
+    for (k = 0; k < l->n_levels; k++) {
+        if (bm_add_strings(b, w, l->values + k * l->n, l->n, &no) != MOXI_OK ||
+            bm_w(b, w, moxi_add_field(w, MOXI_OWNER_AXIS, 1, l->names[k].ptr, l->names[k].len, no, MOXI_NONE, &field[k])) != MOXI_OK)
             return b->rc;
     }
-    return l.n_levels == 0 ? MOXI_OK : bm_w(b, w, moxi_add_hierarchy(w, "taxonomy", 8, 1, field, NULL, l.n_levels, NULL));
+    return l->n_levels == 0 ? MOXI_OK : bm_w(b, w, moxi_add_hierarchy(w, "taxonomy", 8, 1, field, NULL, l->n_levels, NULL));
+}
+
+/* Is one of the first n columns, other than `skip`, or a level of the taxonomy called so? */
+static int bm_has_name(const bm_side *s, uint64_t n, int64_t skip, const moxi_lineages *l, moxi_str name)
+{
+    uint64_t c;
+    uint32_t k;
+    for (c = 0; c < n; c++)
+        if ((int64_t)c != skip && moxi_same_name(s->col[c].name.ptr, s->col[c].name.len, name.ptr, name.len)) return 1;
+    for (k = 0; l != NULL && k < l->n_levels; k++)
+        if (moxi_same_name(l->names[k].ptr, l->names[k].len, name.ptr, name.len)) return 1;
+    return 0;
+}
+
+/* Gives the columns names of their own; see `renamed` in moxi_biom.h. l is NULL for the samples. */
+static int bm_name_columns(bm *b, bm_side *s, int64_t lineage_col, const moxi_lineages *l, const moxi_biom_options *o)
+{
+    uint64_t c, i;
+    moxi_str *was = (moxi_str *)bm_new(b, s->n_col, sizeof *was); /* the names before this */
+    if (was == NULL) return b->rc;
+    for (c = 0; c < s->n_col; c++) was[c] = s->col[c].name;
+    for (c = 0; c < s->n_col; c++) {
+        const moxi_str old = was[c];
+        moxi_str name = old;
+        uint32_t k = 1;
+        char *own;
+        if ((int64_t)c == lineage_col || !bm_has_name(s, c, lineage_col, l, old)) continue;
+        if (old.len > UINT32_MAX - 32) return bm_fail(b, MOXI_E_LIMIT, "a name is longer than 4 GiB");
+        if ((own = (char *)bm_new(b, (uint64_t)old.len + 16, 1)) == NULL) return b->rc;
+        memcpy(own, old.ptr, old.len);
+        name.ptr = own;
+        for (i = 0; i < c; i++) k += (int64_t)i != lineage_col && moxi_same_name(was[i].ptr, was[i].len, old.ptr, old.len);
+        if (k > 1) k--; /* the first of them has kept its name */
+        for (;; k++) { /* the other columns keep their names, those after this one, too */
+            name.len = old.len + (uint32_t)snprintf(own + old.len, 16, "_%" PRIu32, k);
+            if (!bm_has_name(s, s->n_col, lineage_col, l, name)) break;
+        }
+        s->col[c].name = name;
+        if (o->renamed != NULL) o->renamed(o->renamed_ctx, old, name);
+    }
+    return MOXI_OK;
 }
 
 /* The cells as compressed rows of samples. They can come in any order. */
@@ -1243,12 +1303,14 @@ static int bm_add_matrix(bm *b, moxi_writer *w, const bm_table *t, const moxi_bi
     return bm_w(b, w, rc);
 }
 
-static int bm_add_all(bm *b, moxi_writer *w, const bm_table *t, const char *end, const moxi_biom_options *o)
+static int bm_add_all(bm *b, moxi_writer *w, bm_table *t, const char *end, const moxi_biom_options *o)
 {
     const char *names[2];
+    moxi_lineages l;
     uint32_t a;
     uint64_t c;
     int k;
+    memset(&l, 0, sizeof l);
     for (k = 0; k < 2; k++) /* names that hardly any entry has could take a lot of memory */
         if (t->side[k].n_col > 0 && t->side[k].n > (((uint64_t)(end - b->begin) << 4) + (1u << 22)) / t->side[k].n_col)
             return bm_fail(b, MOXI_E_LIMIT, "%" PRIu64 " columns of metadata for %" PRIu64 " entries, and most of them empty", (uint64_t)t->side[k].n_col,
@@ -1261,11 +1323,13 @@ static int bm_add_all(bm *b, moxi_writer *w, const bm_table *t, const char *end,
         if (bm_w(b, w, moxi_add_axis(w, names[k], strlen(names[k]), k != 0, a, NULL)) != MOXI_OK) return b->rc;
     }
     if (bm_add_matrix(b, w, t, o) != MOXI_OK) return b->rc;
+    if (t->lineage != NULL && bm_lineages(b, t->lineage, t->side[0].n, o->ranks, &l) != MOXI_OK) return b->rc;
+    if (bm_name_columns(b, &t->side[0], t->lineage_col, &l, o) != MOXI_OK || bm_name_columns(b, &t->side[1], -1, NULL, o) != MOXI_OK) return b->rc;
     for (k = 0; k < 2; k++) {
         const bm_side *s = &t->side[!k];
         for (c = 0; c < s->n_col; c++) {
             if (k == 1 && (int64_t)c == t->lineage_col) {
-                if (bm_add_taxonomy(b, w, t, o->ranks) != MOXI_OK) return b->rc;
+                if (bm_add_taxonomy(b, w, &l) != MOXI_OK) return b->rc;
             } else {
                 bm_pool *kept = b->pool; /* there may be many columns, each as long as the axis */
                 b->pool = NULL;
@@ -1275,7 +1339,7 @@ static int bm_add_all(bm *b, moxi_writer *w, const bm_table *t, const char *end,
             }
         }
     }
-    if (t->lineage != NULL && t->lineage_col < 0 && bm_add_taxonomy(b, w, t, o->ranks) != MOXI_OK) return b->rc;
+    if (t->lineage != NULL && t->lineage_col < 0 && bm_add_taxonomy(b, w, &l) != MOXI_OK) return b->rc;
     if (t->id.len > 0 && !bm_is(t->id, "None") && bm_add_text_attr(b, w, MOXI_OWNER_FILE, 0, "identifier", t->id) != MOXI_OK) return b->rc;
     if (t->comment.len > 0 && bm_add_text_attr(b, w, MOXI_OWNER_FILE, 0, "comment", t->comment) != MOXI_OK) return b->rc;
     for (k = 0; k < BM_N_BIOM_TYPES; k++)
