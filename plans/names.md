@@ -23,11 +23,10 @@ Decided by the owner, 2027-01-01. Nothing is implemented.
   that differ by case.
 - **Library:** the writer refuses, validation refuses. Lookups by name stay exact.
 - **The program:**
-  - A matrix is called after its file when `--name` is left out. An axis never is: when a matrix
-    brings a new axis, `--rows` or `--cols` must name it, and the error says so.
-    `--features proteins.tsv` alone is then an error; the README's steps 6 and 7 become
-    `--features proteins.tsv --name proteomics --cols proteins` or similar, and the matrix
-    `metabolites` needs another name than its axis.
+  - A matrix is called after its file when `--name` is left out. A new axis that a matrix brings is
+    called `MATRIX_rows` or `MATRIX_cols` when `--rows` or `--cols` does not name it:
+    `--features proteins.tsv` makes the matrix `proteins` over `samples` and `proteins_cols`.
+    The README keeps `--cols asvs` and the like where a better name is at hand.
   - `--metadata FILE` and a table of `--results FILE` still call a new axis after the file; that is
     not a matrix.
   - A tree is called after its file when `--name` is left out, under `--tree` and under `--results`.
@@ -35,8 +34,20 @@ Decided by the owner, 2027-01-01. Nothing is implemented.
     tree keeps its name there. A tree from standard input needs `--name`.
   - A hierarchy comes from no file. `taxonomy` stays its name when `--name` is left out, which serves
     once in a file. (Open: the owner spoke of trees only.)
-  - `--on NAME` for an attribute is then unambiguous for everything but fields. The options
-    `--on-axis-tree` and `--on-axis-hierarchy` go; `--on-tree NAME` says it all.
+  - What an attribute is for (`--attr KEY VALUE... --on ...`) needs one option only:
+    - `--on NAME`: the axis, matrix, tree or hierarchy of that name; when there is none, the only
+      field of that name.
+    - `--on OWNER FIELD`: the field of that axis or matrix, for a field name that several owners have,
+      or that is also the name of an object.
+    - All `--on-*` options for attributes go: `--on-matrix`, `--on-axis`, `--on-field`, `--on-tree`,
+      `--on-hierarchy`, `--on-axis-field`, `--on-axis-tree`, `--on-axis-hierarchy`,
+      `--on-matrix-axis-field`, `--on-matrix-side-field`. `--on-history-field` stays, since the
+      history is no object with a name.
+    - A matrix whose rows and columns both have a field of the same name cannot be told apart this
+      way. The program says so and names R and Python, which can. The format still allows it.
+  - `--metadata FILE --on MATRIX` replaces `--on-matrix-side MATRIX SIDE`: the identifiers of the
+    table say whether it is about the rows or the columns. For a matrix over one axis twice they
+    cannot, and the program names R and Python again.
 - **Export:** a file name or a table name in SQL is the name of the object, with no clash on systems
   and databases that ignore case.
 - **R and Python:** the same refusals; defaults that call a matrix and its axis alike go. A tree
