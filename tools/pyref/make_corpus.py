@@ -404,14 +404,30 @@ def make_valid():
 
     m = base(2)
     m["axes"] += [axis("gene", 2), axis("component", 1, False, "PC"),
-                  axis("empty", 0, False), axis("Gene", 2),
+                  axis("empty", 0, False), axis("gene2", 2),
                   axis("person", 2, False, "P"),
                   axis("nobody", 0, False), axis("visit", 3, False, "V")]
     m["fields"] = [field("of", ref([1, None, 0], 5), owner=7)]
-    m["matrices"] = [mx.make_matrix("gene", 0, 1, [[1, 2], [3, 4]], "uint8")]
+    m["matrices"] = [mx.make_matrix("counts", 0, 1, [[1, 2], [3, 4]],
+                                    "uint8")]
     valid("axes", "F8.1", "axes of features and axes of other things, some "
-          "without entries, names that differ only in case, and a matrix with "
-          "the name of an axis", m)
+          "without entries", m)
+
+    m = base(2)
+    m["axes"] += [axis("gene", 2), axis(chr(0xC4), 1),
+                  axis("gene_attached_rows", 1, False)]
+    m["fields"] = [field("gene", ints(1, 2)), field("counts", ints(1, 2)),
+                   field("samples", ints(1, 2)), field(chr(0xC4), ints(1, 2)),
+                   field(chr(0xE4), ints(1, 2)),
+                   field("SAMPLES", ints(1, 2), owner=1),
+                   field("counts_attached_rows", ints(3, 4), "matrix_rows")]
+    m["matrices"] = [
+        mx.make_matrix("counts", 0, 1, [[1, 2], [3, 4]], "uint8"),
+        mx.make_matrix(chr(0xE4), 0, 1, [[1, 2], [3, 4]], "uint8")]
+    valid("names", "D2.1", "fields with the names of an axis, of a matrix and "
+          "of the samples; names that differ by the case of a letter that is "
+          "not of ASCII; and an axis whose name ends in `_attached_rows` and "
+          "does not begin with that of a matrix", m)
 
     # matrices
     cells = [[1, 0, None, 3], [0, 0, 0, 0], [2, 1, 0, None]]
@@ -557,7 +573,7 @@ def make_valid():
         tree("star", 1, [5, 5, 5, 5, 5, None], rooted=False),
         tree("one child", 1, [None, 5, None, None, None, 6, None]),
         tree("no nodes", 1, [None] * 5, length=[None, 0, None, 0, 0]),
-        tree("full", 0, [4, 4, 5, 5, 6, 6, None])]
+        tree("all samples", 0, [4, 4, 5, 5, 6, 6, None])]
     valid("trees", "F11.2", "trees with several children, with one child, "
           "unrooted, without internal nodes, and with tips left out; lengths, "
           "labels and support values, also missing; one name on two axes", m)
@@ -645,11 +661,10 @@ def make_valid():
         field("environment", text('{"platform":"linux"}', None, ""),
               "history"),
         field("duration", array("float64", [0.25, None, 60]), "history"),
-        field("Duration", text("short", None, None), "history")]
+        field("lab duration", text("short", None, None), "history")]
     valid("history_columns", "D14", "all registered columns of the history: "
           "lists of citations and of inputs, also empty and missing ones, an "
-          "environment and a duration; and a column of the user whose name "
-          "differs by case", m)
+          "environment and a duration; and a column of the user's own", m)
     m = base(1)
     m["fields"] = [field("duration", ints(1, 2), "history"),
                    field("citations", array("list", [None, None],
@@ -1206,10 +1221,11 @@ def make_object_errors():
         (AXIS, 1, 0, "B", 1 | 2))
     rec("axis_flag_7", "D8.1", "bit 7 of the flags of an axis",
         (AXIS, 1, 0, "B", 1 << 7))
-    go("axis_name_empty", "D8.1", "the name of an axis is empty",
+    go("axis_name_empty", "D2.1", "the name of an axis is empty",
        put("axes", 1, "name", ""))
-    go("axis_name_repeated", "D8.1", "two axes have the same name",
-       put("axes", 1, "name", "samples"))
+    m = base()
+    m["axes"] += [axis("asv", 2), axis("asv", 2)]
+    invalid("axis_name_repeated", "D2.1", "two axes have the same name", m)
     go("samples_by_another_name", "D8.1", "axis 0 is called `sample`",
        put("axes", 0, "name", "sample"))
     go("samples_in_capitals", "D8.1", "axis 0 is called `Samples`",
@@ -1246,11 +1262,16 @@ def make_object_errors():
     invalid("fields_not_sorted", "D9.3", "a field of the history comes before "
             "one of an axis", base(fields=[field("a", i3, "history"),
                                            field("b", ints(1, 2, 3))]))
-    invalid("field_name_empty", "D9.3", "the name of a field is empty",
+    invalid("field_name_empty", "D2.1", "the name of a field is empty",
             base(fields=[field("", i3)]))
-    invalid("field_name_repeated", "D9.3", "two fields of one axis have the "
+    invalid("field_name_repeated", "D2.1", "two fields of one axis have the "
             "same name", base(fields=[field("a", i3), field("a", ints(
                 1, 2, 3))]))
+    invalid("field_name_by_case", "D2.1", "two fields of one axis have names "
+            "that differ only by letter case", base(fields=[
+                field("Age", i3), field("age", ints(1, 2, 3))]))
+    invalid("history_name_by_case", "D14", "a column of the history is called "
+            "`Time`", base(fields=[field("Time", i3, "history")]))
     invalid("field_length", "D9.3", "a field has 2 values for 3 entries",
             base(fields=[field("a", ints(1, 2))]))
     invalid("history_lengths", "D9.3", "two fields of the history have "
@@ -1288,10 +1309,31 @@ def make_object_errors():
 
     def u32(*v):
         return array("uint32", v)
-    matrix("matrix_name_empty", "D10.1", "the name of a matrix is empty",
+    matrix("matrix_name_empty", "D2.1", "the name of a matrix is empty",
            {"name": ""})
-    go("matrix_name_repeated", "D10.1", "two matrices have the same name",
+    go("matrix_name_repeated", "D2.1", "two matrices have the same name",
        put("matrices", 1, "name", "counts"))
+
+    # -- the names of all objects are one set
+    go("name_of_axis_and_matrix", "D2.1", "an axis and a matrix have the same "
+       "name", put("matrices", 0, "name", "asv"))
+    go("name_of_axis_and_tree", "D2.1", "an axis and a tree have the same "
+       "name", put("trees", 0, "name", "asv"))
+    go("name_of_matrix_and_hierarchy", "D2.1", "a matrix and a hierarchy have "
+       "the same name", put("hierarchies", 0, "name", "dist"))
+    go("name_of_tree_and_hierarchy", "D2.1", "a tree and a hierarchy have the "
+       "same name", put("trees", 0, "name", "taxonomy"))
+    go("names_by_case", "D2.1", "the names of an axis and a matrix differ only "
+       "by letter case", put("matrices", 0, "name", "ASV"))
+    go("matrix_called_samples", "D2.1", "a matrix is called `Samples`",
+       put("matrices", 0, "name", "Samples"))
+    go("tree_called_sample", "D2.1", "a tree is called `sample`",
+       put("trees", 0, "name", "sample"))
+    go("name_attached_rows", "D2.1", "an axis has the name that stands for the "
+       "rows of a matrix", put("axes", 1, "name", "counts_attached_rows"))
+    go("name_attached_cols", "D2.1", "a matrix has the name that stands for "
+       "the columns of another one, in other letter case",
+       put("matrices", 1, "name", "Counts_attached_COLS"))
     matrix("matrix_axis_range", "D10.1", "row_axis is not the number of an "
            "axis", {"row_axis": 7})
     matrix("matrix_shape", "D10.1", "a matrix without a map has fewer rows than "
@@ -1426,10 +1468,11 @@ def make_object_errors():
         invalid(name, section, what, m)
     good = [3, 3, 3, None]
     f64 = "float64"
-    treed("tree_name_empty", "D11.1", "the name of a tree is empty", good,
+    treed("tree_name_empty", "D2.1", "the name of a tree is empty", good,
           title="")
-    m = base(trees=[tree("t", 0, good), tree("t", 0, good)])
-    invalid("tree_name_repeated", "D11.1", "two trees over one axis have the "
+    m = base(trees=[tree("t", 0, good), tree("t", 1, [2, 2, None])])
+    m["axes"].append(axis("asv", 2))
+    invalid("tree_name_repeated", "D2.1", "two trees, over two axes, have the "
             "same name", m)
     treed("tree_axis_range", "D11.1", "a tree over an axis that does not exist",
           good, ax=5)
@@ -1472,7 +1515,7 @@ def make_object_errors():
             field("o", text("x", "y"), owner=1)])
         m["axes"].append(axis("asv", 2))
         m["hierarchies"] = [hierarchy(title, ax, *levels)]
-        invalid(name, "D12", what, m)
+        invalid(name, "D12" if title else "D2.1", what, m)
     ranked("hierarchy_name_empty", "the name of a hierarchy is empty",
            (0, None), title="")
     ranked("hierarchy_axis_range", "a hierarchy over an axis that does not "
@@ -1497,7 +1540,7 @@ def make_object_errors():
     invalid("first_level", "D12", "first_level does not follow the levels of "
             "the hierarchy before", Patch(m).set(HIERARCHY, 1, 4, "I", 0))
     m["hierarchies"][1]["name"] = "h"
-    invalid("hierarchy_name_repeated", "D12", "two hierarchies over one axis "
+    invalid("hierarchy_name_repeated", "D2.1", "two hierarchies over one axis "
             "have the same name", m)
 
     # -- attributes

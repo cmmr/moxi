@@ -20,7 +20,9 @@ to; see \emph{Adding to a file}.}
 
 \item{name}{Name of the new axis. The first axis of an object is called \code{"samples"}.
 That is the one name that moxi reserves: \code{"sample"}, \code{"samples"} and other
-letter cases mean the samples wherever a function takes the name of an axis.}
+letter cases mean the samples wherever a function takes the name of an axis.
+Axes, matrices, trees and hierarchies need names that differ from each other, and
+the case of the letters A to Z does not count; see \emph{Names} in \link{moxi-package}.}
 
 \item{entries}{A data frame with the metadata and the identifiers as row
 names, or a character vector of identifiers.}

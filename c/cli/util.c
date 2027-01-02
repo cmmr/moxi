@@ -27,6 +27,7 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <unistd.h>
 #endif
 
 /* ---- messages ------------------------------------------------------------ */
@@ -714,6 +715,25 @@ FILE *open_input(const char *path)
     f = open_path(path, "rb");
     if (f == NULL) die("%s: cannot open: %s", path, errno != 0 ? strerror(errno) : "not found");
     return f;
+}
+
+int is_terminal(void)
+{
+    const char *term = getenv("TERM");
+    if (getenv("NO_COLOR") != NULL || (term != NULL && strcmp(term, "dumb") == 0)) return 0;
+#if defined(_WIN32)
+    {
+        HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+        DWORD mode;
+#ifndef ENABLE_VIRTUAL_TERMINAL_PROCESSING
+#define ENABLE_VIRTUAL_TERMINAL_PROCESSING 0x0004
+#endif
+        if (out == INVALID_HANDLE_VALUE || !GetConsoleMode(out, &mode)) return 0; /* a file or a pipe */
+        return (mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0 || SetConsoleMode(out, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+    }
+#else
+    return isatty(STDOUT_FILENO);
+#endif
 }
 
 FILE *open_output(const char *path)

@@ -64,7 +64,7 @@ def test_new_from_frames(tmp_path):
     assert f["ok"].tolist() == [True, None, False]
     assert f["text"].tolist() == ["a", None, "b"]
     assert f["obj"].tolist() == [1, None, 3]
-    assert list(x.axes) == ["samples", "asv", "metabolite"]
+    assert list(x.axes) == ["samples", "asv_cols", "metabolite_cols"]
     assert x.matrices["metabolite"].row_ids.tolist() == ["s3", "s1"]
     assert x.matrices["metabolite"].values[1, 0] is np.ma.masked  # NaN in a DataFrame is missing
     assert x.hierarchy()["Genus"].tolist() == ["Blautia", None, None]

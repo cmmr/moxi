@@ -18,7 +18,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define CLI_VERSION "0.9.0"
+#define CLI_VERSION "0.10.0"
 #define CLI_NONE 0xFFFFFFFFu
 
 #if defined(__GNUC__) && !defined(_WIN32)
@@ -150,6 +150,8 @@ void format_datetime(char out[NUMBER_TEXT], int64_t microseconds);
 FILE *open_input(const char *path);
 int is_input(const char *path);
 FILE *open_output(const char *path);
+/* Is standard output a terminal that takes escape sequences, and does NO_COLOR not forbid them? */
+int is_terminal(void);
 char *join_path(const char *dir, const char *name);
 /* Makes a folder. One that exists must be empty. */
 void make_folder(const char *path);
@@ -212,6 +214,7 @@ typedef struct table {
     const char *label;  /* the first cell, "" when the header lacks it */
     const char **names; /* the other cells */
     size_t n_names, cap_names;
+    uint64_t header_line;
     int have_row; /* the current row has not been handed out yet */
 } table;
 
@@ -220,6 +223,8 @@ typedef struct table {
 void table_open(table *t, const char *path, int sep, int quotes);
 /* The same for text that has been read already. */
 void table_open_text(table *t, const char *path, const char *text, size_t n, int sep, int quotes);
+/* Dies when two columns have the same name, for a table in which the names have to be distinct. */
+void table_distinct(const table *t);
 /* Steps to the next row that is not blank. Returns 0 at the end. A row never
  * has more cells than the header; it may have fewer. */
 int table_next(table *t);

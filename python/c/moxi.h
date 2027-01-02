@@ -53,7 +53,7 @@ extern "C" {
 
 #define MOXI_FORMAT_MAJOR 0
 #define MOXI_FORMAT_MINOR 3
-#define MOXI_LIBRARY_VERSION "0.9.0"
+#define MOXI_LIBRARY_VERSION "0.10.0"
 
 /* "None" wherever a record refers to another, or a node to its parent, by
  * number. */
@@ -348,6 +348,15 @@ typedef struct moxi_array_info {
  * case. In a file, only axis 0 has such a name, and it is always MOXI_SAMPLES. This is for
  * programs that take names from their users; moxi_find_axis compares names as they are. */
 int moxi_means_samples(const char *name, size_t name_len);
+
+/* The names of axes, matrices, trees and hierarchies are one set (spec D2.1): no two of them are the
+ * same in a file, and the case of the letters A to Z does not tell two names apart. None but axis 0 has
+ * a name that means the samples, and none has the name of a matrix followed by `_attached_rows` or
+ * `_attached_cols`, which are for the fields of one side of that matrix. The names of the fields of one
+ * owner differ in the same way. moxi_writer_finish refuses anything else. A file has each name as it
+ * was given, and the functions that look for one compare it as it is. This one says whether two names
+ * are the same but for letter case. */
+int moxi_same_name(const char *a, size_t a_len, const char *b, size_t b_len);
 
 /* Axis 0 is the sample axis. */
 typedef struct moxi_axis {
@@ -732,8 +741,8 @@ int moxi_stored_type(const moxi_values *values, uint64_t n, uint8_t *type);
 
 /* ---- objects ------------------------------------------------------------- */
 
-/* The first axis added is the sample axis, with the name MOXI_SAMPLES. No other axis can have a
- * name that means the samples (moxi_means_samples). is_feature says whether the entries are features:
+/* The first axis added is the sample axis, with the name MOXI_SAMPLES. All other objects need names
+ * of their own; see moxi_same_name. is_feature says whether the entries are features:
  * what is measured in samples, such as taxa, genes or metabolites. It is 0 for the samples. */
 int moxi_add_axis(moxi_writer *writer, const char *name, size_t name_len, int is_feature,
                   uint32_t ids_array, uint32_t *axis_no);
@@ -760,7 +769,7 @@ int moxi_add_attr(moxi_writer *writer, uint8_t owner_type, uint32_t owner,
  *
  *   file_written  microseconds since 1970-01-01T00:00:00Z
  *   file_writer   the program writing the file, with its version, for
- *                 example "mieco 1.2.0 (moxi-c 0.9.0)" */
+ *                 example "mieco 1.2.0 (moxi-c 0.10.0)" */
 int moxi_set_file_written(moxi_writer *writer, int64_t microseconds);
 int moxi_set_file_writer(moxi_writer *writer, const char *program);
 

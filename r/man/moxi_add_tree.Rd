@@ -8,7 +8,7 @@
 moxi_add_tree(
   x,
   tree,
-  name = "phylogeny",
+  name = NULL,
   axis = NULL,
   rooted = NULL,
   attributes = list(),
@@ -26,8 +26,9 @@ axis. Entries that are not tips of the tree are allowed. To
 drop tips that are not on the axis, use \code{ape::keep.tip()}
 first. Nodes with one child or with more than two are fine.}
 
-\item{name}{Name of the tree. For \code{moxi_phylo()} it can be left out when
-there is only one tree.}
+\item{name}{Name of the tree. When it is left out, \code{moxi_add_tree()} calls it
+\code{"tree1"}, \code{"tree2"} and so on: the first that nothing in \code{x} is called.
+For \code{moxi_phylo()} it can be left out when there is only one tree.}
 
 \item{axis}{Name of the axis whose entries are the tips. For
 \code{moxi_add_tree()} it can be left out when there is only one
@@ -96,6 +97,6 @@ tree <- moxi_phylo(x)
 str(tree)
 
 y <- moxi_new(samples = "s1")
-y <- moxi_add_axis(y, "16s", moxi_fields(x, "16s"), feature = TRUE)
+y <- moxi_add_axis(y, "asvs", moxi_fields(x, "16s_features"), feature = TRUE)
 y <- moxi_add_tree(y, tree, name = "phylogeny")
 }

@@ -20,7 +20,7 @@ clades <- function (tree) {
 
 tree <- small_tree()
 y    <- moxi_add_tree(x, tree)
-t    <- y$trees$phylogeny
+t    <- y$trees$tree1
 expect_equal(t$parent, c(7L, NA, 8L, 7L, 8L, 7L, 9L, 9L, NA))
 expect_equal(t$length, c(0, NA, 0.1, 3, 0.25, 2, 1.5, 0.5, NA))
 expect_equal(t$label, c("y", "x", NA))
@@ -49,16 +49,16 @@ expect_equal(clades(moxi_phylo(moxi_add_tree(x, odd))), clades(tree))
 # rooted or not, by ape's rule or as told
 three <- structure(list(edge = matrix(c(4L, 4L, 4L, 1L, 2L, 3L), ncol = 2L), Nnode = 1L, tip.label = c("a", "b", "c")),
                    class = "phylo")
-t <- moxi_add_tree(x, three)$trees$phylogeny
+t <- moxi_add_tree(x, three)$trees$tree1
 expect_false(t$rooted)
 expect_null(t$length)
 expect_null(t$label)
-expect_true(moxi_add_tree(x, three, rooted = TRUE)$trees$phylogeny$rooted)
+expect_true(moxi_add_tree(x, three, rooted = TRUE)$trees$tree1$rooted)
 three$root.edge <- 0.5
 y <- round_trip(moxi_add_tree(x, three))
-expect_true(y$trees$phylogeny$rooted)
+expect_true(y$trees$tree1$rooted)
 expect_equal(moxi_phylo(y)$root.edge, 0.5)
-expect_false(round_trip(moxi_add_tree(x, tree, rooted = FALSE))$trees$phylogeny$rooted)
+expect_false(round_trip(moxi_add_tree(x, tree, rooted = FALSE))$trees$tree1$rooted)
 
 # missing lengths, a node with one child, support values
 some <- structure(list(
@@ -80,15 +80,15 @@ z <- round_trip(y)
 expect_true(same(z, round_trip(z)))
 expect_error(moxi_phylo(z), "no entry")
 
-# several trees, also of the same name on different axes
+# several trees, whose names differ also on different axes
 y <- moxi_add_tree(x, tree)
-expect_error(moxi_add_tree(y, tree), "already")
+expect_error(moxi_add_tree(y, tree, name = "Tree1"), "there already is a tree named 'tree1'")
 two <- structure(list(edge = matrix(c(3L, 3L, 1L, 2L), ncol = 2L), Nnode = 1L, tip.label = c("s2", "s1")), class = "phylo")
 y <- round_trip(moxi_add_tree(y, two, axis = "samples"))
-expect_equal(names(y$trees), c("phylogeny", "phylogeny"))
+expect_equal(names(y$trees), c("tree1", "tree2"))
 expect_error(moxi_phylo(y), "more than one")
 expect_equal(moxi_phylo(y, axis = "samples")$tip.label, c("s1", "s2"))
-expect_equal(clades(moxi_phylo(y, "phylogeny", "f")), clades(tree))
+expect_equal(clades(moxi_phylo(y, "tree1", "f")), clades(tree))
 expect_error(moxi_phylo(y, "other"), "no tree matches")
 
 # trees that are not
@@ -102,5 +102,5 @@ expect_error(moxi_add_tree(x, bad), "malformed")
 bad <- tree; bad$edge.length <- 1
 expect_error(moxi_add_tree(x, bad), "one length per edge")
 y <- moxi_add_tree(x, tree)
-y$trees$phylogeny$parent[1] <- 1L
+y$trees$tree1$parent[1] <- 1L
 expect_error(moxi_write(y, temp_moxi()), "tree")

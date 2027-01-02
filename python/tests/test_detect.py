@@ -31,13 +31,15 @@ def axes(m):
 def test_sides(base):
     assert base.axes["asvs"].feature is True
     m = add(base, "proteins", ["s3", "s1"], ["p1", "p2"])
-    assert axes(m) == ("samples", "proteins") and base.axes["proteins"].feature is True
+    assert axes(m) == ("samples", "proteins_cols") and base.axes["proteins_cols"].feature is True
     values, _ = numbers(["s3", "s1"], ["p1", "p2"])
     turned = base.add_matrix("turned", values.T, row_ids=["p1", "p2"], col_ids=["s3", "s1"], col_fields={"run": [1, 2]})
-    assert axes(turned) == ("samples", "proteins")
+    assert axes(turned) == ("samples", "proteins_cols")
     assert list(turned.row_ids) == ["s3", "s1"] and list(turned.col_ids) == ["p1", "p2"]
     np.testing.assert_array_equal(turned.values, m.values)
     assert turned.row_fields == {"run": [1, 2]} and turned.col_fields is None
+    rows = base.add_matrix("rows", values.T, row_ids=["q1", "q2"], col_ids=["s3", "s1"])
+    assert axes(rows) == ("samples", "rows_rows")
     # an axis that is there is used again
     assert axes(add(base, "clr", ["s1", "s2"], ["a2", "a1"])) == ("samples", "asvs")
     # the samples twice
@@ -51,7 +53,7 @@ def test_sparse(base):
     sparse = pytest.importorskip("scipy.sparse")
     dense = np.array([[0, 1.5, 0], [2, 0, 3]])
     m = base.add_matrix("x", sparse.csr_matrix(dense), row_ids=["k1", "k2"], col_ids=["s1", "s2", "s3"])
-    assert axes(m) == ("samples", "x")
+    assert axes(m) == ("samples", "x_rows")
     v = m.values  # a CSR
     values = sparse.csr_matrix((v.data, v.indices, v.indptr), shape=v.shape).toarray()
     np.testing.assert_array_equal(values, dense.T)
@@ -75,7 +77,6 @@ def test_several_axes(base):
     with pytest.raises(moxi.UsageError, match="columns are on several axes, 'asvs', 'otus'; say which with `col_axis`"):
         add(base, "q", ["s1"], ["a1"])
     assert axes(add(base, "q", ["s1"], ["a1"], col_axis="otus")) == ("samples", "otus")
-    assert axes(add(base, "otus", ["s1"], ["a1"])) == ("samples", "otus")
 
 
 def test_features(base, tmp_path):
@@ -110,7 +111,7 @@ def test_notes(base, tmp_path):
         moxi.write(base, path)
         values, ids = numbers(["p1", "p2"], ["s3", "s1"])
         moxi.add_matrix(path, "proteins", values, **ids)
-    assert axes(moxi.read(path).matrices["proteins"]) == ("samples", "proteins")
+    assert axes(moxi.read(path).matrices["proteins"]) == ("samples", "proteins_rows")
     with pytest.warns(UserWarning) as said:
         moxi.add_axis(path, "subjects", ["anna", "ben", "carla"])
     note, = [str(w.message) for w in said]

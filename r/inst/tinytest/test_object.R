@@ -17,7 +17,7 @@ expect_true(abs(as.numeric(x$attributes$file_written) - as.numeric(Sys.time())) 
 other <- matrix(c(0.5, 1.5), 1, dimnames = list("s3", c("p1", "p2")))
 x <- moxi_new(list(rna = counts, protein = other), features = list(rna = taxa), taxonomy = list(rna = names(taxa)))
 expect_equal(row.names(moxi_fields(x)), c("s1", "s2", "s3"))
-expect_equal(row.names(moxi_fields(x, "rna")), c("c", "a", "b"))
+expect_equal(row.names(moxi_fields(x, "rna_cols")), c("c", "a", "b"))
 y <- round_trip(x)
 expect_identical(moxi_matrix(y, "rna"), counts)
 expect_identical(moxi_matrix(y, "protein"), other)
@@ -37,11 +37,13 @@ y <- moxi_add_hierarchy(x, ranks, confidence = c("p", NA), attributes = list(sou
 y <- round_trip(y)
 expect_identical(moxi_hierarchy(y)$Phylum, c("P", NA))
 expect_identical(as.character(moxi_hierarchy(y)$Genus), c("G", NA))
-expect_identical(y$hierarchies$taxonomy, list(axis = "f", levels = c("Phylum", "Genus"), confidence = c("p", NA),
+expect_identical(y$hierarchies$hierarchy1, list(axis = "f", levels = c("Phylum", "Genus"), confidence = c("p", NA),
                                               attributes = list(source = "SILVA")))
 expect_true(same(y, round_trip(y)))
 expect_error(moxi_add_hierarchy(x, "Phylum"), "no field")
-expect_error(moxi_add_hierarchy(y, "Phylum"), "already")
+expect_error(moxi_add_hierarchy(y, "Phylum", name = "hierarchy1"), "already")
+expect_equal(names(moxi_add_hierarchy(y, "Phylum")$hierarchies), c("hierarchy1", "hierarchy2"))
+expect_error(moxi_add_hierarchy(y, data.frame(phylum = c("x", "y"), row.names = c("a", "b"))), "already has a field with the name of a level")
 z <- moxi_add_hierarchy(x, "p")
 expect_error(moxi_write(z, temp_moxi()), "level must be a string or enum")
 z <- y
@@ -58,12 +60,12 @@ hash <- strrep("0a", 32L)
 s <- steps(
   time = as.POSIXct(c(0, NA), origin = "1970-01-01", tz = "UTC"), tool = c("x", NA), version = c("1.2", "2"), action = NA_character_,
   parameters = c("{}", NA), citations = I(list(c("10.1/a", "Person (2025) T; U"), NULL)), inputs = I(list(character(), c(hash, hash))),
-  environment = c("{}", NA), duration = c(0.5, NA), Tool = 1:2)
+  environment = c("{}", NA), duration = c(0.5, NA), tools = 1:2)
 b <- round_trip(s)$history
 expect_equal(names(b), names(s$history))
 expect_equal(unclass(b$citations), unclass(s$history$citations))
 expect_equal(unclass(b$inputs), unclass(s$history$inputs))
-expect_equal(b[c("time", "tool", "version", "action", "duration", "Tool")], s$history[c("time", "tool", "version", "action", "duration", "Tool")])
+expect_equal(b[c("time", "tool", "version", "action", "duration", "tools")], s$history[c("time", "tool", "version", "action", "duration", "tools")])
 b <- round_trip(steps(citations = I(list(NULL, NULL)), duration = 1:2))$history # nothing is known of one
 expect_equal(unclass(b$citations), list(NULL, NULL))
 expect_identical(b$duration, 1:2)
@@ -89,7 +91,7 @@ y <- round_trip(x)
 owned <- function (x) list(
   x$attributes, x$axes$samples$attributes, x$axes$asv$attributes, x$axes$samples$field_info$int8$attributes,
   x$history_info$tool$attributes, x$matrices$counts$row_field_info$run$attributes, x$matrices$counts$attributes,
-  x$matrices$intensity$attributes, x$trees$phylogeny$attributes, x$hierarchies$taxonomy$attributes)
+  x$matrices$intensity$attributes, x$trees$tree1$attributes, x$hierarchies$hierarchy1$attributes)
 before <- owned(x)
 after  <- owned(y)
 after[[1L]]$file_written <- after[[1L]]$file_writer <- NULL
@@ -155,6 +157,21 @@ expect_error(moxi_derive(x, "abc"), "64")
 x <- moxi_new(list(a = counts))
 expect_error(moxi_add_matrix(x, "a", counts), "already")
 expect_error(moxi_add_axis(x, "a", "b"), "already")
+expect_error(moxi_add_axis(x, "A", "b"), "there already is a matrix named 'a'; letter case does not tell two names apart")
+expect_error(moxi_add_axis(x, "a_cols", "b"), "there already is an axis named 'a_cols'")
+expect_error(moxi_add_matrix(x, "A_COLS", counts), "there already is an axis")
+expect_error(moxi_add_matrix(x, "Sample", counts), "means the axis of the samples")
+expect_error(moxi_add_axis(x, "A_attached_rows", "b"), "stands for the fields of one side of a matrix")
+expect_error(moxi_add_matrix(moxi_add_axis(x, "m_attached_cols", "b"), "M", counts), "stands for the fields of one side of a matrix")
+expect_error(moxi_add_matrix(x, "b", matrix(1, dimnames = list("s1", "new")), col_axis = "b"), "there already is a matrix named 'b'")
+y <- moxi_add_axis(x, "tree1", data.frame(l = "u", row.names = "t"))
+y <- moxi_add_hierarchy(y, "l", axis = "tree1")
+expect_equal(names(y$hierarchies), "hierarchy1")
+names(y$hierarchies) <- "A"
+expect_error(moxi_write(y, temp_moxi()), "a matrix and a hierarchy have the same name but for letter case")
+y <- x
+y$axes$samples$fields <- data.frame(age = 1:2, Age = 1:2, row.names = c("s1", "s2"))
+expect_error(moxi_write(y, temp_moxi()), "two fields of one owner have the same name but for letter case")
 expect_error(moxi_add_axis(x, "b", c("u", "u")), "unique")
 expect_error(moxi_add_axis(x, "b", c("u", "")), "unique")
 expect_error(moxi_add_axis(x, "b", "u", feature = NA), "`feature` must be TRUE or FALSE")

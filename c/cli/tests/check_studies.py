@@ -78,14 +78,17 @@ def from_source(moxi, study, model, tmp):
         write_rows(path + ".tsv", [["#OTU ID"] + samples] + [
             [f[0]] + r for f, r in zip(features[1:], table)])
         write_rows(path + "-features.tsv", features)
-        args += ["--from", path + ".tsv", "--name", name, "--cols", name]
-        args += ["--metadata", path + "-features.tsv", "--on", name]
+        axis = model["axes"][m["col_axis"]]["name"]
+        args += ["--from", path + ".tsv", "--name", name, "--cols", axis]
+        args += ["--metadata", path + "-features.tsv", "--on", axis]
         ranks = [x for x in features[0][1:] if not x.startswith(".")]
         if ranks:
-            args += ["--hierarchy", *ranks, "--on", name, "--clean-names"]
+            args += ["--hierarchy", *ranks, "--on", axis, "--name",
+                     name + "_taxonomy", "--clean-names"]
         tree = os.path.join(SOURCE, study, name, "tree.nwk")
         if os.path.exists(tree):
-            args += ["--tree", tree, "--on", name]
+            args += ["--tree", tree, "--on", axis, "--name",
+                     name + "_phylogeny"]
     return args
 
 
@@ -100,11 +103,13 @@ def from_export(moxi, study, model, tmp):
         path = os.path.join(tmp, name)
         run(moxi, "export", old, "--matrix", name, "--biom", "--output",
             path + ".tsv")
-        args += ["--from", path + ".tsv", "--name", name, "--cols", name]
+        axis = model["axes"][m["col_axis"]]["name"]
+        args += ["--from", path + ".tsv", "--name", name, "--cols", axis]
         if any(t["axis"] == m["col_axis"] for t in model["trees"]):
-            run(moxi, "export", old, "--tree", "--on", name, "--output",
+            run(moxi, "export", old, "--tree", "--on", axis, "--output",
                 path + ".nwk")
-            args += ["--tree", path + ".nwk", "--on", name]
+            args += ["--tree", path + ".nwk", "--on", axis, "--name",
+                     name + "_phylogeny"]
     return args
 
 

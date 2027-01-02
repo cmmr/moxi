@@ -302,11 +302,11 @@ level 19. Running it again gives the same bytes, given the same version of zstd.
 |---|---|
 | union of the samples | axis `sample` |
 | `samples.tsv` | fields on that axis: integers in the narrowest type, unsigned if possible; doubles as float64; factors as enums |
-| each table | a feature axis and a matrix, both named after the table; rows are the table's samples, with a `row_map` unless they are all samples in the same order |
-| taxonomy ranks | string fields on the feature axis and a hierarchy `taxonomy` |
+| each table | a matrix with the name of the table, such as `16s`, and a feature axis `16s_features`; rows are the table's samples, with a `row_map` unless they are all samples in the same order |
+| taxonomy ranks | string fields on the feature axis and a hierarchy such as `16s_taxonomy` |
 | sequences | string field `sequence` |
 | `counts.tsv` | narrowest unsigned type; layout and chunks by `make_matrix()`; attribute `value_type` = `count` |
-| `tree.tsv`, `tree.json` | tree `phylogeny`; node labels in `label` |
+| `tree.tsv`, `tree.json` | a tree such as `16s_phylogeny`; node labels in `label` |
 | BIOM attributes on which all tables of the study agree | file attributes: `id` as `title`, `comment`, all others as `biom:<name>` |
 | BIOM attributes that differ between tables | attributes of each matrix: `id` as `description`, all others as `biom:<name>` |
 | first table, when there are several | file attribute `default` |

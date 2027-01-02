@@ -130,8 +130,12 @@ Any other key is your own, with a value of any type.
 ### U3.1 Axes and matrices
 
 The axis of the samples is called `samples`. That is the one name that the format
-reserves ([D8.1](development.md#d81-axis-record)). All other names are your choice. A
-reader finds axes of features by their flag, and the ties between axes by the refs.
+reserves ([D8.1](development.md#d81-axis-record)). All other names are your choice, but
+each axis, matrix, tree and hierarchy needs a name of its own, and the case of letters does
+not tell two names apart ([D2.1](development.md#d21-names)): a matrix `proteins` can be over
+the axes `samples` and `proteins_cols`, or `samples` and `uniprot`, and not over an axis
+`proteins`. Fields need names of their own only within one axis. A reader finds axes of
+features by their flag, and the ties between axes by the refs.
 
 Names of axes SHOULD be in the plural, and names of fields in the singular: `subjects`,
 `runs`, `asvs` and `proteins` are axes. The field `samples.subject` refers to the axis

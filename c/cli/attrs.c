@@ -71,18 +71,10 @@ void read_owner(builder *b, const char *s, owner *o, const char *path, uint64_t 
 
 /* ---- what --on means -------------------------------------------------------- */
 
-/* The kinds of things that a name is looked for among. Fields of all owners are one. */
-enum { K_MATRIX = 1, K_AXIS = 2, K_FIELD = 4, K_TREE = 8, K_HIERARCHY = 16, K_ALL = 31 };
-
 typedef struct target_list {
     owner *own;
     size_t n, cap;
 } target_list;
-
-static int kind_of(const owner *o)
-{
-    return o->kind == OWN_MATRIX ? K_MATRIX : o->kind == OWN_AXIS ? K_AXIS : o->kind == OWN_TREE ? K_TREE : o->kind == OWN_HIERARCHY ? K_HIERARCHY : K_FIELD;
-}
 
 static void add_target(target_list *l, int kind, const char *first, const char *second)
 {
@@ -92,159 +84,77 @@ static void add_target(target_list *l, int kind, const char *first, const char *
     l->own[l->n++].name[1] = second;
 }
 
-/* The matrix of that number, old ones first: its name, its axes and its fields. */
-static const char *matrix_at(const builder *b, size_t i, size_t axes[2], const fieldset *fields[2])
+/* The matrix of that number, old ones first: its name and its fields. */
+static const char *matrix_at(const builder *b, size_t i, const fieldset *fields[2])
 {
     const size_t old = b->old_mats.n;
     int k;
-    for (k = 0; k < 2; k++) {
-        axes[k] = i < old ? b->old_mat[i].axis[k] : b->mats[i - old].side[k].axis;
-        fields[k] = i < old ? &b->old_mat[i].fields[k] : &b->mats[i - old].side[k].fields;
-    }
+    for (k = 0; k < 2; k++) fields[k] = i < old ? &b->old_mat[i].fields[k] : &b->mats[i - old].side[k].fields;
     return i < old ? b->old_mats.id[i] : b->mats[i - old].name;
 }
 
-static target_list find_named(const builder *b, int kinds, const char *name)
+/* The fields of that name: of one axis or matrix, or when `of` is NULL of all. */
+static target_list fields_named(const builder *b, const owner *of, const char *name)
 {
     target_list l = {NULL, 0, 0};
     const fieldset *fields[2];
-    size_t axes[2], i;
+    size_t i;
     int k;
-    for (i = 0; (kinds & (K_MATRIX | K_FIELD)) != 0 && i < b->old_mats.n + b->n_mats; i++) {
-        const char *m = matrix_at(b, i, axes, fields);
-        if ((kinds & K_MATRIX) != 0 && strcmp(m, name) == 0) add_target(&l, OWN_MATRIX, m, NULL);
-    }
-    i = find_axis(b, name, strlen(name));
-    if ((kinds & K_AXIS) != 0 && i < b->n_axes) add_target(&l, OWN_AXIS, b->axes[i].name, NULL);
-    for (i = 0; (kinds & K_FIELD) != 0 && i < b->n_axes; i++)
+    for (i = 0; i < b->n_axes; i++) {
+        if (of != NULL && (of->kind != OWN_AXIS || strcmp(of->name[0], b->axes[i].name) != 0)) continue;
         if (has_field(&b->axes[i].fields, name)) add_target(&l, OWN_FIELD, b->axes[i].name, name);
-    for (i = 0; (kinds & K_FIELD) != 0 && i < b->old_mats.n + b->n_mats; i++) {
-        const char *m = matrix_at(b, i, axes, fields);
+    }
+    for (i = 0; i < b->old_mats.n + b->n_mats; i++) {
+        const char *m = matrix_at(b, i, fields);
+        if (of != NULL && (of->kind != OWN_MATRIX || strcmp(of->name[0], m) != 0)) continue;
         for (k = 0; k < 2; k++)
             if (has_field(fields[k], name)) add_target(&l, k == 0 ? OWN_ROW_FIELD : OWN_COL_FIELD, m, name);
     }
-    if ((kinds & K_FIELD) != 0 && has_field(&b->history, name)) add_target(&l, OWN_HISTORY_FIELD, name, NULL);
-    for (i = 0; (kinds & K_TREE) != 0 && i < b->n_old_trees; i++)
-        if (strcmp(b->old_trees[i].name, name) == 0) add_target(&l, OWN_TREE, b->axes[b->old_trees[i].axis].name, name);
-    for (i = 0; (kinds & K_TREE) != 0 && i < b->n_trees; i++)
-        if (strcmp(b->trees[i].name, name) == 0) add_target(&l, OWN_TREE, b->axes[b->trees[i].axis].name, name);
-    for (i = 0; (kinds & K_HIERARCHY) != 0 && i < b->n_old_hiers; i++)
-        if (strcmp(b->old_hiers[i].name, name) == 0) add_target(&l, OWN_HIERARCHY, b->axes[b->old_hiers[i].axis].name, name);
-    for (i = 0; (kinds & K_HIERARCHY) != 0 && i < b->n_hiers; i++)
-        if (strcmp(b->hiers[i].name, name) == 0) add_target(&l, OWN_HIERARCHY, b->axes[b->hiers[i].axis].name, name);
     return l;
 }
 
-/* The shortest option that means this one of the things with its name. */
-static void put_option(const builder *b, strbuf *to, const target_list *l, size_t which)
+CLI_NORETURN static void die_both_sides(const builder *b, const char *option, const char *matrix_name, const char *field)
 {
-    static const struct { int kind; const char *option; } SHORT[] = {{K_MATRIX, "--on-matrix"}, {K_AXIS, "--on-axis"}, {K_FIELD, "--on-field"}, {K_TREE, "--on-tree"}, {K_HIERARCHY, "--on-hierarchy"}};
-    const owner *o = &l->own[which];
-    const int kind = kind_of(o);
-    const char *name = o->name[1] != NULL ? o->name[1] : o->name[0], *option = "--on-history-field", *first = NULL, *second = NULL;
-    size_t i, n = 0;
-    for (i = 0; i < l->n; i++) n += kind_of(&l->own[i]) == kind;
-    if (n == 1) {
-        for (i = 0; SHORT[i].kind != kind; i++) {}
-        option = SHORT[i].option;
-    } else if (o->kind == OWN_ROW_FIELD || o->kind == OWN_COL_FIELD) {
-        const int k = o->kind == OWN_COL_FIELD;
-        const fieldset *fields[2];
-        size_t axes[2] = {0, 0};
-        for (i = 0; strcmp(matrix_at(b, i, axes, fields), o->name[0]) != 0; i++) {}
-        option = axes[0] == axes[1] ? "--on-matrix-side-field" : "--on-matrix-axis-field";
-        first = o->name[0];
-        second = axes[0] != axes[1] ? b->axes[axes[k]].name : k ? "cols" : "rows";
-    } else if (o->kind != OWN_HISTORY_FIELD) {
-        option = o->kind == OWN_TREE ? "--on-axis-tree" : o->kind == OWN_HIERARCHY ? "--on-axis-hierarchy" : "--on-axis-field";
-        first = o->name[0];
-    }
-    buf_put(to, option, strlen(option));
-    for (i = 0; i < 3; i++) {
-        const char *v = i == 0 ? first : i == 1 ? second : name;
-        if (v == NULL) continue;
-        buf_char(to, ' ');
-        put_argument(to, v);
-    }
+    die_usage(b->command, "%s: the rows and the columns of the matrix `%s` both have a field '%s', which this option cannot tell apart; the packages for R and Python can", option, show(matrix_name), show(field));
 }
 
-static owner one_named(const builder *b, const char *option, int kinds, const char *name)
+owner find_target(builder *b, const char *option, char *const *value, int n)
 {
-    static const struct { int kind; const char *what; } WHAT[] = {{K_MATRIX, "matrix"}, {K_AXIS, "axis"}, {K_FIELD, "field"}, {K_TREE, "tree"}, {K_HIERARCHY, "hierarchy"}};
-    const target_list l = find_named(b, kinds, name);
-    strbuf list = {NULL, 0, 0};
-    size_t i;
-    if (l.n == 1) return l.own[0];
-    if (l.n == 0) {
-        if (kinds == K_ALL) die_usage(b->command, "%s: no matrix, axis, field, tree or hierarchy is called '%s'", option, show(name));
-        for (i = 0; WHAT[i].kind != kinds; i++) {}
-        die_usage(b->command, "%s: there is no %s called '%s'", option, WHAT[i].what, show(name));
-    }
-    for (i = 0; i < l.n; i++) {
-        buf_put(&list, i == 0 ? "" : ", ", i == 0 ? 0 : 2);
-        put_option(b, &list, &l, i);
-    }
-    die_usage(b->command, "%s: %lu things are called '%s'; use one of: %s", option, (unsigned long)l.n, show(name), list.p);
-}
-
-/* The axis that an option names. */
-static size_t axis_of_option(const builder *b, const char *option, const char *name)
-{
-    const size_t no = find_axis(b, name, strlen(name));
-    if (no == b->n_axes) die_usage(b->command, "%s: there is no axis `%s`", option, show(name));
-    return no;
-}
-
-static owner field_of_side(const builder *b, const char *option, char *const *value)
-{
-    const fieldset *fields[2] = {NULL, NULL};
-    size_t axes[2] = {0, 0}, i, axis_no = 0;
-    const size_t n = b->old_mats.n + b->n_mats;
-    const int by_side = strcmp(option, "--on-matrix-side-field") == 0;
-    const char *name = value[2];
-    int has[2], k;
     owner o;
-    for (i = 0; i < n && strcmp(matrix_at(b, i, axes, fields), value[0]) != 0; i++) {}
-    if (i == n) die_usage(b->command, "%s: there is no matrix `%s`", option, show(value[0]));
-    if (by_side && strcmp(value[1], "rows") != 0 && strcmp(value[1], "cols") != 0) die_usage(b->command, "%s: the second value is `rows` or `cols`, and not '%s'", option, show(value[1]));
-    if (!by_side) {
-        axis_no = axis_of_option(b, option, value[1]);
-        if (axes[0] != axis_no && axes[1] != axis_no)
-            die_usage(b->command, "%s: the matrix `%s` is over `%s` and `%s`, and not over `%s`", option, show(value[0]), show(b->axes[axes[0]].name), show(b->axes[axes[1]].name), show(b->axes[axis_no].name));
-    }
-    for (k = 0; k < 2; k++) has[k] = (by_side ? strcmp(value[1], k == 0 ? "rows" : "cols") == 0 : axes[k] == axis_no) && has_field(fields[k], name);
-    if (has[0] && has[1])
-        die_usage(b->command, "%s: both sides of the matrix `%s` are over `%s` and have a field '%s'; use --on-matrix-side-field MATRIX SIDE FIELD, where SIDE is `rows` or `cols`", option,
-                  show(value[0]), show(b->axes[axis_no].name), show(name));
-    if (!has[0] && !has[1]) die_usage(b->command, "%s: there is no field '%s' there", option, show(name));
-    o.kind = has[0] ? OWN_ROW_FIELD : OWN_COL_FIELD;
-    o.name[0] = value[0];
-    o.name[1] = name;
-    return o;
-}
-
-owner find_target(builder *b, const char *option, char *const *value)
-{
-    static const struct { const char *option; int kinds; } SEARCH[] = {{"--on", K_ALL}, {"--on-matrix", K_MATRIX}, {"--on-axis", K_AXIS}, {"--on-field", K_FIELD}, {"--on-tree", K_TREE}, {"--on-hierarchy", K_HIERARCHY}};
-    owner o;
-    size_t i, no;
-    for (i = 0; i < sizeof SEARCH / sizeof SEARCH[0]; i++)
-        if (strcmp(option, SEARCH[i].option) == 0) return one_named(b, option, SEARCH[i].kinds, value[0]);
-    if (strncmp(option, "--on-matrix-", 12) == 0) return field_of_side(b, option, value);
-    memset(&o, 0, sizeof o);
-    if (strcmp(option, "--on-history-field") == 0) {
+    target_list l;
+    if (strcmp(option, "--on-history") == 0) {
         if (!has_field(&b->history, value[0])) die_usage(b->command, "%s: no table of this command gives the history a column '%s'", option, show(value[0]));
+        memset(&o, 0, sizeof o);
         o.kind = OWN_HISTORY_FIELD;
         o.name[0] = value[0];
         return o;
     }
-    no = axis_of_option(b, option, value[0]);
-    o.name[0] = b->axes[no].name;
-    o.name[1] = value[1];
-    o.kind = strcmp(option, "--on-axis-field") == 0 ? OWN_FIELD : strcmp(option, "--on-axis-tree") == 0 ? OWN_TREE : OWN_HIERARCHY;
-    if (o.kind == OWN_FIELD ? !has_field(&b->axes[no].fields, value[1]) : o.kind == OWN_TREE ? !has_tree(b, no, value[1]) : !has_hierarchy(b, no, value[1]))
-        die_usage(b->command, "%s: the axis `%s` has no %s called '%s'", option, show(o.name[0]), o.kind == OWN_FIELD ? "field" : o.kind == OWN_TREE ? "tree" : "hierarchy", show(value[1]));
-    return o;
+    if (find_object(b, value[0], &o)) {
+        if (n == 1) return o;
+        if (o.kind != OWN_AXIS && o.kind != OWN_MATRIX) die_usage(b->command, "%s: `%s` is a %s, and only axes and matrices have fields", option, show(value[0]), o.kind == OWN_TREE ? "tree" : "hierarchy");
+        l = fields_named(b, &o, value[1]);
+        if (l.n == 0) die_usage(b->command, "%s: the %s `%s` has no field '%s'", option, o.kind == OWN_AXIS ? "axis" : "matrix", show(o.name[0]), show(value[1]));
+        if (l.n > 1) die_both_sides(b, option, o.name[0], value[1]);
+        return l.own[0];
+    }
+    if (n == 2) die_usage(b->command, "%s: there is no axis or matrix `%s`", option, show(value[0]));
+    l = fields_named(b, NULL, value[0]);
+    if (l.n == 0) die_usage(b->command, "%s: nothing is called '%s': no axis, matrix, tree, hierarchy or field", option, show(value[0]));
+    if (l.n > 1) { /* each owner once */
+        strbuf list = {NULL, 0, 0};
+        size_t i, k, owners = 0;
+        for (i = 0; i < l.n; i++) {
+            for (k = 0; k < i && strcmp(l.own[k].name[0], l.own[i].name[0]) != 0; k++) {}
+            if (k < i) continue;
+            buf_put(&list, ", or --on ", owners++ > 0 ? 10 : 0);
+            put_argument(&list, l.own[i].name[0]);
+            buf_char(&list, ' ');
+            put_argument(&list, value[0]);
+        }
+        if (owners == 1) die_both_sides(b, option, l.own[0].name[0], value[0]);
+        die_usage(b->command, "%s: %lu things have a field '%s'; say which one is meant: --on %s", option, (unsigned long)owners, show(value[0]), list.p);
+    }
+    return l.own[0];
 }
 
 static void put_path_name(strbuf *b, moxi_str s)
@@ -516,7 +426,11 @@ void read_attrs_table(builder *b, const char *path, int sep, int quotes)
         for (k = 0; k < 4; k++) part[k] = at[k] > 0 && at[k] <= t.n_cells ? CELL(&t, at[k] - 1) : "";
         if (!t.quoted[0] && CELL(&t, 0)[0] == '#') continue;
         read_owner(b, part[0], &o, path, t.line);
-        if (o.kind == OWN_FIELD || o.kind == OWN_ROW_FIELD || o.kind == OWN_COL_FIELD) o.name[1] = with_prefix(b, b->prefix, o.name[1]);
+        if (o.kind == OWN_FIELD || o.kind == OWN_ROW_FIELD || o.kind == OWN_COL_FIELD) { /* (it may have got another name) */
+            const size_t x = o.kind == OWN_FIELD ? find_axis(b, o.name[0], strlen(o.name[0])) : find_matrix(b, o.name[0], strlen(o.name[0]));
+            static const fieldset none;
+            o.name[1] = folder_field(b, o.kind == OWN_FIELD ? (x < b->n_axes ? &b->axes[x].fields : &none) : x < b->n_mats ? &b->mats[x].side[o.kind == OWN_COL_FIELD].fields : &none, o.name[1]);
+        }
         key = part[1];
         len = strlen(part[2]);
         if (len > 0) {

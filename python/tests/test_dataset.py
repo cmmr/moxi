@@ -15,7 +15,7 @@ def test_readme_example(tmp_path):
         taxonomy=["Phylum", "Genus"], attributes={"title": "An example", "data_license": "CC-BY-4.0"})
     ds.samples.field_info["age"] = moxi.FieldInfo(attributes={"unit": "years"})
     x = round_trip(ds, tmp_path)
-    assert list(x.axes) == ["samples", "16s"]
+    assert list(x.axes) == ["samples", "16s_cols"] and x.hierarchies[0].name == "hierarchy1"
     assert x.matrix().values.tolist() == counts.tolist()
     assert x.samples.field_info["age"].attributes == {"unit": "years"}
     assert x.hierarchy()["Genus"].tolist() == ["Blautia", None, None]
@@ -27,13 +27,13 @@ def test_history_columns(tmp_path):
     when, a_hash = FIXED + np.arange(2), "0a" * 32
     ds.history = {
         "time": when, "tool": ["x", None], "version": [None, None], "citations": [["10.1/a", "Person (2025) T; U"], None],
-        "inputs": [[], [a_hash]], "environment": ["{}", None], "duration": [2, None], "Tool": [1, 2]}
+        "inputs": [[], [a_hash]], "environment": ["{}", None], "duration": [2, None], "tools": [1, 2]}
     x = round_trip(ds, tmp_path)
     assert list(x.history) == list(ds.history)
     assert x.history["time"].tolist() == when.tolist() and x.history["version"].tolist() == [None, None]
     assert [None if v is None else v.tolist() for v in x.history["citations"]] == ds.history["citations"]
     assert [v.tolist() for v in x.history["inputs"]] == ds.history["inputs"]
-    assert x.history["duration"].dtype.kind == "i" and x.history["Tool"].tolist() == [1, 2]
+    assert x.history["duration"].dtype.kind == "i" and x.history["tools"].tolist() == [1, 2]
     for n in (0, 2):  # nothing is known, or there are no steps
         ds.history = {k: [None] * n for k in ("time", "tool", "citations", "inputs", "environment", "duration")}
         x = round_trip(ds, tmp_path)
@@ -52,7 +52,7 @@ def test_number_attributes_keep_their_kind(tmp_path):
 def test_new_axis_from_a_matrix():
     ds = moxi.Dataset(samples=["a", "b"])
     m = ds.add_matrix("m", np.eye(2), col_ids=["x", "y"])
-    assert ds.axes["m"].ids.tolist() == ["x", "y"] and ds.axes["m"].feature is True
+    assert ds.axes["m_cols"].ids.tolist() == ["x", "y"] and ds.axes["m_cols"].feature is True
     assert not m.symmetric
     s = ds.add_matrix("d", np.eye(2), "samples")
     assert s.symmetric
@@ -192,16 +192,16 @@ def test_info(tmp_path):
     m = {m.name: m for m in info.matrices}
     assert m["counts"][1:7] == ("samples", "asv", 4, 5, "uint32", "sparse")
     assert m["distance"].symmetric and m["distance"].n_stored == 21
-    assert info.trees[0] == ("phylogeny", "asv", True, 3)
+    assert info.trees[0] == ("tree1", "asv", True, 3)
     assert info.hierarchies[0].levels == ["Kingdom", "Phylum"]
     assert info.history == ["time", "tool", "version", "action", "parameters"]
     text = repr(info)
-    for part in ("<moxi> x.moxi, ", "format version 0.3", "title: Everything", "file_written: 2026-01-02 03:04:05 UTC",
-                 "asv        5 features, 4 fields", "counts          4 x 5  (samples x asv), uint32, sparse, default",
-                 "clusters   on samples, 2 internal nodes, unrooted", "taxonomy  on asv: Kingdom > Phylum",
-                 "history: time, tool, version, action, parameters"):
+    for part in ("<moxi> x.moxi\n", "\u2500 @title Everything\n", "\u2500 asv <n = 5, 4 fields>\n",
+                 "\u2500 counts <uint32: 4 samples \u00d7 5 asv, default>\n", "\u2500 clusters <tree: unrooted>\n",
+                 "\u2500 hierarchy1 <hierarchy: Kingdom, Phylum>\n", "\nhistory <table: time, tool, version, action, parameters>"):
         assert part in text
-    assert "title: Everything" in repr(moxi.read(path)) and "4 x 5  (samples x asv), int64" in repr(moxi.read(path))
+    assert "file_written" not in text and info.attributes["file_writer"] == "tests 1.0"
+    assert "@title Everything" in repr(moxi.read(path)) and "counts <int64: 4 samples \u00d7 5 asv" in repr(moxi.read(path))
     assert repr(full_dataset())
     x = moxi.read(path, sparse=True)
     for part in [x.samples, *x.matrices.values(), *x.trees, *x.hierarchies]:
@@ -210,7 +210,59 @@ def test_info(tmp_path):
 
 @pytest.mark.skipif(not HMP50.exists(), reason="no sample file")
 def test_info_of_the_sample_file():
-    assert "16s  50 x 490  (samples x 16s), uint16, sparse" in repr(moxi.info(HMP50))
+    text = repr(moxi.info(HMP50)).split("\n")
+    assert text[text.index("axes"):] == [
+        "axes", "\u251c\u2500\u2500 samples <n = 50, 4 fields>", "\u2514\u2500\u2500 16s_features <n = 490, 7 fields>",
+        "    \u251c\u2500\u2500 16s_phylogeny <tree: rooted>", "    \u2514\u2500\u2500 16s_taxonomy <hierarchy: Kingdom, Phylum, Class, Order, Family, Genus>", "",
+        "matrices", "\u2514\u2500\u2500 16s <uint16: 50 samples \u00d7 490 16s_features>"]
+
+
+def test_info_without_boxes(monkeypatch):
+    """Where the output takes no such characters, as in many files on Windows, the lines are ASCII."""
+    class Output:
+        encoding = "cp1252"
+
+    monkeypatch.setattr("sys.stdout", Output())
+    text = repr(full_dataset())
+    monkeypatch.undo()
+    assert text.replace("\u00e9", "").isascii() and "`-- clusters <tree: unrooted>" in text and " samples x 5 asv" in text
+
+
+def test_names_are_one_set(tmp_path):
+    ds = moxi.Dataset({"16s": np.ones((2, 2))}, samples=["a", "b"], features=moxi.Axis(["x", "y"], {"rank": ["p", "q"]}))
+    ds.add_tree([2, 2, 3], axis="samples")
+    ds.add_tree([2, 2, 3], axis="samples")
+    ds.add_axis("hierarchy1", ["k"])
+    ds.add_hierarchy(["rank"])
+    assert [t.name for t in ds.trees] == ["tree1", "tree2"] and ds.hierarchies[0].name == "hierarchy2"
+    for name in ("16s", "16S", "16s_cols", "Tree1", "HIERARCHY2", "16s_attached_rows", "16S_Attached_Cols"):
+        for add in (lambda: ds.add_axis(name, ["z"]), lambda: ds.add_matrix(name, [[1], [2]], col_ids=["z"]),
+                    lambda: ds.add_tree([2, 2, 3], axis="samples", name=name), lambda: ds.add_hierarchy(["rank"], name=name)):
+            with pytest.raises(moxi.UsageError, match="there already is|stand for the fields of one side"):
+                add()
+    with pytest.raises(moxi.UsageError, match="letter case does not tell two names apart"):
+        ds.add_axis("16S", ["z"])
+    for name in ("sample", "Samples"):
+        with pytest.raises(moxi.UsageError, match="means the axis of the samples"):
+            ds.add_matrix(name, [[1], [2]], col_ids=["z"])
+    with pytest.raises(moxi.UsageError, match="there already is a matrix named 'z'"):
+        ds.add_matrix("z", [[1], [2]], "z", col_ids=["z"])
+    ds.add_axis("other_attached_rows", ["z"])
+    with pytest.raises(moxi.UsageError, match="stand for the fields of one side"):
+        ds.add_matrix("other", [[1], [2]], col_ids=["z1"])
+    x = round_trip(ds, tmp_path)
+    # what is changed by hand is refused when it is written
+    x.trees[0].name = "16S"
+    with pytest.raises(moxi.UsageError, match="a matrix and a tree have the same name but for letter case"):
+        moxi.write(x, tmp_path / "y.moxi")
+    x.trees[0].name = "fine"
+    x.samples.fields = {"age": [1, 2], "Age": [1, 2]}
+    with pytest.raises(moxi.UsageError, match="two fields of one owner have the same name but for letter case"):
+        moxi.write(x, tmp_path / "y.moxi")
+    path = tmp_path / "round_trip.moxi"
+    moxi.add_tree(path, [2, 2, 3], axis="samples")
+    assert [t.name for t in moxi.read(path).trees] == ["tree1", "tree2", "tree3"]
+    assert '{"name": "tree3"}' in moxi.read(path).history["parameters"][0]
 
 
 def test_names():

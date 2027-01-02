@@ -1,3 +1,14 @@
+# moxi 0.10.0
+
+- Axes, matrices, trees and hierarchies share one set of names, and letter case does not tell two names
+  apart. Files in which two of them have the same name are not valid any more; write them again from
+  their sources. The same holds for the names of the fields of one axis.
+- The new axis of a matrix `x` is called `x_cols`, or `x_rows` when the samples were in the columns.
+  That goes for `moxi_new()` and `moxi_add_matrix()`.
+- A tree without a name is called `"tree1"`, `"tree2"` and so on, and a hierarchy `"hierarchy1"`.
+- `moxi_info()` and objects print as a tree, in the form of `moxi info`.
+- Contains version 0.10.0 of the C library.
+
 # moxi 0.9.0
 
 - Contains version 0.9.0 of the C library. The functions of the package are as they were.

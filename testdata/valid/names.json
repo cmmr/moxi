@@ -1,0 +1,175 @@
+{
+  "version": [0,3],
+  "sha256": "c55cb8bb82f4fbedc77eee7d4729b653afdbc9a14560039adcc9751714cdf833",
+  "axes": [
+    {
+      "name": "samples",
+      "feature": false,
+      "ids": ["S1","S2"]
+    },
+    {
+      "name": "gene",
+      "feature": true,
+      "ids": ["F1","F2"]
+    },
+    {
+      "name": "Ä",
+      "feature": true,
+      "ids": ["F1"]
+    },
+    {
+      "name": "gene_attached_rows",
+      "feature": false,
+      "ids": ["F1"]
+    }
+  ],
+  "fields": [
+    {
+      "name": "gene",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "int8",
+        "logical": "none",
+        "data": [1,2]
+      },
+      "reason": null
+    },
+    {
+      "name": "counts",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "int8",
+        "logical": "none",
+        "data": [1,2]
+      },
+      "reason": null
+    },
+    {
+      "name": "samples",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "int8",
+        "logical": "none",
+        "data": [1,2]
+      },
+      "reason": null
+    },
+    {
+      "name": "Ä",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "int8",
+        "logical": "none",
+        "data": [1,2]
+      },
+      "reason": null
+    },
+    {
+      "name": "ä",
+      "owner_type": "axis",
+      "owner": 0,
+      "values": {
+        "type": "int8",
+        "logical": "none",
+        "data": [1,2]
+      },
+      "reason": null
+    },
+    {
+      "name": "SAMPLES",
+      "owner_type": "axis",
+      "owner": 1,
+      "values": {
+        "type": "int8",
+        "logical": "none",
+        "data": [1,2]
+      },
+      "reason": null
+    },
+    {
+      "name": "counts_attached_rows",
+      "owner_type": "matrix_rows",
+      "owner": 0,
+      "values": {
+        "type": "int8",
+        "logical": "none",
+        "data": [3,4]
+      },
+      "reason": null
+    }
+  ],
+  "matrices": [
+    {
+      "name": "counts",
+      "row_axis": 0,
+      "col_axis": 1,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 2,
+      "n_cols": 2,
+      "elem_type": "uint8",
+      "layout": "dense",
+      "implicit_missing": false,
+      "symmetric": false,
+      "chunks": [
+        {
+          "row_count": 2,
+          "offsets": null,
+          "indices": null,
+          "values": [1,2,3,4]
+        }
+      ]
+    },
+    {
+      "name": "ä",
+      "row_axis": 0,
+      "col_axis": 1,
+      "row_map": null,
+      "col_map": null,
+      "n_rows": 2,
+      "n_cols": 2,
+      "elem_type": "uint8",
+      "layout": "dense",
+      "implicit_missing": false,
+      "symmetric": false,
+      "chunks": [
+        {
+          "row_count": 2,
+          "offsets": null,
+          "indices": null,
+          "values": [1,2,3,4]
+        }
+      ]
+    }
+  ],
+  "trees": [],
+  "hierarchies": [],
+  "attributes": [
+    {
+      "key": "file_writer",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "string",
+        "logical": "none",
+        "data": ["make_corpus 1"]
+      }
+    },
+    {
+      "key": "file_written",
+      "owner_type": "file",
+      "owner": 0,
+      "scalar": true,
+      "value": {
+        "type": "int64",
+        "logical": "datetime",
+        "data": [1766448000000000]
+      }
+    }
+  ]
+}

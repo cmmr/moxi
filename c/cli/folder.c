@@ -347,6 +347,12 @@ static int yes_or_no(const char *path, entry *e, const char *key)
     return 0;
 }
 
+static void check_free(const builder *b, const char *path, const entry *e, const char *name)
+{
+    strbuf why = {NULL, 0, 0};
+    if (!name_is_free(b, name, &why)) die_at(path, e->line, "%s", why.p);
+}
+
 static void from_axis(builder *b, const char *path, const char *dir, entry *e, int is_first)
 {
     const char *name = need(path, e, "name"), *file = file_in(b, path, e, dir, need(path, e, "file"));
@@ -359,6 +365,7 @@ static void from_axis(builder *b, const char *path, const char *dir, entry *e, i
     if (!is_first && is_samples) die_at(path, e->line, "two axes are called `samples`");
     read_frame(b, file, FRAME_FIELDS, &f);
     prefix_frame(b, &f, b->prefix);
+    if (is_new && !is_first) check_free(b, path, e, name);
     if (is_new) no = add_axis(b, name, is_feature);
     bind_frame(b, &f, no, is_new);
 }
@@ -371,7 +378,7 @@ static void from_matrix(builder *b, const char *path, const char *dir, entry *e)
     labels ids[2];
     frame f;
     int k;
-    if (has_matrix(b, name)) die_at(path, e->line, "two matrices are called `%s`", show(name));
+    check_free(b, path, e, name);
     m = add_matrix(b, name, file_in(b, path, e, dir, need(path, e, "file")));
     m->as_is = 1;
     if ((v = look(path, e, "type")) != NULL) {
@@ -432,7 +439,7 @@ static void from_tree(builder *b, const char *path, const char *dir, entry *e)
     const char *name = need(path, e, "name");
     size_t no = need_axis(b, path, e, need(path, e, "axis"));
     tree *t;
-    if (has_tree(b, no, name)) die_at(path, e->line, "two trees over `%s` are called `%s`", show(b->axes[no].name), show(name));
+    check_free(b, path, e, name);
     t = add_tree(b, no, name, file_in(b, path, e, dir, need(path, e, "file")));
     t->rooted = yes_or_no(path, e, "rooted");
     open_tree(b, t);
@@ -443,11 +450,11 @@ static void from_hierarchy(builder *b, const char *path, entry *e)
     const char *name = need(path, e, "name");
     size_t no = need_axis(b, path, e, need(path, e, "axis")), i;
     hierarchy *h;
-    if (has_hierarchy(b, no, name)) die_at(path, e->line, "two hierarchies over `%s` are called `%s`", show(b->axes[no].name), show(name));
+    check_free(b, path, e, name);
     h = add_hierarchy(b, no, name);
     for (i = 0; i < e->n; i++) {
         pair *p = &e->pairs[i];
-        if (strcmp(p->key, "level") == 0 || strcmp(p->key, "confidence") == 0) p->value = with_prefix(b, b->prefix, p->value);
+        if (strcmp(p->key, "level") == 0 || strcmp(p->key, "confidence") == 0) p->value = folder_field(b, &b->axes[no].fields, p->value);
         if (strcmp(p->key, "level") == 0) {
             column *c = find_column(&b->axes[no].fields, p->value);
             if (c != NULL) c->is_level = 1;
@@ -498,7 +505,9 @@ void read_folder(builder *b, const char *dir)
     table t;
 
     int n_read = 0;
+    static size_t n_folders = 0;
     frame f;
+    b->folder = ++n_folders;
     b->keep_nan = 1;
     b->sep = '\t';
     b->quotes = 1;
@@ -561,4 +570,5 @@ void read_folder(builder *b, const char *dir)
     }
     for (i = 0; i < n; i++) free(all[i].pairs);
     free(all);
+    b->folder = 0;
 }

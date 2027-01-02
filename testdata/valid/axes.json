@@ -1,6 +1,6 @@
 {
   "version": [0,3],
-  "sha256": "0bde7f14a550d70974a9ed0f495aea6fa71f712d03ce2584ffaa659288f3e6a4",
+  "sha256": "fb022b593f304b6fb93e28aad7349bdd91234c602abbb3affef367fe72e5dcea",
   "axes": [
     {
       "name": "samples",
@@ -23,7 +23,7 @@
       "ids": []
     },
     {
-      "name": "Gene",
+      "name": "gene2",
       "feature": true,
       "ids": ["F1","F2"]
     },
@@ -59,7 +59,7 @@
   ],
   "matrices": [
     {
-      "name": "gene",
+      "name": "counts",
       "row_axis": 0,
       "col_axis": 1,
       "row_map": null,

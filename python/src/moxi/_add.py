@@ -85,7 +85,7 @@ def _is_text(v: Any) -> bool:
     return c.logical == "enum" or (c.type == "string" and c.logical == "none")
 
 
-def _adder(method: str, first: str, default: Any):
+def _adder(method: str, first: str, named: bool = True):
     wrapped = getattr(Dataset, method)
 
     def add(path: Any, *args: Any, step: Any = None, **options: Any) -> str:
@@ -112,8 +112,8 @@ def _adder(method: str, first: str, default: Any):
             new_default = method == "set_default"
             if new_default:
                 parameters["default"] = ds.attributes["default"]
-            elif default is not None:
-                parameters["name"] = args[0] if args and default == "" else options.get("name", getattr(made, "name", default))
+            elif named:
+                parameters["name"] = getattr(made, "name", None) or (args[0] if args else options["name"])
             if links:
                 parameters["linked"] = {f"{n}.{f}": to for (n, f), to in links.items()}
             now = _to_microseconds(datetime.datetime.now(datetime.timezone.utc), "the time")
@@ -146,9 +146,9 @@ def _adder(method: str, first: str, default: Any):
     return add
 
 
-add_axis = _adder("add_axis", "Adds an axis to a file: features, subjects or any other table.", "")
-add_matrix = _adder("add_matrix", "Adds a matrix to a file.", "")
-add_tree = _adder("add_tree", "Adds a tree to a file.", "phylogeny")
-add_hierarchy = _adder("add_hierarchy", "Adds a hierarchy to a file.", "taxonomy")
-add_ref = _adder("add_ref", "Turns a column of text, or an enum, that a file has into a reference to an axis.", None)
-set_default = _adder("set_default", "Says which matrix of a file is meant when none is named.", None)
+add_axis = _adder("add_axis", "Adds an axis to a file: features, subjects or any other table.")
+add_matrix = _adder("add_matrix", "Adds a matrix to a file.")
+add_tree = _adder("add_tree", "Adds a tree to a file.")
+add_hierarchy = _adder("add_hierarchy", "Adds a hierarchy to a file.")
+add_ref = _adder("add_ref", "Turns a column of text, or an enum, that a file has into a reference to an axis.", named=False)
+set_default = _adder("set_default", "Says which matrix of a file is meant when none is named.", named=False)

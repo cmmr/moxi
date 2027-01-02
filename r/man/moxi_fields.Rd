@@ -27,5 +27,5 @@ Get the metadata of an axis
 x <- moxi_read(system.file("extdata", "hmp50.moxi", package = "moxi"))
 moxi_fields(x)[1:3, ]
 names(x$axes)
-names(moxi_fields(x, "16s"))
+names(moxi_fields(x, "16s_features"))
 }

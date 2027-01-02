@@ -192,7 +192,7 @@ def build_tree(study, table, number, features):
         for i, text in enumerate(info["node_labels"]):
             label[node[n_tips + 1 + i] - n_axis] = text or None
         label = array("string", label)
-    return {"name": "phylogeny", "axis": number, "rooted": info["rooted"],
+    return {"name": table["name"] + "_phylogeny", "axis": number, "rooted": info["rooted"],
             "parent": array("uint32", parent),
             "length": array("float64", length)
             if info["has_edge_lengths"] else None,
@@ -216,10 +216,11 @@ def build_study(study):
         ranks = table["taxonomy_ranks"]
         assert head == [".feature"] + ranks + \
             [".sequence"] * table["has_sequences"]
-        axes.append({"name": table["name"], "feature": True,
+        axes.append({"name": table["name"] + "_features", "feature": True,
                      "ids": columns[0]})
         if ranks:
-            hierarchies.append({"name": "taxonomy", "axis": number, "levels": [
+            hierarchies.append({"name": table["name"] + "_taxonomy",
+                                "axis": number, "levels": [
                 {"field": len(fields) + i, "confidence": None}
                 for i in range(len(ranks))]})
         for name, values in zip(ranks, columns[1:]):

@@ -12,7 +12,7 @@
 
 #include "cli.h"
 
-/* --tag KEY [VALUE]: an attribute of every field that an action adds. */
+/* --tag KEY [VALUE]: an attribute of all that an action adds. */
 typedef struct tag {
     const char *key, *value; /* value NULL: true */
 } tag;
@@ -36,7 +36,8 @@ typedef struct column {
     int is_first;    /* the first column of a table of results, which may be no more than identifiers */
     const char *prefix; /* --prefix, or NULL */
     const tag_list *tags;
-    size_t line;     /* what the action prints, a number in said[] */
+    size_t line;     /* what the action says, a number in said[] */
+    size_t folder;   /* which folder of --from has it, from 1 on; 0: none */
 } column;
 
 /* A field of the file that is added to. */
@@ -71,7 +72,7 @@ typedef struct axis {
     int is_rows;      /* a table of results whose identifiers are the numbers of its rows */
     int is_echo;      /* one whose identifiers are its first column, which may be those of another axis */
     int is_shadow;    /* an axis of the file, of which the same is known */
-    size_t line;      /* what the action that made it prints, a number in said[] */
+    size_t line;      /* what the action that made it says, a number in said[] */
 } axis;
 
 /* The rows or the columns of a matrix. Until the matrix is written they are
@@ -156,13 +157,19 @@ typedef struct attribute {
     uint64_t line;
 } attribute;
 
-/* What an action prints. The lines come out together, since the refs that they name are settled at
- * the end of the command. */
+/* What an action says with --verbose. The lines come out together, since the refs that they name are
+ * settled at the end of the command. */
 typedef struct said_line {
     const char *path;
     strbuf text;
     int n_refs;
 } said_line;
+
+/* Something that an action with --tag has added, other than a field. */
+typedef struct tagged {
+    owner own;
+    const tag_list *tags;
+} tagged;
 
 typedef struct builder {
     const char *command; /* that was run, for messages: `create` or `add` */
@@ -190,7 +197,12 @@ typedef struct builder {
     size_t text_n;
     const char *not_number; /* what else to say about a cell that is not a number, or NULL */
     const char *prefix;     /* of a folder's fields, or NULL */
+    size_t folder;          /* the number of the folder that is being read, from 1 on, or 0 */
+    const tag_list *tags;   /* --tag of the action, or NULL */
+    tagged *tagged;
+    size_t n_tagged, cap_tagged;
 
+    int verbose;
     int strict;
     int reencode;    /* keep what the attributes say about the original file */
     const char *written;
@@ -207,7 +219,7 @@ typedef struct builder {
 
     said_line *said;
     size_t n_said, cap_said;
-    strbuf notes; /* what is printed when the file is there */
+    strbuf notes; /* what --verbose prints when the file is there */
 
     /* the step for the history: what the actions did, as JSON, and what the options say */
     strbuf log;
@@ -243,14 +255,21 @@ matrix *add_matrix(builder *b, const char *name, const char *path);
 tree *add_tree(builder *b, size_t axis_no, const char *name, const char *path);
 hierarchy *add_hierarchy(builder *b, size_t axis_no, const char *name);
 void add_level(hierarchy *h, const char *level, const char *confidence);
-/* Is there such a matrix, tree or hierarchy, in the file that is added to or from this command? */
+/* Is there such a matrix, in the file that is added to or from this command? */
 int has_matrix(const builder *b, const char *name);
-int has_tree(const builder *b, size_t axis_no, const char *name);
-int has_hierarchy(const builder *b, size_t axis_no, const char *name);
+/* The axis, matrix, tree or hierarchy of exactly this name. Returns 0 when there is none. */
+int find_object(const builder *b, const char *name, owner *out);
+/* The names of axes, matrices, trees and hierarchies are one set, in which letter case does not count.
+ * Is this name still free? When it is not, why gets a text such as "there is a matrix `x` already". */
+int name_is_free(const builder *b, const char *name, strbuf *why);
+/* The first of WORD1, WORD2, ... that is free. */
+const char *free_name(builder *b, const char *word);
 /* The column of that name, new ones only, or NULL. Columns of reasons are no fields. */
 column *find_column(const fieldset *f, const char *name);
 /* Is there a field of that name, new or old? */
 int has_field(const fieldset *f, const char *name);
+/* Or one whose name differs from it only by letter case, or not at all? Returns that name, or NULL. */
+const char *field_like(const fieldset *f, const char *name);
 
 /* The identifiers of one side of a table, with their lines. */
 typedef struct labels {
@@ -268,6 +287,7 @@ typedef struct frame {
     column *col;
     size_t n_col;
     labels ids;
+    size_t n_levels; /* the first columns are so many levels of a hierarchy, which comes with the table */
 } frame;
 /* The first column is the identifiers; for a history, the numbers of the steps; and for results it is
  * a column, too. */
@@ -279,15 +299,21 @@ const char *with_prefix(builder *b, const char *prefix, const char *name);
 void prefix_frame(builder *b, frame *f, const char *prefix);
 /* The identifiers of the rows and the columns of a table, and nothing else. */
 void read_labels(builder *b, const char *path, labels ids[2]);
+/* Gives a column another name, with a warning, when a field of the owner or another column of the table
+ * has its name: the first of NAME_1, NAME_2, ... that is free. owner is how the warning calls the
+ * owner. */
+void free_columns(builder *b, frame *f, const fieldset *owned, const char *owner);
+/* The name that a field of the folder that is being read has got, which may be another than it has there. */
+const char *folder_field(builder *b, const fieldset *f, const char *name);
 /* Gives the columns of a table to an axis. With is_new, the identifiers are added to it, and
  * otherwise they must be there. */
 void bind_frame(builder *b, frame *f, size_t axis_no, int is_new);
 /* Or to the rows (which 0) or columns (1) of a new matrix. */
 void bind_side_frame(builder *b, frame *f, matrix *m, int which);
 void read_history(builder *b, frame *f);
-/* Splits a column of whole lineages into the levels of the hierarchy `taxonomy`. ranks are names
- * for the levels, or NULL. When the axis has such fields already, it is an error, or with `lenient`
- * the lineages are left out. Returns 0 when there is no such column. */
+/* Splits a column of whole lineages into the levels of a hierarchy. ranks are names for the levels, or
+ * NULL. With `lenient` the lineages are left out, with a warning, when the axis has a field with the
+ * name of a level already. Returns 0 when there is no such column. */
 int split_taxonomy(builder *b, frame *f, size_t axis_no, char *const *ranks, int n_ranks, int lenient);
 
 /* Adds a cell of a table; the tag is one of V_MISSING and the like. */
@@ -347,11 +373,11 @@ void link_old(fieldset *f, size_t no, size_t to);
 /* Reads the owner of an attribute in a table of attributes, such as field/samples/age; an empty text
  * is the file. */
 void read_owner(builder *b, const char *s, owner *o, const char *path, uint64_t line);
-/* The thing that --on, --on-matrix and their like mean. */
-owner find_target(builder *b, const char *option, char *const *value);
+/* The thing that `--on NAME`, `--on OWNER FIELD` or `--on-history FIELD` means. */
+owner find_target(builder *b, const char *option, char *const *value, int n);
 /* --attr KEY VALUE...; type is NULL without --as. */
 void attr_action(builder *b, const owner *o, char *const *value, int n, const vtype *type, int sequence);
-/* --tag: a text, or true when value is NULL. An attribute that --attr gave stays. */
+/* --tag: a text, or true when the value is NULL. An attribute that --attr gave stays. */
 void attr_tag(builder *b, const owner *o, const tag *t);
 /* A text attribute of the file, or one more value of it when it is a sequence. */
 void attr_text(builder *b, const char *option, const char *key, const char *value);

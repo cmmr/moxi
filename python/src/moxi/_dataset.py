@@ -13,7 +13,7 @@ from ._columns import Type, fits, pandas_or_none, table_columns, to_column
 from ._core import UsageError
 from ._refs import identifiers, make_ref, refer, show_ids, target
 from ._tree import check_parents, parent_array, to_newick
-from ._types import CSR, IMPLICIT, SAMPLES, Ref, axis_name, object_array, quoted
+from ._types import CSR, IMPLICIT, SAMPLES, Ref, axis_name, fold, object_array, quoted
 
 
 @dataclass
@@ -159,7 +159,7 @@ class Tree:
 
     parent: np.ndarray
     axis: str
-    name: str = "phylogeny"
+    name: str = "tree1"
     rooted: bool = True
     length: Optional[np.ndarray] = None
     label: Optional[np.ndarray] = None
@@ -181,7 +181,7 @@ class Hierarchy:
 
     levels: List[str]
     axis: str
-    name: str = "taxonomy"
+    name: str = "hierarchy1"
     confidence: Optional[List[Optional[str]]] = None
     attributes: Dict[str, Any] = field(default_factory=dict)
 
@@ -202,8 +202,8 @@ class Dataset:
                   as ``title``, has the type that the format gives it, or the file is invalid.
     axes:         a dict of Axis by name. The first one holds the samples.
     matrices:     a dict of Matrix by name.
-    trees:        a list of Tree. Names are unique on one axis only.
-    hierarchies:  a list of Hierarchy, likewise.
+    trees:        a list of Tree.
+    hierarchies:  a list of Hierarchy.
     history:      a DataFrame or a dict of vectors with one row per processing
                   step, or None. The format defines the columns ``time`` (datetimes),
                   ``tool``, ``version``, ``action``, ``parameters``, ``environment``
@@ -212,12 +212,16 @@ class Dataset:
                   invalid. All are optional, and other columns are your own.
     history_info: a dict of FieldInfo.
 
+    The names of axes, matrices, trees and hierarchies are one set: no two of them can be
+    the same, and the case of the letters A to Z does not tell two names apart. The names of the
+    fields of one axis differ in the same way.
+
     The constructor puts a dataset together from matrices of samples by
     features:
 
-    matrices:     a dict of matrices by name, or one matrix. Each gets a
-                  feature axis with its own name (``"matrix"`` and ``"features"``
-                  for one without a name). See add_matrix() for what can be a
+    matrices:     a dict of matrices by name, or one matrix. The features of the matrix
+                  ``x`` are the axis ``x_cols``. One without a name is called ``"matrix"``,
+                  and its features ``"features"``. See add_matrix() for what can be a
                   matrix.
     samples:      a DataFrame with metadata and the identifiers as index, an
                   Axis, or a sequence of identifiers. It can be left out when
@@ -243,7 +247,7 @@ class Dataset:
         if matrices is None:
             matrices = {}
         if isinstance(matrices, dict):
-            axis_of = {name: name for name in matrices}
+            axis_of = {name: f"{name}_cols" for name in matrices}
         else:
             matrices, axis_of = {"matrix": matrices}, {"matrix": "features"}
 
@@ -300,12 +304,12 @@ class Dataset:
         entries are not features until add_matrix() adds a matrix of samples by this axis to
         the dataset. The first axis of a dataset holds the samples, and has False. Its name is ``"samples"``, the one name that
         moxi reserves; ``"sample"`` and other letter cases mean the same wherever a method
-        takes the name of an axis.
+        takes the name of an axis. No matrix, tree or hierarchy can have the name of an axis.
         """
         name = axis_name(name)
         if not self.axes and name != SAMPLES:
             raise UsageError(f"the first axis holds the samples, so its name is 'samples' and not {name!r}")
-        self._new_name(name, self.axes, "an axis")
+        self._new_name(name, "an axis")
         what = f"axis '{name}'"
         pd = pandas_or_none()
         if isinstance(entries, Axis):
@@ -357,18 +361,18 @@ class Dataset:
         The identifiers of the rows are looked for on the axes of the dataset. Rows that are all
         on an axis are that axis, also when they are only some of it. The samples go before any
         other axis, and without identifiers, the rows are the samples. The columns are found in the
-        same way. Columns that are on no axis make a new one, called after the matrix. When only
-        some of them are on an axis, that is an error, because it is more often a mistake than a
+        same way. Columns that are on no axis make a new one: for the matrix ``x``, it is called
+        ``x_cols``. When only some of them are on an axis, that is an error, because it is more often a mistake than a
         new axis; ``col_axis`` with a new name makes one.
 
         A matrix with the samples in its columns and something else in its rows is turned, so that
-        its rows are the samples. When the identifiers on both sides are samples, as for
+        its rows are the samples. A new axis of its rows is then called ``x_rows``. When the identifiers on both sides are samples, as for
         distances, the matrix is over the samples twice, and both sides must have the same ones.
 
         The columns of a matrix over the samples become features, and so do those of a matrix over
         an axis that refers to the samples, such as the runs of an instrument.
         """
-        self._new_name(name, self.matrices, "a matrix")
+        self._new_name(name, "a matrix")
         what = f"matrix '{name}'"
         if not self.axes:
             raise UsageError(f"{what}: there is no axis yet")
@@ -385,8 +389,10 @@ class Dataset:
         if turn:
             cells, row_ids, col_ids = transposed(cells), col_ids, row_ids
             row_fields, col_fields, row_field_info, col_field_info = col_fields, row_fields, col_field_info, row_field_info
-        if col_axis not in self.axes and col_ids is None:
-            raise UsageError(f"{what}: there is no axis '{col_axis}', and no `col_ids` to make one")
+        if col_axis not in self.axes:
+            if col_ids is None:
+                raise UsageError(f"{what}: there is no axis '{col_axis}', and no `col_ids` to make one")
+            self._new_name(col_axis, "an axis", name)
 
         if type is not None:
             if type not in ("integer", "float32", "float64"):
@@ -422,12 +428,14 @@ class Dataset:
         self.matrices[name] = m
         return m
 
-    def add_tree(self, parent: Any, *, name: str = "phylogeny", axis: Optional[str] = None, rooted: bool = True,
+    def add_tree(self, parent: Any, *, name: Optional[str] = None, axis: Optional[str] = None, rooted: bool = True,
                  length: Any = None, label: Any = None, support: Any = None,
                  attributes: Optional[Dict[str, Any]] = None) -> Tree:
-        """Adds a tree and returns it. See Tree for the numbering of nodes."""
+        """Adds a tree and returns it. See Tree for the numbering of nodes. Without a
+        ``name``, it is ``tree1``, ``tree2`` and so on: the first that nothing is called."""
         axis = self._feature_axis(axis)
-        self._new_name(name, [t.name for t in self.trees if t.axis == axis], f"a tree on axis '{axis}'")
+        name = self._free_name("tree") if name is None else name
+        self._new_name(name, "a tree")
         what = f"tree '{name}'"
         parent = parent_array(parent, what)
         check_parents(parent, len(self.axes[axis]), what)
@@ -435,14 +443,16 @@ class Dataset:
         self.trees.append(tree)
         return tree
 
-    def add_hierarchy(self, levels: Sequence[str], *, name: str = "taxonomy", axis: Optional[str] = None,
+    def add_hierarchy(self, levels: Sequence[str], *, name: Optional[str] = None, axis: Optional[str] = None,
                       confidence: Optional[Sequence[Optional[str]]] = None,
                       attributes: Optional[Dict[str, Any]] = None) -> Hierarchy:
         """Says that fields of an axis are the levels of a classification, and
         returns it. Levels hold strings; an entry that is not assigned at a
-        level has a missing value there, not text such as "unclassified"."""
+        level has a missing value there, not text such as "unclassified".
+        Without a ``name``, it is ``hierarchy1``, ``hierarchy2`` and so on."""
         axis = self._feature_axis(axis)
-        self._new_name(name, [h.name for h in self.hierarchies if h.axis == axis], f"a hierarchy on axis '{axis}'")
+        name = self._free_name("hierarchy") if name is None else name
+        self._new_name(name, "a hierarchy")
         what = f"hierarchy '{name}'"
         if isinstance(levels, str) or not len(levels):
             raise UsageError(f"{what}: `levels` must be the names of at least one field")
@@ -588,12 +598,35 @@ class Dataset:
     def _field_info(ref: str) -> FieldInfo:
         return FieldInfo(ref=ref)
 
-    @staticmethod
-    def _new_name(name: str, taken: Any, what: str) -> None:
+    def _objects(self) -> Dict[str, Tuple[str, str]]:
+        """The names of all objects as they are compared, each with what has it and as it is."""
+        kinds = (("an axis", self.axes), ("a matrix", self.matrices), ("a tree", [t.name for t in self.trees]),
+                 ("a hierarchy", [h.name for h in self.hierarchies]))
+        return {fold(n): (kind, n) for kind, names in kinds for n in names if isinstance(n, str)}
+
+    def _new_name(self, name: Any, what: str, matrix: Optional[str] = None) -> None:
+        """Refuses a name that something has, or that is taken for the sides of a matrix (spec
+        D2.1). `matrix` is the name of one that is being added with this object."""
         if not isinstance(name, str) or not name:
             raise UsageError(f"the name of {what} must be a string and not empty")
-        if name in taken:
-            raise UsageError(f"there already is {what} named '{name}'")
+        taken = self._objects()
+        if matrix is not None:
+            taken[fold(matrix)] = ("a matrix", matrix)
+        if what != "an axis" and axis_name(name) == SAMPLES:
+            raise UsageError(f"'{name}' means the axis of the samples, so {what} cannot be called so")
+        if fold(name) in taken:
+            kind, other = taken[fold(name)]
+            raise UsageError(f"there already is {kind} named '{other}'" + ("" if other == name else "; letter case does not tell two names apart"))
+        for end in ("_attached_rows", "_attached_cols"):
+            stem = fold(name)[:-len(end)] if fold(name).endswith(end) else ""
+            if taken.get(stem, ("",))[0] == "a matrix" or (what == "a matrix" and fold(name) + end in taken):
+                raise UsageError(f"{what} cannot be called '{name}': names that end in '{end}' stand for the fields of one side of a matrix")
+
+    def _free_name(self, word: str) -> str:
+        taken, i = self._objects(), 1
+        while f"{word}{i}" in taken:
+            i += 1
+        return f"{word}{i}"
 
     def _axis(self, name: str) -> str:
         name = axis_name(name)
@@ -601,9 +634,9 @@ class Dataset:
             raise UsageError(f"there is no axis '{name}'; there is {quoted(self.axes)}")
         return name
 
-    def _match_axis(self, ids: Any, name: str, what: str, argument: str) -> Optional[str]:
-        """The axis that has all of these identifiers: the samples before any other, then one
-        of the name that is given. None when none has; several are an error."""
+    def _match_axis(self, ids: Any, what: str, argument: str) -> Optional[str]:
+        """The axis that has all of these identifiers: the samples before any other. None when
+        none has; several are an error."""
         if ids is None or not len(ids):
             return None
         found = []
@@ -612,8 +645,6 @@ class Dataset:
                 found.append(n)
                 if n == SAMPLES:
                     return n
-        if name in found:
-            return name
         if len(found) > 1:
             raise UsageError(f"{what} are on several axes, {quoted(found)}; say which with `{argument}`")
         return found[0] if found else None
@@ -630,17 +661,17 @@ class Dataset:
     def _find_axes(self, name: str, what: str, row_ids: Any, col_ids: Any, row_axis: Optional[str],
                    col_axis: Optional[str]) -> Tuple[str, str, bool]:
         """What the rows and the columns of a matrix are, and whether the samples are in the columns."""
-        rows = self._axis(row_axis) if row_axis is not None else self._match_axis(row_ids, name, f"{what}: the rows", "row_axis")
-        cols = axis_name(col_axis) if col_axis is not None else self._match_axis(col_ids, name, f"{what}: the columns", "col_axis")
+        rows = self._axis(row_axis) if row_axis is not None else self._match_axis(row_ids, f"{what}: the rows", "row_axis")
+        cols = axis_name(col_axis) if col_axis is not None else self._match_axis(col_ids, f"{what}: the columns", "col_axis")
         open_ = row_axis is None and col_axis is None
         if open_ and cols == SAMPLES and rows != SAMPLES and row_ids is not None:
             if rows is None:
                 self._no_strangers(row_ids, f"{what}, rows", "col_axis")
-            return SAMPLES, axis_name(name) if rows is None else rows, True
+            return SAMPLES, f"{name}_rows" if rows is None else rows, True
         if rows is None:
             rows = SAMPLES  # which then says which row is not one
         if cols is None:
-            cols = axis_name(name)
+            cols = f"{name}_cols"
             if cols not in self.axes and col_ids is not None:
                 self._no_strangers(col_ids, f"{what}, columns", "col_axis")
         if col_axis is None and rows == cols and row_ids is not None and col_ids is not None and set(row_ids) != set(col_ids):

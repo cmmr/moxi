@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import sys
 from dataclasses import dataclass
 from typing import Any, Dict, List, NamedTuple, Optional
 
@@ -67,39 +68,46 @@ class Info:
         return "\n".join(v if len(v) <= width else v[:max(width - 3, 1)] + "..." for v in self._lines())
 
     def _lines(self) -> List[str]:
-        def some(n, one, many=None):
-            return f"{n:,} {one if n == 1 else many or one + 's'}"
+        """The form of `moxi info`, with what is known here."""
+        branch, last, passing, times = ("\u251c\u2500\u2500 ", "\u2514\u2500\u2500 ", "\u2502   ", "\u00d7") if _has_boxes() else ("|-- ", "`-- ", "|   ", "x")
 
-        def section(title, names, texts):
-            if names:
-                pad = max(map(len, names))
-                lines.append(f"{title}:")
-                lines.extend(f"  {n:<{pad}}  {t}" for n, t in zip(names, texts))
+        def tree(items, lead=""):
+            """Lines for (text, texts below it)."""
+            out = []
+            for i, (text, below) in enumerate(items):
+                more = i + 1 < len(items)
+                out.append(lead + (branch if more else last) + text)
+                out += tree([(v, ()) for v in below], lead + (passing if more else "    "))
+            return out
 
-        head = "<moxi>"
-        if self.path is not None:
-            head += f" {os.path.basename(self.path)}, {some(self.file_size, 'byte')}"
-        lines = [f"{head}, format version {self.version}"]
-        shown = [k for k in ("title", "identifier", "description", "file_written", "file_writer") if k in self.attributes]
-        lines += [f"{k}: {_text(self.attributes[k])}" for k in shown]
-        rest = len(self.attributes) - len(shown)
-        if rest:
-            lines.append(f"({some(rest, 'more attribute')})")
-        section("axes", [a.name for a in self.axes],
-                [f"{some(a.length, *(('sample',) if i == 0 else ('feature',) if a.feature else ('entry', 'entries')))}, {some(a.n_fields, 'field')}"
-                 for i, a in enumerate(self.axes)])
-        section("matrices", [m.name for m in self.matrices], [
-            f"{m.n_rows:,} x {m.n_cols:,}  ({m.row_axis} x {m.col_axis})"
-            + "".join(f", {v}" for v in (m.type, m.layout) if v) + (", implicit missing" if m.implicit == "missing" else "")
-            + (", symmetric" if m.symmetric else "")
-            + (", default" if len(self.matrices) > 1 and m.name == self.attributes.get("default") else "") for m in self.matrices])
-        section("trees", [t.name for t in self.trees], [
-            f"on {t.axis}, {some(t.n_internal, 'internal node')}{'' if t.rooted else ', unrooted'}" for t in self.trees])
-        section("hierarchies", [h.name for h in self.hierarchies],
-                [f"on {h.axis}: {' > '.join(h.levels)}" for h in self.hierarchies])
+        def axis(a):
+            below = [f"{t.name} <tree: {'rooted' if t.rooted else 'unrooted'}>" for t in self.trees if t.axis == a.name]
+            below += [f"{h.name} <hierarchy: {', '.join(h.levels)}>" for h in self.hierarchies if h.axis == a.name]
+            return f"{a.name} <n = {a.length:,}, {a.n_fields:,} field{'' if a.n_fields == 1 else 's'}>", below
+
+        def matrix(m):
+            default = len(self.matrices) > 1 and m.name == self.attributes.get("default")
+            return (f"{m.name} <{m.type or 'matrix'}: {m.n_rows:,} {m.row_axis} {times} {m.n_cols:,} {m.col_axis}"
+                    f"{', symmetric' if m.symmetric else ''}{', default' if default else ''}>")
+
+        lines = ["<moxi>" + (f" {os.path.basename(self.path)}" if self.path is not None else "")]
+        lines += tree([(f"@{k} {_text(v)}", ()) for k, v in self.attributes.items() if k not in ("derived_from", "file_writer", "file_written")])
+        if self.axes:
+            lines += ["", "axes", *tree([axis(a) for a in self.axes])]
+        if self.matrices:
+            lines += ["", "matrices", *tree([(matrix(m), ()) for m in self.matrices])]
         if self.history:
-            lines.append(f"history: {', '.join(self.history)}")
+            lines += ["", f"history <table: {', '.join(self.history)}>"]
         return lines
+
+
+def _has_boxes() -> bool:
+    """Can standard output show the lines of the tree? A file or a pipe on Windows often cannot."""
+    try:
+        "\u251c\u2514\u2502\u00d7".encode(getattr(sys.stdout, "encoding", None) or "utf-8")
+    except (UnicodeEncodeError, LookupError):
+        return False
+    return True
 
 
 def _text(v: Any) -> str:

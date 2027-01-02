@@ -273,7 +273,7 @@ expect_equal(got$layout, "sparse")
 expect_equal(moxi_info(got$file)$matrices$implicit, "missing")
 expect_equal(got$stored, 4)
 expect_identical(got$values, v)
-expect_true(any(grepl("float64, sparse, implicit missing", format(moxi_info(got$file)))))
+expect_equal(unlist(moxi_info(got$file)$matrices[c("type", "layout", "implicit")], use.names = FALSE), c("float64", "sparse", "missing"))
 expect_identical(moxi_matrix(got$file, rows = c(5, 1)), v[c(5, 1), ])
 hash <- moxi_read(got$file)$sha256
 expect_equal(moxi_write(moxi_read(got$file), got$file, file_written = fixed_time), hash)

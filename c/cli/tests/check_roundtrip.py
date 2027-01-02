@@ -63,15 +63,24 @@ class Maker:
     def __init__(self, seed):
         self.r = random.Random(seed)
         self.axes = []
+        self.taken = {"samples", "sample"}
 
-    def names(self, n, stem):
-        """Different, non-empty texts."""
-        out = []
+    def names(self, n, stem, fold=lambda s: s, taken=()):
+        """Different, non-empty texts, also when fold() is applied to them."""
+        out, seen = [], set(taken)
         while len(out) < n:
             s = self.r.choice(TEXTS) if self.r.random() < 0.4 else \
                 "%s%d" % (stem, self.r.randrange(10 * n + 10))
-            if s and s not in out:
+            if s and fold(s) not in seen:
                 out.append(s)
+                seen.add(fold(s))
+        return out
+
+    def objects(self, n, stem):
+        """Names for axes, matrices, trees or hierarchies, which are one
+        set."""
+        out = self.names(n, stem, mx.fold, self.taken)
+        self.taken.update(map(mx.fold, out))
         return out
 
     def number(self, type):
@@ -129,7 +138,7 @@ class Maker:
 
     def fields(self, owner_type, owner, n):
         r, out = self.r, []
-        for name in self.names(r.randrange(5), "field"):
+        for name in self.names(r.randrange(5), "field", mx.fold):
             values = self.array(n)
             reason = None
             if name == "run_date":
@@ -291,8 +300,8 @@ class Maker:
     def model(self):
         r = self.r
         n_axes = r.randint(1, 4)
-        names = self.names(n_axes, "axis")
-        for i, name in enumerate(["samples", *names[1:]]):
+        names = self.objects(n_axes - 1, "axis")
+        for i, name in enumerate(["samples", *names]):
             self.axes.append({
                 "name": name,
                 "feature": i > 0 and r.random() < 0.5,
@@ -302,15 +311,15 @@ class Maker:
         for i, x in enumerate(self.axes):
             m["fields"] += self.fields("axis", i, len(x["ids"]))
         m["matrices"] = [self.matrix(x)
-                         for x in self.names(r.randrange(4), "matrix")]
+                         for x in self.objects(r.randrange(4), "matrix")]
         for kind, size in ("matrix_rows", "n_rows"), ("matrix_cols", "n_cols"):
             for i, x in enumerate(m["matrices"]):
                 if r.random() < 0.5:
                     m["fields"] += self.fields(kind, i, x[size])
         if r.random() < 0.5:
             m["fields"] += self.fields("history", 0, r.randrange(4))
-        m["trees"] = [self.tree(x) for x in self.names(r.randrange(3), "tree")]
-        for name in self.names(r.randrange(3), "hierarchy"):
+        m["trees"] = [self.tree(x) for x in self.objects(r.randrange(3), "tree")]
+        for name in self.objects(r.randrange(3), "hierarchy"):
             ax = r.randrange(n_axes)
             mine = [(i, f["values"]) for i, f in enumerate(m["fields"])
                     if f["owner_type"] == "axis" and f["owner"] == ax]

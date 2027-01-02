@@ -80,12 +80,12 @@ Add a matrix
 The row names are looked for on the axes of \code{x}. Rows that are all on an axis are that
 axis, also when they are only some of it. The samples go before any other axis, and
 without row names, the rows are the samples. The columns are found in the same way. Columns
-that are on no axis make a new one, called after the matrix. When only some of them are on an
-axis, that is an error, because it is more often a mistake than a new axis; \code{col_axis} with a
+that are on no axis make a new one: for the matrix \code{x}, it is called \code{x_cols}. When only some of
+them are on an axis, that is an error, because it is more often a mistake than a new axis; \code{col_axis} with a
 new name makes one.
 
 A matrix with the samples in its columns and something else in its rows is turned, so that its
-rows are the samples. When all names on both sides are samples, as for distances, the
+rows are the samples. A new axis of its rows is then called \code{x_rows}. When all names on both sides are samples, as for distances, the
 matrix is over the samples twice, and both sides must have the same ones.
 
 The columns of a matrix over the samples become features, and so do those of a matrix over an

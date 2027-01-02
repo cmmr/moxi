@@ -10,12 +10,13 @@ base <- moxi_add_matrix(base, "16s", m(c("s1", "s2", "s3"), c("a1", "a2")), col_
 expect_true(base$axes$asvs$feature)
 expect_equal(axes(base, "16s"), c("samples", "asvs"))
 
-# samples in rows or in columns, all or some; a new axis is called after the matrix
+# samples in rows or in columns, all or some; a new axis has the name of the matrix and _cols or _rows
 x <- moxi_add_matrix(base, "proteins", m(c("s3", "s1"), c("p1", "p2")))
-expect_equal(axes(x, "proteins"), c("samples", "proteins"))
-expect_true(x$axes$proteins$feature)
+expect_equal(axes(x, "proteins"), c("samples", "proteins_cols"))
+expect_true(x$axes$proteins_cols$feature)
 y <- moxi_add_matrix(base, "proteins", t(m(c("s3", "s1"), c("p1", "p2"))), col_fields = data.frame(run = 1:2))
 expect_identical(moxi_matrix(y, "proteins"), moxi_matrix(x, "proteins"))
+expect_equal(axes(y, "proteins"), c("samples", "proteins_rows"))
 expect_equal(y$matrices$proteins$row_fields$run, 1:2)
 expect_null(y$matrices$proteins$col_fields)
 if (requireNamespace("Matrix", quietly = TRUE)) {
@@ -72,7 +73,7 @@ said <- function (expr) {
 }
 expect_equal(said(moxi_write(base, file)), character())
 moxi_add_matrix(file, "proteins", m(c("p1", "p2"), c("s3", "s1")))
-expect_equal(axes(moxi_read(file), "proteins"), c("samples", "proteins"))
+expect_equal(axes(moxi_read(file), "proteins"), c("samples", "proteins_rows"))
 
 # notes about what could be linked, and none when it is or when there is nothing new
 note <- said(moxi_add_axis(file, "subjects", c("anna", "ben", "carla")))

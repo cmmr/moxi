@@ -110,45 +110,50 @@ summary.moxi <- function (object, ...) {
 #' @export
 format.moxi_info <- function (x, width = getOption("width"), ...) {
   num  <- function (n) format(n, big.mark = ",", scientific = FALSE, trim = TRUE)
-  some <- function (n, one, many = paste0(one, "s")) paste(num(n), if (n == 1) one else many)
-  pad  <- function (s) paste0(s, strrep(" ", max(nchar(s, "width"), 0L) - nchar(s, "width")))
   cut  <- function (s) ifelse(nchar(s, "width") > width, paste0(strtrim(s, max(width - 3L, 1L)), "..."), s)
-  section <- function (title, lines) if (length(lines) > 0L) c(paste0(title, ":"), paste0("  ", lines))
+  each <- function (d, f) lapply(seq_len(nrow(d)), function (i) f(d[i, ]))
+  box  <- if (isTRUE(l10n_info()[["UTF-8"]])) {
+    c(branch = "\u251c\u2500\u2500 ", last = "\u2514\u2500\u2500 ", passing = "\u2502   ", times = "\u00d7")
+  } else c(branch = "|-- ", last = "`-- ", passing = "|   ", times = "x")
 
-  a     <- x$attributes
-  text  <- function (v) paste(gsub("[[:space:]]+", " ", as_text(v)), collapse = "; ")
-  shown <- a[names(a) %in% c("title", "identifier", "description", "file_written", "file_writer")]
-  rest  <- length(a) - length(shown)
+  # The form of `moxi info`, with what is known here. Each item is a text and the texts below it.
+  tree <- function (items) {
+    last  <- seq_along(items) == length(items)
+    lines <- function (item, last) {
+      below <- item[-1L]
+      lead  <- if (last) "    " else box[["passing"]]
+      c(paste0(if (last) box[["last"]] else box[["branch"]], item[[1L]]),
+        if (length(below) > 0L) paste0(lead, rep(box[c("branch", "last")], c(length(below) - 1L, 1L)), below))
+    }
+    unlist(Map(lines, items, last), use.names = FALSE)
+  }
+  section <- function (title, items) if (length(items) > 0L) c("", title, tree(items))
 
-  head <- "<moxi>"
-  if (!is.na(x$file)) head <- paste0(head, " ", basename(x$file), ", ", some(x$file_size, "byte"))
-  ax <- x$axes
-  mx <- x$matrices
-  tr <- x$trees
-  hi <- x$hierarchies
-  each <- function (d, f) vapply(seq_len(nrow(d)), function (i) f(d[i, ]), "")
+  a    <- x$attributes
+  a    <- a[!(names(a) %in% c("derived_from", "file_writer", "file_written"))]
+  text <- function (v) paste(gsub("[[:space:]]+", " ", as_text(v)), collapse = "; ")
+  mx   <- x$matrices
+  tr   <- x$trees
+  hi   <- x$hierarchies
+  axis <- function (r) {
+    on <- c(each(tr[tr$axis == r$name, ], function (t) paste0(t$name, " <tree: ", if (t$rooted) "rooted" else "unrooted", ">")),
+            each(hi[hi$axis == r$name, ], function (h) paste0(h$name, " <hierarchy: ", gsub(" > ", ", ", h$levels, fixed = TRUE), ">")))
+    c(paste0(r$name, " <n = ", num(r$length), ", ", num(r$n_fields), if (r$n_fields == 1) " field>" else " fields>"), unlist(on))
+  }
+  matrix <- function (r) {
+    paste0(r$name, " <", if (is.na(r$type)) "matrix" else r$type, ": ", num(r$n_rows), " ", r$row_axis, " ", box[["times"]], " ", num(r$n_cols), " ", r$col_axis,
+           if (r$symmetric) ", symmetric", if (nrow(mx) > 1L && identical(r$name, a[["default", exact = TRUE]])) ", default", ">")
+  }
   cut(c(
-    paste0(head, ", format version ", x$version),
-    if (length(shown) > 0L) paste0(names(shown), ": ", vapply(shown, text, "")),
-    if (rest > 0L) paste0("(", some(rest, "more attribute"), ")"),
-    section("axes", paste0(pad(ax$name), "  ", each(ax, function (r) {
-      what <- if (r$name == ax$name[[1L]]) some(r$length, "sample") else if (isTRUE(r$feature)) some(r$length, "feature") else some(r$length, "entry", "entries")
-      paste0(what, ", ", some(r$n_fields, "field"))
-    }))[seq_len(nrow(ax))]),
-    section("matrices", paste0(pad(mx$name), "  ", each(mx, function (r) {
-      paste0(num(r$n_rows), " x ", num(r$n_cols), "  (", r$row_axis, " x ", r$col_axis, ")",
-             if (!is.na(r$type)) paste0(", ", r$type), if (!is.na(r$layout)) paste0(", ", r$layout),
-             if (identical(r$implicit, "missing")) ", implicit missing", if (r$symmetric) ", symmetric", if (nrow(mx) > 1L && identical(r$name, a[["default", exact = TRUE]])) ", default")
-    }))[seq_len(nrow(mx))]),
-    section("trees", paste0(pad(tr$name), "  ", each(tr, function (r) {
-      paste0("on ", r$axis, ", ", some(r$n_internal, "internal node"), if (!r$rooted) ", unrooted")
-    }))[seq_len(nrow(tr))]),
-    section("hierarchies", paste0(pad(hi$name), "  ", each(hi, function (r) paste0("on ", r$axis, ": ", r$levels)))[seq_len(nrow(hi))]),
-    if (length(x$history) > 0L) paste0("history: ", paste(x$history, collapse = ", "))))
+    paste0("<moxi>", if (!is.na(x$file)) paste0(" ", basename(x$file))),
+    if (length(a) > 0L) tree(Map(function (key, v) paste0("@", key, " ", text(v)), names(a), a)),
+    section("axes", each(x$axes, axis)),
+    section("matrices", each(mx, matrix)),
+    if (length(x$history) > 0L) c("", paste0("history <table: ", paste(x$history, collapse = ", "), ">"))))
 }
 
 as_text <- function (v) {
-  if (inherits(v, "POSIXct")) format(v, "%Y-%m-%d %H:%M:%S", tz = "UTC", usetz = TRUE) else format(as.vector(v))
+  if (inherits(v, "POSIXct")) format(v, "%Y-%m-%d %H:%M:%S", tz = "UTC", usetz = TRUE) else trimws(format(as.vector(v)))
 }
 
 #' @export

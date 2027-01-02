@@ -583,6 +583,7 @@ static void read_nodes(tree_text *t, const char *path, const char *text, size_t 
 
     memset(&names, 0, sizeof names);
     table_open_text(&in, path, text, n, sep, quotes);
+    table_distinct(&in);
     for (k = 0; k < N_COLUMNS; k++) where[k] = -1;
     for (j = 0; j < in.n_names; j++) {
         for (k = 0; k < N_COLUMNS && strcmp(in.names[j], NODE_COLUMNS[k]) != 0; k++) {}

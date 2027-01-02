@@ -163,10 +163,15 @@ SAMPLES = "samples"  # the name of the first axis of every file
 _LOWER = {c: c + 32 for c in range(ord("A"), ord("Z") + 1)}
 
 
+def fold(name: str) -> str:
+    """A name as it is compared with others: without the case of ASCII letters (spec D2.1)."""
+    return name.translate(_LOWER)
+
+
 def axis_name(name: Any) -> Any:
     """What the caller means by the name of an axis: ``sample`` and ``samples``, in any letter
     case, are the samples. Any other name is itself."""
-    return SAMPLES if isinstance(name, str) and name.translate(_LOWER) in ("sample", SAMPLES) else name
+    return SAMPLES if isinstance(name, str) and fold(name) in ("sample", SAMPLES) else name
 
 
 class Ref:

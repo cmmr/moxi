@@ -25,21 +25,20 @@ library(moxi)
 file <- system.file("extdata", "hmp50.moxi", package = "moxi")
 
 moxi_info(file)
-#> <moxi> hmp50.moxi, 45,344 bytes, format version 0.3
-#> file_writer: moxiref build_fixtures 0.3
-#> file_written: 2023-09-22 00:39:26 UTC
-#> identifier: hmp50
-#> title: Human Microbiome Project - 50 Sample Demo
-#> (8 more attributes)
-#> axes:
-#>   samples  50 samples, 4 fields
-#>   16s      490 features, 7 fields
-#> matrices:
-#>   16s  50 x 490  (samples x 16s), uint16, sparse
-#> trees:
-#>   phylogeny  on 16s, 489 internal nodes
-#> hierarchies:
-#>   taxonomy  on 16s: Kingdom > Phylum > Class > Order > Family > Genus
+#> <moxi> hmp50.moxi
+#> ├── @biom:creation_date 2023-09-22 00:39:26 UTC
+#> ...
+#> ├── @identifier hmp50
+#> └── @title Human Microbiome Project - 50 Sample Demo
+#>
+#> axes
+#> ├── samples <n = 50, 4 fields>
+#> └── 16s_features <n = 490, 7 fields>
+#>     ├── 16s_phylogeny <tree: rooted>
+#>     └── 16s_taxonomy <hierarchy: Kingdom, Phylum, Class, Order, Family, Genus>
+#>
+#> matrices
+#> └── 16s <uint16: 50 samples × 490 16s_features>
 
 x <- moxi_read(file)
 
@@ -111,8 +110,11 @@ moxi_add_matrix("example.moxi", "metabolites", m)
 ```
 
 The names of the rows and columns say which axes the matrix is over. Here the samples are found in
-the rows, and the columns make a new axis, `metabolites`. A matrix with the samples in its columns
-is turned. `col_axis` and `row_axis` name the axes outright.
+the rows, and the columns make a new axis, `metabolites_cols`. A matrix with the samples in its
+columns is turned. `col_axis` and `row_axis` name the axes outright.
+
+Axes, matrices, trees and hierarchies need names that differ from each other, and letter case does not
+tell two names apart. A tree without a name is called `tree1`, and a hierarchy `hierarchy1`.
 
 An axis is one of features when a matrix of samples by this axis comes in, unless you say
 otherwise. The components of an ordination are not features, so they need `feature = FALSE`.

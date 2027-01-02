@@ -308,7 +308,7 @@ def test_building():
         "sequence of strings": lambda: ds.add_axis("t", "abc"),
         "2 elements, not 1": lambda: ds.add_axis("t", ["a"], fields={"x": [1, 2]}),
         "already is a matrix": lambda: ds.add_matrix("counts", a, "asv"),
-        "no axis 'new'": lambda: ds.add_matrix("new", a),
+        "no axis 'new_cols'": lambda: ds.add_matrix("new", a),
         "no axis 'other'": lambda: ds.add_matrix("new", a, "asv", row_axis="other"),
         "two dimensions": lambda: ds.add_matrix("new", a[0], "asv"),
         "numbers or booleans": lambda: ds.add_matrix("new", a.astype(str), "asv"),

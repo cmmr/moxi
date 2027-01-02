@@ -140,6 +140,15 @@ static int mx_cut(const char *s, size_t max)
     return (int)n;
 }
 
+/* The same for text that is not null-terminated. */
+static int mx_cut_n(const char *s, uint32_t n, uint32_t max)
+{
+    if (n <= max) return (int)n;
+    n = max;
+    while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--;
+    return (int)n;
+}
+
 /* After (v)snprintf() returned `n` for a buffer of `size` bytes: when the
  * text was cut, drops a character that lost its last bytes. */
 static void mx_trim(char *buf, size_t size, int n)
@@ -687,15 +696,44 @@ static int mx_key_cmp(const void *pa, const void *pb)
     return mx_str_cmp(a->ptr, a->len, b->ptr, b->len);
 }
 
-/* Sorts keys and reports whether all are distinct. */
-static int mx_keys_unique(mx_key *keys, uint64_t n)
+/* Names are compared without the case of the 26 letters of ASCII, whatever the locale is (spec D2.1). */
+static uint8_t mx_lower(char c) { return (uint8_t)(c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c); }
+
+static int mx_name_cmp(const char *a, uint32_t alen, const char *b, uint32_t blen)
+{
+    uint32_t i;
+    for (i = 0; i < alen && i < blen; i++) {
+        const uint8_t x = mx_lower(a[i]), y = mx_lower(b[i]);
+        if (x != y) return x < y ? -1 : 1;
+    }
+    return alen < blen ? -1 : (alen > blen ? 1 : 0);
+}
+
+/* Names by the group that they have to be unique in. */
+static int mx_field_key_cmp(const void *pa, const void *pb)
+{
+    const mx_key *a = (const mx_key *)pa, *b = (const mx_key *)pb;
+    if (a->group != b->group) return a->group < b->group ? -1 : 1;
+    return mx_name_cmp(a->ptr, a->len, b->ptr, b->len);
+}
+
+/* Names of objects, which are one set. The group says what the object is, for messages. */
+static int mx_object_key_cmp(const void *pa, const void *pb)
+{
+    const mx_key *a = (const mx_key *)pa, *b = (const mx_key *)pb;
+    return mx_name_cmp(a->ptr, a->len, b->ptr, b->len);
+}
+
+/* Sorts keys. Returns the place of the first one that is the same as the one before it, and 0 when all
+ * are distinct. */
+static uint64_t mx_same_keys(mx_key *keys, uint64_t n, int (*cmp)(const void *, const void *))
 {
     uint64_t i;
-    if (n < 2) return 1;
-    mx_sort(keys, (size_t)n, sizeof *keys, mx_key_cmp);
+    if (n < 2) return 0;
+    mx_sort(keys, (size_t)n, sizeof *keys, cmp);
     for (i = 1; i < n; i++)
-        if (mx_key_cmp(&keys[i - 1], &keys[i]) == 0) return 0;
-    return 1;
+        if (cmp(&keys[i - 1], &keys[i]) == 0) return i;
+    return 0;
 }
 
 static int mx_str_eq(moxi_str s, const char *p, size_t len)
@@ -1003,7 +1041,7 @@ static int mx_owner_length(const mx_model *m, uint8_t owner_type, uint32_t owner
 
 static int mx_check_name(moxi_str s, mx_err *e, const char *what, uint32_t no)
 {
-    if (s.len == 0) return mx_fail(e, MOXI_E_FORMAT, "%s %u: the name is empty (D8.1, D9.3, D10.1, D11.1, D12)", what, no);
+    if (s.len == 0) return mx_fail(e, MOXI_E_FORMAT, "%s %u: the name is empty (D2.1)", what, no);
     if (!mx_utf8_ok((const uint8_t *)s.ptr, s.len))
         return mx_fail(e, MOXI_E_FORMAT, "%s %u: the name is not valid UTF-8 (D2)", what, no);
     return MOXI_OK;
@@ -1014,14 +1052,76 @@ int moxi_means_samples(const char *name, size_t name_len)
 {
     size_t i;
     if (name == NULL || (name_len != 6 && name_len != 7)) return 0;
-    for (i = 0; i < name_len; i++) {
-        const char c = name[i] >= 'A' && name[i] <= 'Z' ? (char)(name[i] + ('a' - 'A')) : name[i];
-        if (c != MOXI_SAMPLES[i]) return 0;
-    }
+    for (i = 0; i < name_len; i++)
+        if (mx_lower(name[i]) != (uint8_t)MOXI_SAMPLES[i]) return 0;
     return 1;
 }
 
-static int mx_check_axes(const mx_model *m, mx_key *keys, mx_err *e)
+int moxi_same_name(const char *a, size_t a_len, const char *b, size_t b_len)
+{
+    size_t i;
+    if (a_len != b_len || a == NULL || b == NULL) return 0;
+    for (i = 0; i < a_len; i++)
+        if (mx_lower(a[i]) != mx_lower(b[i])) return 0;
+    return 1;
+}
+
+static const char *const MX_KINDS[4] = {"an axis", "a matrix", "a tree", "a hierarchy"};
+
+static uint64_t mx_object_keys(const mx_model *m, mx_key *keys)
+{
+    uint64_t n = 0, i;
+#define MX_KEYS(MEMBER, COUNT, KIND)                 \
+    for (i = 0; i < m->COUNT; i++, n++) {            \
+        keys[n].group = ((uint64_t)(KIND) << 32) | i; \
+        keys[n].ptr = m->MEMBER[i].name.ptr;         \
+        keys[n].len = m->MEMBER[i].name.len;         \
+    }
+    MX_KEYS(axes, n_axes, 0)
+    MX_KEYS(matrices, n_matrices, 1)
+    MX_KEYS(trees, n_trees, 2)
+    MX_KEYS(hiers, n_hiers, 3)
+#undef MX_KEYS
+    return n;
+}
+
+/* The names of axes, matrices, trees and hierarchies are one set (spec D2.1). */
+static int mx_check_names(const mx_model *m, mx_key *keys, mx_err *e)
+{
+    static const char *const ends[2] = {"_attached_rows", "_attached_cols"};
+    const uint64_t n = mx_object_keys(m, keys);
+    uint64_t i;
+    unsigned k;
+    for (i = 0; i < n; i++) /* (the axes have been looked at) */
+        if (keys[i].group >> 32 != 0 && moxi_means_samples(keys[i].ptr, keys[i].len))
+            return mx_fail(e, MOXI_E_FORMAT, "%s is called `%.*s`, and only axis 0 can be called `sample` or `samples`, in any letter case (D2.1)",
+                           MX_KINDS[keys[i].group >> 32], (int)keys[i].len, keys[i].ptr);
+    i = mx_same_keys(keys, n, mx_object_key_cmp);
+    if (i > 0) {
+        const mx_key *a = &keys[i - 1], *b = &keys[i];
+        const int same = mx_str_cmp(a->ptr, a->len, b->ptr, b->len) == 0;
+        if (a->group > b->group) a = &keys[i], b = &keys[i - 1];
+        return mx_fail(e, MOXI_E_FORMAT, "%s and %s%s have the same name%s, `%.*s` (D2.1)", MX_KINDS[a->group >> 32], a->group >> 32 == b->group >> 32 ? "another" : MX_KINDS[b->group >> 32],
+                       a->group >> 32 == b->group >> 32 ? " one" : "", same ? "" : " but for letter case", mx_cut_n(a->ptr, a->len, 60), a->ptr);
+    }
+    for (i = 0; i < n; i++)
+        for (k = 0; k < 2; k++) {
+            const uint32_t len = 14; /* of both ends */
+            mx_key of;
+            const mx_key *found;
+            if (keys[i].len <= len || mx_name_cmp(keys[i].ptr + keys[i].len - len, len, ends[k], len) != 0) continue;
+            of.group = 0;
+            of.ptr = keys[i].ptr;
+            of.len = keys[i].len - len;
+            found = (const mx_key *)bsearch(&of, keys, (size_t)n, sizeof *keys, mx_object_key_cmp);
+            if (found != NULL && found->group >> 32 == 1)
+                return mx_fail(e, MOXI_E_FORMAT, "%s is called `%.*s%s`, which stands for the %s of the matrix `%.*s` (D2.1)", MX_KINDS[keys[i].group >> 32], mx_cut_n(of.ptr, of.len, 60),
+                               of.ptr, ends[k], k == 0 ? "rows" : "columns", mx_cut_n(found->ptr, found->len, 60), found->ptr);
+        }
+    return MOXI_OK;
+}
+
+static int mx_check_axes(const mx_model *m, mx_err *e)
 {
     uint32_t i;
     int rc;
@@ -1042,18 +1142,13 @@ static int mx_check_axes(const mx_model *m, mx_key *keys, mx_err *e)
         if (ids == NULL || ids->type != MOXI_STRING || ids->logical != MOXI_L_NONE ||
             ids->null_count != 0 || ids->length != x->length)
             return mx_fail(e, MOXI_E_FORMAT, "axis %u: ids_array must be a complete string array of the axis length (D8.1)", i);
-        keys[i].group = 0;
-        keys[i].ptr = x->name.ptr;
-        keys[i].len = x->name.len;
     }
-    if (!mx_keys_unique(keys, m->n_axes))
-        return mx_fail(e, MOXI_E_FORMAT, "two axes have the same name (D8.1)");
     return MOXI_OK;
 }
 
 static int mx_is_sparse(const moxi_matrix *x) { return (x->flags & MOXI_MATRIX_SPARSE) != 0; }
 
-static int mx_check_matrices(const mx_model *m, mx_key *keys, mx_err *e)
+static int mx_check_matrices(const mx_model *m, mx_err *e)
 {
     uint32_t i, k, next_chunk = 0;
     int rc;
@@ -1062,9 +1157,6 @@ static int mx_check_matrices(const mx_model *m, mx_key *keys, mx_err *e)
         int sym = (x->flags & MOXI_MATRIX_SYMMETRIC) != 0;
         uint64_t row = 0, stored = 0, want;
         if ((rc = mx_check_name(x->name, e, "matrix", i)) != MOXI_OK) return rc;
-        keys[i].group = 0;
-        keys[i].ptr = x->name.ptr;
-        keys[i].len = x->name.len;
         if (x->row_axis >= m->n_axes || x->col_axis >= m->n_axes)
             return mx_fail(e, MOXI_E_FORMAT, "matrix %u: axis out of range (D10.1)", i);
         if (x->elem_type > MOXI_LIST)
@@ -1142,8 +1234,6 @@ static int mx_check_matrices(const mx_model *m, mx_key *keys, mx_err *e)
     }
     if (next_chunk != m->n_chunks)
         return mx_fail(e, MOXI_E_FORMAT, "CHUNK has %u records but the matrices have %u chunks (D10.1)", m->n_chunks, next_chunk);
-    if (!mx_keys_unique(keys, m->n_matrices))
-        return mx_fail(e, MOXI_E_FORMAT, "two matrices have the same name (D10.1)");
     return MOXI_OK;
 }
 
@@ -1151,7 +1241,7 @@ static int mx_check_fields(const mx_model *m, mx_key *keys, mx_err *e)
 {
     uint32_t i;
     int rc, have_history = 0;
-    uint64_t history_len = 0;
+    uint64_t history_len = 0, dup;
     for (i = 0; i < m->n_fields; i++) {
         const moxi_field *f = &m->fields[i];
         const moxi_array_info *a = mx_arr(m, f->array);
@@ -1189,12 +1279,14 @@ static int mx_check_fields(const mx_model *m, mx_key *keys, mx_err *e)
         keys[i].ptr = f->name.ptr;
         keys[i].len = f->name.len;
     }
-    if (!mx_keys_unique(keys, m->n_fields))
-        return mx_fail(e, MOXI_E_FORMAT, "two fields of one owner have the same name (D9.3)");
+    dup = mx_same_keys(keys, m->n_fields, mx_field_key_cmp);
+    if (dup > 0)
+        return mx_fail(e, MOXI_E_FORMAT, "two fields of one owner have the same name%s, `%.*s` (D2.1)",
+                       mx_key_cmp(&keys[dup - 1], &keys[dup]) == 0 ? "" : " but for letter case", mx_cut_n(keys[dup].ptr, keys[dup].len, 60), keys[dup].ptr);
     return MOXI_OK;
 }
 
-static int mx_check_trees(const mx_model *m, mx_key *keys, mx_err *e)
+static int mx_check_trees(const mx_model *m, mx_err *e)
 {
     uint32_t i;
     int rc;
@@ -1230,16 +1322,11 @@ static int mx_check_trees(const mx_model *m, mx_key *keys, mx_err *e)
             if (a == NULL || a->type != MOXI_FLOAT64 || a->logical != MOXI_L_NONE || a->length != internal)
                 return mx_fail(e, MOXI_E_FORMAT, "tree %u: support_array must be a float64 array, one per internal node (D11.3)", i);
         }
-        keys[i].group = t->axis;
-        keys[i].ptr = t->name.ptr;
-        keys[i].len = t->name.len;
     }
-    if (!mx_keys_unique(keys, m->n_trees))
-        return mx_fail(e, MOXI_E_FORMAT, "two trees on one axis have the same name (D11.1)");
     return MOXI_OK;
 }
 
-static int mx_check_hierarchies(const mx_model *m, mx_key *keys, mx_key *level_keys, mx_err *e)
+static int mx_check_hierarchies(const mx_model *m, mx_key *level_keys, mx_err *e)
 {
     uint32_t i, k, next_level = 0;
     int rc;
@@ -1279,16 +1366,11 @@ static int mx_check_hierarchies(const mx_model *m, mx_key *keys, mx_key *level_k
             level_keys[next_level + k].len = (uint32_t)sizeof lv->field;
         }
         next_level += h->n_levels;
-        keys[i].group = h->axis;
-        keys[i].ptr = h->name.ptr;
-        keys[i].len = h->name.len;
     }
     if (next_level != m->n_levels)
         return mx_fail(e, MOXI_E_FORMAT, "LEVEL has %u records but the hierarchies have %u levels (D12)", m->n_levels, next_level);
-    if (!mx_keys_unique(level_keys, m->n_levels))
+    if (mx_same_keys(level_keys, m->n_levels, mx_key_cmp) > 0)
         return mx_fail(e, MOXI_E_FORMAT, "a field appears twice in one hierarchy (D12)");
-    if (!mx_keys_unique(keys, m->n_hiers))
-        return mx_fail(e, MOXI_E_FORMAT, "two hierarchies on one axis have the same name (D12)");
     return MOXI_OK;
 }
 
@@ -1433,11 +1515,14 @@ static int mx_column_fits(const moxi_array_info *arrays, const moxi_array_info *
 /* The columns of the history with registered names have their types (spec D14). */
 static int mx_check_history(const mx_model *m, mx_err *e)
 {
-    uint32_t i;
+    uint32_t i, j;
     for (i = mx_first_field(m->fields, m->n_fields, MOXI_OWNER_HISTORY, 0); i < m->n_fields; i++) { /* the last code of all */
         const moxi_field *f = &m->fields[i];
         const moxi_array_info *a = &m->arrays[f->array];
-        const moxi_key *k = moxi_key_info(MOXI_OWNER_HISTORY, f->name.ptr, f->name.len);
+        const moxi_key *k = moxi_key_info(MOXI_OWNER_HISTORY, f->name.ptr, f->name.len), *near;
+        for (j = 0; k == NULL && (near = moxi_key_at(MOXI_OWNER_HISTORY, j)) != NULL; j++)
+            if (moxi_same_name(f->name.ptr, f->name.len, near->key, strlen(near->key)))
+                return mx_fail(e, MOXI_E_FORMAT, "the history has a column `%.*s`, which is the registered name `%s` but for letter case (D14)", (int)f->name.len, f->name.ptr, near->key);
         if (k == NULL || mx_column_fits(m->arrays, a, k->type)) continue;
         return mx_fail(e, MOXI_E_FORMAT, "the column `%s` of the history must have the type %s, and has the type %s%s (D14)", k->key,
                        strcmp(k->type, "strings") == 0 ? "list of string" : k->type, a->type == MOXI_LIST ? "list of " : "",
@@ -1559,13 +1644,10 @@ static int mx_check_used_once(const mx_model *m, const moxi_allocator *al, mx_er
  * owns them, and there are none without an owner. */
 static int mx_check_model(const mx_model *m, const moxi_allocator *al, mx_err *e)
 {
-    uint64_t nkeys = m->n_axes;
+    uint64_t nkeys = (uint64_t)m->n_axes + m->n_matrices + m->n_trees + m->n_hiers;
     mx_key *keys, *level_keys;
     int rc;
     if (m->n_fields > nkeys) nkeys = m->n_fields;
-    if (m->n_matrices > nkeys) nkeys = m->n_matrices;
-    if (m->n_trees > nkeys) nkeys = m->n_trees;
-    if (m->n_hiers > nkeys) nkeys = m->n_hiers;
     keys = (mx_key *)mx_calloc(al, nkeys, sizeof *keys);
     level_keys = (mx_key *)mx_calloc(al, m->n_levels, sizeof *level_keys);
     if (keys == NULL || level_keys == NULL) {
@@ -1573,11 +1655,12 @@ static int mx_check_model(const mx_model *m, const moxi_allocator *al, mx_err *e
     } else {
         rc = m->memory ? MOXI_OK : mx_check_blocks(m, al, e);
         if (rc == MOXI_OK) rc = mx_check_arrays(m, e);
-        if (rc == MOXI_OK) rc = mx_check_axes(m, keys, e);
-        if (rc == MOXI_OK) rc = mx_check_matrices(m, keys, e);
+        if (rc == MOXI_OK) rc = mx_check_axes(m, e);
+        if (rc == MOXI_OK) rc = mx_check_matrices(m, e);
         if (rc == MOXI_OK) rc = mx_check_fields(m, keys, e);
-        if (rc == MOXI_OK) rc = mx_check_trees(m, keys, e);
-        if (rc == MOXI_OK) rc = mx_check_hierarchies(m, keys, level_keys, e);
+        if (rc == MOXI_OK) rc = mx_check_trees(m, e);
+        if (rc == MOXI_OK) rc = mx_check_hierarchies(m, level_keys, e);
+        if (rc == MOXI_OK) rc = mx_check_names(m, keys, e);
         if (rc == MOXI_OK) rc = mx_check_attrs(m, e);
         if (rc == MOXI_OK) rc = mx_check_key_types(m, e);
         if (rc == MOXI_OK) rc = mx_check_history(m, e);
@@ -3534,7 +3617,7 @@ static int mx_strings_distinct(mx_call *call, const moxi_array *a, int need_none
         keys[i].ptr = (const char *)a->extra + off[i];
         keys[i].len = (uint32_t)len;
     }
-    if (rc == MOXI_OK && !mx_keys_unique(keys, a->length))
+    if (rc == MOXI_OK && mx_same_keys(keys, a->length, mx_key_cmp) > 0)
         rc = mx_fail(&call->err, MOXI_E_FORMAT, "%s %u: two elements are the same (%s)", what, no, section);
     mx_free(call->al, keys);
     return rc;

@@ -595,7 +595,7 @@ class TestRoundTrip(Base):
         e["trees"] = [tree([])]
         self.rt(e)
         m["axes"].append(axis("f", 1))
-        m["trees"].append(tree([1, 2], 1, name="a"))
+        m["trees"].append(tree([1, 2], 1, name="another"))
         self.rt(m)
 
     def test_hierarchies(self):
@@ -676,8 +676,10 @@ class TestRoundTrip(Base):
                         self.rt(m)
                     else:
                         self.refuse(m, "D14", repr(name))
-                    # In other letters, or on an axis, it is the user's.
-                    m["fields"] = [field(name, v), field(name.upper(), v,
+                    m["fields"] = [field(name.upper(), v, "history")]
+                    self.refuse(m, "D14", "but for letter case")
+                    # On an axis, or with more to it, it is the user's.
+                    m["fields"] = [field(name, v), field(name + "s?", v,
                                                          "history")]
                     m["axes"][0]["ids"] = ["S1", "S2"]
                     self.rt(m)
@@ -1346,7 +1348,7 @@ class TestInvalidModels(Base):
         m["axes"].append(axis("f", 1, "yes"))
         self.refuse_build(m, "model", "'yes'")
         m["axes"][1] = axis("samples", 1)
-        self.refuse(m, "D8.1", "repeated")
+        self.refuse(m, "D8.1", "only axis 0")
         for name in ("sample", "Samples", "SAMPLE"):
             m["axes"][1] = axis(name, 1)
             self.refuse(m, "D8.1", "only axis 0")
@@ -1358,7 +1360,7 @@ class TestInvalidModels(Base):
         m = base(2)
         m["axes"].append(axis("f", 1))
         m["axes"][1] = axis("", 1)
-        self.refuse(m, "D8.1", "empty")
+        self.refuse(m, "D2.1", "empty")
         p = Patch(base(2))
         p.set(AXIS, 0, 8, "Q", 3)
         self.bad(p.done(), "D8.1", "2 elements, not 3")
@@ -1370,6 +1372,33 @@ class TestInvalidModels(Base):
             p = Patch(m)
             p.set(AXIS, 1, 0, "B", flags)
             self.bad(p.done(), "D8.1", "bits 1 to 7")
+
+    def test_names(self):
+        """Section D2.1: one set of names for all objects."""
+        def model(ax="f", matrix="m", tree_="t", hier="h"):
+            m = base(3, fields=[field("a", array("string", ["x"] * 3))])
+            m["axes"].append(axis(ax, 2))
+            m["matrices"] = [mx.make_matrix(matrix, 0, 1, [[1] * 2] * 3,
+                                            "int8")]
+            m["trees"] = [tree([3, 3, 3, 4], name=tree_)]
+            m["hierarchies"] = [{"name": hier, "axis": 0, "levels": [
+                {"field": 0, "confidence": None}]}]
+            return m
+        self.rt(model())
+        self.rt(model(E_ACUTE, E_ACUTE.upper()))
+        self.rt(model("t_attached_rows"))
+        for names, text in (
+                (("m",), "of the axis 'm'"), (("M",), "of the axis 'M'"),
+                (("f", "m", "M"), "of the matrix 'm'"),
+                (("f", "m", "t", "T"), "of the tree 't'"),
+                (("f", "m", "t", "F"), "of the axis 'f'"),
+                (("f", "SAMPLES"), "only axis 0"),
+                (("f", "m", "sample"), "only axis 0"),
+                (("f", "m", "t", "Sample"), "only axis 0"),
+                (("m_attached_rows",), "taken for the matrix 'm'"),
+                (("f", "m", "M_Attached_Cols"), "taken for the matrix 'm'")):
+            with self.subTest(names=names):
+                self.refuse(model(*names), "D2.1", text)
 
     def test_longest_axis(self):
         """Known from the record alone, before anything is decoded."""
@@ -1385,8 +1414,9 @@ class TestInvalidModels(Base):
     def test_fields(self):
         i8 = array("int8", [1, 2, 3])
         a, b = field("a", i8), field("b", i8)
-        self.refuse(base(3, fields=[a, a]), "D9.3", "repeated")
-        self.refuse(base(3, fields=[field("", i8)]), "D9.3", "empty")
+        self.refuse(base(3, fields=[a, a]), "D2.1", "repeated")
+        self.refuse(base(3, fields=[a, field("A", i8)]), "D2.1", "repeated")
+        self.refuse(base(3, fields=[field("", i8)]), "D2.1", "empty")
         m = self.with_axis(3)
         m["fields"] = [field("a", i8, owner=1), b]
         self.refuse(m, "D9.3", "sorted")
@@ -1444,7 +1474,7 @@ class TestInvalidModels(Base):
         go("D10.3", "offsets_array is NONE", chunk={"offsets": None})
         go("D10.3", "past the last row", chunk={"row_count": 4})
         go("D10.3", "cover 0 of 3", chunks=[])
-        go("D10.1", "the name is empty", name="")
+        go("D2.1", "the name is empty", name="")
         go("D10.1", "no AXIS", row_axis=7)
         go("D10.1", "4 entries and the axis 3", col_axis=0)
         go("D10.1", "two different axes", symmetric=True)
@@ -1463,7 +1493,7 @@ class TestInvalidModels(Base):
         m = self.with_axis()
         x = mx.make_matrix("m", 0, 1, [[1] * 4] * 3, "int8")
         m["matrices"] = [x, x]
-        self.refuse(m, "D10.1", "repeated")
+        self.refuse(m, "D2.1", "of the matrix 'm'")
 
     def test_sparse_zero_kinds(self):
         """A stored zero is a missing cell; so a writer does not store any."""
@@ -1562,7 +1592,7 @@ class TestInvalidModels(Base):
         go("D11.2", "not the last", [3, 3, 4, 5, 5])           # two roots
         go("D11.2", "no children", [4, 4, 4, 4, 5])
         go("D11.2", "less than the axis", [2, 2])
-        go("D11.1", "empty", [3, 3, 3, 4], name="")
+        go("D2.1", "empty", [3, 3, 3, 4], name="")
         go("D11.1", "no AXIS", [3, 3, 3, 4], ax=5)
         go("D11.3", "branch length", [3, 3, 4, 4],
            length=array(f64, [1, 1, 1, 0]))
@@ -1574,7 +1604,7 @@ class TestInvalidModels(Base):
         go("D11.3", "has type", [3, 3, 3, 4], support=array("string", ["1"]))
         m = base(3)
         m["trees"] = [tree([3, 3, 3, 4])] * 2
-        self.refuse(m, "D11.1", "repeated")
+        self.refuse(m, "D2.1", "of the tree 't'")
         m["trees"] = [tree([3, 3, None, 4])]
         self.refuse(m, "D11.2", "missing")
         m["trees"][0]["parent"] = array("uint64", [3, 3, 3, NONE])
@@ -1592,7 +1622,7 @@ class TestInvalidModels(Base):
                 field("o", array("string", ["x", "y", "z"]), owner=1)]
             m["hierarchies"] = [{"name": name, "axis": ax, "levels": [
                 {"field": f, "confidence": c} for f, c in levels]}]
-            self.refuse(m, "D12", text)
+            self.refuse(m, "D12" if name else "D2.1", text)
         go("no levels", [])
         go("empty", [(0, None)], name="")
         go("no AXIS", [(0, None)], ax=9)
@@ -1608,7 +1638,7 @@ class TestInvalidModels(Base):
         h = {"name": "h", "axis": 0, "levels": [{"field": 0,
                                                  "confidence": None}]}
         m["hierarchies"] = [h, h]
-        self.refuse(m, "D12", "repeated")
+        self.refuse(m, "D2.1", "of the hierarchy 'h'")
         m["hierarchies"] = [h]
         p = Patch(m)
         p.set(HIERARCHY, 0, 8, "I", 2)

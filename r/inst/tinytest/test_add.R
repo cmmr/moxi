@@ -134,8 +134,8 @@ for (name in c("one", "two", "two")) {
   expect_equal(last("parameters"), paste0("{\"default\":\"", name, "\"}"))
 }
 expect_identical(y$attributes$title, "T")
-expect_error(moxi_add_matrix(file, "three", m), "columns are on several axes, .one., .two.; say which with `col_axis`")
-moxi_add_matrix(file, "three", m, col_axis = "one") # which leaves it as it is
+expect_error(moxi_add_matrix(file, "three", m), "columns are on several axes, .one_cols., .two_cols.; say which with `col_axis`")
+moxi_add_matrix(file, "three", m, col_axis = "one_cols") # which leaves it as it is
 expect_identical(moxi_read(file)$attributes$default, "two")
 expect_equal(last("parameters"), "{\"name\":\"three\"}")
 expect_error(moxi_set_default(file, "four"), "there is no matrix named 'four'; there is 'one', 'two', 'three'")

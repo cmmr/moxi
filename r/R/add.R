@@ -14,13 +14,15 @@ add_to_file <- function (fun, action, call, envir) {
   args$x <- NULL
   step <- check_step(args[["step"]])
   args[["step"]] <- NULL
-  name <- if (is.null(args$name)) formals(fun)$name else args$name
   now  <- Sys.time()
 
   ptr <- open_writer(file, 9, 2^22, TRUE, "wait")
   on.exit(.Call(C_moxi_r_writer_close, ptr))
   old <- read_object(file, verify = FALSE, cells = FALSE)
   new <- do.call(fun, c(list(old), args), quote = TRUE)
+  name <- args$name
+  for (kind in c("trees", "hierarchies")) # one that got a name by itself
+    if (length(new[[kind]]) > length(old[[kind]])) name <- names(new[[kind]])[[length(new[[kind]])]]
   links <- list()
   for (axis in names(old$axes)) {
     a <- old$axes[[axis]]

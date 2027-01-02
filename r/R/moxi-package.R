@@ -70,8 +70,14 @@
 #'   \item{`history_info`}{See *Fields*.}
 #' }
 #'
-#' Trees and hierarchies on different axes may have the same name, so
-#' `names(x$trees)` can hold duplicates.
+#' @section Names:
+#' The names of axes, matrices, trees and hierarchies are one set: no two of them can be the same,
+#' and the case of the letters A to Z does not tell two names apart. A matrix `proteins` can be over
+#' an axis `proteins_cols`, but not over one that is called `Proteins`. No name but that of the first
+#' axis can mean the samples, and none can be that of a matrix followed by `_attached_rows` or
+#' `_attached_cols`, which stand for its `row_fields` and `col_fields` where each table needs a name.
+#' The names of the fields of one axis differ in the same way, but a field can have the name of an
+#' axis. The functions refuse other names, and [moxi_write()] refuses what was changed by hand.
 #'
 #' @section Fields:
 #' A field is a column of a data frame. What a column cannot hold is in the

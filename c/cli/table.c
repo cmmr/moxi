@@ -232,7 +232,6 @@ void table_open_text(table *t, const char *path, const char *text, size_t n, int
 static void read_header(table *t, int sep)
 {
     strbuf line = {NULL, 0, 0};
-    idset seen;
     size_t i, first;
     int c;
 
@@ -272,12 +271,10 @@ static void read_header(table *t, int sep)
             memmove(t->names, t->names + 1, (t->n_names - 1) * sizeof *t->names);
             t->n_names--;
         }
-        memset(&seen, 0, sizeof seen);
+        t->header_line = header_line;
         for (i = 0; i < t->n_names; i++) {
             if (t->names[i][0] == '\0') die_at(t->path, header_line, "column %lu has no name", (unsigned long)(i + first + 1));
-            if (ids_add(&seen, t->names[i]) != i) die_at(t->path, header_line, "two columns are called '%s'", show(t->names[i]));
         }
-        ids_free(&seen);
         if (got) {
             while (t->n_cells > t->n_names + 1 && is_empty(t, t->n_cells - 1)) t->n_cells--;
             if (t->n_cells > t->n_names + 1)
@@ -286,6 +283,16 @@ static void read_header(table *t, int sep)
             t->have_row = 1;
         }
     }
+}
+
+void table_distinct(const table *t)
+{
+    idset seen;
+    size_t i;
+    memset(&seen, 0, sizeof seen);
+    for (i = 0; i < t->n_names; i++)
+        if (ids_add(&seen, t->names[i]) != i) die_at(t->path, t->header_line, "two columns are called '%s'", show(t->names[i]));
+    ids_free(&seen);
 }
 
 void table_close(table *t)

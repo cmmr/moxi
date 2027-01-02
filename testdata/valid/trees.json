@@ -1,6 +1,6 @@
 {
   "version": [0,3],
-  "sha256": "25773057d99de5d58d3fbad332487ab4f76b66a0d1a8da1e75486af758c83439",
+  "sha256": "ede829f205dcb3c13251d12472447b4530a52d629292e399585dfba2b2332b33",
   "axes": [
     {
       "name": "samples",
@@ -85,7 +85,7 @@
       "support": null
     },
     {
-      "name": "full",
+      "name": "all samples",
       "axis": 0,
       "rooted": true,
       "parent": {

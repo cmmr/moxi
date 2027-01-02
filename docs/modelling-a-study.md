@@ -69,26 +69,23 @@ field is written together with its axis, as in `samples.day`.
 
 ```console
 axes
-  samples                4 samples
-    fields:
-      subject                string
-      day                    uint8
-      treatment              string
-  asvs                   3 features
-    fields:
-      Domain                 string
-      Phylum                 string
-      Genus                  string, 1 missing
+├── samples <n = 4>
+│   ├── subject <string>
+│   ├── day <uint8>
+│   └── treatment <string>
+└── asvs <n = 3>
+    ├── Domain <string>
+    ├── Phylum <string>
+    ├── Genus <string: 1 missing>
+    └── hierarchy1 <hierarchy: Domain, Phylum, Genus>
 
 matrices
-  counts                 4 x 3 (samples x asvs), uint8, dense
-
-hierarchies
-  taxonomy               over asvs: Domain, Phylum, Genus
+└── counts <uint8: 4 samples × 3 asvs>
 ```
 
 The column `taxonomy` became three fields of the axis `asvs`, and the empty genus `g__` a
-missing value. Add `--tree tree.nwk` for a phylogeny of the ASVs.
+missing value. The three together are a **hierarchy**. Add `--tree phylogeny.nwk` for a tree of
+the ASVs.
 
 ## 2. Subjects, times and batches
 
@@ -114,23 +111,15 @@ moxi create study.moxi \
 ```
 
 ```console
-counts.tsv: a BIOM table; its columns are the samples (4), its rows are a new feature axis `asvs` (3)
-samples.tsv: fields of the samples (4 of 4); `samples.subject` refers to `subjects`
-subjects.tsv: a new axis `subjects` (2)
-```
-
-```console
 axes
-  samples                4 samples
-    fields:
-      subject                entries of axis 'subjects'
-      day                    uint8
-      treatment              string
-  ...
-  subjects               2 entries
-    fields:
-      sex                    string
-      birth_year             uint16
+├── samples <n = 4>
+│   ├── subject <ref → subjects>
+│   ├── day <uint8>
+│   └── treatment <string>
+...
+└── subjects <n = 2>
+    ├── sex <string>
+    └── birth_year <uint16>
 ```
 
 `--metadata` takes any table about things, one in each row. The identifiers in `samples.tsv` are those
@@ -139,7 +128,14 @@ the table made a new one, `subjects`, with a row for each person.
 
 Every value of `samples.subject` is an identifier of `subjects`, so moxi made it a **ref**: each value
 points to one of these rows. In SQL, it is a foreign key to `subjects`. This happens at the end of the
-command, whatever the order of the files. `--no-refs` after a file keeps its columns as text.
+command, whatever the order of the files. `--no-refs` after a file keeps its columns as text. With
+`--verbose`, a command prints what it found out from the files and did by itself:
+
+```console
+counts.tsv: a BIOM table, which becomes the matrix `counts`; its columns are the samples (4), its rows are a new feature axis `asvs` (3)
+samples.tsv: fields of the samples (4 of 4); `samples.subject` refers to `subjects`
+subjects.tsv: a new axis `subjects` (2)
+```
 
 The time and the batch of a sample are ordinary fields, such as `samples.day`.
 
@@ -166,13 +162,13 @@ If you know SQL, this table shows what corresponds to what. moxi has no query la
 Each assay is a matrix with features of its own. All of them share the samples:
 
 ```text
-           ┌── 16s ─────────── asvs
-samples ───┼── proteins ────── proteins
-           └── metabolites ─── metabolites
+           ┌── 16s ──────────── asvs
+samples ───┼── proteomics ───── proteins
+           └── metabolomics ─── metabolites
 ```
 
 ```console
-$ cat proteins.tsv
+$ cat proteomics.tsv
 sample  P02768  P01023
 s1      18.2    15.1
 s2      17.9    NA
@@ -180,7 +176,7 @@ s4      18.4    14.8
 ```
 
 ```console
-$ cat metabolites.tsv
+$ cat metabolomics.tsv
 sample  acetate butyrate
 s1      40.2    12.5
 s2      38.8    9.1
@@ -193,28 +189,30 @@ moxi create study.moxi \
     --from counts.tsv --name 16s --cols asvs \
     --metadata samples.tsv \
     --metadata subjects.tsv \
-    --features proteins.tsv \
-    --features metabolites.tsv \
+    --features proteomics.tsv --cols proteins \
+    --features metabolomics.tsv --cols metabolites \
     --attr value_type count --on 16s \
-    --attr unit umol/L --on-matrix metabolites
+    --attr unit umol/L --on metabolomics
 ```
 
 ```console
 matrices
-  16s                    4 x 3 (samples x asvs), uint8, dense
-    value_type           count
-  proteins               3 x 2 (samples x proteins), float64, dense, part of 4 x 2
-  metabolites            4 x 2 (samples x metabolites), float64, dense
-    unit                 umol/L
+├── 16s <uint8: 4 samples × 3 asvs>
+│   └── @value_type count
+├── proteomics <float64: 3 samples × 2 proteins>
+└── metabolomics <float64: 4 samples × 2 metabolites>
+    └── @unit umol/L
 ```
 
 `--features` is for a table of measurements. moxi finds the samples in the first column of
-`proteins.tsv` and `metabolites.tsv`, and makes an axis of the other columns. The matrix and the
-axis both have the name of the file, so the unit is given to the matrix with `--on-matrix`.
+`proteomics.tsv` and `metabolomics.tsv`, and makes an axis of the other columns. The matrix has the
+name of the file, and `--cols` names the axis. Without it, the axis would be called
+`proteomics_cols`. Each matrix, axis, tree and hierarchy needs a name of its own, and letter case does
+not tell two names apart. So `--on metabolomics` is enough to say what an attribute is for.
 
 Sample `s3` has no proteins, so that matrix covers three of the four samples. `NA` in the
 table is a missing cell. Neither turns into a zero. A program that isn't told which matrix to use
-takes the first one, here `16s`. `moxi add study.moxi --attr default proteins` names another.
+takes the first one, here `16s`. `moxi add study.moxi --attr default proteomics` names another.
 
 ## 4. Specimens split into samples
 
@@ -250,14 +248,12 @@ moxi create fractions.moxi \
 
 ```console
 axes
-  samples                4 samples
-    fields:
-      specimen               entries of axis 'specimens'
-      fraction               string
-  specimens              2 entries
-    fields:
-      subject                string
-      date                   date
+├── samples <n = 4>
+│   ├── specimen <ref → specimens>
+│   └── fraction <string>
+└── specimens <n = 2>
+    ├── subject <string>
+    └── date <date>
 ```
 
 The first table of a new file gives it its samples, and `samples.specimen` became a ref to the axis that
@@ -310,17 +306,16 @@ moxi create runs.moxi \
 
 ```console
 axes
-  samples                2 samples
-  proteins               2 features
-  runs                   4 entries
-    fields:
-      sample                 entries of axis 'samples'
-      plate                  string
+├── samples <n = 2>
+├── proteins <n = 2>
+└── runs <n = 4>
+    ├── sample <ref → samples>
+    └── plate <string>
 
 matrices
-  means                  2 x 2 (samples x proteins), float64, dense
-    computed_from        intensities
-  intensities            4 x 2 (runs x proteins), float64, dense
+├── means <float64: 2 samples × 2 proteins>
+│   └── @computed_from intensities
+└── intensities <float64: 4 runs × 2 proteins>
 ```
 
 The column `sample` of `runs.tsv` became a ref to the samples. moxi then finds the runs in the rows of
@@ -371,17 +366,15 @@ moxi create pooled.moxi \
 
 ```console
 axes
-  samples                2 samples
-    fields:
-      parents                lists of entries of axis 'specimens'
-      treatment              string
-  asvs                   2 features
-  specimens              3 entries
-    fields:
-      subject                string
-      site                   string
-      biomass_ng             float64
-        unit             ng
+├── samples <n = 2>
+│   ├── parents <list of ref → specimens>
+│   └── treatment <string>
+├── asvs <n = 2>
+└── specimens <n = 3>
+    ├── subject <string>
+    ├── site <string>
+    └── biomass_ng <float64>
+        └── @unit ng
 ```
 
 In SQL this is a many-to-many relation, which needs a third table with one row for each
@@ -426,21 +419,16 @@ moxi add study.moxi \
 ```
 
 ```console
-drugs.tsv: a new axis `drugs` (2)
-medications.tsv: a new axis `medications` (3); `medications.subject` refers to `subjects`, `medications.drug` to `drugs`
-```
-
-```console
-  drugs                  2 entries
-    fields:
-      class                  string
-  medications            3 entries
-    fields:
-      subject                entries of axis 'subjects'
-      drug                   entries of axis 'drugs'
-      day                    int8
-      dose                   uint16
-        unit             mg
+axes
+...
+├── drugs <n = 2>
+│   └── class <string>
+└── medications <n = 3>
+    ├── subject <ref → subjects>
+    ├── drug <ref → drugs>
+    ├── day <int8>
+    └── dose <uint16>
+        └── @unit mg
 ```
 
 Finding the drugs that go with a sample is a join, as in SQL. In R:
@@ -480,10 +468,12 @@ moxi add study.moxi \
 ```
 
 ```console
-  bray                   4 x 4 (samples x samples), float64, symmetric, dense
-    computed_from        16s
-    method               bray_curtis
-    value_type           distance
+matrices
+...
+└── bray <float64: 4 samples × 4 samples, symmetric>
+    ├── @computed_from 16s
+    ├── @method bray_curtis
+    └── @value_type distance
 ```
 
 An ordination is a matrix of samples by components. `--cols` names the axis of the components, which
@@ -518,18 +508,19 @@ moxi add study.moxi \
 ```
 
 ```console
-pcoa.tsv: a matrix; rows are the samples (4 of 4), columns are a new axis `pcs` (2)
-tests.tsv: a table; a new axis `tests` (4); `tests.asv` refers to `asvs`
-```
+axes
+...
+├── pcs <n = 2>
+└── tests <n = 4>
+    ├── asv <ref → asvs>
+    ├── term <string>
+    ├── effect <float64>
+    └── p_value <float64>
 
-```console
-  pcs                    2 entries
-  tests                  4 entries
-    fields:
-      asv                    entries of axis 'asvs'
-      term                   string
-      effect                 float64
-      p_value                float64
+matrices
+...
+└── pcoa <float64: 4 samples × 2 pcs>
+    └── @computed_from bray
 ```
 
 The result of a comparison of two samples has two columns with names of samples, and both become refs.
@@ -537,8 +528,9 @@ A tree in Newick format, such as a clustering of the samples, goes in with `--re
 stored over the axis that has its tips.
 
 One value for each sample, such as a measure of diversity, is a field of the samples, and so it is
-metadata. `--tag` marks the fields of a table as results, with a name that you choose:
-`--metadata alpha.tsv --tag result`.
+metadata. `--tag` marks what an action adds, such as the fields of this table, as a result:
+`--metadata alpha.tsv --tag result`. The name of the mark is your choice, and `--tag` goes with any
+action that adds something.
 
 [Standard usage](../spec/standard-usage.md#u6-results) lists the recommended names.
 
@@ -555,7 +547,7 @@ step  time                  tool    version  action   citations           durati
 ```sh
 moxi create history.moxi --from counts.tsv --cols asvs --history steps.tsv
 moxi add history.moxi \
-    --features metabolites.tsv \
+    --features metabolomics.tsv \
     --step-citation 10.1021/ac051437y \
     --step-duration 95
 moxi export history.moxi --history
@@ -566,7 +558,7 @@ The table that `moxi export` prints, without the column `parameters`:
 | step | time | tool | version | action | citations | duration | inputs |
 |---|---|---|---|---|---|---|---|
 | 1 | 2026-01-20T09:30:00Z | dada2 | 1.30.0 | denoise | [10.1038/nmeth.3869] | 840 | |
-| 2 | 2027-01-01T08:35:46Z | moxi-cli | 0.9.0 | add | [10.1021/ac051437y] | 95 | [02808a67…] |
+| 2 | 2027-01-01T08:35:46Z | moxi-cli | 0.10.0 | add | [10.1021/ac051437y] | 95 | [02808a67…] |
 
 `moxi add` writes the time, the tool, the version and the action. It also writes `inputs`, the
 hash of `history.moxi` before the change, which the new file lists in the attribute

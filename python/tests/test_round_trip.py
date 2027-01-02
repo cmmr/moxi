@@ -241,7 +241,6 @@ def test_implicit_missing(tmp_path, dtype):
     info = moxi.info(path).matrices[0]
     n = int((~mask).sum())
     assert (info.layout, info.implicit, info.n_stored) == ("sparse", "missing", n)  # nobody asked for it
-    assert "sparse, implicit missing" in repr(moxi.info(path))
 
     # an array has its missing cells masked, however the file stores them
     got = moxi.read_matrix(path)
@@ -285,9 +284,9 @@ def test_zeros_never_become_missing(tmp_path):
     ds.add_matrix("m", moxi.CSR(data, [1, 2, 3, 4, 0], [0, 4, 5] + [5] * 8, (10, 9)), col_ids=list("abcdefghi"))
     if HAS_SCIPY:
         import scipy.sparse as sp
-        ds.add_matrix("zeros", sp.csr_array((np.zeros(3), ([0, 1, 2], [0, 1, 2])), shape=(10, 9)), "m")
+        ds.add_matrix("zeros", sp.csr_array((np.zeros(3), ([0, 1, 2], [0, 1, 2])), shape=(10, 9)), "m_cols")
         nans = sp.csr_array((np.array([np.nan, 0, 3]), ([0, 1, 2], [0, 1, 2])), shape=(10, 9))
-        ds.add_matrix("nan", nans, "m")
+        ds.add_matrix("nan", nans, "m_cols")
     moxi.write(ds, tmp_path / "m.moxi")
     for sparse in (False, True):
         got = moxi.read(tmp_path / "m.moxi", sparse=sparse).matrices

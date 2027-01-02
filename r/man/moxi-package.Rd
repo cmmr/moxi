@@ -82,9 +82,17 @@ level, or \code{NA}) and \code{attributes}.}
 \code{NULL}.}
 \item{\code{history_info}}{See \emph{Fields}.}
 }
+}
 
-Trees and hierarchies on different axes may have the same name, so
-\code{names(x$trees)} can hold duplicates.
+\section{Names}{
+
+The names of axes, matrices, trees and hierarchies are one set: no two of them can be the same,
+and the case of the letters A to Z does not tell two names apart. A matrix \code{proteins} can be over
+an axis \code{proteins_cols}, but not over one that is called \code{Proteins}. No name but that of the first
+axis can mean the samples, and none can be that of a matrix followed by \verb{_attached_rows} or
+\verb{_attached_cols}, which stand for its \code{row_fields} and \code{col_fields} where each table needs a name.
+The names of the fields of one axis differ in the same way, but a field can have the name of an
+axis. The functions refuse other names, and \code{\link[=moxi_write]{moxi_write()}} refuses what was changed by hand.
 }
 
 \section{Fields}{

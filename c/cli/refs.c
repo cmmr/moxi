@@ -1,5 +1,5 @@
 /*
- * refs.c - which axis a field of text refers to, and what the actions print about it.
+ * refs.c - which axis a field of text refers to, and what the actions say about it.
  *
  * At the end of a command every field of text is compared with the axes:
  *   - A column that --metadata or a table of --results added becomes a ref to the axis that all
@@ -36,7 +36,7 @@ static void put_name(strbuf *to, const char *name)
     buf_char(to, '`');
 }
 
-/* ---- what the actions print --------------------------------------------------- */
+/* ---- what the actions say, with --verbose ---------------------------------------- */
 
 static builder *waiting = NULL;
 
@@ -58,7 +58,7 @@ void print_said(builder *b)
 {
     size_t i;
     before_error = NULL;
-    for (i = 0; i < b->n_said; i++) fprintf(stderr, "%s: %s\n", b->said[i].path, b->said[i].text.p);
+    for (i = 0; b->verbose && i < b->n_said; i++) fprintf(stderr, "%s: %s\n", b->said[i].path, b->said[i].text.p);
     b->n_said = 0;
 }
 
@@ -246,17 +246,26 @@ static int is_wanted(const builder *b, const column *c, size_t axis_no)
 }
 
 /* The first column of a table of results can lack a name, as the names of the rows do that R writes.
- * It then gets the name of the axis that it is about. */
+ * It then gets the name of the axis that it is about, or the first of NAME_1, NAME_2, ... that is free. */
 static void name_first(builder *b, column *c, size_t axis_no, const char *about)
 {
     const axis *x = &b->axes[axis_no];
-    const char *name;
+    const char *name, *first;
+    unsigned long n = 0;
     size_t i;
     if (c->in_file[0] != '\0') return;
     if (about == NULL) die_usage(b->command, "--results %s: the first column has no name; give it one in the header", show(c->path));
-    name = with_prefix(b, c->prefix, about);
-    for (i = 0; i < x->fields.n; i++)
-        if (&x->fields.cols[i] != c && strcmp(x->fields.cols[i].name, name) == 0) die_usage(b->command, "--results %s: the first column has no name, and another one is called '%s'; give it one in the header", show(c->path), show(name));
+    name = first = with_prefix(b, c->prefix, about);
+    while (field_like(&x->fields, name) != NULL) { /* (its own name is empty) */
+        strbuf next = {NULL, 0, 0};
+        char number[24];
+        sprintf(number, "_%lu", ++n);
+        put_text(&next, first);
+        put_text(&next, number);
+        name = keep(b, next.p, next.n);
+        free(next.p);
+    }
+    if (n > 0) warn("%s: the first column has no name, and becomes the field `%s`, because another column is called '%s'", c->path, show(name), show(first));
     for (i = 0; i < b->n_attrs; i++) {
         owner *o = &b->attrs[i].own;
         if (o->kind == OWN_FIELD && strcmp(o->name[0], x->name) == 0 && strcmp(o->name[1], c->name) == 0) o->name[1] = name;
@@ -378,7 +387,7 @@ static void tag_columns(builder *b, const fieldset *f, int kind, const char *fir
 
 void settle_refs(builder *b, const char *file)
 {
-    size_t i;
+    size_t i, t;
     int k, any_new = 0;
     for (i = 0; i < b->n_axes; i++) {
         any_new |= !b->axes[i].is_old;
@@ -393,6 +402,8 @@ void settle_refs(builder *b, const char *file)
             for (k = 0; k < 2; k++) settle_old(b, file, in, b->old_mat[i].axis[k], &b->old_mat[i].fields[k], b->old_mats.id[i], k);
         moxi_close(in);
     }
+    for (i = 0; i < b->n_tagged; i++)
+        for (t = 0; t < b->tagged[i].tags->n; t++) attr_tag(b, &b->tagged[i].own, &b->tagged[i].tags->t[t]);
     for (i = 0; i < b->n_axes; i++) tag_columns(b, &b->axes[i].fields, OWN_FIELD, b->axes[i].name);
     for (i = 0; i < b->n_mats; i++)
         for (k = 0; k < 2; k++) tag_columns(b, &b->mats[i].side[k].fields, k == 0 ? OWN_ROW_FIELD : OWN_COL_FIELD, b->mats[i].name);

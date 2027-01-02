@@ -1,6 +1,6 @@
 {
   "version": [0,3],
-  "sha256": "97e043e1268946f43d9c821b6b5373ddadfe482f24a87845dbcd862fbf9bbb82",
+  "sha256": "f9a5f65087bb5adf79828dcd026833e30e62cc9d5dc159ea6b0dd79884925f95",
   "axes": [
     {
       "name": "samples",
@@ -119,7 +119,7 @@
       "reason": null
     },
     {
-      "name": "Duration",
+      "name": "lab duration",
       "owner_type": "history",
       "owner": 0,
       "values": {

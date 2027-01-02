@@ -50,17 +50,17 @@ OF_FIELDS = [
 OF_MATRIX = [
     ["--store", b"uint8", b"dense"], ["--store", b"sparse", b"implicit-missing"],
     ["--keep-nan"], ["--name", b"m"], ["--rows", b"f"], ["--cols", b"samples"],
-    ["--no-refs"]]
+    ["--no-refs"], ["--tag", b"raw"]]
 OF_RESULTS = [
     ["--name", b"r"], ["--no-refs"], ["--ref", b"id", b"samples"], ["--tag", b"result"],
     ["--prefix", b"p_"], ["--cols", b"pcs"], ["--rows", b"samples"], ["--type", b"a", b"string"]]
 OF_TREE = [["--rooted"], ["--unrooted"], ["--node-labels", b"support"],
-           ["--name", b"t"], ["--prune"]]
+           ["--name", b"t"], ["--prune"], ["--tag", b"k", b"v"]]
 ACTIONS = [
     ["--attr", b"lab:x", b"2020-01-01", b"2020-01-02", "--as", b"date", "--on", b"age"],
-    ["--attr", b"value_type", b"count", "--on-matrix", b"table"],
+    ["--attr", b"value_type", b"count", "--on", b"table"],
     ["--attr", b"lab:l", b"[[1;2];[]]", "--as", b"list(list(uint8))"],
-    ["--attr", b"unit", b"years", "--on-axis-field", b"samples", b"age"],
+    ["--attr", b"unit", b"years", "--on", b"samples", b"age"],
     ["--attr", b"default", b"table"],
     ["--hierarchy", b"site", b"grade", "--on", b"samples", "--name", b"h",
      "--level-confidence", b"site", b"n"],

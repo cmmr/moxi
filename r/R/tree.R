@@ -9,8 +9,9 @@
 #'                   axis. Entries that are not tips of the tree are allowed. To
 #'                   drop tips that are not on the axis, use `ape::keep.tip()`
 #'                   first. Nodes with one child or with more than two are fine.
-#' @param name       Name of the tree. For `moxi_phylo()` it can be left out when
-#'                   there is only one tree.
+#' @param name       Name of the tree. When it is left out, `moxi_add_tree()` calls it
+#'                   `"tree1"`, `"tree2"` and so on: the first that nothing in `x` is called.
+#'                   For `moxi_phylo()` it can be left out when there is only one tree.
 #' @param axis       Name of the axis whose entries are the tips. For
 #'                   `moxi_add_tree()` it can be left out when there is only one
 #'                   feature axis, for `moxi_phylo()` when the name is enough. A
@@ -46,15 +47,15 @@
 #' str(tree)
 #'
 #' y <- moxi_new(samples = "s1")
-#' y <- moxi_add_axis(y, "16s", moxi_fields(x, "16s"), feature = TRUE)
+#' y <- moxi_add_axis(y, "asvs", moxi_fields(x, "16s_features"), feature = TRUE)
 #' y <- moxi_add_tree(y, tree, name = "phylogeny")
-moxi_add_tree <- function (x, tree, name = "phylogeny", axis = NULL, rooted = NULL, attributes = list(), step = NULL) {
+moxi_add_tree <- function (x, tree, name = NULL, axis = NULL, rooted = NULL, attributes = list(), step = NULL) {
   if (is_path(x)) return(add_to_file(moxi_add_tree, "moxi_add_tree", match.call(), parent.frame()))
   no_step(step)
   check_moxi(x)
   axis  <- feature_axis(x, axis)
-  taken <- vapply(x$trees, `[[`, "", "axis") == axis
-  check_new_name(name, x$trees[taken], paste0("a tree on axis '", axis, "'"))
+  if (is.null(name)) name <- free_name(x, "tree")
+  check_new_name(x, name, "a tree")
   t <- phylo_to_tree(tree, row.names(x$axes[[axis]]$fields), paste0("tree '", name, "'"))
   if (!is.null(rooted)) {
     check_flag(rooted, "rooted")

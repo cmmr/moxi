@@ -7,7 +7,8 @@ valid/logical_types.moxi	valid	F7.4	enums with codes of each width, ordered, wit
 valid/lists.moxi	valid	F7.2	lists of numbers, strings, bools, enums, dates and refs; empty and missing lists, and missing items
 valid/missing.moxi	valid	F7.3	all elements missing, only the last one, and a validity bitmap although nothing is missing
 valid/reasons.moxi	valid	F9.4	reasons for missing values, and a value that is missing for no given reason
-valid/axes.moxi	valid	F8.1	axes of features and axes of other things, some without entries, names that differ only in case, and a matrix with the name of an axis
+valid/axes.moxi	valid	F8.1	axes of features and axes of other things, some without entries
+valid/names.moxi	valid	D2.1	fields with the names of an axis, of a matrix and of the samples; names that differ by the case of a letter that is not of ASCII; and an axis whose name ends in `_attached_rows` and does not begin with that of a matrix
 valid/dense.moxi	valid	F10.2	dense matrices of every element type, with missing cells, a NaN and a row of zeros
 valid/sparse.moxi	valid	F10.2	sparse matrices of every element type, with missing cells, a NaN and a row of zeros
 valid/chunks.moxi	valid	F10.3	matrices in one chunk per row and in chunks of different length
@@ -22,7 +23,7 @@ valid/attributes.moxi	valid	F13	attributes of every kind of owner; single values
 valid/unknown_keys.moxi	valid	D13.1	keys that are not registered, on the file or not for an axis: they are the user's own, of any type
 valid/any_key.moxi	valid	D13	keys of the user: with capitals, blanks, digits, colons and other characters, and one that differs from a registered key by case
 valid/history.moxi	valid	F14	a history of two steps
-valid/history_columns.moxi	valid	D14	all registered columns of the history: lists of citations and of inputs, also empty and missing ones, an environment and a duration; and a column of the user whose name differs by case
+valid/history_columns.moxi	valid	D14	all registered columns of the history: lists of citations and of inputs, also empty and missing ones, an environment and a duration; and a column of the user's own
 valid/history_whole_seconds.moxi	valid	D14	a `duration` in integers, and `citations` of which none is known
 valid/replicates.moxi	valid	U8.1	technical replicates: an axis of runs with a ref to the samples, and a matrix of means over the samples
 valid/results.moxi	valid	U6	distances, an ordination, a table of tests and a dendrogram, with what they were computed from; one of the matrices named there is not in the file
@@ -138,8 +139,8 @@ invalid/no_axis.moxi	invalid	D8.1	there is no axis
 invalid/samples_are_features.moxi	invalid	D8.1	the feature flag of axis 0, the sample axis, is set
 invalid/axis_flag.moxi	invalid	D8.1	bit 1 of the flags of an axis
 invalid/axis_flag_7.moxi	invalid	D8.1	bit 7 of the flags of an axis
-invalid/axis_name_empty.moxi	invalid	D8.1	the name of an axis is empty
-invalid/axis_name_repeated.moxi	invalid	D8.1	two axes have the same name
+invalid/axis_name_empty.moxi	invalid	D2.1	the name of an axis is empty
+invalid/axis_name_repeated.moxi	invalid	D2.1	two axes have the same name
 invalid/samples_by_another_name.moxi	invalid	D8.1	axis 0 is called `sample`
 invalid/samples_in_capitals.moxi	invalid	D8.1	axis 0 is called `Samples`
 invalid/another_axis_sample.moxi	invalid	D8.1	axis 1 is called `Sample`
@@ -152,16 +153,27 @@ invalid/field_of_the_file.moxi	invalid	D9.2	a field that belongs to the file
 invalid/field_owner_range.moxi	invalid	D9.2	a field of an axis that does not exist
 invalid/history_owner.moxi	invalid	D9.2	a field of the history whose owner is not 0
 invalid/fields_not_sorted.moxi	invalid	D9.3	a field of the history comes before one of an axis
-invalid/field_name_empty.moxi	invalid	D9.3	the name of a field is empty
-invalid/field_name_repeated.moxi	invalid	D9.3	two fields of one axis have the same name
+invalid/field_name_empty.moxi	invalid	D2.1	the name of a field is empty
+invalid/field_name_repeated.moxi	invalid	D2.1	two fields of one axis have the same name
+invalid/field_name_by_case.moxi	invalid	D2.1	two fields of one axis have names that differ only by letter case
+invalid/history_name_by_case.moxi	invalid	D14	a column of the history is called `Time`
 invalid/field_length.moxi	invalid	D9.3	a field has 2 values for 3 entries
 invalid/history_lengths.moxi	invalid	D9.3	two fields of the history have different lengths
 invalid/no_such_array.moxi	invalid	D9.1	a field refers to an array that does not exist
 invalid/reason_not_enum.moxi	invalid	D9.4	the reasons for missing values are strings
 invalid/reason_length.moxi	invalid	D9.4	there are 2 reasons for 3 values
 invalid/reason_for_a_value.moxi	invalid	D9.4	there is a reason for a value that is not missing
-invalid/matrix_name_empty.moxi	invalid	D10.1	the name of a matrix is empty
-invalid/matrix_name_repeated.moxi	invalid	D10.1	two matrices have the same name
+invalid/matrix_name_empty.moxi	invalid	D2.1	the name of a matrix is empty
+invalid/matrix_name_repeated.moxi	invalid	D2.1	two matrices have the same name
+invalid/name_of_axis_and_matrix.moxi	invalid	D2.1	an axis and a matrix have the same name
+invalid/name_of_axis_and_tree.moxi	invalid	D2.1	an axis and a tree have the same name
+invalid/name_of_matrix_and_hierarchy.moxi	invalid	D2.1	a matrix and a hierarchy have the same name
+invalid/name_of_tree_and_hierarchy.moxi	invalid	D2.1	a tree and a hierarchy have the same name
+invalid/names_by_case.moxi	invalid	D2.1	the names of an axis and a matrix differ only by letter case
+invalid/matrix_called_samples.moxi	invalid	D2.1	a matrix is called `Samples`
+invalid/tree_called_sample.moxi	invalid	D2.1	a tree is called `sample`
+invalid/name_attached_rows.moxi	invalid	D2.1	an axis has the name that stands for the rows of a matrix
+invalid/name_attached_cols.moxi	invalid	D2.1	a matrix has the name that stands for the columns of another one, in other letter case
 invalid/matrix_axis_range.moxi	invalid	D10.1	row_axis is not the number of an axis
 invalid/matrix_shape.moxi	invalid	D10.1	a matrix without a map has fewer rows than the axis has entries
 invalid/map_length.moxi	invalid	D10.1	a map has 2 values for 3 rows
@@ -200,8 +212,8 @@ invalid/indices_type.moxi	invalid	D10.3	column numbers of type int32
 invalid/columns_not_increasing.moxi	invalid	D10.3	the column numbers of a row decrease
 invalid/column_repeated.moxi	invalid	D10.3	a row stores a cell twice
 invalid/column_range.moxi	invalid	D10.3	a column number is not less than n_cols
-invalid/tree_name_empty.moxi	invalid	D11.1	the name of a tree is empty
-invalid/tree_name_repeated.moxi	invalid	D11.1	two trees over one axis have the same name
+invalid/tree_name_empty.moxi	invalid	D2.1	the name of a tree is empty
+invalid/tree_name_repeated.moxi	invalid	D2.1	two trees, over two axes, have the same name
 invalid/tree_axis_range.moxi	invalid	D11.1	a tree over an axis that does not exist
 invalid/tree_too_few_nodes.moxi	invalid	D11.2	a tree has fewer nodes than the axis has entries
 invalid/parent_is_a_tip.moxi	invalid	D11.2	the parent of a node is a tip
@@ -217,7 +229,7 @@ invalid/length_length.moxi	invalid	D11.3	there is one branch length too few
 invalid/length_of_absent_tip.moxi	invalid	D11.3	a tip that is not in the tree has a branch length
 invalid/label_length.moxi	invalid	D11.3	there are more labels than internal nodes
 invalid/support_on_float32.moxi	invalid	D11.3	support values of type float32
-invalid/hierarchy_name_empty.moxi	invalid	D12	the name of a hierarchy is empty
+invalid/hierarchy_name_empty.moxi	invalid	D2.1	the name of a hierarchy is empty
 invalid/hierarchy_axis_range.moxi	invalid	D12	a hierarchy over an axis that does not exist
 invalid/no_levels.moxi	invalid	D12	a hierarchy has no levels
 invalid/level_is_a_number.moxi	invalid	D12	a level is a field of numbers
@@ -229,7 +241,7 @@ invalid/confidence_is_text.moxi	invalid	D12	the confidence of a level is text
 invalid/confidence_is_a_date.moxi	invalid	D12	the confidence of a level is a date
 invalid/level_without_hierarchy.moxi	invalid	D12	the last LEVEL record belongs to no hierarchy, and refers to no field
 invalid/first_level.moxi	invalid	D12	first_level does not follow the levels of the hierarchy before
-invalid/hierarchy_name_repeated.moxi	invalid	D12	two hierarchies over one axis have the same name
+invalid/hierarchy_name_repeated.moxi	invalid	D2.1	two hierarchies over one axis have the same name
 invalid/key_empty.moxi	invalid	D13	the key of an attribute is empty
 invalid/key_control.moxi	invalid	D13	the key of an attribute has a tab
 invalid/key_delete.moxi	invalid	D13	the key of an attribute has the control character U+007F

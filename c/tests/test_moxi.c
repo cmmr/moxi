@@ -2520,7 +2520,7 @@ static uint32_t add_one_value(moxi_writer *w, int v, int missing)
     return a;
 }
 
-/* A file with a tree, a hierarchy, a matrix, a history, and fields of each kind, all of them
+/* A file with a tree, a hierarchy, a matrix, a history, and fields of each kind. The matrix is
  * called m, which is also what every string says: so `default` names something. */
 static void add_all_kinds(moxi_writer *w)
 {
@@ -2544,13 +2544,87 @@ static void add_all_kinds(moxi_writer *w)
     c.values = numbers(cell, MOXI_INT8, NULL);
     CHECK_OK(moxi_write_matrix(w, &ms, &c, NULL));
     memset(&ts, 0, sizeof ts);
-    ts.name = "m";
+    ts.name = "t";
     ts.name_len = 1;
     ts.n_nodes = 1;
     ts.length_array = ts.label_array = ts.support_array = MOXI_NONE;
     CHECK_OK(moxi_add_values(w, &parents, 1, MOXI_L_NONE, 0, &ts.parent_array));
     CHECK_OK(moxi_add_tree(w, &ts, NULL));
-    CHECK_OK(moxi_add_hierarchy(w, "m", 1, 0, &level, &none, 1, NULL));
+    CHECK_OK(moxi_add_hierarchy(w, "h", 1, 0, &level, &none, 1, NULL));
+}
+
+/* One file with an axis, a matrix, a tree, a hierarchy and two fields of these names, which is valid,
+ * or refused for the reason that `why` is a part of. */
+static void names_case(const char *axis, const char *matrix, const char *tree, const char *hierarchy, const char *field, const char *why)
+{
+    static const uint32_t root[2] = {MOXI_NONE, MOXI_NONE};
+    static const int8_t cell[1] = {1};
+    static const char *const one[1] = {"x"};
+    const moxi_values parents = numbers(root, MOXI_UINT32, NULL);
+    const uint32_t level = 0, none = MOXI_NONE;
+    int memory;
+    for (memory = 0; memory < 2; memory++) {
+        membuf m;
+        moxi_writer *w;
+        moxi_file *f = NULL;
+        moxi_cells c;
+        moxi_matrix_spec ms;
+        moxi_tree_spec ts;
+        int rc;
+        if (memory) CHECK_OK(moxi_writer_open_dataset(NULL, &w));
+        else w = open_writer(&m, MOXI_CODEC_NONE, 0);
+        CHECK_OK(moxi_add_axis(w, "samples", 7, 0, add_strs(w, one, 1), NULL));
+        CHECK_OK(moxi_add_axis(w, axis, strlen(axis), 1, add_strs(w, one, 1), NULL));
+        CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 0, "Age", 3, add_strs(w, one, 1), MOXI_NONE, NULL));
+        CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 0, field, strlen(field), add_strs(w, one, 1), MOXI_NONE, NULL));
+        CHECK_OK(moxi_add_field(w, MOXI_OWNER_AXIS, 1, "age", 3, add_strs(w, one, 1), MOXI_NONE, NULL)); /* another owner */
+        memset(&ms, 0, sizeof ms);
+        ms.name = matrix;
+        ms.name_len = strlen(matrix);
+        ms.col_axis = 1;
+        ms.row_map = ms.col_map = MOXI_NONE;
+        ms.n_rows = ms.n_cols = 1;
+        memset(&c, 0, sizeof c);
+        c.values = numbers(cell, MOXI_INT8, NULL);
+        CHECK_OK(moxi_write_matrix(w, &ms, &c, NULL));
+        memset(&ts, 0, sizeof ts);
+        ts.name = tree;
+        ts.name_len = strlen(tree);
+        ts.n_nodes = 1;
+        ts.length_array = ts.label_array = ts.support_array = MOXI_NONE;
+        CHECK_OK(moxi_add_values(w, &parents, 1, MOXI_L_NONE, 0, &ts.parent_array));
+        CHECK_OK(moxi_add_tree(w, &ts, NULL));
+        CHECK_OK(moxi_add_hierarchy(w, hierarchy, strlen(hierarchy), 0, &level, &none, 1, NULL));
+        rc = memory ? moxi_writer_finish_dataset(w, &f) : moxi_writer_finish(w);
+        if (why == NULL) CHECK_OK(rc);
+        else if (rc != MOXI_E_ARG || strstr(moxi_writer_errmsg(w), why) == NULL) {
+            printf("  %d: %s\n", rc, moxi_writer_errmsg(w));
+            CHECK(!"the names are refused for this reason");
+        }
+        moxi_close(f);
+        moxi_writer_close(w);
+        if (!memory) free(m.p);
+    }
+}
+
+static void test_names(void)
+{
+    CHECK(moxi_same_name("16S", 3, "16s", 3) && moxi_same_name("", 0, "", 0) && !moxi_same_name("a", 1, "ab", 2) && !moxi_same_name("[", 1, "{", 1));
+    CHECK(!moxi_same_name("\xC3\x84", 2, "\xC3\xA4", 2) && !moxi_same_name("@", 1, "`", 1)); /* letters of ASCII, and no others */
+    names_case("asvs", "16s", "phylogeny", "taxonomy", "samples", NULL); /* a field can be called as an object */
+    names_case("asvs", "\xC3\x84", "\xC3\xA4", "taxonomy", "sex", NULL);
+    names_case("16s", "16s", "t", "h", "sex", "an axis and a matrix have the same name, `16s` (D2.1)");
+    names_case("asvs", "16s", "t", "ASVS", "sex", "an axis and a hierarchy have the same name but for letter case, `asvs` (D2.1)");
+    names_case("asvs", "16s", "16S", "h", "sex", "a matrix and a tree have the same name but for letter case, `16s` (D2.1)");
+    names_case("asvs", "16s", "t", "t", "sex", "a tree and a hierarchy have the same name, `t` (D2.1)");
+    names_case("asvs", "Samples", "t", "h", "sex", "a matrix is called `Samples`");
+    names_case("asvs", "16s", "sample", "h", "sex", "a tree is called `sample`");
+    names_case("asvs", "16s", "t", "h", "age", "two fields of one owner have the same name but for letter case, `");
+    names_case("asvs", "16s", "t", "h", "Age", "two fields of one owner have the same name, `Age` (D2.1)");
+    names_case("16s_attached_rows", "16s", "t", "h", "sex", "an axis is called `16s_attached_rows`, which stands for the rows of the matrix `16s` (D2.1)");
+    names_case("asvs", "16s", "t", "16S_Attached_Cols", "sex", "which stands for the columns of the matrix `16s` (D2.1)");
+    names_case("asvs", "16s", "asvs_attached_rows", "t_attached_cols", "sex", NULL); /* no matrices */
+    names_case("asvs", "16s", "_attached_rows", "16s_attached_row", "16s_attached_rows", NULL);
 }
 
 /* Every registered key with a value of every type, as one value and as a sequence, also when
@@ -2622,7 +2696,7 @@ static void test_column_types(void)
             for (missing = 0; missing < 2; missing++)
                 for (memory = 0; memory < 2; memory++) {
                     const moxi_key *k = moxi_key_at(MOXI_OWNER_HISTORY, i);
-                    const char *const name = k != NULL ? k->key : "Tool", *const type = k != NULL ? k->type : "";
+                    const char *const name = k != NULL ? k->key : "a tool", *const type = k != NULL ? k->type : "";
                     const int is = v > V_LIST && missing ? V_LIST : v; /* see add_one_value */
                     const int fits = k == NULL || (strcmp(type, "strings") == 0 ? is == V_LIST : strcmp(type, "string") == 0 ? is == V_STRING
                                      : strcmp(type, "number") == 0 ? is >= V_INT8 && is <= V_FLOAT64 : is == V_DATETIME);
@@ -2651,6 +2725,17 @@ static void test_column_types(void)
                     if (!memory) free(m.p);
                 }
     CHECK(n_good == 4 * (1 + 5 + 4 + N_VALUES) + 2 * 2 * (1 + 1 + 1 + 1));
+    for (i = 0; i < 2; i++) { /* a name that is a registered one but for letter case is none */
+        moxi_file *f = NULL;
+        moxi_writer *w;
+        CHECK_OK(moxi_writer_open_dataset(NULL, &w));
+        add_all_kinds(w);
+        CHECK_OK(moxi_add_field(w, i == 0 ? MOXI_OWNER_HISTORY : MOXI_OWNER_AXIS, 0, "Tool", 4, add_one_value(w, V_STRING, 0), MOXI_NONE, NULL));
+        if (i == 0) CHECK(moxi_writer_finish_dataset(w, &f) == MOXI_E_ARG && strstr(moxi_writer_errmsg(w), "the history has a column `Tool`, which is the registered name `tool`") != NULL);
+        else CHECK_OK(moxi_writer_finish_dataset(w, &f));
+        moxi_close(f);
+        moxi_writer_close(w);
+    }
 }
 
 /* What lists the hashes of files has nothing else in it (spec D16.6): in `derived_from`, and in
@@ -3055,6 +3140,8 @@ int main(void)
     test_many_rows();
     test_used_once();
     test_unsupported();
+    printf("names\n");
+    test_names();
     printf("feature axes and keys\n");
     test_feature_axes();
     test_default_matrix();

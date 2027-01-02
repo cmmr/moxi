@@ -87,7 +87,7 @@ pick_matrix <- function (names, name, default) {
 #' x <- moxi_read(system.file("extdata", "hmp50.moxi", package = "moxi"))
 #' moxi_fields(x)[1:3, ]
 #' names(x$axes)
-#' names(moxi_fields(x, "16s"))
+#' names(moxi_fields(x, "16s_features"))
 moxi_fields <- function (x, axis = names(x$axes)[[1L]], ids = TRUE) {
   check_moxi(x)
   check_flag(ids, "ids")

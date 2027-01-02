@@ -87,24 +87,99 @@ int has_matrix(const builder *b, const char *name)
     return find_matrix(b, name, strlen(name)) < b->n_mats || ids_find(&b->old_mats, name) != CLI_NONE;
 }
 
-int has_tree(const builder *b, size_t axis_no, const char *name)
+/* Object i of all that there are, those of the file first in each kind. Returns 0 after the last. */
+static int object_at(const builder *b, size_t i, owner *out)
 {
-    size_t i;
-    for (i = 0; i < b->n_trees; i++)
-        if (b->trees[i].axis == axis_no && strcmp(b->trees[i].name, name) == 0) return 1;
-    for (i = 0; i < b->n_old_trees; i++)
-        if (b->old_trees[i].axis == axis_no && strcmp(b->old_trees[i].name, name) == 0) return 1;
+    memset(out, 0, sizeof *out);
+    if (i < b->n_axes) {
+        out->kind = OWN_AXIS;
+        out->name[0] = b->axes[i].name;
+        return 1;
+    }
+    i -= b->n_axes;
+    out->kind = OWN_MATRIX;
+    if (i < b->old_mats.n) return out->name[0] = b->old_mats.id[i], 1;
+    i -= b->old_mats.n;
+    if (i < b->n_mats) return out->name[0] = b->mats[i].name, 1;
+    i -= b->n_mats;
+    out->kind = OWN_TREE;
+    if (i < b->n_old_trees) return out->name[0] = b->axes[b->old_trees[i].axis].name, out->name[1] = b->old_trees[i].name, 1;
+    i -= b->n_old_trees;
+    if (i < b->n_trees) return out->name[0] = b->axes[b->trees[i].axis].name, out->name[1] = b->trees[i].name, 1;
+    i -= b->n_trees;
+    out->kind = OWN_HIERARCHY;
+    if (i < b->n_old_hiers) return out->name[0] = b->axes[b->old_hiers[i].axis].name, out->name[1] = b->old_hiers[i].name, 1;
+    i -= b->n_old_hiers;
+    if (i < b->n_hiers) return out->name[0] = b->axes[b->hiers[i].axis].name, out->name[1] = b->hiers[i].name, 1;
     return 0;
 }
 
-int has_hierarchy(const builder *b, size_t axis_no, const char *name)
+static const char *object_name(const owner *o) { return o->name[1] != NULL ? o->name[1] : o->name[0]; }
+
+int find_object(const builder *b, const char *name, owner *out)
 {
     size_t i;
-    for (i = 0; i < b->n_hiers; i++)
-        if (b->hiers[i].axis == axis_no && strcmp(b->hiers[i].name, name) == 0) return 1;
-    for (i = 0; i < b->n_old_hiers; i++)
-        if (b->old_hiers[i].axis == axis_no && strcmp(b->old_hiers[i].name, name) == 0) return 1;
+    if (moxi_means_samples(name, strlen(name))) name = MOXI_SAMPLES;
+    for (i = 0; object_at(b, i, out); i++)
+        if (strcmp(object_name(out), name) == 0) return 1;
     return 0;
+}
+
+static void put_word(strbuf *to, const char *s) { buf_put(to, s, strlen(s)); }
+
+/* The length of a name without the end that stands for the rows or the columns of a matrix, or 0. */
+static size_t attached_to(const char *name)
+{
+    static const char *const ends[2] = {"_attached_rows", "_attached_cols"};
+    const size_t n = strlen(name), len = strlen(ends[0]);
+    return n > len && (same_nocase(name + n - len, ends[0]) || same_nocase(name + n - len, ends[1])) ? n - len : 0;
+}
+
+int name_is_free(const builder *b, const char *name, strbuf *why)
+{
+    static const char *const kinds[] = {"", "an axis", "", "a matrix", "a tree", "a hierarchy"};
+    const size_t stem = attached_to(name);
+    owner o;
+    size_t i;
+    if (moxi_means_samples(name, strlen(name))) {
+        if (why != NULL) put_word(why, "`"), put_word(why, show(name)), put_word(why, "` means the axis of the samples, and nothing else can be called so");
+        return 0;
+    }
+    for (i = 0; object_at(b, i, &o); i++) {
+        const char *other = object_name(&o);
+        const size_t own = attached_to(other);
+        if (same_nocase(other, name)) {
+            if (why == NULL) return 0;
+            put_word(why, "there is ");
+            put_word(why, kinds[o.kind]);
+            put_word(why, " `");
+            put_word(why, show(other));
+            put_word(why, strcmp(other, name) == 0 ? "` already" : "` already, and letter case does not tell two names apart");
+            return 0;
+        }
+        /* (this does not know whether the name is for a matrix, and is strict about it) */
+        if ((stem > 0 && o.kind == OWN_MATRIX && moxi_same_name(name, stem, other, strlen(other))) || (own > 0 && moxi_same_name(other, own, name, strlen(name)))) {
+            const char *const matrix_name = stem > 0 ? other : name, *const end_name = stem > 0 ? name : other;
+            if (why == NULL) return 0;
+            put_word(why, "the name `");
+            put_word(why, show(end_name));
+            put_word(why, "` stands for the fields of one side of a matrix `");
+            put_word(why, show(matrix_name));
+            put_word(why, "`");
+            return 0;
+        }
+    }
+    return 1;
+}
+
+const char *free_name(builder *b, const char *word)
+{
+    char name[40];
+    unsigned long i;
+    for (i = 1;; i++) {
+        sprintf(name, "%s%lu", word, i);
+        if (name_is_free(b, name, NULL)) return KEEP(b, name);
+    }
 }
 
 column *find_column(const fieldset *f, const char *name)
@@ -112,6 +187,16 @@ column *find_column(const fieldset *f, const char *name)
     size_t i;
     for (i = 0; i < f->n; i++)
         if (f->cols[i].type.kind != T_REASON && strcmp(f->cols[i].name, name) == 0) return &f->cols[i];
+    return NULL;
+}
+
+const char *field_like(const fieldset *f, const char *name)
+{
+    size_t i;
+    for (i = 0; i < f->names.n; i++)
+        if (same_nocase(f->names.id[i], name)) return f->names.id[i];
+    for (i = 0; i < f->n; i++)
+        if (f->cols[i].type.kind != T_REASON && same_nocase(f->cols[i].name, name)) return f->cols[i].name;
     return NULL;
 }
 
@@ -222,12 +307,6 @@ static void check_strict(const builder *b)
     }
 }
 
-/* A field that the axis has already. */
-CLI_NORETURN static void die_taken(const char *path, const char *axis_name, const char *field)
-{
-    die("%s: the axis `%s` has a field '%s' already; rename the column, or put a text before the names of all columns with --prefix", path, show(axis_name), show(field));
-}
-
 /* ---- lineages ------------------------------------------------------------ */
 
 /* The names of the levels: those that the user gives, or what the prefixes say. */
@@ -260,9 +339,8 @@ const char *with_prefix(builder *b, const char *prefix, const char *name)
 int split_taxonomy(builder *b, frame *f, size_t axis_no, char *const *ranks, int n_ranks, int lenient)
 {
     const axis *x = &b->axes[axis_no];
-    const char **text, *taken = NULL, *name = with_prefix(b, f->prefix, "taxonomy");
+    const char **text, *taken = NULL;
     column *c, *all;
-    hierarchy *h;
     lineages l;
     size_t at, i, k;
     for (at = 0; at < f->n_col && (f->col[at].declared || f->col[at].is_first || !is_lineage_name(f->col[at].in_file)); at++) {}
@@ -283,17 +361,11 @@ int split_taxonomy(builder *b, frame *f, size_t axis_no, char *const *ranks, int
     for (i = 0; i < l.n_levels; i++) {
         l.names[i] = with_prefix(b, f->prefix, l.names[i]);
         for (k = 0; k < i; k++)
-            if (strcmp(l.names[i], l.names[k]) == 0) die("%s: two levels of the taxonomy are called '%s'", f->path, show(l.names[i]));
-        for (k = 0; k < f->n_col; k++)
-            if (k != at && strcmp(f->col[k].name, l.names[i]) == 0) die("%s: a level of the taxonomy and a column are both called '%s'", f->path, show(l.names[i]));
-        if (taken == NULL && has_field(&x->fields, l.names[i])) taken = l.names[i];
+            if (same_nocase(l.names[i], l.names[k])) die("%s: two levels of the lineages are called '%s'", f->path, show(l.names[i]));
+        if (taken == NULL) taken = field_like(&x->fields, l.names[i]);
     }
-    if (!lenient && taken != NULL) die_taken(f->path, x->name, taken);
-    if (!lenient && has_hierarchy(b, axis_no, name))
-        die("%s: the axis `%s` has a hierarchy `%s` already; --prefix gives this one, and its levels, other names", f->path, show(x->name), show(name));
-    if (taken != NULL || has_hierarchy(b, axis_no, name)) {
-        if (taken != NULL) warn("the lineages in %s are left out, because `%s` has the field '%s' already", f->path, show(x->name), show(taken));
-        else warn("the lineages in %s are left out, because `%s` has a hierarchy `%s` already", f->path, show(x->name), show(name));
+    if (lenient && taken != NULL) {
+        warn("the lineages in %s are left out, because `%s` has the field '%s' already", f->path, show(x->name), show(taken));
         l.n_levels = 0;
     }
     all = (column *)cli_alloc(f->n_col - 1 + l.n_levels, sizeof *all);
@@ -314,15 +386,12 @@ int split_taxonomy(builder *b, frame *f, size_t axis_no, char *const *ranks, int
     }
     for (k = 0; k < f->n_col; k++)
         if (k != at) all[i++] = f->col[k];
-    if (l.n_levels > 0) {
-        h = add_hierarchy(b, axis_no, name);
-        for (i = 0; i < l.n_levels; i++) add_level(h, all[i].name, NULL);
-    }
     free(c->cells);
     free(f->col);
     f->col = all;
     f->n_col += l.n_levels;
     f->n_col--;
+    f->n_levels = l.n_levels;
     lineages_free(&l);
     return 1;
 }
@@ -428,6 +497,7 @@ void read_numbers(builder *b, matrix *m, labels ids[2], frame *lineage)
 
     open_table(b, &t, m->path);
     m->path = KEEP(b, t.path); /* (standard input has a name now) */
+    table_distinct(&t);
     if (t.n_names == 0 && !m->as_is) die_at(t.path, t.line, "the header has one cell; is the separator right?");
     n_cols = t.n_names;
     with_lineage = lineage != NULL && n_cols > 0 && is_lineage_name(t.names[n_cols - 1]);
@@ -522,8 +592,6 @@ void read_frame(builder *b, const char *path, int what, frame *f)
         f->col[j].is_first = j + (size_t)from == 0;
         f->col[j].name = f->col[j].in_file = KEEP(b, f->col[j].is_first ? t.label : t.names[j + (size_t)from - 1]);
         f->col[j].path = path;
-        /* (the others have been looked at) */
-        if (from == 0 && j > 0 && strcmp(f->col[0].name, f->col[j].name) == 0) die_at(path, 1, "two columns are called '%s'", show(f->col[j].name));
     }
     if (is_history) {
         const moxi_key *k = moxi_key_info(MOXI_OWNER_HISTORY, t.label, strlen(t.label));
@@ -569,17 +637,60 @@ void prefix_frame(builder *b, frame *f, const char *prefix)
     for (i = 0; i < f->n_col; i++) f->col[i].name = with_prefix(b, prefix, f->col[i].in_file);
 }
 
-/* Adds the columns of a frame to what their owner has. owner is for messages, and NULL for the history. */
+/* Is there a column of this name before column j, letter case aside? Columns of reasons are no fields. */
+static int is_repeated(const frame *f, size_t j, const char *name)
+{
+    size_t i;
+    for (i = 0; i < j && (f->col[i].type.kind == T_REASON || !same_nocase(f->col[i].name, name)); i++) {}
+    return i < j;
+}
+
+void free_columns(builder *b, frame *f, const fieldset *owned, const char *owner)
+{
+    size_t j, k;
+    for (j = 0; j < f->n_col; j++) {
+        column *c = &f->col[j];
+        const char *old = c->name, *there;
+        char number[24];
+        strbuf name = {NULL, 0, 0};
+        unsigned long n = 0;
+        if (c->type.kind == T_REASON || (c->is_first && c->in_file[0] == '\0')) continue; /* (name_first) */
+        there = field_like(owned, old);
+        if (there == NULL && !is_repeated(f, j, old)) continue;
+        do { /* the other columns keep their names, those after this one, too */
+            sprintf(number, "_%lu", ++n);
+            name.n = 0;
+            put_word(&name, old);
+            put_word(&name, number);
+            for (k = 0; k < f->n_col && (k == j || f->col[k].type.kind == T_REASON || !same_nocase(f->col[k].name, name.p)); k++) {}
+        } while (k < f->n_col || field_like(owned, name.p) != NULL);
+        c->name = keep(b, name.p, name.n);
+        if (there != NULL) warn("%s: the column '%s' becomes the field `%s`, because %s has a field '%s' already", f->path, show(c->in_file), show(c->name), owner, show(there));
+        else warn("%s: the column '%s' becomes the field `%s`, because another column has that name", f->path, show(c->in_file), show(c->name));
+        for (k = 0; k < f->n_col; k++) /* the reasons of a column belong to the first one that is called so, and follow it */
+            if (f->col[k].type.kind == T_REASON && strcmp(f->col[k].type.name, old) == 0 && !is_repeated(f, j, old)) f->col[k].type.name = c->name;
+        free(name.p);
+    }
+}
+
+const char *folder_field(builder *b, const fieldset *f, const char *name)
+{
+    size_t i;
+    for (i = 0; i < f->n; i++)
+        if (f->cols[i].folder == b->folder && f->cols[i].type.kind != T_REASON && strcmp(f->cols[i].in_file, name) == 0) return f->cols[i].name;
+    return with_prefix(b, b->prefix, name);
+}
+
+/* Adds the columns of a frame to what their owner has. owner is for messages. */
 static void take_columns(builder *b, frame *f, fieldset *to, uint32_t *entry, const char *owner)
 {
     size_t j;
+    free_columns(b, f, to, owner);
     for (j = 0; j < f->n_col; j++) {
         column *c = &f->col[j];
-        if (c->type.kind != T_REASON && has_field(to, c->name)) {
-            if (owner == NULL) die("%s: the history has a column '%s' already", f->path, show(c->name));
-            die("%s: %s has a field '%s' already; rename the column, or put a text before the names of all columns with --prefix", f->path, owner, show(c->name));
-        }
         c->line = b->n_said;
+        c->tags = b->tags;
+        c->folder = b->folder;
         c->prefix = f->prefix;
         c->n = f->ids.n;
         c->entry = entry;
@@ -597,11 +708,16 @@ void bind_frame(builder *b, frame *f, size_t axis_no, int is_new)
     strbuf owner = {NULL, 0, 0};
     size_t i;
     for (i = 0; i < f->ids.n; i++) entry[i] = name_entry(b, no, f->ids.id[i], f->ids.line[i], is_new);
-    buf_put(&owner, "the axis `", 10);
-    buf_put(&owner, b->axes[axis_no].name, strlen(b->axes[axis_no].name));
+    buf_char(&owner, '`');
+    put_word(&owner, show(b->axes[axis_no].name));
     buf_char(&owner, '`');
     take_columns(b, f, &b->axes[axis_no].fields, entry, owner.p);
     free(owner.p);
+    if (f->n_levels > 0) { /* the lineages of the table are a hierarchy */
+        const fieldset *x = &b->axes[axis_no].fields;
+        hierarchy *h = add_hierarchy(b, axis_no, free_name(b, "hierarchy"));
+        for (i = 0; i < f->n_levels; i++) add_level(h, x->cols[x->n - f->n_col + i].name, NULL);
+    }
 }
 
 void bind_side_frame(builder *b, frame *f, matrix *m, int which)
@@ -630,7 +746,7 @@ void read_history(builder *b, frame *f)
     size_t i;
     for (i = 0; i < f->ids.n; i++) entry[i] = (uint32_t)i;
     b->n_steps = f->ids.n;
-    take_columns(b, f, &b->history, entry, NULL);
+    take_columns(b, f, &b->history, entry, "the history");
 }
 
 /* ---- fields --------------------------------------------------------------- */
@@ -1095,8 +1211,6 @@ void open_old(builder *b, const char *path)
 
 /* ---- the step for the history ------------------------------------------------ */
 
-static void put_word(strbuf *to, const char *s) { buf_put(to, s, strlen(s)); }
-
 void put_json(strbuf *to, const char *s)
 {
     buf_char(to, '"');
@@ -1137,7 +1251,20 @@ void log_list(builder *b, const char *key, const char *const *v, size_t n)
     buf_char(&b->log, ']');
 }
 
-void log_end(builder *b) { buf_char(&b->log, '}'); }
+void log_end(builder *b)
+{
+    size_t i;
+    for (i = 0; b->tags != NULL && i < b->tags->n; i++) {
+        const tag *t = &b->tags->t[i];
+        put_word(&b->log, i == 0 ? ",\"tag\":{" : ",");
+        put_json(&b->log, t->key);
+        buf_char(&b->log, ':');
+        if (t->value != NULL) put_json(&b->log, t->value);
+        else put_word(&b->log, "true");
+        if (i + 1 == b->tags->n) buf_char(&b->log, '}');
+    }
+    buf_char(&b->log, '}');
+}
 
 static void put_parameters(const builder *b, strbuf *to)
 {

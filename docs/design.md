@@ -85,6 +85,12 @@ readings, drugs, diagnoses.
   other axis can have a name that looks like it. Programs are lenient with what people type, so that
   `sample` and `SAMPLES` mean the same axis, and strict about what they write, so that no reader has to
   deal with spellings.
+- **Names are unique in the whole file.** Axes, matrices, trees and hierarchies share one set of names,
+  and letter case does not count ([D2.1](../spec/development.md#d21-names)). So a name says which object is
+  meant without saying of what kind it is, and each object can be a file or a table of a database that is
+  called after it, also on systems that ignore case. Only the letters of ASCII count, so that no reader
+  needs tables of Unicode. Fields are left out of this, since `samples.subject` reads best next to an axis
+  `subjects` or even `subject`.
 - **Why the plural.** An axis is a table, like one in a database, and holds many samples. A field holds
   one value for each entry, and has a name in the singular. So `samples.subject` refers to `subjects`.
 - **The flag is of the axis, not of a matrix.** A matrix of runs and the matrix of its samples are
@@ -633,7 +639,7 @@ when the new one is complete. There is one call for it:
 - On the command line, a field of text becomes a ref by itself when every value is an identifier of
   one axis, and either the field or the axis is new in the command. A user of files would otherwise
   have to name every link. A match can be chance, as when a level `1` of a field equals an
-  identifier, so moxi prints each ref that it makes, `--no-refs` turns this off, and several axes
+  identifier, so `--verbose` lists each ref that moxi makes, `--no-refs` turns this off, and several axes
   with the values are an error. An enum stays an enum, and so does a level of a hierarchy. R and
   Python link nothing by themselves, since a program can say it in one call; they say which call
   links a field.

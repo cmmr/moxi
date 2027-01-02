@@ -19,9 +19,9 @@ moxi_new(
 assay, or one such matrix. Ordinary matrices, data frames
 of numbers and sparse matrices of the Matrix package will
 do. The row names say which samples a matrix covers; they
-need not be all, nor in the same order. Each matrix gets a
-feature axis with its own name (\code{"matrix"} and
-\code{"features"} for a matrix without a name).}
+need not be all, nor in the same order. The features of the
+matrix \code{x} are the axis \code{x_cols}. A matrix without a name is
+called \code{"matrix"}, and its features \code{"features"}.}
 
 \item{samples}{A data frame with sample metadata and the sample
 identifiers as row names, or a vector of identifiers. When
@@ -32,12 +32,12 @@ identifiers as row names; or, when there are several
 matrices, a named list of them.}
 
 \item{trees}{A tree over the features as a \code{"phylo"} object (see
-\code{\link[=moxi_add_tree]{moxi_add_tree()}}), or a named list of them. The name in the
-file is \code{"phylogeny"}.}
+\code{\link[=moxi_add_tree]{moxi_add_tree()}}), or a named list of them. In the object they are
+called \code{"tree1"}, \code{"tree2"} and so on; \code{\link[=moxi_add_tree]{moxi_add_tree()}} takes a name.}
 
 \item{taxonomy}{Names of the columns in \code{features} that hold the taxonomic
-ranks, broadest first; or a named list of such vectors. The
-name in the file is \code{"taxonomy"}.}
+ranks, broadest first; or a named list of such vectors. In the
+object they are called \code{"hierarchy1"}, \code{"hierarchy2"} and so on.}
 
 \item{attributes}{A named list of attributes for the file, such as \code{title}.}
 

@@ -7,7 +7,7 @@
 moxi_add_hierarchy(
   x,
   levels,
-  name = "taxonomy",
+  name = NULL,
   axis = NULL,
   confidence = NULL,
   attributes = list(),
@@ -23,7 +23,8 @@ narrowest. Or a data frame with one column per level and the
 identifiers as row names; its columns are then added to the
 axis as fields, with empty strings turned into \code{NA}.}
 
-\item{name}{Name of the hierarchy.}
+\item{name}{Name of the hierarchy. When it is left out, it is \code{"hierarchy1"},
+\code{"hierarchy2"} and so on: the first that nothing in \code{x} is called.}
 
 \item{axis}{Name of the axis. It can be left out when there is only one
 feature axis.}

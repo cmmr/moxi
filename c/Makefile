@@ -10,7 +10,8 @@
 #   make moxi       build only the command-line program, ../build/moxi
 #   make test-cli   run its tests, and it on the files of ../testdata/manifest.tsv;
 #                   PYTHON=... adds the checks by tools/pyref, also of 300
-#                   random files, and of the published BIOM tables
+#                   random files, and of the published BIOM tables, and runs the
+#                   commands of ../docs/modelling-a-study.md
 #   make fuzz       run the reader on RUNS damaged files (100000), or, with
 #                   SECONDS=..., for a time; best with CC and CFLAGS that turn
 #                   on sanitizers, see .github/workflows/c.yml
@@ -124,6 +125,7 @@ test-cli: moxi
 ifneq ($(PYTHON),)
 	$(PYTHON) cli/tests/check_roundtrip.py $(B)/moxi$(EXE)
 	$(PYTHON) cli/tests/check_biom.py $(B)/moxi$(EXE)
+	$(PYTHON) cli/tests/check_docs.py $(B)/moxi$(EXE)
 endif
 
 # The first inputs of the fuzzer: small files that hold one of everything, with

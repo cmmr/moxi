@@ -119,7 +119,8 @@ def check_features(c, model, table, number):
     name = table["name"]
     head, rows = c.tsv(name, "features.tsv")
     ax = model["axes"][number]
-    c.same((ax["name"], ax["feature"]), (name, True), name + ": axis")
+    c.same((ax["name"], ax["feature"]), (name + "_features", True),
+           name + ": axis")
     c.same_list(ax["ids"], [r[".feature"] for r in rows], name + ": ids")
     expected = [(r, r) for r in table["taxonomy_ranks"]]
     if table["has_sequences"]:
@@ -138,7 +139,7 @@ def check_features(c, model, table, number):
                     what)
     found = [h for h in model["hierarchies"] if h["axis"] == number]
     n = len(table["taxonomy_ranks"])
-    c.same(found, [{"name": "taxonomy", "axis": number, "levels": [
+    c.same(found, [{"name": name + "_taxonomy", "axis": number, "levels": [
         {"field": i, "confidence": None} for i, _ in fields[:n]]}]
         if n else [], name + ": hierarchy")
 
@@ -232,7 +233,7 @@ def check_tree(c, model, table, number):
     t, ids = found[0], model["axes"][number]["ids"]
     with open(c.path(name, "tree.json"), encoding="utf-8") as f:
         ape = json.load(f)
-    c.same((t["name"], t["rooted"]), ("phylogeny", ape["rooted"]),
+    c.same((t["name"], t["rooted"]), (name + "_phylogeny", ape["rooted"]),
            name + ": tree")
     c.same(t["support"], None, name + ": support")
     n, up = len(ids), t["parent"]["data"]

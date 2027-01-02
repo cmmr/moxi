@@ -8,13 +8,13 @@ matrix	name=counts	rows=samples	cols=asvs	type=uint64	layout=sparse	implicit=zer
 matrix	name=membership	rows=asvs	cols=GO terms/BP	type=bool	layout=sparse	implicit=zero	symmetric=no	file=matrix_membership.tsv
 matrix	name=all true	rows=asvs	cols=GO terms/BP	type=bool	layout=sparse	implicit=zero	symmetric=no	true_values=stored	file=matrix_all_true.tsv
 matrix	name=distance	rows=samples	cols=samples	type=float32	layout=sparse	implicit=zero	symmetric=yes	row_map=yes	col_map=yes	file=matrix_distance.tsv
-matrix	name=Distance	rows=samples	cols=samples	type=float64	layout=dense	symmetric=no	file=matrix_Distance-2.tsv
+matrix	name=Distance 2	rows=samples	cols=samples	type=float64	layout=dense	symmetric=no	file=matrix_Distance_2.tsv
 matrix	name=empty	rows=nothing	cols=asvs	type=int8	layout=dense	symmetric=no	file=matrix_empty.tsv
 matrix	name=narrow	rows=samples	cols=nothing	type=int16	layout=dense	symmetric=no	file=matrix_narrow.tsv
 tree	axis=asvs	name=phylogeny	rooted=yes	file=tree_asvs_phylogeny.nwk
 tree	axis=asvs	name=every kind of node	rooted=no	file=tree_asvs_every_kind_of_node.tsv
 tree	axis=asvs	name=no nodes	rooted=yes	file=tree_asvs_no_nodes.tsv
-tree	axis=samples	name=phylogeny	rooted=no	file=tree_samples_phylogeny.nwk
+tree	axis=samples	name=clusters	rooted=no	file=tree_samples_clusters.nwk
 hierarchy	axis=asvs	name=taxonomy	level=Kingdom	confidence=Kingdom conf.	level=Genus
 hierarchy	axis=samples	name=place	level=site
 history	file=history.tsv

@@ -65,13 +65,30 @@ invalid and unsupported, a reader reports whichever it finds first.
   only where file-format.md says so.
 - Bytes and fields marked *reserved* MUST be written as zero and MUST be ignored by
   readers. A reserved byte that is not zero does not make a file invalid.
-- Text MUST be valid UTF-8 and MUST NOT contain the byte `0x00`. Names, keys,
-  identifiers and enum levels are compared byte for byte.
-- Names are unique among objects of one kind only: an axis and a matrix may have the
-  same name.
+- Text MUST be valid UTF-8 and MUST NOT contain the byte `0x00`. Keys, identifiers and
+  enum levels are compared byte for byte.
 - Unused bits in the last byte of a bitmap MUST be zero.
 - An implementation on a big-endian host converts numbers on reading and on writing; a
   file does not depend on the byte order of the host that wrote it.
+
+### D2.1 Names
+
+- Every name MUST be non-empty. Any characters are allowed.
+- **The names of axes, matrices, trees and hierarchies are one set.** No two of these
+  objects may have the same name, whatever they are.
+- Field names are not in that set. They MUST be unique within one owner, and a field may
+  have the name of an axis or of another object.
+- **Letter case does not tell two names apart**, neither those of objects nor those of the
+  fields of one owner: `Proteins` and `proteins` are the same name. Letter case is that of
+  the 26 letters of ASCII. All other bytes are compared as they are.
+- No matrix, tree or hierarchy may be called `sample` or `samples`, in any letter case.
+  For axes, section D8.1 says the same.
+- No object may have a name that is that of a matrix followed by `_attached_rows` or
+  `_attached_cols`, in any letter case. Programs that write each object as a table of its
+  own have these two names for the fields of the rows and of the columns of the matrix.
+- A file in which a name breaks one of these rules is invalid. A writer stores a name as
+  its user gave it. A lookup by name compares bytes: a reader that is asked for
+  `Proteins` need not find `proteins`.
 
 ## D3. Header
 
@@ -225,7 +242,6 @@ ends with one. It is empty when there are no such records.
   when a table of its entries came first and their measurements later. An axis that has the
   flag SHOULD keep it in such a file, since programs and matrices may rely on it.
 - Bits 1 to 7 of `flags` MUST be zero. A file in which one is set is invalid.
-- Axis names MUST be non-empty and unique within the file.
 - `ids_array` is a string array of `length` elements with logical type none. It MUST
   have no missing elements, no empty strings and no repeated values.
 - A file MAY have any number of axes besides the sample axis, with the feature flag or
@@ -248,7 +264,7 @@ ends with one. It is empty when there are no such records.
 
 - The FIELD table is sorted by `owner_type`, then `owner`. Records with the same owner
   are therefore adjacent.
-- Field names MUST be non-empty and unique within one owner. Any characters are allowed.
+- Field names are unique within one owner (section D2.1).
 - The array's `length` MUST equal the owner's length: the axis `length` for code 1, the
   matrix `n_rows` for code 6, the matrix `n_cols` for code 7. All fields of the history
   table MUST have the same length.
@@ -263,7 +279,6 @@ MUST be missing.
 
 ### D10.1 MATRIX record
 
-- Matrix names MUST be non-empty and unique within the file.
 - `elem_type` is a code from 1 to 11: bool or a number.
 - `row_map`, when present, is a uint32 array of `n_rows` elements with no missing and no
   repeated values. When it is `NONE`, `n_rows` MUST equal the axis `length`. `col_map`
@@ -311,8 +326,7 @@ For a sparse chunk:
 
 ### D11.1 TREE record
 
-`axis` is the number of an axis. Tree names MUST be non-empty and unique within one
-axis.
+`axis` is the number of an axis.
 
 ### D11.2 Nodes
 
@@ -342,8 +356,7 @@ root has no branch above it, so a writer SHOULD leave its support missing.
 
 ## D12. Hierarchies
 
-- `axis` is the number of an axis. Hierarchy names MUST be non-empty and unique within
-  one axis.
+- `axis` is the number of an axis.
 - `n_levels` MUST be at least 1. The levels of the hierarchies follow each other in the
   LEVEL table in the order of the hierarchies: `first_level` equals the sum of
   `n_levels` over all earlier hierarchies. The LEVEL table has no other records: its
@@ -427,8 +440,9 @@ mean:
 - All of these columns are optional, and an element of any of them MAY be missing. A
   missing list says that nothing is known, and an empty one that there is nothing to list.
 - Only the type is enforced, and not what the text says.
-- Any other column is the user's own, with values of any type. That includes one whose
-  name differs from a registered one only by case.
+- Any other column is the user's own, with values of any type. Its name MUST NOT be a
+  registered one in other letter case, such as `Time`, since a history with such a column
+  could not get the registered one (section D2.1).
 - The names belong to a version of the format, as the registered keys do (section D13.1).
 
 ## D15. Attributes with further rules
@@ -447,7 +461,7 @@ file is, when it was written and by what.
   never edited in place, so it is also when the file was last modified: every change
   makes a new file with a new hash and a new `file_written`.
 - `file_writer` is a string that names the program that wrote the file, with its
-  version, for example `mieco 1.2.0 (moxi-c 0.9.0)`. It MUST NOT be empty.
+  version, for example `mieco 1.2.0 (moxi-c 0.10.0)`. It MUST NOT be empty.
 - Neither may be missing.
 
 ### D15.2 `default`

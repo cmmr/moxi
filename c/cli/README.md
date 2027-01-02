@@ -33,7 +33,7 @@ after it. The file names, and the names of matrices, axes and fields, are yours,
 moxi create study.moxi \
     --features counts.tsv --cols samples --rows asvs \
     --metadata metadata.tsv \
-    --tree tree.nwk
+    --tree phylogeny.nwk
 
 # a BIOM table in JSON, with the metadata and the taxonomy that it holds, and back
 biom convert --to-json -i study.biom -o study.json     # when it is HDF5
@@ -45,14 +45,14 @@ moxi create study.moxi \
     --features 16s.tsv \
     --features its.tsv \
     --metadata its_taxa.csv \
-    --hierarchy Kingdom Phylum Genus --on its
+    --hierarchy Kingdom Phylum Genus --on its_cols
 
 # types of columns, and attributes
 moxi create study.moxi \
     --metadata metadata.tsv --enum site gut skin oral --ordered severity low high \
     --features counts.tsv \
-    --attr value_type count --on-matrix counts \
-    --attr run_date 2026-01-31 --on-matrix counts \
+    --attr value_type count --on counts \
+    --attr run_date 2026-01-31 --on counts \
     --attr unit years --on age
 
 # results: distances between samples, an ordination, a table of tests, a tree that clusters the
@@ -79,7 +79,7 @@ moxi export study.moxi --matrix counts --biom --output counts.biom.tsv
 moxi export study.moxi --matrix counts --rows 1 10 --output first_samples.tsv
 moxi export study.moxi --fields --types --output metadata.tsv
 moxi export study.moxi --fields --on patients
-moxi export study.moxi --tree phylogeny --output tree.nwk
+moxi export study.moxi --tree phylogeny --output phylogeny.nwk
 
 # everything as text, and back
 moxi export study.moxi --all study
@@ -89,7 +89,11 @@ moxi create study2.moxi --from study
 `moxi help create` explains the actions, and `moxi help actions` lists all their options.
 `moxi help types` has the types, and `moxi help keys` the attributes that the format defines.
 The exit status is 0, 1 for an error in the data or the files, and 2 for a mistake in the
-arguments. [plans/cli.md](../../plans/cli.md) has the rules in full, with those by which moxi
+arguments.
+
+Nothing is printed unless something is wrong, but for commands whose purpose is output. With
+`--verbose`, `create` and `add` say what they have found out from the files, which names they chose, and
+which fields became refs. [plans/cli.md](../../plans/cli.md) has the rules in full, with those by which moxi
 finds out what the rows and the columns of a table are, and which axis a column of text
 refers to.
 
@@ -98,6 +102,22 @@ give it its name. When anything fails, nothing is left behind, and the file to w
 to add is as it was. Programs that write the same file take turns: each waits for its turn, or
 fails with `--no-wait`. With `-` as FILE, `create` writes to standard output when the file is
 complete.
+
+## Names
+
+A matrix and a tree are called after their files, without the folder and the extensions, and so is the
+axis that a table of `--metadata` or `--results` makes. The new axis of a matrix is called
+`MATRIX_rows` or `MATRIX_cols`. `--name`, `--rows` and `--cols` give better names. A hierarchy is
+`hierarchy1`, `hierarchy2` and so on, and so is a tree from standard input, `tree1`.
+
+Axes, matrices, trees and hierarchies share one set of names, in which letter case does not count
+([D2.1](../../spec/development.md#d21-names)). So `--on NAME` is enough to say what an attribute is for.
+Names of fields are not in that set. When several axes have a field of one name, `--on AXIS FIELD` says
+which is meant. A field of one side of a matrix is `--on MATRIX FIELD`, unless both sides have it.
+
+A column whose name its axis has already, or that occurs twice in a table, becomes the field `NAME_1`,
+or the next number that is free, with a warning. The options of the action still name the column as the file
+has it. `--prefix` avoids such names.
 
 ## The history
 
@@ -123,8 +143,8 @@ fields; it can become one of features, when a table of `--features` is over it; 
 can become a ref to an axis; and `--attr` gives an attribute another value.
 
 A field of text becomes a ref by itself when the command makes an axis that has all of its values.
-`--no-refs` on the action that makes the axis keeps the field as it is. moxi then says what could be
-linked, and prints the command: `--link` makes a ref of a field of text, or of an enum. Every value
+`--no-refs` on the action that makes the axis keeps the field as it is. With `--verbose`, moxi then says
+what could be linked, and prints the command: `--link` makes a ref of a field of text, or of an enum. Every value
 must be an identifier of the axis, or nothing is changed. Missing values stay missing.
 
 Programs that are told no matrix use the first one of the file. `--attr default NAME` names
@@ -140,7 +160,7 @@ another.
 |---|---|
 | The actions, what belongs to each, and how moxi finds the axes of a table | `create.c` |
 | How the files become one dataset | `build.c` |
-| Which axis a field of text refers to, and the lines that the actions print | `refs.c` |
+| Which axis a field of text refers to, and what the actions say with `--verbose` | `refs.c` |
 | Types of columns, and how lists and missing values are written | `values.c` |
 | What `create` decides about a matrix; the library does the rest | `matrix.c` |
 | Attributes: owners, keys, types | `attrs.c` |
@@ -218,7 +238,7 @@ hierarchy. Further actions add other metadata. `--features` does not read BIOM t
 | ids and cells; `null` or `NaN` for a missing one | identifiers and matrix |
 | `matrix_element_type` | integers or float64. `biom convert` calls counts `float`; use `--store integer` |
 | metadata | fields: text, numbers, true and false, and lists of these. A column with texts and numbers becomes text. Objects, and lists of lists, are kept as their JSON text |
-| the metadata `taxonomy` of the features | the hierarchy `taxonomy`, by the same rules as in text. `--ranks` names its levels |
+| the metadata `taxonomy` of the features | a hierarchy, by the same rules as in text. `--ranks` names its levels |
 | `id`, `comment` | the attributes `identifier` and `comment` |
 | `type` | `feature_type` of the features, unless it is `OTU table` |
 | `generated_by`, `date`, `format` | not kept: they are about that file |
@@ -242,7 +262,7 @@ axis	name=samples	feature=no	file=axis_samples.tsv
 axis	name=asvs	feature=yes	file=axis_asvs.tsv
 matrix	name=counts	rows=samples	cols=asvs	type=uint32	layout=sparse	implicit=zero	symmetric=no	file=matrix_counts.tsv
 tree	axis=asvs	name=phylogeny	rooted=yes	file=tree_asvs_phylogeny.nwk
-hierarchy	axis=asvs	name=taxonomy	level=Kingdom	confidence=Kingdom conf.	level=Genus
+hierarchy	axis=asvs	name=hierarchy1	level=Kingdom	confidence=Kingdom conf.	level=Genus
 history	file=history.tsv
 attributes	file=attributes.tsv
 ```

@@ -19,7 +19,7 @@ moxi add study.moxi \
 moxi info study.moxi
 
 # 4. a phylogenetic tree
-moxi add study.moxi --tree tree.nwk
+moxi add study.moxi --tree phylogeny.nwk
 moxi info study.moxi
 
 # 5. subjects: the text becomes a ref to them
@@ -34,7 +34,7 @@ moxi info study.moxi
 moxi add study.moxi \
     --metadata runs.tsv \
     --features metabolite_runs.tsv --cols metabolites \
-    --features metabolites.tsv
+    --features metabolite_means.tsv
 moxi info study.moxi
 
 # 8. results: an ordination, a table of tests, and alpha diversity
@@ -50,12 +50,12 @@ moxi create study2.moxi \
     --metadata samples.tsv \
     --metadata taxonomy.tsv \
     --hierarchy Domain Phylum Family Genus \
-    --tree tree.nwk \
+    --tree phylogeny.nwk \
     --metadata subjects.tsv \
     --features proteins.tsv \
     --metadata runs.tsv \
     --features metabolite_runs.tsv --cols metabolites \
-    --features metabolites.tsv \
+    --features metabolite_means.tsv \
     --results pcoa.tsv --cols pcs \
     --results drug_effect.tsv \
     --metadata alpha.tsv --tag result

@@ -837,14 +837,13 @@ class _Reader:
         seen.add(value)
 
     def read_axes(self):
-        out, names = [], set()
+        out = []
         _need(self.tables[T_AXIS], "D8.1", "there is no sample axis")
         for i, r in enumerate(self.tables[T_AXIS]):
             flags, reserved, ids, length = r
             what = "axis %d" % i
             name = self.name(T_AXIS, i, what + ": name")
-            _need(name, "D8.1", "%s: the name is empty", what)
-            self.unique(names, name, "D8.1", what + ": name %r" % name)
+            _need(name, "D2.1", "%s: the name is empty", what)
             _need(i > 0 or name == "samples", "D8.1", "axis 0 is the sample "
                   "axis, and its name is %r and not 'samples'", name)
             _need(i == 0 or not means_samples(name), "D8.1", "%s: only axis 0 "
@@ -870,7 +869,7 @@ class _Reader:
             otype, reserved, owner, values, reason = r
             what = "field %d" % i
             name = self.name(T_FIELD, i, what + ": name")
-            _need(name, "D9.3", "%s: the name is empty", what)
+            _need(name, "D2.1", "%s: the name is empty", what)
             kind = _known(otype, OWNER_NAMES, what + ": owner_type",
                           zero_ok=True)
             _need(kind in FIELD_OWNERS, "D9.2", "%s: a field cannot be owned by "
@@ -879,7 +878,7 @@ class _Reader:
                   "sorted by owner")
             last = (otype, owner)
             self.reserved("D9.1", what, reserved)
-            self.unique(names, (otype, owner, name), "D9.3",
+            self.unique(names, (otype, owner, fold(name)), "D2.1",
                         "%s: name %r" % (what, name))
             if kind == "axis":
                 self.record(T_AXIS, owner, "D9.2", what + ": owner")
@@ -897,6 +896,9 @@ class _Reader:
             if kind == "history":
                 history = a.length
                 want = HISTORY_TYPES.get(name)
+                _need(want or fold(name) not in HISTORY_TYPES, "D14",
+                      "the column %r of the history is a registered name but "
+                      "for letter case", name)
                 values = self.model_array(a)
                 _need(not want or not _wrong_column(want, values), "D14",
                       "the column %r of the history must have the type %s, "
@@ -932,14 +934,13 @@ class _Reader:
         return a
 
     def read_matrices(self):
-        out, names, next_chunk = [], set(), 0
+        out, next_chunk = [], 0
         for i, r in enumerate(self.tables[T_MATRIX]):
             row_axis, col_axis, row_map, col_map, n_rows, n_cols, \
                 n_stored, first, n_chunks, elem, flags, reserved = r
             what = "matrix %d" % i
             name = self.name(T_MATRIX, i, what + ": name")
-            _need(name, "D10.1", "%s: the name is empty", what)
-            self.unique(names, name, "D10.1", what + ": name %r" % name)
+            _need(name, "D2.1", "%s: the name is empty", what)
             self.record(T_AXIS, row_axis, "D10.1", what + ": row_axis")
             self.record(T_AXIS, col_axis, "D10.1", what + ": col_axis")
             _known(elem, TYPE_NAMES, what + ": elem_type")
@@ -1048,15 +1049,14 @@ class _Reader:
                 "values": cells}, stored
 
     def read_trees(self):
-        out, names = [], set()
+        out = []
         for i, r in enumerate(self.tables[T_TREE]):
             axis, flags, n_nodes, parent, length, label, support = r
             what = "tree %d" % i
             name = self.name(T_TREE, i, what + ": name")
-            _need(name, "D11.1", "%s: the name is empty", what)
+            _need(name, "D2.1", "%s: the name is empty", what)
             self.record(T_AXIS, axis, "D11.1", what + ": axis")
             _flags(flags, 1, what)
-            self.unique(names, (axis, name), "D11.1", what + ": name %r" % name)
             n = self.tables[T_AXIS][axis][3]
             _need(n_nodes >= n, "D11.2", "%s: n_nodes is less than the axis "
                   "length", what)
@@ -1103,14 +1103,13 @@ class _Reader:
         return self.arrays[r[3]]
 
     def read_hierarchies(self):
-        out, names, next_level = [], set(), 0
+        out, next_level = [], 0
         for i, r in enumerate(self.tables[T_HIERARCHY]):
             axis, first, n_levels, reserved = r
             what = "hierarchy %d" % i
             name = self.name(T_HIERARCHY, i, what + ": name")
-            _need(name, "D12", "%s: the name is empty", what)
+            _need(name, "D2.1", "%s: the name is empty", what)
             self.record(T_AXIS, axis, "D12", what + ": axis")
-            self.unique(names, (axis, name), "D12", what + ": name %r" % name)
             self.reserved("D12", what, reserved)
             _need(n_levels >= 1, "D12", "%s has no levels", what)
             _need(first == next_level, "D12", "%s: first_level is %d, not %d",
@@ -1210,6 +1209,27 @@ class _Reader:
             _need(key in required, "D15.1", "the file has no attribute %r", key)
         return out
 
+    def check_names(self, axes, matrices, trees, hierarchies):
+        """Section D2.1: the names of all objects are one set."""
+        seen = {}
+        for kind, objects in (("axis", axes), ("matrix", matrices),
+                              ("tree", trees), ("hierarchy", hierarchies)):
+            for i, x in enumerate(objects):
+                name = x["name"]
+                _need(kind == "axis" or not means_samples(name), "D2.1",
+                      "%s %d: only axis 0 can be called 'sample' or "
+                      "'samples', in any letter case, and this is %r", kind,
+                      i, name)
+                _need(fold(name) not in seen, "D2.1", "%s %d: name %r is that "
+                      "of the %s %r, ignoring case", kind, i, name,
+                      *seen.get(fold(name), ("", "")))
+                seen[fold(name)] = kind, name
+        for m in matrices:
+            for end in ("_attached_rows", "_attached_cols"):
+                _need(fold(m["name"]) + end not in seen, "D2.1",
+                      "the %s %r has a name that is taken for the matrix %r",
+                      *seen.get(fold(m["name"]) + end, ("", "")), m["name"])
+
     def check_run_dates(self, fields, attributes):
         """Section D15.3: `run_date` is a field or an attribute, not both."""
         found = set()
@@ -1234,6 +1254,7 @@ class _Reader:
         axes, fields = self.read_axes(), self.read_fields()
         matrices = self.read_matrices()
         trees, hierarchies = self.read_trees(), self.read_hierarchies()
+        self.check_names(axes, matrices, trees, hierarchies)
         attributes = self.read_attributes(matrices)
         self.check_run_dates(fields, attributes)
         return {"version": list(VERSION), "sha256": self.sha256.hex(),
@@ -1973,11 +1994,15 @@ def make_matrix(name, row_axis, col_axis, cells, elem_type, *, n_cols=None,
             "implicit_missing": implicit_missing, "symmetric": symmetric, "chunks": chunks}
 
 
+def fold(name):
+    """A name as it is compared with others (section D2.1): without the case of
+    ASCII letters. str.lower() would also change others."""
+    return name.translate({c: c + 32 for c in range(65, 91)})
+
+
 def means_samples(name):
-    """Whether a name that a user gives means the sample axis. ASCII letters
-    only: str.lower() would also change others."""
-    return name.translate({c: c + 32 for c in range(65, 91)}) in (
-        "sample", "samples")
+    """Whether a name that a user gives means the sample axis."""
+    return fold(name) in ("sample", "samples")
 
 
 def default_matrix(model):
