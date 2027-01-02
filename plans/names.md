@@ -30,10 +30,10 @@ Decided by the owner, 2027-01-01. Nothing is implemented.
   - `--metadata FILE` and a table of `--results FILE` still call a new axis after the file; that is
     not a matrix.
   - A tree is called after its file when `--name` is left out, under `--tree` and under `--results`.
-    There is no built-in name `phylogeny`. The README's `tree.nwk` becomes `phylogeny.nwk`, so that the
-    tree keeps its name there. A tree from standard input needs `--name`.
-  - A hierarchy comes from no file. `taxonomy` stays its name when `--name` is left out, which serves
-    once in a file. (Open: the owner spoke of trees only.)
+    There is no built-in name `phylogeny`. One without a file (standard input; R and Python) is
+    `tree1`, `tree2`, ...: the first number that no object of the file has.
+  - A hierarchy comes from no file and is `hierarchy1`, `hierarchy2`, ... in the same way. There is no
+    built-in name `taxonomy`. Few users refer to a hierarchy by name.
   - What an attribute is for (`--attr KEY VALUE... --on ...`) needs one option only:
     - `--on NAME`: the axis, matrix, tree or hierarchy of that name; when there is none, the only
       field of that name.
@@ -41,8 +41,8 @@ Decided by the owner, 2027-01-01. Nothing is implemented.
       or that is also the name of an object.
     - All `--on-*` options for attributes go: `--on-matrix`, `--on-axis`, `--on-field`, `--on-tree`,
       `--on-hierarchy`, `--on-axis-field`, `--on-axis-tree`, `--on-axis-hierarchy`,
-      `--on-matrix-axis-field`, `--on-matrix-side-field`. `--on-history-field` stays, since the
-      history is no object with a name.
+      `--on-matrix-axis-field`, `--on-matrix-side-field`. `--on-history-field FIELD` becomes
+      `--on-history FIELD`, for a column of the history that a user added.
     - A matrix whose rows and columns both have a field of the same name cannot be told apart this
       way. The program says so and names R and Python, which can. The format still allows it.
   - `--metadata FILE --on MATRIX` replaces `--on-matrix-side MATRIX SIDE`: the identifiers of the
@@ -51,6 +51,6 @@ Decided by the owner, 2027-01-01. Nothing is implemented.
 - **Export:** a file name or a table name in SQL is the name of the object, with no clash on systems
   and databases that ignore case.
 - **R and Python:** the same refusals; defaults that call a matrix and its axis alike go. A tree
-  has no file there, so its name has to be given; the default `phylogeny` goes.
+  or hierarchy without a name is `tree1` or `hierarchy1` there too.
 - **mieco:** to be checked for files in which a matrix, an axis or a tree share a name (results are
   the likely place), then the sync.

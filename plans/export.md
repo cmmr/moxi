@@ -9,21 +9,23 @@ implemented.
 moxi export FILE [WHAT...] [--format FORMAT] [--to PATH]
 ```
 
-WHAT uses the words of `create` and `add`. Each takes any number of names; without names it means
-all of its kind. Several can be given.
+Names are unique in the whole file ([names.md](names.md)), so WHAT is mostly names:
 
-| WHAT | Without names | With names |
-|---|---|---|
-| `--metadata [AXIS...]` | the table of every axis that is not a result: identifiers and fields | those axes |
-| `--features [MATRIX...]` | every matrix of measurements | those matrices |
-| `--results [NAME...]` | everything that `--results` brought in: matrices, tables, trees | those |
-| `--tree [NAME...]` | every tree that is data | those trees |
-| `--attr` | the attributes of the file and of everything in it | |
-| `--history` | the processing steps | |
-| `--all` | everything, matrices too | |
+| WHAT | Writes |
+|---|---|
+| `NAME...` | the axes, matrices, trees and hierarchies of those names |
+| `--metadata` | the table of every axis: identifiers and fields |
+| `--tagged KEY [VALUE]` | everything that has this attribute with this value; with the boolean true when VALUE is left out. Repeatable |
+| `--attr` | the attributes of the file and of everything in it |
+| `--history` | the processing steps |
+| `--all` | everything, matrices too |
 
-With no WHAT at all: everything but matrices. Matrices are large, and are written only when
-`--features`, `--results` or `--all` asks for them.
+With no WHAT at all: everything but matrices. A matrix is written only when it is named, tagged, or
+`--all` is given.
+
+Nothing in a file says what is a result, and `--results` of `add` sets no mark (the owner,
+2027-01-01, withdrawing the attribute `result` that was agreed earlier that day). Who wants to export
+results together tags them when adding them (`--tag result`) and exports with `--tagged result`.
 
 `--long [MATRIX...]` and `--wide [MATRIX...]` say how matrices are written, in tables of text and in
 SQL. Long is a table of row, column and value, with a line for each stored cell. Wide is the matrix as
@@ -36,12 +38,8 @@ default), and the message names `--long`.
 Other options: `--cols samples` or `--rows samples` for which way a matrix lies (samples are in the
 rows when left out); `--fields NAME...` after `--metadata AXIS` for some columns only; `--sep`.
 
-Gone: `--matrix`, `--fields` as an action, `--attributes`, `--samples-in-columns`.
-
-**This needs a mark for results.** Today nothing in a file says what is a result, so "all results"
-cannot be found. Proposed: a registered attribute `result`, a boolean, which `--results` sets on every
-matrix, axis and tree that it adds. `--metadata ... --tag result` puts the same key on fields. Files
-from R, Python and mieco set it where they store results.
+Gone: `--matrix`, `--fields` as an action, `--tree` as an action, `--attributes`,
+`--samples-in-columns`.
 
 ## 2. Formats
 
@@ -147,15 +145,14 @@ of Newick move from the program into `moxi.c`, as two functions, and:
 ## 4. Order of work
 
 0. Names unique in the whole file ([names.md](names.md)), since file names and table names rest on it.
-1. The attribute `result`, in the spec, the library's registry, `--results`, R, Python; then mieco.
 2. `export` with the new words, and the folder with `moxi.tsv`; `create --from DIR` follows.
 3. `--format sql`, with a test that loads the dump into SQLite and into DuckDB and counts the rows.
 4. Newick in the library; Python and R.
 
 ## 5. Decided by the owner (yes to all five, 2027-01-01)
 
-1. The attribute `result`, set by `--results`? Without it, `export --results` and `--metadata` cannot
-   tell a table of tests from a table of subjects. Recommended: yes.
+1. The attribute `result`, set by `--results`: agreed, then withdrawn the same day. Objects are
+   exported by name, by `--metadata`, by `--tagged`, or with `--all`.
 2. Folders by purpose in the export of tables: agreed at first, then withdrawn the same day for one
    flat folder, since names became unique in the whole file.
 3. Types and refs in one `moxi.tsv` beside plain tables, in place of a line of types in each table?
