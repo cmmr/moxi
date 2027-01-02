@@ -39,7 +39,7 @@ static void select_side(selection *s, uint32_t no, int cols)
 /* A matrix brings the fields of its sides along. */
 static void select_matrix(selection *s, uint32_t no)
 {
-    if (!s->matrix[no]) s->matrix[no] = WIDE;
+    if (!s->matrix[no]) s->matrix[no] = IS_WIDE;
     select_side(s, no, 0);
     select_side(s, no, 1);
 }
@@ -345,7 +345,7 @@ int cmd_export(int argc, char **argv)
         free(l.flags);
         return 0;
     }
-    usual = format == SQL ? LONG : WIDE;
+    usual = format == SQL ? IS_LONG : IS_WIDE;
     if (!what) select_rest(&s);
     for (j = 1; j < l.n_operands; j++) select_name(&s, path, l.operand[j]);
     for (i = 0; i < l.n_flags; i++) {
@@ -384,7 +384,7 @@ int cmd_export(int argc, char **argv)
     /* the matrices that --long and --wide name are written, too, and the others are as usual */
     for (j = 0; j < 2; j++) {
         const flag *f = given[j == 0 ? AS_LONG : AS_WIDE];
-        if (f != NULL && f->n == 0) usual = j == 0 ? LONG : WIDE;
+        if (f != NULL && f->n == 0) usual = j == 0 ? IS_LONG : IS_WIDE;
     }
     for (no = 0; no < s.n.n_matrices; no++)
         if (s.matrix[no]) s.matrix[no] = (uint8_t)usual;
@@ -394,7 +394,7 @@ int cmd_export(int argc, char **argv)
         for (v = 0; f != NULL && v < f->n; v++) {
             no = need_matrix(&s, path, f->name, f->value[v]);
             select_matrix(&s, no);
-            s.matrix[no] = j == 0 ? LONG : WIDE;
+            s.matrix[no] = j == 0 ? IS_LONG : IS_WIDE;
         }
     }
     moxi_fields_of(s.m, MOXI_OWNER_HISTORY, 0, &first, &no);

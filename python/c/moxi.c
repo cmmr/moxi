@@ -1520,10 +1520,10 @@ static int mx_check_history(const mx_model *m, mx_err *e)
     for (i = mx_first_field(m->fields, m->n_fields, MOXI_OWNER_HISTORY, 0); i < m->n_fields; i++) { /* the last code of all */
         const moxi_field *f = &m->fields[i];
         const moxi_array_info *a = &m->arrays[f->array];
-        const moxi_key *k = moxi_key_info(MOXI_OWNER_HISTORY, f->name.ptr, f->name.len), *near;
-        for (j = 0; k == NULL && (near = moxi_key_at(MOXI_OWNER_HISTORY, j)) != NULL; j++)
-            if (moxi_same_name(f->name.ptr, f->name.len, near->key, strlen(near->key)))
-                return mx_fail(e, MOXI_E_FORMAT, "the history has a column `%.*s`, which is the registered name `%s` but for letter case (D14)", (int)f->name.len, f->name.ptr, near->key);
+        const moxi_key *k = moxi_key_info(MOXI_OWNER_HISTORY, f->name.ptr, f->name.len), *like;
+        for (j = 0; k == NULL && (like = moxi_key_at(MOXI_OWNER_HISTORY, j)) != NULL; j++)
+            if (moxi_same_name(f->name.ptr, f->name.len, like->key, strlen(like->key)))
+                return mx_fail(e, MOXI_E_FORMAT, "the history has a column `%.*s`, which is the registered name `%s` but for letter case (D14)", (int)f->name.len, f->name.ptr, like->key);
         if (k == NULL || mx_column_fits(m->arrays, a, k->type)) continue;
         return mx_fail(e, MOXI_E_FORMAT, "the column `%s` of the history must have the type %s, and has the type %s%s (D14)", k->key,
                        strcmp(k->type, "strings") == 0 ? "list of string" : k->type, a->type == MOXI_LIST ? "list of " : "",

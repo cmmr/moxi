@@ -530,7 +530,7 @@ static void put_matrix(script *q, uint32_t no)
     put_word(&text, "CREATE TABLE ");
     put_name(&text, &q->matrix[no]);
     put_word(&text, " (\n  ");
-    if (q->s->matrix[no] == LONG) {
+    if (q->s->matrix[no] == IS_LONG) {
         long_rows o;
         name_long(&t, name);
         for (k = 0; k < 3; k++) {
@@ -909,7 +909,7 @@ void check_sql(const selection *s)
         if (s->axis[i]) check_fields(s, MOXI_OWNER_AXIS, i, show_n(x.name.ptr, x.name.len));
     }
     for (i = 0; i < s->n.n_matrices; i++) {
-        if (s->matrix[i] == WIDE) check_wide(s, i);
+        if (s->matrix[i] == IS_WIDE) check_wide(s, i);
         if (s->side[2 * (size_t)i]) check_fields(s, MOXI_OWNER_MATRIX_ROWS, i, "the rows of a matrix");
         if (s->side[2 * (size_t)i + 1]) check_fields(s, MOXI_OWNER_MATRIX_COLS, i, "the columns of a matrix");
     }

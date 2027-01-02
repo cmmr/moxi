@@ -242,8 +242,8 @@ static void put_matrix(folder *d, uint32_t no)
     moxi_get_matrix(m, no, &x);
     moxi_get_axis(m, x.row_axis, &row);
     moxi_get_axis(m, x.col_axis, &col);
-    if (x.n_rows == 0 || x.n_cols == 0) shape = WIDE; /* a long table would have nothing to say */
-    if (shape == LONG) add_word(&options, "long");
+    if (x.n_rows == 0 || x.n_cols == 0) shape = IS_WIDE; /* a long table would have nothing to say */
+    if (shape == IS_LONG) add_word(&options, "long");
     if (flip) add_word(&options, "turned");
     add_word(&options, (x.flags & MOXI_MATRIX_SPARSE) != 0 ? "sparse" : "dense");
     if ((x.flags & MOXI_MATRIX_SPARSE) != 0) add_word(&options, (x.flags & MOXI_MATRIX_IMPLICIT_MISSING) != 0 ? "implicit-missing" : "implicit-zero");

@@ -419,7 +419,7 @@ void name_long(const matrix_table *t, strbuf name[3]);
  * any has one call as well, with what the cell counts as. */
 typedef void cell_fn(void *ctx, uint64_t row, uint64_t col, const char *text);
 void each_cell(const sheet *s, int cover, cell_fn *f, void *ctx);
-enum { LONG = 1, WIDE = 2 };
+enum { IS_LONG = 1, IS_WIDE = 2 };
 void write_matrix_table(moxi_file *m, FILE *out, uint32_t matrix_no, int shape, int flip, int cover, int sep);
 
 /* ---- what export writes (export.c) ------------------------------------------ */
@@ -429,7 +429,7 @@ typedef struct selection {
     moxi_info n;
     uint8_t *axis;      /* its table */
     uint8_t *field;     /* in the table of its owner */
-    uint8_t *matrix;    /* 0, LONG or WIDE */
+    uint8_t *matrix;    /* 0, IS_LONG or IS_WIDE */
     uint8_t *side;      /* the fields of the rows (2 * number) and of the columns of a matrix */
     uint8_t *tree, *hierarchy;
     int attributes, history;

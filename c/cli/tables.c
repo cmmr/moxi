@@ -290,7 +290,7 @@ void write_matrix_table(moxi_file *m, FILE *out, uint32_t matrix_no, int shape, 
     matrix_table t;
     uint64_t r, j;
     table_open_matrix(m, matrix_no, flip, &t);
-    if (shape == LONG) {
+    if (shape == IS_LONG) {
         strbuf name[3];
         long_out o;
         int k;
