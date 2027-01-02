@@ -437,8 +437,13 @@ def files(moxi, tmp, count, seed):
     out = os.path.join(example, "study.moxi")
     env = {**os.environ, "PATH": os.path.dirname(moxi) + os.pathsep +
            os.environ["PATH"]}
-    subprocess.run(["bash", "build.sh"], cwd=example, env=env, check=True,
-                   capture_output=True)
+    # The shell is looked up on the PATH here: on Windows, a bare "bash" would be the one
+    # of the system folder, which is not the shell that the tests run in.
+    shell = shutil.which("sh") or shutil.which("bash") or "sh"
+    r = subprocess.run([shell, "build.sh"], cwd=example, env=env,
+                       capture_output=True)
+    if r.returncode != 0:
+        sys.exit("build.sh failed:\n" + r.stderr.decode("utf-8", "replace"))
     yield "the study of the README", out
     out = os.path.join(tmp, "everything.moxi")
     run(moxi, "create", out, "--from", os.path.join(HERE, "data", "everything"))
